@@ -318,6 +318,11 @@ target building's pressure and force reports continue to use its own patch.
 The mesh audit lists the context volume and checks excluded volume against
 the entire scene.
 
+`--context-refinement-level` controls the surrounding surface resolution
+independently of the target in `mesh-stl` and `prepare-stl-directions`.
+It defaults to the target refinement level. Mesh reports record the level
+and the realized wall face count for both patches.
+
 New surrounded solves also save a separate pressure and force history for
 the context patch. Run `audit-stl-pressure CASE --patch context` to integrate
 the context's wall pressure and compare its force and moment with the native

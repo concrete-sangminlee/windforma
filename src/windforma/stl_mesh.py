@@ -125,7 +125,7 @@ class NearWallRefinement:
 
 def snappy_settings(level: int, point: tuple, wake: WakeRegion | None = None,
                     layers: WallLayers | None = None,
-                    near_wall: NearWallRefinement | None = None, *, context: bool = False) -> str:
+                    near_wall: NearWallRefinement | None = None, *, context_level: int | None = None) -> str:
     geometry = refinement = ""
     if wake is not None:
         geometry = (f"wake {{ type searchableBox; min {foam_vector(wake.minimum_xyz_m)}; "
@@ -136,9 +136,9 @@ def snappy_settings(level: int, point: tuple, wake: WakeRegion | None = None,
             f" building {{ mode distance; levels (({near_wall.distance_m:.12g} {near_wall.level})); }}"
         )
     context_refinement = ""
-    if context:
+    if context_level is not None:
         geometry += " context.stl { type triSurfaceMesh; name context; }"
-        context_refinement = f"context {{ level ({level} {level}); patchInfo {{ type wall; }} }}"
+        context_refinement = f"context {{ level ({context_level} {context_level}); patchInfo {{ type wall; }} }}"
     return f"""castellatedMesh true;
 snap true;
 addLayers {'true' if layers is not None else 'false'};
@@ -184,7 +184,12 @@ mergeTolerance 1e-6;
 def prepare_stl_mesh(job: Job, geometry: Path, directory: Path, level: int,
                      wake_length_h: float | None = None, wake_level: int | None = None,
                      layers: WallLayers | None = None,
-                     near_wall: NearWallRefinement | None = None, *, context: Path | None = None) -> dict:
+                     near_wall: NearWallRefinement | None = None, *, context: Path | None = None,
+                     context_level: int | None = None) -> dict:
+    if context_level is not None and (context is None or type(context_level) is not int or context_level < 0):
+        raise ValueError("context refinement requires a context STL and a nonnegative integer level")
+    if context is not None and context_level is None:
+        context_level = level
     if wake_length_h is None and wake_level is not None:
         raise ValueError("wake refinement needs an explicit wake length")
     if level < 0:
@@ -226,7 +231,7 @@ def prepare_stl_mesh(job: Job, geometry: Path, directory: Path, level: int,
     write_foam(directory / "system/blockMeshDict", block)
     write_foam(directory / "system/controlDict", control_dict(job, obstacle=False))
     write_foam(directory / "system/snappyHexMeshDict",
-               snappy_settings(level, point, wake, layers, near_wall, context=surroundings is not None))
+               snappy_settings(level, point, wake, layers, near_wall, context_level=context_level))
     templates = files("windforma").joinpath("templates")
     write_foam(directory / "system" / "fvSchemes", templates.joinpath("fvSchemes").read_text(encoding="ascii"))
     write_fv_solution(job, directory, imported=True)
@@ -244,6 +249,7 @@ def prepare_stl_mesh(job: Job, geometry: Path, directory: Path, level: int,
     }
     if surroundings is not None:
         manifest["context"] = surroundings[0]
+        manifest["context_refinement_level"] = context_level
     (directory / "stl-mesh.json").write_text(json.dumps(manifest, indent=2) + "\n", encoding="utf-8")
     return manifest
 
