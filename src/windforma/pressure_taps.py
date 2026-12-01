@@ -11,14 +11,17 @@ from .mesh import FACADES
 from .results import pressure_cells
 
 
-TAP_COLUMNS = ("id", "facade", "x_m", "y_m", "z_m")
+TAP_COORDINATES = ("x_m", "y_m", "z_m")
+TAP_COLUMNS = ("id", "facade", *TAP_COORDINATES)
 
 
-def parse_taps(text: str, *, observed: bool = False) -> tuple[list, dict]:
+def parse_taps(text: str, *, observed: bool = False, facade_required: bool = True) -> tuple[list, dict]:
     taps = []
     seen = set()
     observations = {}
-    columns = (*TAP_COLUMNS, "observed_cp") if observed else TAP_COLUMNS
+    columns = TAP_COLUMNS if facade_required else ("id", *TAP_COORDINATES)
+    if observed:
+        columns += ("observed_cp",)
     reader = csv.DictReader(StringIO(text, newline=""))
     if reader.fieldnames is None or not set(columns).issubset(reader.fieldnames):
         raise ValueError(f"tap CSV must contain columns: {', '.join(columns)}")
@@ -27,12 +30,12 @@ def parse_taps(text: str, *, observed: bool = False) -> tuple[list, dict]:
     for row in reader:
         try:
             identifier = row["id"].strip()
-            facade = row["facade"].strip()
-            coords = tuple(float(row[name]) for name in TAP_COLUMNS[2:])
+            facade = row["facade"].strip() if facade_required else None
+            coords = tuple(float(row[name]) for name in TAP_COORDINATES)
             cp = float(row["observed_cp"]) if observed else 0.0
         except (AttributeError, TypeError, ValueError) as error:
             raise ValueError(f"invalid tap record on line {reader.line_num}") from error
-        if (not identifier or identifier in seen or facade not in FACADES
+        if (not identifier or identifier in seen or (facade_required and facade not in FACADES)
                 or not all(map(isfinite, (*coords, cp)))):
             raise ValueError(f"invalid or duplicate tap on line {reader.line_num}")
         taps.append((identifier, facade, coords))

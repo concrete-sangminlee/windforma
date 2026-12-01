@@ -248,6 +248,17 @@ windforma audit-stl-pressure runs/cad-mesh
 
 The command writes face pressures, oriented area vectors, force and moment contributions to `building_pressure.csv`. It compares the integrated pressure loads with the OpenFOAM force object, using the projected bounding-box area for normalization. It returns exit status 2 if the integration check fails.
 
+Sample local pressure using `id,x_m,y_m,z_m` in the normalized model coordinates:
+
+```bash
+windforma sample-stl-pressure runs/cad-mesh examples/geometry/trapezoid-taps.csv --max-distance-m 0.2
+```
+
+Each sample reports the selected exported face, point-to-wall distance, pressure
+in Pa, and pressure coefficient. Windforma treats the face interior as planar
+and uses the nearest edge when the projection is outside the polygon. Pressure
+is constant within each face. The distance limit applies to every tap.
+
 `run-stl` now includes the pressure integration cross-check and ground/building y+ statistics in the summary. To regenerate them from a completed solve:
 
 ```bash
