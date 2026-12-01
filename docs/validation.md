@@ -117,3 +117,9 @@ windforma run-directions runs/directional --foam-launcher ./scripts/openfoam-doc
 ```
 
 The runner revalidates and regenerates completed reports and runs cases with no existing solver output. If a case was interrupted or failed, preserve its diagnostics and prepare a new study. If OpenFOAM finished successfully and only the report was missing, regenerate it with `windforma report` before resuming.
+
+```bash
+windforma direction-envelope runs/directional --require-converged > directional-loads.json
+```
+
+The envelope gives signed minima and maxima, with their governing directions, for the sampled global loads and wind-axis forces. It also records the numerical screening status for each direction. Increase directional resolution around extrema before interpreting governing directions for design.

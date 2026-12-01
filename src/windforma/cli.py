@@ -10,6 +10,7 @@ from .case import prepare_case
 from .comparison import compare_cases
 from .config import Job
 from .directional import STUDY_FILE, prepare_directions, run_directions
+from .directional_envelope import directional_envelope
 from .grid_study import analyze_grid_study
 from .pressure_bands import pressure_bands
 from .pressure_taps import benchmark_taps, sample_taps
@@ -64,6 +65,9 @@ def main(argv=None) -> int:
     run_study.add_argument("study", type=Path, help="prepared study directory")
     run_study.add_argument("--foam-launcher", default=os.environ.get("WINDFORMA_FOAM_LAUNCHER"))
     run_study.add_argument("--require-converged", action="store_true")
+    envelope = commands.add_parser("direction-envelope", help="report governing directions and load ranges")
+    envelope.add_argument("study", type=Path, help="solved directional study directory")
+    envelope.add_argument("--require-converged", action="store_true")
     args = parser.parse_args(argv)
     directory = getattr(args, "case", getattr(args, "study", None))
     try:
@@ -95,6 +99,11 @@ def main(argv=None) -> int:
             passed = sum(report["quality"]["status"] == "screening_checks_passed" for report in reports)
             print(f"Numerical screening passed for {passed}/{len(reports)} directions")
             return 2 if args.require_converged and passed != len(reports) else 0
+        if args.action == "direction-envelope":
+            result = directional_envelope(args.study.resolve())
+            print(json.dumps(result, indent=2, allow_nan=False))
+            passed = result["screening_pass_count"] == len(result["samples"])
+            return 2 if args.require_converged and not passed else 0
         directory = directory.resolve()
         if args.action == "report":
             job = Job.read_case(directory)
