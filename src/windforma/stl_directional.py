@@ -92,8 +92,15 @@ def stl_study_cases(directory: Path) -> list[tuple[Path, Job]]:
     return results
 
 
-def run_stl_directions(directory: Path, launcher: str | None) -> list[dict]:
+def run_stl_directions(directory: Path, launcher: str | None, *, angles: list[float] | None = None) -> list[dict]:
     cases = stl_study_cases(directory)
+    if angles is not None:
+        validate_study_angles(angles)
+        by_angle = {job.wind.from_deg: (case, job) for case, job in cases}
+        missing = sorted(set(angles) - by_angle.keys())
+        if missing:
+            raise ValueError(f"directions are absent from the prepared study: {missing}")
+        cases = [by_angle[angle] for angle in angles]
     lock = directory / STUDY_LOCK
     try:
         lock.mkdir()

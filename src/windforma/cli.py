@@ -223,6 +223,7 @@ def main(argv=None) -> int:
     run_stl_study.add_argument("study", type=Path)
     run_stl_study.add_argument("--foam-launcher", default=os.environ.get("WINDFORMA_FOAM_LAUNCHER"))
     run_stl_study.add_argument("--require-converged", action="store_true")
+    run_stl_study.add_argument("--angles", nargs="+", type=float, help="run only these prepared directions in order")
     stl_status = commands.add_parser("status-stl-directions", help="inspect the progress of an imported study")
     stl_status.add_argument("study", type=Path)
     stl_status.add_argument("--require-converged", action="store_true")
@@ -448,7 +449,7 @@ def main(argv=None) -> int:
             print(f"Prepared {len(study['cases'])} imported cases: {args.study / STL_STUDY_FILE}")
             return 0
         if args.action == "run-stl-directions":
-            reports = run_stl_directions(args.study.resolve(), args.foam_launcher)
+            reports = run_stl_directions(args.study.resolve(), args.foam_launcher, angles=args.angles)
             passed = sum(report["quality"]["status"] == "screening_checks_passed" for report in reports)
             print(f"Numerical screening passed for {passed}/{len(reports)} imported directions")
             return 2 if args.require_converged and passed != len(reports) else 0
