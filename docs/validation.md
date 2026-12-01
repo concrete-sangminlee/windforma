@@ -54,3 +54,13 @@ The `solver.facade_first_cell_m` setting specifies the first horizontal cell wid
 In the baseline 34,617-cell case, the reported wall y+ range spans approximately 130,000 to 464,000. Treat the baseline as a reproducibility case. Assess the wall-model and mesh sensitivity separately before accepting the loads.
 
 The current steady RANS workflow produces mean loads. Peak cladding pressures, fluctuating structural loads, and code-based design checks require dedicated methods and validation.
+
+## Sample pressure-tap locations
+
+Prepare a CSV with `id,facade,x_m,y_m,z_m` columns in Windforma's east, north, and up coordinates. Specify the named facade, including `roof` for roof taps. Sample the CFD field with:
+
+```bash
+windforma sample-pressure runs/box-reference examples/pressure_taps.csv > sampled-pressure.json
+```
+
+The result uses the cell pressure at an interior tap. If a tap meets a shared edge, the sampler returns an area-weighted average of the adjoining cells and reports the number of cells used. Taps outside the declared facade are rejected. Match reference pressure and speed definitions before comparing the sampled coefficients with measurements.
