@@ -148,6 +148,12 @@ New runs automatically export the final inlet boundary fields and write the comp
 windforma audit-inlet runs/box-reference "$(find runs/box-reference/ABL-VTK -name inlet.vtp)"
 ```
 
+`windforma audit-inlet-flux runs/box-reference` integrates the exported face
+velocities into signed inlet flow. It compares the result with the prescribed
+face-centre velocities and integrates the continuous log profile over each
+vertical face. For snapped near-horizontal edges, the continuous integral
+uses the mean edge heights and linearly varying face width.
+
 The audit compares velocity vectors, turbulent kinetic energy and dissipation at the inlet face centers. It reports maximum errors and area-weighted RMSE values. The inlet agreement leaves downstream profile preservation open.
 
 ## Solve an empty atmospheric boundary-layer domain

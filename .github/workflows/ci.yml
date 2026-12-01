@@ -152,6 +152,7 @@ jobs:
             > runs/ci-stl/projected-silhouette.json
           windforma audit-stl-blockage runs/ci-stl --maximum-blockage-percent 1 \
             > runs/ci-stl/blockage.json
+          windforma audit-inlet-flux runs/ci-stl > runs/ci-stl/inlet-flux.json
           python - <<'PY'
           import json
           from math import isclose, sqrt
@@ -166,6 +167,7 @@ jobs:
           fixed = json.loads((case / "load-coefficients.json").read_text())
           projected = json.loads((case / "silhouette-coefficients.json").read_text())
           blockage = json.loads((case / "blockage.json").read_text())
+          inlet_flux = json.loads((case / "inlet-flux.json").read_text())
           assert mesh["fluid_regions"] == 1 and mesh["patches"]["building"]["faces"] > 0
           assert abs(mesh["removed_volume_error_percent"]) < 1
           assert mesh["mesh_check_fingerprints"]["status"] == "verified"
@@ -181,6 +183,8 @@ jobs:
           assert fixed["force_coefficients"] == projected["force_coefficients"]
           assert blockage["inlet_face_count"] == mesh["patches"]["inlet"]["faces"]
           assert isclose(blockage["blockage_percent"], 100 * 600 / 99600, rel_tol=1e-9)
+          assert abs(inlet_flux["boundary_sampling_error_percent"]) < 0.01
+          assert inlet_flux["face_centre_quadrature_error_percent"] > 0
           PY
       - name: Retain imported building diagnostics
         if: ${{ !cancelled() }}
@@ -201,5 +205,6 @@ jobs:
             runs/ci-stl/pressure-taps.json
             runs/ci-stl/projected-silhouette.json
             runs/ci-stl/blockage.json
+            runs/ci-stl/inlet-flux.json
             runs/ci-stl/log.*
           retention-days: 14

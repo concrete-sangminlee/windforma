@@ -9,6 +9,7 @@ from xml.etree.ElementTree import ParseError
 from .abl_audit import audit_inlet
 from .abl_comparison import compare_profiles
 from .abl_drift import audit_profile_drift
+from .abl_flux import audit_inlet_flux
 from .abl_probes import sample_empty_abl
 from .abl_profile import inlet_profile
 from .case import prepare_case
@@ -147,6 +148,9 @@ def main(argv=None) -> int:
     inlet.add_argument("config", type=Path, help="case TOML")
     inlet.add_argument("--heights", nargs="+", type=float, required=True, help="heights above ground in metres")
     audit = commands.add_parser("audit-inlet", help="check exported inlet fields against the input profile")
+    inlet_flux = commands.add_parser("audit-inlet-flux", help="integrate the inlet velocity and reference profiles")
+    inlet_flux.add_argument("case", type=Path)
+    inlet_flux.add_argument("--surface", type=Path, help="use an explicit final inlet.vtp export")
     audit.add_argument("case", type=Path, help="existing solved Windforma case")
     audit.add_argument("surface", type=Path, help="ASCII inlet VTP at the final iteration")
     empty = commands.add_parser("run-abl", help="solve an empty atmospheric boundary-layer domain")
@@ -321,6 +325,10 @@ def main(argv=None) -> int:
             return 0
         if args.action == "audit-inlet":
             result = audit_inlet(args.case.resolve(), args.surface)
+            print(json.dumps(result, indent=2, allow_nan=False))
+            return 0
+        if args.action == "audit-inlet-flux":
+            result = audit_inlet_flux(args.case.resolve(), args.surface)
             print(json.dumps(result, indent=2, allow_nan=False))
             return 0
         if args.action == "run-abl":
