@@ -118,3 +118,51 @@ jobs:
             runs/ci-abl/log.*
             runs/ci-abl/postProcessing/windformaProbe*/postProcess.log
           retention-days: 14
+
+  openfoam-stl:
+    name: OpenFOAM imported geometry
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@ece7cb06caefa5fff74198d8649806c4678c61a1 # v6
+        with:
+          python-version: '3.12'
+      - name: Install Windforma
+        run: python -m pip install .
+      - name: Mesh, solve, and audit the imported prism
+        run: |
+          windforma mesh-stl examples/box.toml examples/geometry/trapezoid.stl \
+            --case runs/ci-stl --foam-launcher ./scripts/openfoam-docker
+          windforma report-stl-mesh runs/ci-stl > runs/ci-stl/mesh-report.json
+          windforma run-stl runs/ci-stl --foam-launcher ./scripts/openfoam-docker --require-converged
+          windforma stl-pressure-bands runs/ci-stl --edges -1 10 20 30 41 \
+            > runs/ci-stl/pressure-bands.json
+          python - <<'PY'
+          import json
+          from pathlib import Path
+
+          case = Path("runs/ci-stl")
+          mesh = json.loads((case / "mesh-report.json").read_text())
+          solve = json.loads((case / "stl-summary.json").read_text())
+          bands = json.loads((case / "pressure-bands.json").read_text())["bands"]
+          assert mesh["fluid_regions"] == 1 and mesh["patches"]["building"]["faces"] > 0
+          assert abs(mesh["removed_volume_error_percent"]) < 1
+          assert solve["pressure_integration"]["matches_openfoam_loads"]
+          assert len(bands) == 4
+          PY
+      - name: Retain imported building diagnostics
+        if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
+        with:
+          name: openfoam-stl
+          path: |
+            runs/ci-stl/stl-mesh.json
+            runs/ci-stl/mesh-report.json
+            runs/ci-stl/stl-summary.json
+            runs/ci-stl/building_pressure.csv
+            runs/ci-stl/pressure-bands.json
+            runs/ci-stl/log.*
+          retention-days: 14

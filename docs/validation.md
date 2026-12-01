@@ -261,3 +261,5 @@ windforma stl-pressure-bands runs/cad-mesh --edges -1 10 20 30 41
 ```
 
 For imported geometry, the requested heights must cover the snapped wall's actual elevation range. The command clips each polygon's triangles at the band boundaries and allocates the parent-face pressure using signed area projected onto its normal. This preserves the integrated pressure resultant and base moment across the bands. Horizontal faces on an interior band boundary are assigned to the band immediately above it.
+
+The CI fixture `examples/geometry/trapezoid.stl` is a grounded trapezoidal prism with a 10,200 m³ solid volume. CI tests mesh generation and numerical screening, verifies the excluded volume within 1% for this fixture, and checks both pressure integration and height-band export.
