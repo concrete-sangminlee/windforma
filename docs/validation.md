@@ -502,6 +502,20 @@ minimum and maximum mean speed, speed ratio, and along-wind velocity at
 every point, together with the contributing OpenFOAM records. The command
 also supports `--require-converged` and `--maximum-angle-gap-deg`.
 
+Combine the resulting local speed ratios with a reference wind climate
+using CSV columns `wind_from_deg,reference_speed_m_s,hours`. Each row counts
+the hours represented by that direction and reference speed. A zero-speed
+row may leave the direction empty. Use the same reference height as the CFD
+study and use a solved direction for each positive-speed row.
+
+```bash
+windforma stl-wind-climate flow-envelope.json climate.csv \
+  --reference-height-m 40 --speed-thresholds 2 4 8 --require-converged
+```
+
+The report scales the steady mean-speed ratios per bin and gives the weighted
+mean speed, maximum bin mean speed, and hours strictly above each threshold.
+
 Load and pressure envelopes for both geometry types report the gaps between
 sampled angles, including the interval that crosses north. Use
 `--maximum-angle-gap-deg` to require a project's sampling interval. The
