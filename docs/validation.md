@@ -270,6 +270,31 @@ and reference dynamic pressure. The report includes the signed Cp residual
 for each tap, bias, MAE, RMSE, and the observation file checksum. Exit status 2
 means the optional project RMSE limit was exceeded.
 
+Use `--metadata observations.toml` to check the dataset and case before
+computing errors. For example, the following schema describes a synthetic
+fixture. Use the actual file hashes and case reference conditions for each
+dataset.
+
+```toml
+schema_version = 1
+
+[dataset]
+kind = "synthetic"
+source = "Windforma synthetic smoke-test values"
+csv_sha256 = "<SHA-256 of observations.csv>"
+
+[conditions]
+canonical_stl_sha256 = "<SHA-256 of the case's constant/triSurface/building.stl>"
+coordinate_frame = "normalized_building_metres"
+cp_definition = "mean_gauge_pressure_over_reference_dynamic_pressure"
+wind_from_deg = 270.0
+reference_height_m = 40.0
+```
+
+Metadata records the source's declared conditions. The benchmark checks their
+compatibility with the simulation, and the dataset source documents how the
+observations were obtained.
+
 `run-stl` now includes the pressure integration cross-check and ground/building y+ statistics in the summary. To regenerate them from a completed solve:
 
 ```bash
