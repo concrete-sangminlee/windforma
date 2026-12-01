@@ -312,6 +312,13 @@ Each case has its own background domain and inlet and outlet patches. Surface
 refinement, wake refinement, and wall layer options match `mesh-stl`. The
 study manifest records the common normalized geometry checksum and the angles.
 
+Mesh and solve all of the study directions with
+`windforma run-stl-directions runs/cad-directions --require-converged`.
+The command checks the source geometry and shared case settings before running
+OpenFOAM. Repeating it regenerates reports for completed cases and continues
+with untouched cases or cases with a validated fluid mesh. Inspect a case's
+logs when meshing or solving stops partway through that case.
+
 The comparison requires identical normalized geometry, wind, and domain. It reports changes in force, overturning moment, building mean y+, and mesh cells alongside layer coverage and both numerical screening statuses.
 
 New imported solves export the wall's per-face y+ along with pressure. Measure the area within a range selected for the project's wall model:

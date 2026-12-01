@@ -27,7 +27,7 @@ from .stl_bands import stl_bands
 from .stl_comparison import compare_stl_solves
 from .stl_coefficients import stl_coefficients
 from .stl_copy import copy_stl_mesh
-from .stl_directional import STL_STUDY_FILE, prepare_stl_directions
+from .stl_directional import STL_STUDY_FILE, prepare_stl_directions, run_stl_directions
 from .stl_mesh import NearWallRefinement, WallLayers, prepare_stl_mesh, run_stl_mesh
 from .stl_mesh_comparison import compare_stl_meshes
 from .stl_mesh_report import stl_mesh_report
@@ -174,6 +174,10 @@ def main(argv=None) -> int:
     stl_directions.add_argument("--study", type=Path, required=True)
     stl_directions.add_argument("--angles", nargs="+", type=float, required=True)
     add_stl_refinement_arguments(stl_directions)
+    run_stl_study = commands.add_parser("run-stl-directions", help="mesh and solve an imported directional study")
+    run_stl_study.add_argument("study", type=Path)
+    run_stl_study.add_argument("--foam-launcher", default=os.environ.get("WINDFORMA_FOAM_LAUNCHER"))
+    run_stl_study.add_argument("--require-converged", action="store_true")
     mesh_report = commands.add_parser("report-stl-mesh", help="audit the resulting fluid mesh and patches")
     mesh_report.add_argument("case", type=Path)
     mesh_compare = commands.add_parser("compare-stl-mesh", help="compare two matching imported fluid meshes")
@@ -309,6 +313,11 @@ def main(argv=None) -> int:
             )
             print(f"Prepared {len(study['cases'])} imported cases: {args.study / STL_STUDY_FILE}")
             return 0
+        if args.action == "run-stl-directions":
+            reports = run_stl_directions(args.study.resolve(), args.foam_launcher)
+            passed = sum(report["quality"]["status"] == "screening_checks_passed" for report in reports)
+            print(f"Numerical screening passed for {passed}/{len(reports)} imported directions")
+            return 2 if args.require_converged and passed != len(reports) else 0
         if args.action == "report-stl-mesh":
             result = stl_mesh_report(args.case.resolve())
             print(json.dumps(result, indent=2, allow_nan=False))

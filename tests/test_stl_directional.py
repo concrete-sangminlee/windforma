@@ -2,9 +2,10 @@ import json
 from pathlib import Path
 from tempfile import TemporaryDirectory
 import unittest
+from unittest.mock import patch
 
 from windforma.config import Job
-from windforma.stl_directional import STL_STUDY_FILE, prepare_stl_directions
+from windforma.stl_directional import STL_STUDY_FILE, prepare_stl_directions, run_stl_directions, stl_study_cases
 
 
 EXAMPLES = Path(__file__).resolve().parents[1] / "examples"
@@ -28,3 +29,23 @@ class STLDirectionalTest(unittest.TestCase):
                 mesh = json.loads((case / "stl-mesh.json").read_text())
                 self.assertEqual(mesh["canonical_sha256"], study["canonical_sha256"])
             self.assertEqual(study, json.loads((root / STL_STUDY_FILE).read_text()))
+
+    def test_runner_resumes_completed_directions_and_checks_prepared_surface(self):
+        with TemporaryDirectory() as temporary:
+            root = Path(temporary) / "study"
+            prepare_stl_directions(Job.read(EXAMPLES / "box.toml"), EXAMPLES / "geometry/trapezoid.stl",
+                                   root, [270, 90], 2)
+            west, east = (case for case, _ in stl_study_cases(root))
+            (west / "log.foamToVTK.inlet").touch()
+            with (patch("windforma.stl_directional.summarize_stl", return_value={"wind_from_deg": 270}) as report,
+                  patch("windforma.stl_directional.run_stl_mesh") as prepare,
+                  patch("windforma.stl_directional.stl_mesh_report", return_value={"wall_layer_coverage": None}),
+                  patch("windforma.stl_directional.solve_stl", return_value={"wind_from_deg": 90}) as solve):
+                result = run_stl_directions(root, None)
+                self.assertEqual([item["wind_from_deg"] for item in result], [270, 90])
+                report.assert_called_once_with(west)
+                prepare.assert_called_once_with(east, None)
+                solve.assert_called_once_with(east, None)
+            (east / "constant/triSurface/building.stl").write_text("modified")
+            with self.assertRaisesRegex(ValueError, "normalized STL differs"):
+                run_stl_directions(root, None)
