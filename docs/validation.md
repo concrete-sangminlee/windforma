@@ -318,6 +318,12 @@ target building's pressure and force reports continue to use its own patch.
 The mesh audit lists the context volume and checks excluded volume against
 the entire scene.
 
+Use `compare-stl BASELINE CANDIDATE --context-experiment` to compare two
+scenes with the same target STL, wind, domain, meshing controls, solver
+settings, and OpenFOAM build. The report identifies the changed context
+and lists the separate pressure, viscous, and total force and moment
+changes in each axis. The mesh is generated for each scene.
+
 ```bash
 windforma run-stl runs/cad-mesh --foam-launcher ./scripts/openfoam-docker --require-converged
 ```
