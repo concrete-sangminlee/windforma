@@ -377,6 +377,18 @@ change in wall face count and excluded volume, and estimates Richardson
 extrapolation and fine-grid GCI for quantities with a positive monotonic fit.
 The estimate describes the tested grid family and its steady numerical loads.
 
+Check how local pressure changes with resolution using the same three cases
+and tap coordinates:
+
+```bash
+windforma stl-pressure-grid-study runs/coarse runs/medium runs/fine \
+  --taps examples/geometry/trapezoid-taps.csv --max-distance-m 0.2
+```
+
+Each row shows the Cp series and wall mapping across the grids. A positive
+monotonic fit yields a local GCI estimate. A change in the mapped face can
+contribute to the variation observed at a tap.
+
 Prepare a directional study around the same normalized building with
 `windforma prepare-stl-directions examples/box.toml examples/geometry/trapezoid.stl --study runs/cad-directions --angles 90 270`.
 Each case has its own background domain and inlet and outlet patches. Surface
