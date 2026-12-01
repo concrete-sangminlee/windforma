@@ -195,3 +195,9 @@ windforma inspect-stl building.stl --scale-to-metres 0.001
 ```
 
 Choose the conversion from the CAD file's exported units, for example 0.001 for millimetres. Inspection reports the converted bounds and area, triangle count, and zero-area triangles. STL surface contents do not encode their units.
+
+```bash
+windforma check-stl building.stl --scale-to-metres 0.001
+```
+
+This check uses exact vertex coordinates to find open or nonmanifold edges, inconsistent winding, pinched vertices, duplicate faces and closed component volumes. It returns exit status 2 when the shells fail those checks or lack positive signed volumes. Geometric self-intersections require a separate check.
