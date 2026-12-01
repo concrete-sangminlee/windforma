@@ -10,6 +10,7 @@ from .case import prepare_case
 from .comparison import compare_cases
 from .config import Job
 from .grid_study import analyze_grid_study
+from .pressure_bands import pressure_bands
 from .pressure_taps import benchmark_taps, sample_taps
 from .results import summarize
 
@@ -50,6 +51,9 @@ def main(argv=None) -> int:
     benchmark = commands.add_parser("benchmark-pressure", help="compare CFD pressure coefficients with observations")
     benchmark.add_argument("case", type=Path, help="existing solved Windforma case")
     benchmark.add_argument("observations", type=Path, help="tap CSV with an observed_cp column")
+    bands = commands.add_parser("pressure-bands", help="integrate facade pressure into height bands")
+    bands.add_argument("case", type=Path, help="existing solved Windforma case")
+    bands.add_argument("--edges", nargs="+", type=float, required=True, help="band edges in metres")
     args = parser.parse_args(argv)
     directory = getattr(args, "case", None)
     try:
@@ -66,6 +70,10 @@ def main(argv=None) -> int:
             return 0
         if args.action == "benchmark-pressure":
             result = benchmark_taps(args.case.resolve(), args.observations)
+            print(json.dumps(result, indent=2, allow_nan=False))
+            return 0
+        if args.action == "pressure-bands":
+            result = pressure_bands(args.case.resolve(), args.edges)
             print(json.dumps(result, indent=2, allow_nan=False))
             return 0
         directory = directory.resolve()
