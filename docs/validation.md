@@ -241,3 +241,9 @@ windforma run-stl runs/cad-mesh --foam-launcher ./scripts/openfoam-docker --requ
 ```
 
 Run this on a fresh imported fluid mesh. It preserves the mesh and applies the neutral inlet, rough ground, and a smooth wall condition on the imported building. The solver writes total, pressure, and viscous force and moment contributions, a convergence history, and an imported-wall pressure VTP. The numerical screening scale uses the projected bounding box area and does not characterize the exact projected area of a general shape.
+
+```bash
+windforma audit-stl-pressure runs/cad-mesh
+```
+
+The command writes face pressures, oriented area vectors, force and moment contributions to `building_pressure.csv`. It compares the integrated pressure loads with the OpenFOAM force object, using the projected bounding-box area for normalization. It returns exit status 2 if the integration check fails.
