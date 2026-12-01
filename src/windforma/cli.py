@@ -131,6 +131,8 @@ def main(argv=None) -> int:
     stl_mesh.add_argument("geometry", type=Path, help="centered, grounded STL in metres")
     stl_mesh.add_argument("--case", type=Path, required=True)
     stl_mesh.add_argument("--refinement-level", type=int, default=2)
+    stl_mesh.add_argument("--wake-length-h", type=float, help="downstream wake length in building heights")
+    stl_mesh.add_argument("--wake-level", type=int, help="refinement level in the optional wake region")
     stl_mesh.add_argument("--foam-launcher", default=os.environ.get("WINDFORMA_FOAM_LAUNCHER"))
     mesh_report = commands.add_parser("report-stl-mesh", help="audit the resulting fluid mesh and patches")
     mesh_report.add_argument("case", type=Path)
@@ -232,7 +234,10 @@ def main(argv=None) -> int:
             return 0 if result["passed"] else 2
         if args.action == "mesh-stl":
             directory = args.case.resolve()
-            prepare_stl_mesh(Job.read(args.config), args.geometry, directory, args.refinement_level)
+            prepare_stl_mesh(
+                Job.read(args.config), args.geometry, directory, args.refinement_level,
+                args.wake_length_h, args.wake_level,
+            )
             run_stl_mesh(directory, args.foam_launcher)
             print(f"STL fluid mesh passed checkMesh: {directory}")
             return 0
