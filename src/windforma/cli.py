@@ -27,6 +27,7 @@ from .stl_bands import stl_bands
 from .stl_comparison import compare_stl_solves
 from .stl_coefficients import stl_coefficients
 from .stl_copy import copy_stl_mesh
+from .stl_directional import STL_STUDY_FILE, prepare_stl_directions
 from .stl_mesh import NearWallRefinement, WallLayers, prepare_stl_mesh, run_stl_mesh
 from .stl_mesh_comparison import compare_stl_meshes
 from .stl_mesh_report import stl_mesh_report
@@ -37,6 +38,35 @@ from .stl_solver import solve_stl, summarize_stl
 from .stl_yplus import audit_stl_yplus
 from .stl_topology import check_stl
 from .stl_transform import normalize_stl
+
+
+def add_stl_refinement_arguments(command):
+    command.add_argument("--refinement-level", type=int, default=2)
+    command.add_argument("--wake-length-h", type=float, help="downstream wake length in building heights")
+    command.add_argument("--wake-level", type=int, help="refinement level in the optional wake region")
+    command.add_argument("--wall-refine-distance-m", type=float)
+    command.add_argument("--wall-refine-level", type=int)
+    command.add_argument("--wall-layers", type=int, default=0)
+    command.add_argument("--first-layer-m", type=float)
+    command.add_argument("--layer-expansion", type=float)
+
+
+def stl_mesh_options(args):
+    layers = None
+    if args.wall_layers:
+        if args.first_layer_m is None:
+            raise ValueError("--wall-layers requires --first-layer-m")
+        ratio = 1.25 if args.layer_expansion is None else args.layer_expansion
+        layers = WallLayers(args.wall_layers, args.first_layer_m, ratio)
+    elif args.first_layer_m is not None or args.layer_expansion is not None:
+        raise ValueError("layer dimensions require --wall-layers")
+    near_wall = None
+    if args.wall_refine_distance_m is not None:
+        level = args.refinement_level if args.wall_refine_level is None else args.wall_refine_level
+        near_wall = NearWallRefinement(args.wall_refine_distance_m, level)
+    elif args.wall_refine_level is not None:
+        raise ValueError("--wall-refine-level requires --wall-refine-distance-m")
+    return args.refinement_level, args.wake_length_h, args.wake_level, layers, near_wall
 
 
 def main(argv=None) -> int:
@@ -136,15 +166,14 @@ def main(argv=None) -> int:
     stl_mesh.add_argument("config", type=Path, help="case TOML for wind, domain, and resolution")
     stl_mesh.add_argument("geometry", type=Path, help="centered, grounded STL in metres")
     stl_mesh.add_argument("--case", type=Path, required=True)
-    stl_mesh.add_argument("--refinement-level", type=int, default=2)
-    stl_mesh.add_argument("--wake-length-h", type=float, help="downstream wake length in building heights")
-    stl_mesh.add_argument("--wake-level", type=int, help="refinement level in the optional wake region")
-    stl_mesh.add_argument("--wall-refine-distance-m", type=float)
-    stl_mesh.add_argument("--wall-refine-level", type=int)
-    stl_mesh.add_argument("--wall-layers", type=int, default=0)
-    stl_mesh.add_argument("--first-layer-m", type=float)
-    stl_mesh.add_argument("--layer-expansion", type=float)
+    add_stl_refinement_arguments(stl_mesh)
     stl_mesh.add_argument("--foam-launcher", default=os.environ.get("WINDFORMA_FOAM_LAUNCHER"))
+    stl_directions = commands.add_parser("prepare-stl-directions", help="prepare imported meshes for wind directions")
+    stl_directions.add_argument("config", type=Path)
+    stl_directions.add_argument("geometry", type=Path, help="centered, grounded STL in metres")
+    stl_directions.add_argument("--study", type=Path, required=True)
+    stl_directions.add_argument("--angles", nargs="+", type=float, required=True)
+    add_stl_refinement_arguments(stl_directions)
     mesh_report = commands.add_parser("report-stl-mesh", help="audit the resulting fluid mesh and patches")
     mesh_report.add_argument("case", type=Path)
     mesh_compare = commands.add_parser("compare-stl-mesh", help="compare two matching imported fluid meshes")
@@ -270,26 +299,15 @@ def main(argv=None) -> int:
             return 0 if result["passed"] else 2
         if args.action == "mesh-stl":
             directory = args.case.resolve()
-            layers = None
-            if args.wall_layers:
-                if args.first_layer_m is None:
-                    raise ValueError("--wall-layers requires --first-layer-m")
-                ratio = 1.25 if args.layer_expansion is None else args.layer_expansion
-                layers = WallLayers(args.wall_layers, args.first_layer_m, ratio)
-            elif args.first_layer_m is not None or args.layer_expansion is not None:
-                raise ValueError("layer dimensions require --wall-layers")
-            near_wall = None
-            if args.wall_refine_distance_m is not None:
-                level = args.refinement_level if args.wall_refine_level is None else args.wall_refine_level
-                near_wall = NearWallRefinement(args.wall_refine_distance_m, level)
-            elif args.wall_refine_level is not None:
-                raise ValueError("--wall-refine-level requires --wall-refine-distance-m")
-            prepare_stl_mesh(
-                Job.read(args.config), args.geometry, directory, args.refinement_level,
-                args.wake_length_h, args.wake_level, layers, near_wall,
-            )
+            prepare_stl_mesh(Job.read(args.config), args.geometry, directory, *stl_mesh_options(args))
             run_stl_mesh(directory, args.foam_launcher)
             print(f"STL fluid mesh passed checkMesh: {directory}")
+            return 0
+        if args.action == "prepare-stl-directions":
+            study = prepare_stl_directions(
+                Job.read(args.config), args.geometry, args.study, args.angles, *stl_mesh_options(args),
+            )
+            print(f"Prepared {len(study['cases'])} imported cases: {args.study / STL_STUDY_FILE}")
             return 0
         if args.action == "report-stl-mesh":
             result = stl_mesh_report(args.case.resolve())
