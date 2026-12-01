@@ -274,3 +274,11 @@ windforma run-stl runs/cad-serial --foam-launcher ./scripts/openfoam-docker --re
 ```
 
 The copy carries the mesh, preparation files, and mesh diagnostics. It leaves the source case intact and starts without its fields, solver outputs, or processor directories.
+
+Use explicitly defined reference dimensions to report dimensionless imported-building loads:
+
+```bash
+windforma stl-coefficients runs/cad-mesh --reference-area-m2 600 --reference-length-m 40
+```
+
+The report uses the case reference dynamic pressure, the specified area, and the specified moment arm. The building height is the default moment reference length. It includes both total and pressure/viscous contributions and identifies the source summary by checksum.
