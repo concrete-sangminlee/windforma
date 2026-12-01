@@ -1,0 +1,76 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+if [[ $# != 1 ]]; then
+    echo 'Usage: check-surrounded-case OUTPUT_DIRECTORY' >&2
+    exit 2
+fi
+
+root=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/.." && pwd -P)
+launcher=${WINDFORMA_FOAM_LAUNCHER:-"$root/scripts/openfoam-docker"}
+output=$1
+mkdir -p -- "$(dirname -- "$output")"
+mkdir -- "$output"
+target="$root/examples/geometry/trapezoid.stl"
+schedule="$root/examples/geometry/trapezoid-stories.csv"
+case_directory="$output/case"
+
+python3 - "$target" "$output/context.stl" <<'PY'
+from pathlib import Path
+import sys
+
+from windforma.stl import decode_stl
+from windforma.stl_transform import ascii_surface
+
+target, context = map(Path, sys.argv[1:])
+_, triangles = decode_stl(target.read_bytes())
+neighbors = [tuple((x - 45, y, z) for x, y, z in face) for face in triangles]
+context.write_bytes(ascii_surface(neighbors))
+PY
+sed 's/^from_deg = 270\.0/from_deg = 45.0/' "$root/examples/box.toml" > "$output/inputs.toml"
+
+windforma() { python3 -m windforma "$@"; }
+windforma mesh-stl "$output/inputs.toml" "$target" --case "$case_directory" \
+    --context-stl "$output/context.stl" --foam-launcher "$launcher"
+windforma run-stl "$case_directory" --foam-launcher "$launcher" --require-converged
+windforma audit-stl-pressure "$case_directory" --patch context > "$output/context-pressures.json"
+windforma stl-story-loads "$case_directory" "$schedule" --require-converged > "$output/story-loads.json"
+windforma audit-stl-blockage "$case_directory" --maximum-blockage-percent 0.5 > "$output/target-blockage.json"
+scene_status=0
+windforma audit-stl-blockage "$case_directory" --maximum-blockage-percent 0.5 --blockage-scope scene \
+    > "$output/scene-blockage.json" || scene_status=$?
+test "$scene_status" -eq 2
+
+windforma archive-stl-case "$case_directory" --output "$output/case.zip" > "$output/archive.json"
+windforma verify-stl-archive "$output/case.zip" > "$output/archive-verification.json"
+python3 - "$output" <<'PY'
+import json
+from math import isclose
+from pathlib import Path
+import sys
+from zipfile import ZipFile
+
+output = Path(sys.argv[1])
+
+def report(name):
+    return json.loads((output / name).read_bytes())
+
+case = report('case/stl-summary.json')
+assert case['wind_from_deg'] == 45
+assert case['mesh']['patches']['context']['faces'] > 0
+assert case['mesh']['scene_volume_m3'] == 20400
+assert case['mesh']['mesh_check_fingerprints']['status'] == 'verified'
+assert case['execution_inputs']['status'] == 'verified'
+assert case['pressure_integration']['matches_openfoam_loads']
+assert report('context-pressures.json')['matches_openfoam_loads']
+assert report('story-loads.json')['conservation']['matches_pressure_audit']
+target = report('target-blockage.json')
+scene = report('scene-blockage.json')
+assert target['blockage_limit_met'] is True and scene['blockage_limit_met'] is False
+assert isclose(scene['projected_scene_area_m2'], 2 * target['projected_building_area_m2'], rel_tol=1e-9)
+assert report('archive-verification.json')['checksums_verified']
+with ZipFile(output / 'case.zip') as archive:
+    archive.extractall(output / 'replayed')
+PY
+windforma report-stl "$output/replayed" --require-converged
+cmp "$case_directory/stl-summary.json" "$output/replayed/stl-summary.json"
