@@ -27,6 +27,8 @@ windforma run examples/box.toml --case runs/box-results \
 windforma compare runs/box-reference runs/box-refined
 ```
 
+세 격자의 이산화 민감도를 확인하려면 [격자 연구 절차](docs/validation.md#three-grid-diagnostics)를 참고하세요.
+
 ## 입력과 결과
 
 [예제 설정](examples/box.toml)의 폭은 동–서 방향, 깊이는 남–북 방향입니다. 풍향은 북쪽에서 시계방향으로 증가하며 바람이 불어오는 방향을 뜻합니다. 예를 들어 270°는 서풍입니다. 풍속은 지정한 기준 높이에서의 평균 풍속입니다. 유입 경계는 중립 로그 풍속 프로파일을 사용합니다. 거칠기 길이와 공기 밀도를 입력할 수 있습니다.

@@ -26,6 +26,14 @@ OpenCFD OpenFOAM v2512, two MPI ranks, 20 × 15 × 40 m building, 270° wind, re
 
 Both runs passed the numerical checks. Refinement increased the along-wind force by 6.4% and the overturning moment by 7.6%, so grid independence remains open. These values are references for reproducing the implementation. Physical validation requires measured data at matched conditions.
 
+## Three-grid diagnostics
+
+After solving three cases for the same building and wind, use `windforma grid-study CASE_A CASE_B CASE_C`. The cases must pass numerical screening and have the same domain volume. The report orders them using the domain-volume-equivalent cell size and reports the measured refinement ratios, fitted order, Richardson extrapolation, and fine-grid GCI when a positive monotonic fit exists. A non-monotonic or unresolved sequence has no uncertainty estimate.
+
+For the recorded example, add a third case at `cells_per_height = 6` and 400 iterations. The 15,100-cell case passed numerical screening. The sequence produces estimated fine-grid GCI values of 4.8% for along-wind force and 7.7% for overturning moment. These are preliminary discretization estimates for this sequence.
+
+Use this diagnostic with systematically refined, geometrically similar grids in the asymptotic range. Check refinement ratios and near-wall resolution before interpreting the estimate. The method follows the power-law error model described by [Celik et al.](https://doi.org/10.1115/1.2960953).
+
 ## Benchmark work
 
 1. Run an empty-domain case to compare the incoming and downstream mean velocity and turbulence profiles at the intended building location.
