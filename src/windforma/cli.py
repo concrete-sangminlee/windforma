@@ -36,6 +36,7 @@ from .stl_mesh_report import stl_mesh_report
 from .stl_native import check_stl_native
 from .stl_qualification import qualify_stl
 from .stl_pressure import audit_stl_pressure
+from .stl_pressure_grid import stl_pressure_grid
 from .stl_solver import solve_stl, summarize_stl
 from .stl_tap_transform import normalize_stl_taps
 from .stl_taps import benchmark_stl_taps, sample_stl_taps
@@ -201,6 +202,10 @@ def main(argv=None) -> int:
     mesh_compare.add_argument("candidate", type=Path)
     stl_grid = commands.add_parser("stl-grid-study", help="estimate load sensitivity on three imported grids")
     stl_grid.add_argument("cases", type=Path, nargs=3, help="three solved cases of the same imported building")
+    stl_grid_taps = commands.add_parser("stl-pressure-grid-study", help="compare tap Cp across three imported grids")
+    stl_grid_taps.add_argument("cases", type=Path, nargs=3)
+    stl_grid_taps.add_argument("--taps", type=Path, required=True, help="CSV with id, x_m, y_m, z_m")
+    stl_grid_taps.add_argument("--max-distance-m", type=float, required=True)
     cad_solve = commands.add_parser("run-stl", help="solve a fresh imported STL fluid mesh")
     cad_solve.add_argument("case", type=Path)
     cad_solve.add_argument("--foam-launcher", default=os.environ.get("WINDFORMA_FOAM_LAUNCHER"))
@@ -370,6 +375,10 @@ def main(argv=None) -> int:
             return 0
         if args.action == "stl-grid-study":
             result = stl_grid_study([case.resolve() for case in args.cases])
+            print(json.dumps(result, indent=2, allow_nan=False))
+            return 0
+        if args.action == "stl-pressure-grid-study":
+            result = stl_pressure_grid([case.resolve() for case in args.cases], args.taps, args.max_distance_m)
             print(json.dumps(result, indent=2, allow_nan=False))
             return 0
         if args.action == "run-stl":
