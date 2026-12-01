@@ -62,6 +62,9 @@ jobs:
             --foam-launcher ./scripts/openfoam-docker --require-converged
           test -s runs/ci-box/summary.json
           test -s runs/ci-box/facade_pressure.csv
+          cp runs/ci-box/summary.json runs/ci-box/original-summary.json
+          windforma report runs/ci-box --require-converged
+          cmp runs/ci-box/original-summary.json runs/ci-box/summary.json
       - name: Retain reports and solver logs
         if: ${{ !cancelled() }}
         uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6

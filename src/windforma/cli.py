@@ -29,23 +29,33 @@ def main(argv=None) -> int:
                 "--require-converged", action="store_true",
                 help="return status 2 if the residual or load stability checks fail",
             )
+    report_command = commands.add_parser("report", help="regenerate reports from a solved case")
+    report_command.add_argument("case", type=Path, help="existing Windforma case directory")
+    report_command.add_argument(
+        "--require-converged", action="store_true",
+        help="return status 2 if the residual or load stability checks fail",
+    )
     args = parser.parse_args(argv)
     directory = args.case
     try:
         directory = directory.resolve()
-        job = Job.read(args.config)
-        cells = prepare_case(job, directory)
-        print(f"Case: {directory} ({cells:,} cells)", flush=True)
-        if args.action == "prepare":
-            return 0
+        if args.action == "report":
+            job = Job.read_case(directory)
+            cells = None
+        else:
+            job = Job.read(args.config)
+            cells = prepare_case(job, directory)
+            print(f"Case: {directory} ({cells:,} cells)", flush=True)
+            if args.action == "prepare":
+                return 0
 
-        command = ["bash", "run-openfoam.sh", str(job.solver.ranks)]
-        if args.foam_launcher:
-            launcher = args.foam_launcher
-            if "/" in launcher:
-                launcher = str(Path(launcher).expanduser().absolute())
-            command = [launcher, str(directory), *command]
-        subprocess.run(command, cwd=directory, check=True)
+            command = ["bash", "run-openfoam.sh", str(job.solver.ranks)]
+            if args.foam_launcher:
+                launcher = args.foam_launcher
+                if "/" in launcher:
+                    launcher = str(Path(launcher).expanduser().absolute())
+                command = [launcher, str(directory), *command]
+            subprocess.run(command, cwd=directory, check=True)
         report = summarize(job, directory, cells)
         status = report["quality"]["status"]
         print(f"Results: {directory / 'summary.json'}")

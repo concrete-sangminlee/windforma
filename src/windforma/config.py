@@ -1,4 +1,5 @@
 from dataclasses import dataclass
+import json
 from math import cos, isfinite, log1p, radians, sin
 from pathlib import Path
 import tomllib
@@ -52,10 +53,20 @@ class Job:
     @classmethod
     def read(cls, path: Path) -> "Job":
         with path.open("rb") as stream:
-            data = tomllib.load(stream)
+            return cls.from_mapping(tomllib.load(stream))
+
+    @classmethod
+    def read_case(cls, directory: Path) -> "Job":
+        with (directory / "inputs.json").open(encoding="utf-8") as stream:
+            return cls.from_mapping(json.load(stream))
+
+    @classmethod
+    def from_mapping(cls, data: object) -> "Job":
+        if not isinstance(data, dict):
+            raise ValueError("case inputs must contain building and wind tables")
         extra = data.keys() - {"building", "wind", "solver"}
         if extra:
-            raise ValueError(f"unknown TOML section(s): {', '.join(sorted(extra))}")
+            raise ValueError(f"unknown input section(s): {', '.join(sorted(extra))}")
         building = read_section(Building, data.get("building"), "building")
         wind = read_section(Wind, data.get("wind"), "wind")
         solver = read_section(Solver, data.get("solver", {}), "solver")

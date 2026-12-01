@@ -133,11 +133,14 @@ def reconcile_pressures(rows, force, moment, force_scale, moment_scale):
     }
 
 
-def summarize(job: Job, directory: Path, expected_cells: int) -> dict:
+def summarize(job: Job, directory: Path, expected_cells: int | None = None) -> dict:
     w, b, s = job.wind, job.building, job.solver
     check_mesh = (directory / "log.checkMesh").read_text(encoding="utf-8")
     match = re.search(r"^\s*cells:\s+(\d+)\s*$", check_mesh, re.MULTILINE)
-    if "Mesh OK." not in check_mesh or match is None or int(match[1]) != expected_cells:
+    if "Mesh OK." not in check_mesh or match is None or int(match[1]) <= 0:
+        raise ValueError("OpenFOAM mesh check did not pass")
+    cells = int(match[1])
+    if expected_cells is not None and expected_cells != cells:
         raise ValueError("OpenFOAM mesh check did not match the prepared mesh")
     loads = directory / "postProcessing/buildingLoads/0"
     forces = read_loads(loads / "force.dat", s.iterations)
@@ -177,7 +180,7 @@ def summarize(job: Job, directory: Path, expected_cells: int) -> dict:
         "analysis": "steady_incompressible_rans_k_epsilon",
         "solver_iteration": s.iterations,
         "mpi_ranks": s.ranks,
-        "mesh_cells": expected_cells,
+        "mesh_cells": cells,
         "wind_from_deg": w.from_deg,
         "wind_towards_xy": w.direction,
         "reference_dynamic_pressure_pa": q_ref,
