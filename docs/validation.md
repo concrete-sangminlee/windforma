@@ -337,6 +337,11 @@ comparison at each common solved wind direction. Both studies must contain
 the same angles. The report identifies the largest and smallest signed
 changes in along-wind force and overturning moment across the sampled winds.
 
+`compare-stl-context-pressure BASELINE CANDIDATE TAPS --max-distance-m 0.2`
+compares cladding pressure at the same target coordinates in two matched
+scenes. The report gives Cp and Pa changes and records how each coordinate
+was assigned to the baseline and candidate wall meshes.
+
 ```bash
 windforma run-stl runs/cad-mesh --foam-launcher ./scripts/openfoam-docker --require-converged
 ```

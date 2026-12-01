@@ -31,6 +31,7 @@ from .stl_climate_qualification import qualify_stl_wind_climate
 from .stl_comparison import compare_stl_solves
 from .stl_coefficients import stl_coefficients
 from .stl_context_study import compare_context_studies
+from .stl_context_taps import compare_context_pressure
 from .stl_copy import copy_stl_mesh
 from .stl_direction_envelope import stl_direction_envelope, stl_pressure_envelope
 from .stl_directional import STL_STUDY_FILE, prepare_stl_directions, run_stl_directions, stl_direction_status
@@ -333,6 +334,12 @@ def main(argv=None) -> int:
     cad_compare.add_argument("--require-converged", action="store_true")
     cad_compare.add_argument("--context-experiment", action="store_true",
                              help="require matched inputs and quantify the changes due to surrounding geometry")
+    context_pressure = commands.add_parser("compare-stl-context-pressure", help="compare cladding pressures across scenes")
+    context_pressure.add_argument("baseline", type=Path)
+    context_pressure.add_argument("candidate", type=Path)
+    context_pressure.add_argument("taps", type=Path)
+    context_pressure.add_argument("--max-distance-m", type=float, required=True)
+    context_pressure.add_argument("--require-converged", action="store_true")
     cad_yplus = commands.add_parser("audit-stl-yplus", help="check imported-wall area in a requested y+ range")
     cad_yplus.add_argument("case", type=Path)
     cad_yplus.add_argument("--minimum-y-plus", type=float, required=True)
@@ -574,6 +581,11 @@ def main(argv=None) -> int:
         if args.action == "compare-stl":
             result = compare_stl_solves(args.baseline.resolve(), args.candidate.resolve(),
                                         context_experiment=args.context_experiment)
+            print(json.dumps(result, indent=2, allow_nan=False))
+            return 2 if args.require_converged and not result["both_screening_passed"] else 0
+        if args.action == "compare-stl-context-pressure":
+            result = compare_context_pressure(args.baseline.resolve(), args.candidate.resolve(), args.taps,
+                                              args.max_distance_m)
             print(json.dumps(result, indent=2, allow_nan=False))
             return 2 if args.require_converged and not result["both_screening_passed"] else 0
         if args.action == "audit-stl-yplus":
