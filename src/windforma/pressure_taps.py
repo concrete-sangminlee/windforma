@@ -1,7 +1,9 @@
 """Sample the CFD facade result at physical pressure-tap coordinates."""
 
 import csv
-from math import fsum, isfinite
+from hashlib import sha256
+from io import StringIO
+from math import fsum, isfinite, sqrt
 from pathlib import Path
 
 from .config import Job
@@ -12,31 +14,45 @@ from .results import pressure_cells
 TAP_COLUMNS = ("id", "facade", "x_m", "y_m", "z_m")
 
 
-def read_taps(path: Path) -> list[tuple[str, str, tuple[float, ...]]]:
+def parse_taps(text: str, *, observed: bool = False) -> tuple[list, dict]:
     taps = []
     seen = set()
-    with path.open(newline="", encoding="utf-8-sig") as stream:
-        reader = csv.DictReader(stream)
-        if reader.fieldnames is None or not set(TAP_COLUMNS).issubset(reader.fieldnames):
-            raise ValueError("tap CSV must contain id, facade, x_m, y_m, and z_m columns")
-        for row in reader:
-            try:
-                identifier = row["id"].strip()
-                facade = row["facade"].strip()
-                coords = tuple(float(row[name]) for name in TAP_COLUMNS[2:])
-            except (AttributeError, TypeError, ValueError) as error:
-                raise ValueError(f"invalid tap record on line {reader.line_num}") from error
-            if not identifier or identifier in seen or facade not in FACADES or not all(map(isfinite, coords)):
-                raise ValueError(f"invalid or duplicate tap on line {reader.line_num}")
-            taps.append((identifier, facade, coords))
-            seen.add(identifier)
+    observations = {}
+    columns = (*TAP_COLUMNS, "observed_cp") if observed else TAP_COLUMNS
+    reader = csv.DictReader(StringIO(text, newline=""))
+    if reader.fieldnames is None or not set(columns).issubset(reader.fieldnames):
+        raise ValueError(f"tap CSV must contain columns: {', '.join(columns)}")
+    if len(reader.fieldnames) != len(set(reader.fieldnames)):
+        raise ValueError("tap CSV contains duplicate column names")
+    for row in reader:
+        try:
+            identifier = row["id"].strip()
+            facade = row["facade"].strip()
+            coords = tuple(float(row[name]) for name in TAP_COLUMNS[2:])
+            cp = float(row["observed_cp"]) if observed else 0.0
+        except (AttributeError, TypeError, ValueError) as error:
+            raise ValueError(f"invalid tap record on line {reader.line_num}") from error
+        if (not identifier or identifier in seen or facade not in FACADES
+                or not all(map(isfinite, (*coords, cp)))):
+            raise ValueError(f"invalid or duplicate tap on line {reader.line_num}")
+        taps.append((identifier, facade, coords))
+        seen.add(identifier)
+        if observed:
+            observations[identifier] = cp
     if not taps:
         raise ValueError("tap CSV contains no samples")
-    return taps
+    return taps, observations
+
+
+def read_taps(path: Path) -> list[tuple[str, str, tuple[float, ...]]]:
+    return parse_taps(path.read_text(encoding="utf-8-sig"))[0]
 
 
 def sample_taps(directory: Path, file: Path) -> dict:
-    taps = read_taps(file)
+    return sample_coordinates(directory, read_taps(file))
+
+
+def sample_coordinates(directory: Path, taps: list) -> dict:
     job = Job.read_case(directory)
     building = job.building
     # OpenFOAM's ASCII VTK output rounds coordinates before the Python reader sees them.
@@ -70,3 +86,23 @@ def sample_taps(directory: Path, file: Path) -> dict:
             "cells_used": len(matches),
         })
     return {"case": str(directory), "iteration": job.solver.iterations, "samples": samples}
+
+def benchmark_taps(directory: Path, file: Path) -> dict:
+    source = file.read_bytes()
+    taps, observations = parse_taps(source.decode("utf-8-sig"), observed=True)
+    report = sample_coordinates(directory, taps)
+    errors = []
+    for sample in report["samples"]:
+        observed = observations[sample["id"]]
+        error = sample["cp"] - observed
+        sample.update(observed_cp=observed, error_cp=error)
+        errors.append(error)
+    count = len(errors)
+    report["observations_sha256"] = sha256(source).hexdigest()
+    report["metrics"] = {
+        "count": count,
+        "bias_cp": fsum(errors) / count,
+        "mae_cp": fsum(abs(error) for error in errors) / count,
+        "rmse_cp": sqrt(fsum(error**2 for error in errors) / count),
+    }
+    return report
