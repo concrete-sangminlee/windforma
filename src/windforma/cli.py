@@ -26,7 +26,7 @@ from .stl import inspect_stl
 from .stl_bands import stl_bands
 from .stl_coefficients import stl_coefficients
 from .stl_copy import copy_stl_mesh
-from .stl_mesh import prepare_stl_mesh, run_stl_mesh
+from .stl_mesh import WallLayers, prepare_stl_mesh, run_stl_mesh
 from .stl_mesh_report import stl_mesh_report
 from .stl_native import check_stl_native
 from .stl_pressure import audit_stl_pressure
@@ -135,6 +135,9 @@ def main(argv=None) -> int:
     stl_mesh.add_argument("--refinement-level", type=int, default=2)
     stl_mesh.add_argument("--wake-length-h", type=float, help="downstream wake length in building heights")
     stl_mesh.add_argument("--wake-level", type=int, help="refinement level in the optional wake region")
+    stl_mesh.add_argument("--wall-layers", type=int, default=0)
+    stl_mesh.add_argument("--first-layer-m", type=float)
+    stl_mesh.add_argument("--layer-expansion", type=float)
     stl_mesh.add_argument("--foam-launcher", default=os.environ.get("WINDFORMA_FOAM_LAUNCHER"))
     mesh_report = commands.add_parser("report-stl-mesh", help="audit the resulting fluid mesh and patches")
     mesh_report.add_argument("case", type=Path)
@@ -245,9 +248,17 @@ def main(argv=None) -> int:
             return 0 if result["passed"] else 2
         if args.action == "mesh-stl":
             directory = args.case.resolve()
+            layers = None
+            if args.wall_layers:
+                if args.first_layer_m is None:
+                    raise ValueError("--wall-layers requires --first-layer-m")
+                ratio = 1.25 if args.layer_expansion is None else args.layer_expansion
+                layers = WallLayers(args.wall_layers, args.first_layer_m, ratio)
+            elif args.first_layer_m is not None or args.layer_expansion is not None:
+                raise ValueError("layer dimensions require --wall-layers")
             prepare_stl_mesh(
                 Job.read(args.config), args.geometry, directory, args.refinement_level,
-                args.wake_length_h, args.wake_level,
+                args.wake_length_h, args.wake_level, layers,
             )
             run_stl_mesh(directory, args.foam_launcher)
             print(f"STL fluid mesh passed checkMesh: {directory}")

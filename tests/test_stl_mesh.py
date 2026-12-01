@@ -75,3 +75,28 @@ building
         self.assertIn("wake { mode inside; levels ((1e15 1)); }", snappy_settings(2, (0, 0, 140), region))
         with self.assertRaisesRegex(ValueError, "exceeds domain"):
             wake_region(job, bounds, 30, 1)
+
+    def test_requests_absolute_layer_thickness_and_reads_retained_cells(self):
+        from windforma.stl_layers import layer_cell_counts
+        from windforma.stl_mesh import WallLayers, snappy_settings
+
+        settings = snappy_settings(2, (0, 0, 140), layers=WallLayers(3, 0.45))
+        self.assertIn("addLayers true;", settings)
+        self.assertIn("relativeSizes false;", settings)
+        self.assertIn("firstLayerThickness 0.45;", settings)
+        self.assertIn("building { nSurfaceLayers 3; }", settings)
+        self.assertEqual(layer_cell_counts("Snapped mesh : cells:100\nLayer mesh : cells:110\n"), (100, 110))
+        with self.assertRaisesRegex(ValueError, "valid wall layer cell totals"):
+            layer_cell_counts("Snapped mesh : cells:100\nLayer mesh : cells:90\n")
+
+    def test_layer_request_cannot_succeed_with_zero_retained_cells(self):
+        from unittest.mock import patch
+        from windforma.stl_mesh import run_stl_mesh
+
+        with tempfile.TemporaryDirectory() as tmp:
+            case = Path(tmp)
+            (case / "stl-mesh.json").write_text('{"wall_layers":{"count":3}}')
+            (case / "log.snappyHexMesh").write_text("Snapped mesh : cells:100\nLayer mesh : cells:100\n")
+            with patch("windforma.stl_mesh.subprocess.run"):
+                with self.assertRaisesRegex(ValueError, "retained no wall-layer cells"):
+                    run_stl_mesh(case, None)

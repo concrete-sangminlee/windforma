@@ -284,3 +284,13 @@ windforma stl-coefficients runs/cad-mesh --reference-area-m2 600 --reference-len
 The report uses the case reference dynamic pressure, the specified area, and the specified moment arm. The building height is the default moment reference length. It includes both total and pressure/viscous contributions and identifies the source summary by checksum.
 
 New imported runs record `stl-solve-inputs.json` before OpenFOAM starts. It binds the report to the mesh files, source surface, case inputs, boundary fields, and solver dictionaries. Regeneration rejects changed files. Summaries of older runs mark the missing execution snapshot explicitly.
+
+Request absolute-thickness prism layers on the imported building wall with:
+
+```bash
+windforma mesh-stl examples/box.toml examples/geometry/trapezoid.stl --case runs/prism \
+  --wall-layers 3 --first-layer-m 0.75 --layer-expansion 1.25 \
+  --foam-launcher ./scripts/openfoam-docker
+```
+
+The requested first thickness is in metres. OpenFOAM can omit layers where local geometry or quality limits prevent extrusion. Windforma raises an error when no layer cells are retained. Compare layer coverage and wall y+ after solving. The controls leave the ground patch on its existing rough-wall treatment.
