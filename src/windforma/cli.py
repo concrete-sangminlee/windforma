@@ -24,6 +24,7 @@ from .results import summarize
 from .runner import run_openfoam
 from .stl import inspect_stl
 from .stl_topology import check_stl
+from .stl_transform import normalize_stl
 
 
 def main(argv=None) -> int:
@@ -111,8 +112,12 @@ def main(argv=None) -> int:
     check_geometry = commands.add_parser("check-stl", help="check STL shell topology and orientation")
     check_geometry.add_argument("geometry", type=Path)
     check_geometry.add_argument("--scale-to-metres", type=float, required=True)
+    cad = commands.add_parser("normalize-stl", help="convert, center and ground a closed building STL")
+    cad.add_argument("geometry", type=Path)
+    cad.add_argument("--output", type=Path, required=True)
+    cad.add_argument("--scale-to-metres", type=float, required=True)
     args = parser.parse_args(argv)
-    directory = getattr(args, "case", getattr(args, "study", None))
+    directory = getattr(args, "case", getattr(args, "study", getattr(args, "output", None)))
     try:
         if args.action == "compare":
             comparison = compare_cases(args.baseline.resolve(), args.candidate.resolve())
@@ -187,6 +192,10 @@ def main(argv=None) -> int:
             result = check_stl(args.geometry, args.scale_to_metres)
             print(json.dumps(result, indent=2, allow_nan=False))
             return 0 if result["outward_nonzero_shells"] else 2
+        if args.action == "normalize-stl":
+            result = normalize_stl(args.geometry, args.output, args.scale_to_metres)
+            print(json.dumps(result, indent=2, allow_nan=False))
+            return 0
         directory = directory.resolve()
         if args.action == "report":
             job = Job.read_case(directory)
@@ -206,7 +215,7 @@ def main(argv=None) -> int:
         print(f"Numerical screening: {status}")
         return 2 if args.require_converged and status != "screening_checks_passed" else 0
     except FileExistsError:
-        print(f"windforma: directory already exists: {directory}", file=sys.stderr)
+        print(f"windforma: path already exists: {directory}", file=sys.stderr)
     except subprocess.CalledProcessError as error:
         print(f"windforma: OpenFOAM failed (status {error.returncode}); see {directory}/log.*",
               file=sys.stderr)

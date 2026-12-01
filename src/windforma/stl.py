@@ -60,11 +60,15 @@ def decode_stl(data: bytes) -> tuple[str, list[Triangle]]:
     return encoding, triangles
 
 
-def triangle_area(triangle: Triangle) -> float:
+def triangle_normal(triangle: Triangle) -> Point:
     a, b, c = triangle
     ux, uy, uz = (end - start for start, end in zip(a, b, strict=True))
     vx, vy, vz = (end - start for start, end in zip(a, c, strict=True))
-    return hypot(uy * vz - uz * vy, uz * vx - ux * vz, ux * vy - uy * vx) / 2
+    return uy * vz - uz * vy, uz * vx - ux * vz, ux * vy - uy * vx
+
+
+def triangle_area(triangle: Triangle) -> float:
+    return hypot(*triangle_normal(triangle)) / 2
 
 
 def inspect_stl(path: Path, scale_to_metres: float) -> dict:
