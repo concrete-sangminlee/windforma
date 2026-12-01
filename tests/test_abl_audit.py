@@ -4,7 +4,7 @@ from pathlib import Path
 import tempfile
 import unittest
 
-from windforma.abl_audit import audit_inlet
+from windforma.abl_audit import audit_inlet, case_inlet_audit
 from windforma.abl_profile import inlet_sample
 from windforma.config import Job
 
@@ -33,6 +33,14 @@ class InletAuditTest(unittest.TestCase):
             self.assertEqual(result["face_area_m2"], 20)
             self.assertAlmostEqual(result["errors"]["velocity_xyz_m_s"]["area_weighted_rmse"], 1)
             self.assertEqual(result["errors"]["k_m2_s2"]["max_absolute"], 0)
+            self.assertIsNone(case_inlet_audit(case, job))
+            folder = case / "ABL-VTK"
+            folder.mkdir()
+            archive = folder / "inlet.vtp"
+            archive.write_text(surface.read_text())
+            recorded = case_inlet_audit(case, job)
+            self.assertEqual(recorded["surface"], "ABL-VTK/inlet.vtp")
+            self.assertNotIn("case", recorded)
             surface.write_text(surface.read_text().replace(">400<", ">399<"))
             with self.assertRaisesRegex(ValueError, "unexpected solver iteration"):
                 audit_inlet(case, surface)

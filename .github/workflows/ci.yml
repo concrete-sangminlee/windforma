@@ -61,6 +61,7 @@ jobs:
           windforma run examples/box.toml --case runs/ci-box \
             --foam-launcher ./scripts/openfoam-docker --require-converged
           test -s runs/ci-box/summary.json
+          python -c 'import json; assert json.load(open("runs/ci-box/summary.json"))["inlet_audit"]["face_count"] > 0'
           test -s runs/ci-box/facade_pressure.csv
           test -s runs/ci-box/convergence.csv
           test -s runs/ci-box/postProcessing/wallYPlus/0/yPlus.dat

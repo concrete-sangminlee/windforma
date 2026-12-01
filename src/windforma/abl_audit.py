@@ -5,11 +5,12 @@ from pathlib import Path
 
 from .abl_profile import inlet_sample
 from .config import Job
-from .results import rectangular_surface, surface_field
+from .surface import rectangular_surface, surface_field
 
 
-def audit_inlet(case: Path, surface: Path) -> dict:
-    job = Job.read_case(case)
+def audit_inlet(case: Path, surface: Path, job: Job | None = None) -> dict:
+    if job is None:
+        job = Job.read_case(case)
     if surface.name != "inlet.vtp":
         raise ValueError("inlet audit requires an exported inlet.vtp patch")
     piece, geometry = rectangular_surface(surface, job.solver.iterations)
@@ -37,3 +38,15 @@ def audit_inlet(case: Path, surface: Path) -> dict:
             for field, deltas in errors.items()
         },
     }
+
+def case_inlet_audit(case: Path, job: Job) -> dict | None:
+    folder = case / "ABL-VTK"
+    if not folder.exists():
+        return None
+    surfaces = list(folder.rglob("inlet.vtp"))
+    if len(surfaces) != 1:
+        raise ValueError(f"expected a single inlet VTP under {folder}")
+    result = audit_inlet(case, surfaces[0], job)
+    result.pop("case")
+    result["surface"] = surfaces[0].relative_to(case).as_posix()
+    return result

@@ -27,3 +27,5 @@ else
 fi
 run_logged foamToVTK foamToVTK -latestTime -ascii -no-internal -no-point-data \
     -patches '(east west north south roof)' -fields '(p)'
+run_logged foamToVTK.inlet foamToVTK -latestTime -ascii -no-internal -no-point-data \
+    -patches '(inlet)' -fields '(U k epsilon)' -name ABL-VTK
