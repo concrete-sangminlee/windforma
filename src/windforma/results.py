@@ -121,14 +121,20 @@ def screening(log: str, forces, moments, force_scale: float, moment_scale: float
     }
 
 
-def reconcile_pressures(rows, force, moment, force_scale, moment_scale):
+def pressure_resultant(rows) -> tuple[tuple[float, ...], tuple[float, ...]]:
+    """Integrate traction over faces and take moments about the building base."""
     contributions = []
     for facade, _, x, y, z, area, pressure_pa, _ in rows:
         fx, fy, fz = (-pressure_pa * area * normal for normal in FACADE_NORMALS[facade])
         contributions.append((fx, fy, fz, y * fz - z * fy, z * fx - x * fz, x * fy - y * fx))
-    fx, fy, fz, mx, my, mz = map(fsum, zip(*contributions))
-    export_force_error = max(abs(a - b) for a, b in zip((fx, fy, fz), force)) / force_scale
-    export_moment_error = max(abs(a - b) for a, b in zip((mx, my, mz), moment)) / moment_scale
+    totals = tuple(map(fsum, zip(*contributions, strict=True)))
+    return totals[:3], totals[3:]
+
+
+def reconcile_pressures(rows, force, moment, force_scale, moment_scale):
+    pressure_force, pressure_moment = pressure_resultant(rows)
+    export_force_error = max(abs(a - b) for a, b in zip(pressure_force, force, strict=True)) / force_scale
+    export_moment_error = max(abs(a - b) for a, b in zip(pressure_moment, moment, strict=True)) / moment_scale
     if max(export_force_error, export_moment_error) > PRESSURE_INTEGRATION_LIMIT:
         raise ValueError("surface pressure integral does not match the OpenFOAM pressure loads")
     return {
@@ -169,12 +175,15 @@ def summarize(job: Job, directory: Path, expected_cells: int | None = None) -> d
         (path,) = (directory / "VTK").rglob(f"{name}.vtp")
         rows = list(pressures(path, s.iterations, w.air_density_kg_m3, q_ref))
         area = fsum(row.area_m2 for row in rows)
+        patch_force, patch_moment = pressure_resultant(rows)
         facade_stats[name] = {
             "face_count": len(rows),
             "area_m2": area,
             "cp_min": min(row.cp for row in rows),
             "cp_max": max(row.cp for row in rows),
             "cp_area_weighted": fsum(row.area_m2 * row.cp for row in rows) / area,
+            "pressure_force_xyz_n": patch_force,
+            "pressure_base_moment_xyz_nm": patch_moment,
         }
         face_rows.extend(rows)
 

@@ -35,7 +35,7 @@ windforma compare runs/box-reference runs/box-refined
 
 | 파일 | 내용 |
 | --- | --- |
-| `summary.json` | 격자 수·품질 지표, 표면별 y+, 기준 동압, 풍향·횡풍 방향 힘, 전도·비틀림 모멘트, 면별 압력계수 범위와 면적가중 평균, 수치 검사, OpenFOAM 빌드와 케이스 파일 체크섬 |
+| `summary.json` | 격자 수·품질 지표, 표면별 y+, 기준 동압, 풍향·횡풍 방향 힘, 전도·비틀림 모멘트, 면별 압력계수와 압력에 의한 힘·모멘트, 수치 검사, OpenFOAM 빌드와 케이스 파일 체크섬 |
 | `facade_pressure.csv` | 각 격자 면의 중심 좌표, 면적, 게이지 압력(Pa), 압력계수 |
 | `convergence.csv` | 반복별 초기 잔차와 연속 방정식 오차, 같은 반복의 전체 힘·모멘트 |
 | `postProcessing/buildingLoads/0/` | OpenFOAM의 반복별 힘·모멘트 기록 |
