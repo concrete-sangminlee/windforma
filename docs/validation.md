@@ -36,6 +36,12 @@ For the recorded example, add a third case at `cells_per_height = 6` and 400 ite
 
 Use this diagnostic with systematically refined, geometrically similar grids in the asymptotic range. Check refinement ratios and near-wall resolution before interpreting the estimate. The method follows the power-law error model described by [Celik et al.](https://doi.org/10.1115/1.2960953).
 
+## Vertical wall resolution
+
+Set `solver.ground_first_cell_m` and `solver.roof_first_cell_m` to size the first vertical cells above ground and above the roof. The solver retains the existing cell counts and redistributes vertical spacing geometrically across each corresponding block. The spacing carries across the full horizontal extent of each block. These settings leave horizontal spacing at the vertical facades unchanged.
+
+Compare maximum aspect ratio, wall y+, loads, and convergence when changing these settings. For the 8-cells-per-height example, the baseline first ground cell is 5 m high. The default first roof cell is set by the fixed expansion of the upper domain. In a repeat run with ground and roof first-cell heights of 1.0 m and 1.25 m, respectively, OpenFOAM produced those spacings. The reported mean y+ decreased from 226,092 to 44,174 on the ground and from 415,729 to 76,647 on the roof. The maximum aspect ratio was 30.4. Results remain sensitive to wall resolution.
+
 ## Benchmark work
 
 1. Run an empty-domain case to compare the incoming and downstream mean velocity and turbulence profiles at the intended building location.

@@ -1,6 +1,7 @@
 """A conformal, multi-block mesh for a rectangular building on level ground."""
 
 from itertools import product
+from math import exp, expm1, isfinite, log
 
 from .config import Job
 
@@ -38,6 +39,34 @@ def horizontal_axis(size: float, height: float, component: float, resolution: in
     return bounds, cells, (0.2, 1, 5)
 
 
+def grading_for_first_cell(length: float, cells: int, first: float, setting: str) -> float:
+    """Return OpenFOAM's end/start cell expansion for geometric grading."""
+    target = length / first
+    if target <= 1 or not isfinite(target):
+        raise ValueError(f"{setting} must be smaller than its {length:g} m mesh block")
+    if target == cells:
+        return 1.0
+    end = log(target) / (cells - 1)
+    low, high = -max(64.0, end), end
+    # Solve 1 + r + ... + r**(cells-1) = length / first in log-r space.
+    for _ in range(96):
+        midpoint = (low + high) / 2
+        if midpoint == 0:
+            total = cells
+        elif cells * midpoint >= 709:
+            total = float("inf")
+        else:
+            total = expm1(cells * midpoint) / expm1(midpoint)
+        if total < target:
+            low = midpoint
+        else:
+            high = midpoint
+    expansion = exp((low + high) / 2 * (cells - 1))
+    if expansion == 0:
+        raise ValueError(f"{setting} is too large for geometric grading")
+    return expansion
+
+
 def outer_patch(offset, direction) -> str:
     if offset[2]:
         return "top" if offset[2] > 0 else "ground"
@@ -60,7 +89,14 @@ def block_mesh(job: Job) -> tuple[str, dict[str, str], int]:
     ys, ny, gy = horizontal_axis(b.depth_m, b.height_m, direction[1], s.cells_per_height)
     zs = (0, b.height_m, 6 * b.height_m)
     nz = (max(2, s.cells_per_height), max(6, round(5 * s.cells_per_height / 3)))
-    gz = (1, 5)
+    gz = (
+        1 if s.ground_first_cell_m is None else grading_for_first_cell(
+            b.height_m, nz[0], s.ground_first_cell_m, "solver.ground_first_cell_m"
+        ),
+        5 if s.roof_first_cell_m is None else grading_for_first_cell(
+            5 * b.height_m, nz[1], s.roof_first_cell_m, "solver.roof_first_cell_m"
+        ),
+    )
     vertices = [foam_vector((x, y, z)) for z, y, x in product(zs, ys, xs)]
     blocks = []
     faces_by_patch: dict[str, list[str]] = {}
