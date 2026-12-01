@@ -482,6 +482,11 @@ The CSV contains a load case ID for each wind direction and six simultaneous
 force and couple components for each node, in N and N·m. The export checks
 conservation in every direction and reports the input and output checksums.
 
+Use `compare-stl-context-stories BASELINE CANDIDATE SCHEDULE` to compare the
+same structural nodes before and after a change in surrounding geometry.
+It gives the force and couple changes for each node and checks that they
+recover the full change in target pressure force and origin moment.
+
 The CI fixture `examples/geometry/trapezoid.stl` is a grounded trapezoidal prism with a 10,200 m³ solid volume. CI tests mesh generation and numerical screening, verifies the excluded volume within 1% for this fixture, and checks both pressure integration and height-band export.
 
 For a local wake refinement study, add `--wake-length-h 4 --wake-level 1` to `mesh-stl`. The region sweeps the building bounding box downstream by four building heights, with a lateral margin. For oblique winds the axis-aligned region is larger than the swept shape. The exact refinement box is recorded in `stl-mesh.json`. Compare mesh resolution and solution quantities before selecting a refinement level.

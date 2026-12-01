@@ -9,6 +9,7 @@ from typing import NamedTuple
 
 from .config import Job
 from .stl_bands import stl_bands
+from .stl_comparison import compare_stl_solves
 from .stl_directional import stl_study_cases
 from .stl_pressure import cross
 from .stl_summary import read_stl_summary
@@ -45,6 +46,12 @@ def read_story_schedule(raw: bytes) -> list[Story]:
     return stories
 
 
+def match_loads(actual: tuple, expected: tuple) -> bool:
+    return all(isclose(a, b, rel_tol=1e-9, abs_tol=1e-7)
+               for values, targets in zip(actual, expected, strict=True)
+               for a, b in zip(values, targets, strict=True))
+
+
 def transfer_story_loads(case: Path, schedule: Path) -> dict:
     raw = schedule.read_bytes()
     stories = read_story_schedule(raw)
@@ -67,9 +74,7 @@ def transfer_story_loads(case: Path, schedule: Path) -> dict:
     moment = tuple(fsum(row[axis] for row in reconstructed) for axis in range(3))
     audit = report["pressure_integration"]
     targets = (audit["integrated_pressure_force_xyz_n"], audit["integrated_pressure_moment_xyz_nm"])
-    matches = all(isclose(actual, expected, rel_tol=1e-9, abs_tol=1e-7)
-                  for values, target in zip((force, moment), targets, strict=True)
-                  for actual, expected in zip(values, target, strict=True))
+    matches = match_loads((force, moment), targets)
     return {
         "schema_version": 1, "kind": "stl_story_pressure_loads", "schedule_sha256": sha256(raw).hexdigest(),
         "source_summary_sha256": digest, "canonical_sha256": report["mesh"]["canonical_sha256"],
@@ -78,6 +83,34 @@ def transfer_story_loads(case: Path, schedule: Path) -> dict:
         "conservation": {"force_xyz_n": force, "origin_moment_xyz_nm": moment,
                          "pressure_audit_force_xyz_n": targets[0], "pressure_audit_origin_moment_xyz_nm": targets[1],
                          "matches_pressure_audit": matches},
+    }
+
+
+def compare_context_story_loads(baseline: Path, candidate: Path, schedule: Path) -> dict:
+    comparison = compare_stl_solves(baseline, candidate, context_experiment=True)
+    first, second = (transfer_story_loads(case, schedule) for case in (baseline, candidate))
+    if first["schedule_sha256"] != second["schedule_sha256"]:
+        raise ValueError("surroundings story comparison requires the same schedule")
+
+    rows, translated = [], []
+    for a, b in zip(first["stories"], second["stories"], strict=True):
+        force = tuple(new - old for old, new in zip(a["force_xyz_n"], b["force_xyz_n"], strict=True))
+        couple = tuple(new - old for old, new in zip(a["couple_xyz_nm"], b["couple_xyz_nm"], strict=True))
+        translated.append(tuple(x + y for x, y in zip(couple, cross(a["node_xyz_m"], force), strict=True)))
+        rows.append({"id": a["id"], "node_xyz_m": a["node_xyz_m"], "force_change_xyz_n": force,
+                     "couple_change_xyz_nm": couple, "baseline": a, "candidate": b})
+    force = tuple(fsum(row["force_change_xyz_n"][axis] for row in rows) for axis in range(3))
+    moment = tuple(fsum(row[axis] for row in translated) for axis in range(3))
+    expected = tuple(tuple(new - old for old, new in zip(first["conservation"][key], second["conservation"][key], strict=True))
+                     for key in ("pressure_audit_force_xyz_n", "pressure_audit_origin_moment_xyz_nm"))
+    conserved = (first["conservation"]["matches_pressure_audit"] and second["conservation"]["matches_pressure_audit"]
+                 and match_loads((force, moment), expected))
+    return {
+        "schema_version": 1, "kind": "stl_surroundings_story_comparison", "schedule_sha256": first["schedule_sha256"],
+        "summary_sha256": comparison["summary_sha256"], "wind_from_deg": first["wind_from_deg"],
+        "context": comparison["context"], "both_screening_passed": comparison["both_screening_passed"],
+        "stories": rows, "conservation": {"force_change_xyz_n": force, "origin_moment_change_xyz_nm": moment,
+                                        "matches_pressure_audit": conserved},
     }
 
 
