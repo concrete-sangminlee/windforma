@@ -9,7 +9,9 @@ from typing import NamedTuple
 from xml.etree import ElementTree
 
 from .config import Job
-from .history import FIELDS, RESIDUAL, residual_history, write_history
+from .history import (
+    FIELDS, RESIDUAL, continuity_history, iteration_sections, residual_history, write_history,
+)
 from .mesh import FACADE_NORMALS, FACADES
 from .mesh_quality import read_mesh_quality
 from .provenance import case_checksums, observe_run
@@ -155,8 +157,11 @@ def summarize(job: Job, directory: Path, expected_cells: int | None = None) -> d
     log = (directory / "log.simpleFoam").read_text(encoding="utf-8")
     export_log = (directory / "log.foamToVTK").read_text(encoding="utf-8")
     observed = observe_run(log, (check_mesh, export_log), s.ranks)
-    residuals = residual_history(log, s.iterations)
+    sections = iteration_sections(log, s.iterations)
+    residuals = residual_history(sections)
+    continuity = continuity_history(sections)
     quality = screening(log, forces, moments, force_scale, moment_scale)
+    quality["last_continuity_errors"] = continuity[-1]._asdict()
 
     face_rows = []
     facade_stats = {}
@@ -214,7 +219,7 @@ def summarize(job: Job, directory: Path, expected_cells: int | None = None) -> d
         writer = csv.writer(stream)
         writer.writerow(PressureFace._fields)
         writer.writerows(face_rows)
-    write_history(directory / "convergence.csv", residuals, forces, moments)
+    write_history(directory / "convergence.csv", residuals, forces, moments, continuity)
     (directory / "summary.json").write_text(
         json.dumps(report, indent=2, allow_nan=False) + "\n", encoding="utf-8"
     )
