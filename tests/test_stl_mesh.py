@@ -63,3 +63,15 @@ building
                 "inlet": {"type": "patch", "faces": 7},
                 "building": {"type": "wall", "faces": 12},
             })
+
+    def test_wake_box_follows_airflow_and_requires_domain_clearance(self):
+        from windforma.stl_mesh import background_mesh, snappy_settings, wake_region
+
+        job = Job.read(EXAMPLE)
+        _, bounds = background_mesh(job)
+        region = wake_region(job, bounds, 4, 1)
+        self.assertEqual(region.minimum_xyz_m, (-10, -27.5, 0))
+        self.assertEqual(region.maximum_xyz_m, (170, 27.5, 60))
+        self.assertIn("wake { mode inside; levels ((1e15 1)); }", snappy_settings(2, (0, 0, 140), region))
+        with self.assertRaisesRegex(ValueError, "exceeds domain"):
+            wake_region(job, bounds, 30, 1)

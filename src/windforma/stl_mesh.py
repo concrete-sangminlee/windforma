@@ -1,10 +1,10 @@
 """Build an external fluid mesh around a normalized building STL."""
 
-from dataclasses import asdict, replace
+from dataclasses import asdict, dataclass, replace
 from hashlib import sha256
 from importlib.resources import files
 import json
-from math import isclose
+from math import isclose, isfinite
 from pathlib import Path
 import subprocess
 
@@ -52,12 +52,38 @@ boundary (
 """, (lo, hi)
 
 
-def snappy_settings(level: int, point: tuple) -> str:
+@dataclass(frozen=True)
+class WakeRegion:
+    minimum_xyz_m: tuple[float, float, float]
+    maximum_xyz_m: tuple[float, float, float]
+    refinement_level: int
+
+
+def wake_region(job: Job, bounds: tuple, length_h: float, level: int) -> WakeRegion:
+    if not isfinite(length_h) or length_h <= 0 or level < 0:
+        raise ValueError("wake length must be positive and its refinement level nonnegative")
+    width, depth, height = job.building.width_m, job.building.depth_m, job.building.height_m
+    dx, dy = job.wind.direction
+    delta_x, delta_y = dx * length_h * height, dy * length_h * height
+    margin_x, margin_y = 0.5 * height * abs(dy), 0.5 * height * abs(dx)
+    lower = (-width / 2 + min(0, delta_x) - margin_x, -depth / 2 + min(0, delta_y) - margin_y, 0.0)
+    upper = (width / 2 + max(0, delta_x) + margin_x, depth / 2 + max(0, delta_y) + margin_y, 1.5 * height)
+    if any(a < b or c > d for a, b, c, d in zip(lower, bounds[0], upper, bounds[1], strict=True)):
+        raise ValueError("wake region exceeds domain bounds; enlarge the domain or shorten the wake")
+    return WakeRegion(lower, upper, level)
+
+
+def snappy_settings(level: int, point: tuple, wake: WakeRegion | None = None) -> str:
+    geometry = refinement = ""
+    if wake is not None:
+        geometry = (f"wake {{ type searchableBox; min {foam_vector(wake.minimum_xyz_m)}; "
+                    f"max {foam_vector(wake.maximum_xyz_m)}; }}")
+        refinement = f"wake {{ mode inside; levels ((1e15 {wake.refinement_level})); }}"
     return f"""castellatedMesh true;
 snap true;
 addLayers false;
 
-geometry {{ building.stl {{ type triSurfaceMesh; name building; }} }}
+geometry {{ building.stl {{ type triSurfaceMesh; name building; }} {geometry} }}
 castellatedMeshControls
 {{
     maxLocalCells 2000000;
@@ -70,7 +96,7 @@ castellatedMeshControls
         building {{ level ({level} {level}); patchInfo {{ type wall; }} }}
     }}
     resolveFeatureAngle 30;
-    refinementRegions {{}}
+    refinementRegions {{ {refinement} }}
     locationInMesh {foam_vector(point)};
     allowFreeStandingZoneFaces true;
 }}
@@ -94,7 +120,10 @@ mergeTolerance 1e-6;
 """
 
 
-def prepare_stl_mesh(job: Job, geometry: Path, directory: Path, level: int) -> dict:
+def prepare_stl_mesh(job: Job, geometry: Path, directory: Path, level: int,
+                     wake_length_h: float | None = None, wake_level: int | None = None) -> dict:
+    if wake_length_h is None and wake_level is not None:
+        raise ValueError("wake refinement needs an explicit wake length")
     if level < 0:
         raise ValueError("STL surface refinement level must be nonnegative")
     if any(value is not None for value in (
@@ -113,7 +142,11 @@ def prepare_stl_mesh(job: Job, geometry: Path, directory: Path, level: int) -> d
             or not all(isclose(low[axis], -high[axis], rel_tol=1e-9) for axis in (0, 1))):
         raise ValueError("STL needs metre-scale centered and grounded geometry; use normalize-stl")
     job = replace(job, building=Building(width, depth, height))
-    block, (_, upper) = background_mesh(job)
+    block, bounds = background_mesh(job)
+    wake = None if wake_length_h is None else wake_region(
+        job, bounds, wake_length_h, 1 if wake_level is None else wake_level,
+    )
+    upper = bounds[1]
     # Retain the exterior connected component from a point above all STL geometry.
     point = (0, 0, (height + upper[2]) / 2)
     directory.mkdir(parents=True, exist_ok=False)
@@ -124,7 +157,7 @@ def prepare_stl_mesh(job: Job, geometry: Path, directory: Path, level: int) -> d
     (surfaces / "building.stl").write_bytes(canonical)
     write_foam(directory / "system/blockMeshDict", block)
     write_foam(directory / "system/controlDict", control_dict(job, obstacle=False))
-    write_foam(directory / "system/snappyHexMeshDict", snappy_settings(level, point))
+    write_foam(directory / "system/snappyHexMeshDict", snappy_settings(level, point, wake))
     templates = files("windforma").joinpath("templates")
     for name in ("fvSchemes", "fvSolution"):
         write_foam(directory / "system" / name, templates.joinpath(name).read_text(encoding="ascii"))
@@ -135,6 +168,7 @@ def prepare_stl_mesh(job: Job, geometry: Path, directory: Path, level: int) -> d
         "schema_version": 1, "kind": "stl_mesh",
         "source_sha256": topology["source_sha256"], "refinement_level": level,
         "canonical_sha256": sha256(canonical).hexdigest(),
+        "wake_refinement": None if wake is None else asdict(wake),
         "building_volume_m3": sum(part["signed_volume_m3"] for part in topology["components"]),
     }
     (directory / "stl-mesh.json").write_text(json.dumps(manifest, indent=2) + "\n", encoding="utf-8")
