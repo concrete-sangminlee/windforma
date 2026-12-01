@@ -100,3 +100,15 @@ building
             with patch("windforma.stl_mesh.subprocess.run"):
                 with self.assertRaisesRegex(ValueError, "retained no wall-layer cells"):
                     run_stl_mesh(case, None)
+
+    def test_distance_refinement_can_coexist_with_wake(self):
+        from windforma.stl_mesh import NearWallRefinement, background_mesh, snappy_settings, wake_region
+
+        job = Job.read(EXAMPLE)
+        _, bounds = background_mesh(job)
+        wake = wake_region(job, bounds, 4, 1)
+        settings = snappy_settings(2, (0, 0, 140), wake, near_wall=NearWallRefinement(7, 3))
+        self.assertIn("wake { mode inside; levels ((1e15 1)); }", settings)
+        self.assertIn("building { mode distance; levels ((7 3)); }", settings)
+        with self.assertRaisesRegex(ValueError, "positive distance"):
+            NearWallRefinement(0, 3)

@@ -27,7 +27,7 @@ from .stl_bands import stl_bands
 from .stl_comparison import compare_stl_solves
 from .stl_coefficients import stl_coefficients
 from .stl_copy import copy_stl_mesh
-from .stl_mesh import WallLayers, prepare_stl_mesh, run_stl_mesh
+from .stl_mesh import NearWallRefinement, WallLayers, prepare_stl_mesh, run_stl_mesh
 from .stl_mesh_report import stl_mesh_report
 from .stl_native import check_stl_native
 from .stl_qualification import qualify_stl
@@ -138,6 +138,8 @@ def main(argv=None) -> int:
     stl_mesh.add_argument("--refinement-level", type=int, default=2)
     stl_mesh.add_argument("--wake-length-h", type=float, help="downstream wake length in building heights")
     stl_mesh.add_argument("--wake-level", type=int, help="refinement level in the optional wake region")
+    stl_mesh.add_argument("--wall-refine-distance-m", type=float)
+    stl_mesh.add_argument("--wall-refine-level", type=int)
     stl_mesh.add_argument("--wall-layers", type=int, default=0)
     stl_mesh.add_argument("--first-layer-m", type=float)
     stl_mesh.add_argument("--layer-expansion", type=float)
@@ -272,9 +274,15 @@ def main(argv=None) -> int:
                 layers = WallLayers(args.wall_layers, args.first_layer_m, ratio)
             elif args.first_layer_m is not None or args.layer_expansion is not None:
                 raise ValueError("layer dimensions require --wall-layers")
+            near_wall = None
+            if args.wall_refine_distance_m is not None:
+                level = args.refinement_level if args.wall_refine_level is None else args.wall_refine_level
+                near_wall = NearWallRefinement(args.wall_refine_distance_m, level)
+            elif args.wall_refine_level is not None:
+                raise ValueError("--wall-refine-level requires --wall-refine-distance-m")
             prepare_stl_mesh(
                 Job.read(args.config), args.geometry, directory, args.refinement_level,
-                args.wake_length_h, args.wake_level, layers,
+                args.wake_length_h, args.wake_level, layers, near_wall,
             )
             run_stl_mesh(directory, args.foam_launcher)
             print(f"STL fluid mesh passed checkMesh: {directory}")
