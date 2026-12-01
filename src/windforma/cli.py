@@ -32,6 +32,7 @@ from .stl_mesh_report import stl_mesh_report
 from .stl_native import check_stl_native
 from .stl_pressure import audit_stl_pressure
 from .stl_solver import solve_stl, summarize_stl
+from .stl_yplus import audit_stl_yplus
 from .stl_topology import check_stl
 from .stl_transform import normalize_stl
 
@@ -167,6 +168,11 @@ def main(argv=None) -> int:
     cad_compare.add_argument("baseline", type=Path)
     cad_compare.add_argument("candidate", type=Path)
     cad_compare.add_argument("--require-converged", action="store_true")
+    cad_yplus = commands.add_parser("audit-stl-yplus", help="check imported-wall area in a requested y+ range")
+    cad_yplus.add_argument("case", type=Path)
+    cad_yplus.add_argument("--minimum-y-plus", type=float, required=True)
+    cad_yplus.add_argument("--maximum-y-plus", type=float, required=True)
+    cad_yplus.add_argument("--surface", type=Path)
     args = parser.parse_args(argv)
     directory = getattr(args, "case", getattr(args, "study", getattr(args, "output", None)))
     try:
@@ -305,6 +311,12 @@ def main(argv=None) -> int:
             result = compare_stl_solves(args.baseline.resolve(), args.candidate.resolve())
             print(json.dumps(result, indent=2, allow_nan=False))
             return 2 if args.require_converged and not result["both_screening_passed"] else 0
+        if args.action == "audit-stl-yplus":
+            result = audit_stl_yplus(
+                args.case.resolve(), args.minimum_y_plus, args.maximum_y_plus, args.surface,
+            )
+            print(json.dumps(result, indent=2, allow_nan=False))
+            return 0
         directory = directory.resolve()
         if args.action == "report":
             job = Job.read_case(directory)
