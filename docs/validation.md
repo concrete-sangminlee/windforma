@@ -210,6 +210,18 @@ windforma normalize-stl building.stl --scale-to-metres 0.001 --output building-m
 
 The origin is shifted to the horizontal bounding-box center and lowest surface elevation. The tool recomputes facet normals without changing winding and reports the origin shift and file digests. The output path must be new.
 
+Install the optional geometry tools to measure the wind-facing silhouette of a
+closed STL at specified wind directions.
+
+```bash
+python -m pip install '.[geometry]'
+windforma project-stl examples/geometry/trapezoid.stl --scale-to-metres 1 --angles 45 135 270
+```
+
+The projected area is the union of the triangles in the plane normal to the
+wind. The report includes crosswind and vertical spans and the bounding
+rectangle area so that the silhouette can be used as a reference dimension.
+
 When tap coordinates use the same origin and units as the source STL, save the
 normalization report and apply it to the taps:
 
