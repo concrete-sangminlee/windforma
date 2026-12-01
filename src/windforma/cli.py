@@ -32,6 +32,7 @@ from .stl_coefficients import stl_coefficients
 from .stl_copy import copy_stl_mesh
 from .stl_direction_envelope import stl_direction_envelope, stl_pressure_envelope
 from .stl_directional import STL_STUDY_FILE, prepare_stl_directions, run_stl_directions, stl_direction_status
+from .stl_flow_envelope import stl_flow_envelope
 from .stl_flow_probes import sample_stl_flow
 from .stl_grid_study import stl_grid_study
 from .stl_mesh import NearWallRefinement, WallLayers, prepare_stl_mesh, run_stl_mesh
@@ -227,6 +228,11 @@ def main(argv=None) -> int:
     stl_cladding.add_argument("taps", type=Path, help="CSV with id, x_m, y_m, z_m")
     stl_cladding.add_argument("--max-distance-m", type=float, required=True)
     add_envelope_limits(stl_cladding)
+    flow_envelope = commands.add_parser("stl-flow-envelope", help="compare velocity near the building across directions")
+    flow_envelope.add_argument("study", type=Path)
+    flow_envelope.add_argument("points", type=Path, help="CSV with id, x_m, y_m, z_m")
+    flow_envelope.add_argument("--foam-launcher", default=os.environ.get("WINDFORMA_FOAM_LAUNCHER"))
+    add_envelope_limits(flow_envelope)
     mesh_report = commands.add_parser("report-stl-mesh", help="audit the resulting fluid mesh and patches")
     mesh_report.add_argument("case", type=Path)
     mesh_compare = commands.add_parser("compare-stl-mesh", help="compare two matching imported fluid meshes")
@@ -416,6 +422,9 @@ def main(argv=None) -> int:
             return print_envelope(result, "samples", args.require_converged)
         if args.action == "stl-pressure-envelope":
             result = stl_pressure_envelope(args.study.resolve(), args.taps, args.max_distance_m, args.maximum_angle_gap_deg)
+            return print_envelope(result, "directions", args.require_converged)
+        if args.action == "stl-flow-envelope":
+            result = stl_flow_envelope(args.study.resolve(), args.points, args.foam_launcher, args.maximum_angle_gap_deg)
             return print_envelope(result, "directions", args.require_converged)
         if args.action == "report-stl-mesh":
             result = stl_mesh_report(args.case.resolve())
