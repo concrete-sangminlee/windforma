@@ -655,6 +655,11 @@ The report gives the area-weighted mean and percentages below, within, and above
 
 ## Qualify an imported case
 
+`qualify-stl-study STUDY CRITERIA` applies one criteria file to each wind
+direction. The report includes the measured checks and status per case,
+including missing solver evidence for unfinished cases. It returns status
+2 if any direction lacks the requested evidence or exceeds a limit.
+
 ```bash
 windforma qualify-stl runs/prism project-criteria.toml
 ```

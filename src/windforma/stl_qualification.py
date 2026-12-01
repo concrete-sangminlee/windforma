@@ -4,10 +4,12 @@ from hashlib import sha256
 from math import isfinite
 from pathlib import Path
 import tomllib
+from xml.etree.ElementTree import ParseError
 
 from .abl_flux import audit_inlet_flux
 from .boundary_flux import audit_open_boundary_flux
 from .config import Job
+from .stl_directional import stl_study_cases
 from .stl_mesh_report import stl_mesh_report
 from .stl_provenance import verify_stl_inputs
 from .stl_summary import read_stl_summary
@@ -96,6 +98,12 @@ def assess_flow_balance(case: Path, limits: dict) -> list[dict]:
 
 def qualify_stl(case: Path, path: Path, yplus_surface: Path | None = None) -> dict:
     criteria, digest = read_criteria(path)
+    checks = evaluate_stl_criteria(case, criteria, yplus_surface)
+    return {"schema_version": 1, "kind": "imported_case_qualification", "criteria_sha256": digest,
+            "criteria": criteria, "checks": checks, "passed": all(check["passed"] for check in checks)}
+
+
+def evaluate_stl_criteria(case: Path, criteria: dict, yplus_surface: Path | None = None) -> list[dict]:
     checks = []
     mesh_limits = criteria.get("mesh")
     if mesh_limits:
@@ -121,5 +129,24 @@ def qualify_stl(case: Path, path: Path, yplus_surface: Path | None = None) -> di
                                  ">=", wall["minimum_area_percent"]))
     if criteria.get("flow_balance"):
         checks.extend(assess_flow_balance(case, criteria["flow_balance"]))
-    return {"schema_version": 1, "kind": "imported_case_qualification", "criteria_sha256": digest,
-            "criteria": criteria, "checks": checks, "passed": all(check["passed"] for check in checks)}
+    return checks
+
+
+def qualify_stl_study(study: Path, path: Path) -> dict:
+    criteria, digest = read_criteria(path)
+    directions = []
+    for case, job in stl_study_cases(study):
+        row = {"case": case.name, "wind_from_deg": job.wind.from_deg}
+        try:
+            checks = evaluate_stl_criteria(case, criteria)
+        except (OSError, ValueError, OverflowError, ParseError) as error:
+            row.update(status="evidence_unavailable", passed=False, diagnostic=str(error), checks=[])
+        else:
+            passed = all(check["passed"] for check in checks)
+            row.update(status="passed" if passed else "limits_exceeded", passed=passed, checks=checks)
+        directions.append(row)
+    passed_count = sum(row["passed"] for row in directions)
+    return {
+        "schema_version": 1, "kind": "stl_study_qualification", "criteria_sha256": digest, "criteria": criteria,
+        "directions": directions, "passed_count": passed_count, "passed": passed_count == len(directions),
+    }
