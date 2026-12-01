@@ -46,6 +46,7 @@ from .stl_projection import project_stl
 from .stl_solver import solve_stl, summarize_stl
 from .stl_tap_transform import normalize_stl_taps
 from .stl_taps import benchmark_stl_taps, sample_stl_taps
+from .stl_wind_climate import evaluate_stl_wind_climate
 from .stl_yplus import audit_stl_yplus
 from .stl_topology import check_stl
 from .stl_transform import normalize_stl
@@ -233,6 +234,12 @@ def main(argv=None) -> int:
     flow_envelope.add_argument("points", type=Path, help="CSV with id, x_m, y_m, z_m")
     flow_envelope.add_argument("--foam-launcher", default=os.environ.get("WINDFORMA_FOAM_LAUNCHER"))
     add_envelope_limits(flow_envelope)
+    climate = commands.add_parser("stl-wind-climate", help="estimate mean-speed exceedance from binned reference wind")
+    climate.add_argument("envelope", type=Path, help="JSON emitted by stl-flow-envelope")
+    climate.add_argument("climate", type=Path, help="CSV of wind direction, reference speed, and hours")
+    climate.add_argument("--reference-height-m", type=float, required=True)
+    climate.add_argument("--speed-thresholds", type=float, nargs="+", required=True, help="mean wind speeds in m/s")
+    climate.add_argument("--require-converged", action="store_true")
     mesh_report = commands.add_parser("report-stl-mesh", help="audit the resulting fluid mesh and patches")
     mesh_report.add_argument("case", type=Path)
     mesh_compare = commands.add_parser("compare-stl-mesh", help="compare two matching imported fluid meshes")
@@ -426,6 +433,11 @@ def main(argv=None) -> int:
         if args.action == "stl-flow-envelope":
             result = stl_flow_envelope(args.study.resolve(), args.points, args.foam_launcher, args.maximum_angle_gap_deg)
             return print_envelope(result, "directions", args.require_converged)
+        if args.action == "stl-wind-climate":
+            result = evaluate_stl_wind_climate(args.envelope, args.climate, args.reference_height_m, args.speed_thresholds)
+            print(json.dumps(result, indent=2, allow_nan=False))
+            passed = result["screening_pass_count"] == len(result["solved_directions"])
+            return 2 if args.require_converged and not passed else 0
         if args.action == "report-stl-mesh":
             result = stl_mesh_report(args.case.resolve())
             print(json.dumps(result, indent=2, allow_nan=False))
