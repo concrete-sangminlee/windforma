@@ -5,7 +5,7 @@ from importlib.resources import files
 import json
 from pathlib import Path
 
-from .abl_profile import inlet_sample
+from .abl_profile import KEPSILON_C1, KEPSILON_C2, equilibrium_sigma_epsilon, inlet_sample
 from .config import Job, RANS_C_MU, VON_KARMAN, Wind
 from .mesh import FACADES, block_mesh, foam_vector
 
@@ -132,8 +132,16 @@ def prepare_case(job: Job, directory: Path, *, obstacle: bool = True) -> int:
                f"numberOfSubdomains {job.solver.ranks};\nmethod scotch;")
     write_foam(directory / "constant/transportProperties",
                "transportModel Newtonian;\nnu 1.5e-05;")
-    write_foam(directory / "constant/turbulenceProperties",
-               "simulationType RAS;\nRAS { RASModel kEpsilon; turbulence on; printCoeffs on; }")
+    diffusion = ""
+    if job.solver.equilibrium_abl_diffusion:
+        diffusion = (
+            f"kEpsilonCoeffs {{ Cmu {RANS_C_MU}; C1 {KEPSILON_C1}; "
+            f"C2 {KEPSILON_C2}; sigmaEps {equilibrium_sigma_epsilon():.12g}; }}"
+        )
+    write_foam(
+        directory / "constant/turbulenceProperties",
+        f"simulationType RAS;\nRAS {{ RASModel kEpsilon; turbulence on; printCoeffs on; {diffusion} }}",
+    )
 
     for name, (initial, inlet, outlet, wall, ground) in field_conditions(job.wind).items():
         conditions = {"inlet": inlet, "outlet": outlet, "ground": ground,

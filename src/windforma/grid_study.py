@@ -65,6 +65,9 @@ def analyze_grid_study(directories: list[Path]) -> dict:
         raise ValueError("grid study requires identical building and wind inputs")
     if any(job.domain != jobs[0].domain for job in jobs[1:]):
         raise ValueError("grid study requires identical domain settings")
+    if any(job.solver.equilibrium_abl_diffusion != jobs[0].solver.equilibrium_abl_diffusion
+           for job in jobs[1:]):
+        raise ValueError("grid study requires identical ABL diffusion settings")
     wall_spacings = {
         (job.solver.ground_first_cell_m, job.solver.roof_first_cell_m, job.solver.facade_first_cell_m)
         for job in jobs
