@@ -12,14 +12,14 @@ from .results import pressure_cells
 
 
 TAP_COORDINATES = ("x_m", "y_m", "z_m")
-TAP_COLUMNS = ("id", "facade", *TAP_COORDINATES)
 
 
-def parse_taps(text: str, *, observed: bool = False, facade_required: bool = True) -> tuple[list, dict]:
+def parse_taps(text: str, *, observed: bool = False, facade_required: bool = True,
+               coordinate_columns: tuple[str, str, str] = TAP_COORDINATES) -> tuple[list, dict]:
     taps = []
     seen = set()
     observations = {}
-    columns = TAP_COLUMNS if facade_required else ("id", *TAP_COORDINATES)
+    columns = ("id", "facade", *coordinate_columns) if facade_required else ("id", *coordinate_columns)
     if observed:
         columns += ("observed_cp",)
     reader = csv.DictReader(StringIO(text, newline=""))
@@ -31,7 +31,7 @@ def parse_taps(text: str, *, observed: bool = False, facade_required: bool = Tru
         try:
             identifier = row["id"].strip()
             facade = row["facade"].strip() if facade_required else None
-            coords = tuple(float(row[name]) for name in TAP_COORDINATES)
+            coords = tuple(float(row[name]) for name in coordinate_columns)
             cp = float(row["observed_cp"]) if observed else 0.0
         except (AttributeError, TypeError, ValueError) as error:
             raise ValueError(f"invalid tap record on line {reader.line_num}") from error

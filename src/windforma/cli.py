@@ -36,6 +36,7 @@ from .stl_native import check_stl_native
 from .stl_qualification import qualify_stl
 from .stl_pressure import audit_stl_pressure
 from .stl_solver import solve_stl, summarize_stl
+from .stl_tap_transform import normalize_stl_taps
 from .stl_taps import benchmark_stl_taps, sample_stl_taps
 from .stl_yplus import audit_stl_yplus
 from .stl_topology import check_stl
@@ -160,6 +161,10 @@ def main(argv=None) -> int:
     cad.add_argument("geometry", type=Path)
     cad.add_argument("--output", type=Path, required=True)
     cad.add_argument("--scale-to-metres", type=float, required=True)
+    tap_transform = commands.add_parser("normalize-stl-taps", help="apply an STL normalization to tap coordinates")
+    tap_transform.add_argument("taps", type=Path, help="CSV with id, x, y, z in the STL source units")
+    tap_transform.add_argument("transform", type=Path, help="JSON emitted by normalize-stl")
+    tap_transform.add_argument("--output", type=Path, required=True)
     native_stl = commands.add_parser("check-stl-native", help="validate a metre-scale STL with OpenFOAM")
     native_stl.add_argument("geometry", type=Path)
     native_stl.add_argument("--foam-launcher", default=os.environ.get("WINDFORMA_FOAM_LAUNCHER"))
@@ -315,6 +320,10 @@ def main(argv=None) -> int:
             return 0 if result["outward_nonzero_shells"] else 2
         if args.action == "normalize-stl":
             result = normalize_stl(args.geometry, args.output, args.scale_to_metres)
+            print(json.dumps(result, indent=2, allow_nan=False))
+            return 0
+        if args.action == "normalize-stl-taps":
+            result = normalize_stl_taps(args.taps, args.transform, args.output)
             print(json.dumps(result, indent=2, allow_nan=False))
             return 0
         if args.action == "check-stl-native":
