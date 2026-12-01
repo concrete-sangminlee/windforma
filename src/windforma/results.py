@@ -6,8 +6,8 @@ import json
 from math import fsum, hypot, isfinite
 from pathlib import Path
 from typing import NamedTuple
-from xml.etree import ElementTree
 
+from .abl_audit import case_inlet_audit
 from .config import Job
 from .domain_diagnostics import domain_diagnostics
 from .history import (
@@ -16,6 +16,7 @@ from .history import (
 from .mesh import FACADE_NORMALS, FACADES
 from .mesh_quality import read_mesh_quality
 from .provenance import case_checksums, observe_run
+from .surface import rectangular_surface, surface_field
 from .wall_resolution import wall_resolution
 
 
@@ -48,56 +49,6 @@ def read_loads(path: Path, iterations: int) -> list[tuple[float, ...]]:
     if [row[0] for row in rows] != list(range(1, iterations + 1)):
         raise ValueError(f"incomplete or inconsistent load history in {path}")
     return rows
-
-
-def ascii_values(parent, path, convert, source):
-    item = parent.find(path)
-    if item is None or item.get("format") != "ascii" or not item.text:
-        raise ValueError(f"missing ASCII array {path} in {source}")
-    return [convert(value) for value in item.text.split()]
-
-
-def rectangular_surface(path: Path, iteration: int):
-    """Read a VTK polydata patch with axis-aligned rectangular cells."""
-    surface = ElementTree.parse(path)
-    time, = ascii_values(surface, "./PolyData/FieldData/DataArray[@Name='TimeValue']", float, path)
-    if time != iteration:
-        raise ValueError(f"unexpected solver iteration in {path}")
-
-    piece = surface.find("./PolyData/Piece")
-    if piece is None:
-        raise ValueError(f"missing surface geometry in {path}")
-    xyz = ascii_values(piece, "./Points/DataArray", float, path)
-    points = list(zip(xyz[0::3], xyz[1::3], xyz[2::3], strict=True))
-    indices = ascii_values(piece, "./Polys/DataArray[@Name='connectivity']", int, path)
-    offsets = ascii_values(piece, "./Polys/DataArray[@Name='offsets']", int, path)
-
-    if (len(points) != int(piece.get("NumberOfPoints", "-1"))
-            or not offsets or len(offsets) != int(piece.get("NumberOfPolys", "-1"))
-            or offsets != list(range(4, len(indices) + 1, 4)) or offsets[-1] != len(indices)
-            or not all(0 <= index < len(points) for index in indices)
-            or not all(map(isfinite, xyz))):
-        raise ValueError(f"inconsistent rectangular surface data in {path}")
-
-    geometry = []
-    for i in range(len(offsets)):
-        corners = [points[index] for index in indices[4 * i:4 * i + 4]]
-        coords = list(zip(*corners))
-        center = tuple(sum(axis) / 4 for axis in coords)
-        bounds = tuple((min(axis), max(axis)) for axis in coords)
-        spans = sorted(high - low for low, high in bounds)
-        area = spans[1] * spans[2]
-        if spans[0] != 0 or not isfinite(area) or area <= 0:
-            raise ValueError(f"nonrectangular or degenerate face in {path}")
-        geometry.append((center, bounds, area))
-    return piece, geometry
-
-
-def surface_field(piece, name: str, count: int, components: int, path: Path) -> list[float]:
-    values = ascii_values(piece, f"./CellData/DataArray[@Name='{name}']", float, path)
-    if len(values) != count * components or not all(map(isfinite, values)):
-        raise ValueError(f"invalid {name} cell data in {path}")
-    return values
 
 
 def pressure_cells(path: Path, iteration: int, density: float, q_ref: float):
@@ -224,6 +175,7 @@ def summarize(job: Job, directory: Path, expected_cells: int | None = None) -> d
         "mesh_cells": mesh.cells,
         "mesh_quality": asdict(mesh),
         "domain": domain_diagnostics(check_mesh, job, projected_area),
+        "inlet_audit": case_inlet_audit(directory, job),
         "provenance": {
             **observed,
             "case_file_sha256_at_report_time": case_checksums(directory),

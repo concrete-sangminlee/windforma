@@ -140,7 +140,7 @@ windforma inlet-profile examples/box.toml --heights 0 10 20 40 80
 
 The command evaluates the neutral logarithmic mean velocity and associated turbulence quantities prescribed at the inlet. Check that the reference speed, height and roughness match the benchmark. Use sampled downstream OpenFOAM fields to assess how the profile develops across the domain.
 
-To check the actual inlet boundary fields, export the final patch face values with OpenFOAM and pass the resulting inlet VTP to Windforma.
+New runs automatically export the final inlet boundary fields and write the comparison to `summary.json` under `inlet_audit`. For an older case, export the final patch or use an existing inlet VTP with the standalone audit.
 
 ```bash
 ./scripts/openfoam-docker runs/box-reference foamToVTK -latestTime -ascii -no-internal -no-point-data \
