@@ -68,7 +68,8 @@ def field_conditions(wind: Wind) -> dict[str, tuple[str, str, str, str, str]]:
             "type calculated; value uniform 0;",
             "type calculated; value uniform 0;",
             "type nutkWallFunction; value uniform 0;",
-            f"type atmNutkWallFunction; kappa {VON_KARMAN}; Cmu {RANS_C_MU}; z0 uniform {wind.roughness_length_m}; value uniform 0;",
+            f"type atmNutkWallFunction; kappa {VON_KARMAN}; Cmu {RANS_C_MU}; "
+            f"z0 uniform {wind.effective_ground_roughness_length_m}; value uniform 0;",
         ),
     }
 

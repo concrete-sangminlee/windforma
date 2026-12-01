@@ -29,6 +29,7 @@ class Wind:
     reference_height_m: float
     roughness_length_m: float
     air_density_kg_m3: float = 1.225
+    ground_roughness_length_m: float | None = None
 
     @property
     def direction(self) -> tuple[float, float]:
@@ -43,6 +44,11 @@ class Wind:
     @property
     def dynamic_pressure_pa(self) -> float:
         return 0.5 * self.air_density_kg_m3 * self.reference_speed_m_s**2
+
+    @property
+    def effective_ground_roughness_length_m(self) -> float:
+        value = self.ground_roughness_length_m
+        return self.roughness_length_m if value is None else value
 
 
 @dataclass(frozen=True)
@@ -106,7 +112,9 @@ def read_section(model, values, name):
         raise ValueError(f"[{name}]: {error}") from error
 
     for key, value in vars(section).items():
-        if model is Solver and key.endswith("_first_cell_m") and value is None:
+        optional = ((model is Solver and key.endswith("_first_cell_m"))
+                    or (model is Wind and key == "ground_roughness_length_m"))
+        if optional and value is None:
             continue
         if model is Solver and key == "equilibrium_abl_diffusion":
             valid, expected = type(value) is bool, "a boolean"

@@ -140,6 +140,11 @@ windforma inlet-profile examples/box.toml --heights 0 10 20 40 80
 
 The command evaluates the neutral logarithmic mean velocity and associated turbulence quantities prescribed at the inlet. Check that the reference speed, height and roughness match the benchmark. Use sampled downstream OpenFOAM fields to assess how the profile develops across the domain.
 
+`wind.roughness_length_m` defines the incoming profile. Set the optional
+`wind.ground_roughness_length_m` to model a different uniform terrain within
+the domain. OpenFOAM uses it in the ground `atmNutkWallFunction`. By default,
+the ground uses the incoming profile's roughness length.
+
 New runs automatically export the final inlet boundary fields and write the comparison to `summary.json` under `inlet_audit`. For an older case, export the final patch or use an existing inlet VTP with the standalone audit.
 
 ```bash
