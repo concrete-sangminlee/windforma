@@ -171,6 +171,7 @@ def summarize(job: Job, directory: Path, expected_cells: int | None = None) -> d
         "schema_version": 1,
         "analysis": "steady_incompressible_rans_k_epsilon",
         "fluid": job.reference_fluid_properties(),
+        "simple_controls": s.simple_controls(),
         "solver_iteration": s.iterations,
         "mpi_ranks": s.ranks,
         "mesh_cells": mesh.cells,

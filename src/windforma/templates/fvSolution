@@ -17,10 +17,10 @@ solvers
 }
 SIMPLE
 {
-    nNonOrthogonalCorrectors 0;
+    nNonOrthogonalCorrectors $non_orthogonal_correctors;
 }
 relaxationFactors
 {
-    fields { p 0.25; }
-    equations { U 0.55; "(k|epsilon)" 0.55; }
+    fields { p $pressure_relaxation; }
+    equations { U $velocity_relaxation; "(k|epsilon)" $turbulence_relaxation; }
 }
