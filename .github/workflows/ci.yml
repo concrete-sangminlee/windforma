@@ -144,6 +144,8 @@ jobs:
             > runs/ci-stl/load-coefficients.json
           windforma audit-stl-yplus runs/ci-stl --minimum-y-plus 30 --maximum-y-plus 300 \
             > runs/ci-stl/wall-yplus.json
+          windforma sample-stl-pressure runs/ci-stl examples/geometry/trapezoid-taps.csv --max-distance-m 0.2 \
+            > runs/ci-stl/pressure-taps.json
           python - <<'PY'
           import json
           from pathlib import Path
@@ -152,6 +154,7 @@ jobs:
           mesh = json.loads((case / "mesh-report.json").read_text())
           solve = json.loads((case / "stl-summary.json").read_text())
           bands = json.loads((case / "pressure-bands.json").read_text())["bands"]
+          taps = json.loads((case / "pressure-taps.json").read_text())["samples"]
           assert mesh["fluid_regions"] == 1 and mesh["patches"]["building"]["faces"] > 0
           assert abs(mesh["removed_volume_error_percent"]) < 1
           assert mesh["mesh_check_fingerprints"]["status"] == "verified"
@@ -159,6 +162,8 @@ jobs:
           assert solve["pressure_integration"]["matches_openfoam_loads"]
           assert solve["execution_inputs"]["status"] == "verified"
           assert len(bands) == 4
+          assert taps[0]["cp"] > 0 and taps[1]["cp"] < 0
+          assert max(tap["wall_distance_m"] for tap in taps) < 0.01
           PY
       - name: Retain imported building diagnostics
         if: ${{ !cancelled() }}
@@ -175,5 +180,6 @@ jobs:
             runs/ci-stl/pressure-bands.json
             runs/ci-stl/load-coefficients.json
             runs/ci-stl/wall-yplus.json
+            runs/ci-stl/pressure-taps.json
             runs/ci-stl/log.*
           retention-days: 14

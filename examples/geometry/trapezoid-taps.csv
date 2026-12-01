@@ -1,0 +1,4 @@
+id,x_m,y_m,z_m
+west,-10,0,20
+sloped_east,7,0,20
+roof,0,0,40
