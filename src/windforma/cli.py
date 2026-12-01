@@ -23,6 +23,7 @@ from .pressure_taps import benchmark_taps, sample_taps
 from .results import summarize
 from .runner import run_openfoam
 from .stl import inspect_stl
+from .stl_topology import check_stl
 
 
 def main(argv=None) -> int:
@@ -107,6 +108,9 @@ def main(argv=None) -> int:
     stl = commands.add_parser("inspect-stl", help="measure and check imported STL geometry")
     stl.add_argument("geometry", type=Path, help="ASCII or binary STL")
     stl.add_argument("--scale-to-metres", type=float, required=True, help="metres per source unit")
+    check_geometry = commands.add_parser("check-stl", help="check STL shell topology and orientation")
+    check_geometry.add_argument("geometry", type=Path)
+    check_geometry.add_argument("--scale-to-metres", type=float, required=True)
     args = parser.parse_args(argv)
     directory = getattr(args, "case", getattr(args, "study", None))
     try:
@@ -179,6 +183,10 @@ def main(argv=None) -> int:
             result = inspect_stl(args.geometry, args.scale_to_metres)
             print(json.dumps(result, indent=2, allow_nan=False))
             return 0
+        if args.action == "check-stl":
+            result = check_stl(args.geometry, args.scale_to_metres)
+            print(json.dumps(result, indent=2, allow_nan=False))
+            return 0 if result["outward_nonzero_shells"] else 2
         directory = directory.resolve()
         if args.action == "report":
             job = Job.read_case(directory)
