@@ -6,6 +6,7 @@ from math import isclose, isfinite
 from pathlib import Path
 
 from .config import Job
+from .stl_context import context_refinement_level
 from .grid_study import estimate_grid_uncertainty
 from .stl_solver import summarize_stl
 
@@ -30,6 +31,8 @@ def stl_grid_cases(directories: list[Path]) -> list[tuple[Path, Job, dict]]:
         raise ValueError("grid study requires an imported mesh manifest for each case")
     if any(any(mesh.get(key) != meshes[0].get(key) for key in MESH_CONTROLS) for mesh in meshes[1:]):
         raise ValueError("imported grid cases must share all surface, wake and wall refinement settings")
+    if len({context_refinement_level(mesh) for mesh in meshes}) != 1:
+        raise ValueError("imported grid cases must share the surroundings refinement level")
 
     cases = [(case, job, summarize_stl(case)) for case, job in zip(directories, jobs, strict=True)]
     if any(report["quality"]["status"] != "screening_checks_passed" for _, _, report in cases):

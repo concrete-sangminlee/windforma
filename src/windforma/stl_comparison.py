@@ -29,6 +29,9 @@ def compare_stl_solves(baseline: Path, candidate: Path, *, context_experiment: b
         a, b = (json.loads((case / "stl-mesh.json").read_bytes()) for case in (baseline, candidate))
         if any(a.get(key) != b.get(key) for key in keys):
             raise ValueError("surroundings experiment requires identical meshing controls")
+        levels = (first_mesh["context_refinement_level"], second_mesh["context_refinement_level"])
+        if None not in levels and levels[0] != levels[1]:
+            raise ValueError("surroundings experiment requires matching refinement of the two context surfaces")
         if context["baseline"] == context["candidate"]:
             raise ValueError("surroundings experiment requires a difference in context geometry")
     try:
@@ -60,6 +63,7 @@ def compare_stl_solves(baseline: Path, candidate: Path, *, context_experiment: b
         }
         if context_experiment:
             result.update(kind="stl_surroundings_comparison", openfoam_build=first_mesh["openfoam_build"])
+            result["context_refinement_levels"] = {"baseline": levels[0], "candidate": levels[1]}
             result["component_changes"] = {
                 section: {
                     label: {axis: difference(a, b) for axis, a, b in zip(

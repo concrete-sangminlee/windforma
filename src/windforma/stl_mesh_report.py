@@ -10,7 +10,7 @@ import re
 from .domain_diagnostics import domain_bounds
 from .mesh_quality import read_mesh_quality
 from .provenance import read_build
-from .stl_context import verified_context
+from .stl_context import context_refinement_level, verified_context
 from .stl_layers import retained_layer_report
 from .stl_provenance import verify_checked_mesh
 
@@ -81,6 +81,7 @@ def stl_mesh_report(case: Path) -> dict:
         "manifest_surface_hash_checked": "canonical_sha256" in manifest,
         "domain_volume_m3": domain_volume, "geometry_volume_m3": solid,
         "context": context, "scene_volume_m3": scene_volume,
+        "context_refinement_level": context_refinement_level(manifest),
         "removed_mesh_volume_m3": removed,
         "removed_volume_error_percent": 100 * (removed / scene_volume - 1),
     }

@@ -24,7 +24,8 @@ SOLVER_TIME = re.compile(r"^Time\s*=\s*(\d+)\s*$")
 def prepare_stl_directions(job: Job, geometry: Path, directory: Path, angles: list[float], level: int,
                            wake_length_h: float | None = None, wake_level: int | None = None,
                            layers: WallLayers | None = None,
-                           near_wall: NearWallRefinement | None = None, *, context: Path | None = None) -> dict:
+                           near_wall: NearWallRefinement | None = None, *, context: Path | None = None,
+                           context_level: int | None = None) -> dict:
     validate_study_angles(angles)
     directory.mkdir(parents=True, exist_ok=False)
     cases = []
@@ -35,7 +36,7 @@ def prepare_stl_directions(job: Job, geometry: Path, directory: Path, angles: li
         name = f"case-{index:03d}"
         mesh = prepare_stl_mesh(
             directional_job, geometry, directory / name, level, wake_length_h, wake_level, layers, near_wall,
-            context=context,
+            context=context, context_level=context_level,
         )
         current_context = mesh.get("context", {}).get("sha256")
         if canonical is not None and (mesh["canonical_sha256"], current_context) != (canonical, context_digest):

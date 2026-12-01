@@ -32,6 +32,9 @@ def compare_stl_meshes(baseline: Path, candidate: Path) -> dict:
         "building_wall_faces": difference(
             first["patches"]["building"]["faces"], second["patches"]["building"]["faces"],
         ),
+        "context_wall_faces": None if first.get("context") is None else difference(
+            first["patches"]["context"]["faces"], second["patches"]["context"]["faces"],
+        ),
         "absolute_volume_error_percent": difference(
             abs(first["removed_volume_error_percent"]), abs(second["removed_volume_error_percent"]),
         ),

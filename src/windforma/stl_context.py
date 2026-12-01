@@ -18,6 +18,15 @@ def context_case_files(case: Path) -> tuple[str, ...]:
     return CONTEXT_FILES if any((case / name).exists() for name in CONTEXT_FILES) else ()
 
 
+def context_refinement_level(manifest: dict) -> int | None:
+    if not manifest.get("context"):
+        return None
+    level = manifest.get("context_refinement_level", manifest.get("refinement_level"))
+    if type(level) is not int or level < 0:
+        raise ValueError("context refinement level must be a nonnegative integer")
+    return level
+
+
 def prepare_context(path: Path, building: list, bounds: tuple) -> tuple[dict, bytes, bytes]:
     raw = path.read_bytes()
     topology = check_stl_data(raw, 1.0)
