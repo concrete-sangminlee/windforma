@@ -24,6 +24,7 @@ from .results import summarize
 from .runner import run_openfoam
 from .stl import inspect_stl
 from .stl_bands import stl_bands
+from .stl_blockage import stl_blockage
 from .stl_comparison import compare_stl_solves
 from .stl_coefficients import stl_coefficients
 from .stl_copy import copy_stl_mesh
@@ -246,6 +247,9 @@ def main(argv=None) -> int:
     cad_report = commands.add_parser("report-stl", help="regenerate imported geometry reports and audits")
     cad_report.add_argument("case", type=Path)
     cad_report.add_argument("--require-converged", action="store_true")
+    blockage = commands.add_parser("audit-stl-blockage", help="measure imported silhouette blockage at the inlet")
+    blockage.add_argument("case", type=Path)
+    blockage.add_argument("--maximum-blockage-percent", type=float)
     cad_bands = commands.add_parser("stl-pressure-bands", help="integrate imported-building loads by elevation")
     cad_bands.add_argument("case", type=Path)
     cad_bands.add_argument("--edges", type=float, nargs="+", required=True)
@@ -433,6 +437,10 @@ def main(argv=None) -> int:
             status = result["quality"]["status"]
             print(f"Imported mesh screening: {status}; summary at {directory / 'stl-summary.json'}")
             return 2 if args.require_converged and status != "screening_checks_passed" else 0
+        if args.action == "audit-stl-blockage":
+            result = stl_blockage(args.case.resolve(), args.maximum_blockage_percent)
+            print(json.dumps(result, indent=2, allow_nan=False))
+            return 2 if result["blockage_limit_met"] is False else 0
         if args.action == "stl-pressure-bands":
             result = stl_bands(args.case.resolve(), args.edges)
             print(json.dumps(result, indent=2, allow_nan=False))

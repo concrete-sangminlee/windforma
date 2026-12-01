@@ -150,6 +150,8 @@ jobs:
             > runs/ci-stl/pressure-taps.json
           windforma project-stl examples/geometry/trapezoid.stl --scale-to-metres 1 --angles 45 135 270 \
             > runs/ci-stl/projected-silhouette.json
+          windforma audit-stl-blockage runs/ci-stl --maximum-blockage-percent 1 \
+            > runs/ci-stl/blockage.json
           python - <<'PY'
           import json
           from math import isclose, sqrt
@@ -163,6 +165,7 @@ jobs:
           silhouette = json.loads((case / "projected-silhouette.json").read_text())["directions"]
           fixed = json.loads((case / "load-coefficients.json").read_text())
           projected = json.loads((case / "silhouette-coefficients.json").read_text())
+          blockage = json.loads((case / "blockage.json").read_text())
           assert mesh["fluid_regions"] == 1 and mesh["patches"]["building"]["faces"] > 0
           assert abs(mesh["removed_volume_error_percent"]) < 1
           assert mesh["mesh_check_fingerprints"]["status"] == "verified"
@@ -176,6 +179,8 @@ jobs:
               assert isclose(row["projected_area_m2"], expected, rel_tol=1e-9)
           assert projected["reference_area_m2"] == 600
           assert fixed["force_coefficients"] == projected["force_coefficients"]
+          assert blockage["inlet_face_count"] == mesh["patches"]["inlet"]["faces"]
+          assert isclose(blockage["blockage_percent"], 100 * 600 / 99600, rel_tol=1e-9)
           PY
       - name: Retain imported building diagnostics
         if: ${{ !cancelled() }}
@@ -195,5 +200,6 @@ jobs:
             runs/ci-stl/wall-yplus.json
             runs/ci-stl/pressure-taps.json
             runs/ci-stl/projected-silhouette.json
+            runs/ci-stl/blockage.json
             runs/ci-stl/log.*
           retention-days: 14
