@@ -322,6 +322,10 @@ the entire scene.
 surrounding geometry as the wind angle changes. The study verifies the
 context checksum before running or combining results from its cases.
 
+`run-stl-directions --angles 90 270` runs or refreshes only those prepared
+directions, in the order requested. The convergence exit status applies
+to the selected cases. Run `status-stl-directions` to review the full study.
+
 Use `compare-stl BASELINE CANDIDATE --context-experiment` to compare two
 scenes with the same target STL, wind, domain, meshing controls, solver
 settings, and OpenFOAM build. The report identifies the changed context
