@@ -29,6 +29,7 @@ from .stl_coefficients import stl_coefficients
 from .stl_copy import copy_stl_mesh
 from .stl_direction_envelope import stl_direction_envelope, stl_pressure_envelope
 from .stl_directional import STL_STUDY_FILE, prepare_stl_directions, run_stl_directions
+from .stl_grid_study import stl_grid_study
 from .stl_mesh import NearWallRefinement, WallLayers, prepare_stl_mesh, run_stl_mesh
 from .stl_mesh_comparison import compare_stl_meshes
 from .stl_mesh_report import stl_mesh_report
@@ -198,6 +199,8 @@ def main(argv=None) -> int:
     mesh_compare = commands.add_parser("compare-stl-mesh", help="compare two matching imported fluid meshes")
     mesh_compare.add_argument("baseline", type=Path)
     mesh_compare.add_argument("candidate", type=Path)
+    stl_grid = commands.add_parser("stl-grid-study", help="estimate load sensitivity on three imported grids")
+    stl_grid.add_argument("cases", type=Path, nargs=3, help="three solved cases of the same imported building")
     cad_solve = commands.add_parser("run-stl", help="solve a fresh imported STL fluid mesh")
     cad_solve.add_argument("case", type=Path)
     cad_solve.add_argument("--foam-launcher", default=os.environ.get("WINDFORMA_FOAM_LAUNCHER"))
@@ -363,6 +366,10 @@ def main(argv=None) -> int:
             return 0
         if args.action == "compare-stl-mesh":
             result = compare_stl_meshes(args.baseline.resolve(), args.candidate.resolve())
+            print(json.dumps(result, indent=2, allow_nan=False))
+            return 0
+        if args.action == "stl-grid-study":
+            result = stl_grid_study([case.resolve() for case in args.cases])
             print(json.dumps(result, indent=2, allow_nan=False))
             return 0
         if args.action == "run-stl":

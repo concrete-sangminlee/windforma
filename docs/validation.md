@@ -369,6 +369,14 @@ mesh, source surface, mesh input files, and validation logs. `report-stl-mesh`
 and `run-stl` verify this record before using the mesh. `copy-stl-mesh`
 preserves the record when it copies the mesh for a new solver experiment.
 
+For an imported grid sensitivity study, mesh and solve the same STL at three
+distinct `solver.cells_per_height` values. Keep the other case and meshing
+settings fixed. Pass the three solved cases to `windforma stl-grid-study`
+in any order. The report uses measured equivalent cell sizes, shows the
+change in wall face count and excluded volume, and estimates Richardson
+extrapolation and fine-grid GCI for quantities with a positive monotonic fit.
+The estimate describes the tested grid family and its steady numerical loads.
+
 Prepare a directional study around the same normalized building with
 `windforma prepare-stl-directions examples/box.toml examples/geometry/trapezoid.stl --study runs/cad-directions --angles 90 270`.
 Each case has its own background domain and inlet and outlet patches. Surface
