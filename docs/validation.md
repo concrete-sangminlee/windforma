@@ -319,6 +319,12 @@ OpenFOAM. Repeating it regenerates reports for completed cases and continues
 with untouched cases or cases with a validated fluid mesh. Inspect a case's
 logs when meshing or solving stops partway through that case.
 
+Generate a report with
+`windforma stl-direction-envelope runs/cad-directions --require-converged`.
+The report lists the minimum and maximum of each signed force and moment
+component, its governing sampled wind direction, and the screening status
+of every case. The reported limits cover the angles listed in the study.
+
 The comparison requires identical normalized geometry, wind, and domain. It reports changes in force, overturning moment, building mean y+, and mesh cells alongside layer coverage and both numerical screening statuses.
 
 New imported solves export the wall's per-face y+ along with pressure. Measure the area within a range selected for the project's wall model:
