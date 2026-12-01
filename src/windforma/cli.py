@@ -55,7 +55,7 @@ from .stl_taps import benchmark_stl_taps, sample_stl_taps
 from .stl_wind_climate import evaluate_stl_wind_climate
 from .stl_yplus import audit_stl_yplus
 from .stl_topology import check_stl
-from .stl_transform import normalize_stl
+from .stl_transform import normalize_stl, normalize_stl_context
 
 
 def add_stl_refinement_arguments(command):
@@ -204,6 +204,10 @@ def main(argv=None) -> int:
     tap_transform.add_argument("taps", type=Path, help="CSV with id, x, y, z in the STL source units")
     tap_transform.add_argument("transform", type=Path, help="JSON emitted by normalize-stl")
     tap_transform.add_argument("--output", type=Path, required=True)
+    context_transform = commands.add_parser("normalize-stl-context", help="apply the target STL coordinate frame to surroundings")
+    context_transform.add_argument("geometry", type=Path)
+    context_transform.add_argument("transform", type=Path, help="JSON emitted by normalize-stl for the target")
+    context_transform.add_argument("--output", type=Path, required=True)
     native_stl = commands.add_parser("check-stl-native", help="validate a metre-scale STL with OpenFOAM")
     native_stl.add_argument("geometry", type=Path)
     native_stl.add_argument("--foam-launcher", default=os.environ.get("WINDFORMA_FOAM_LAUNCHER"))
@@ -447,6 +451,10 @@ def main(argv=None) -> int:
             return 0
         if args.action == "normalize-stl-taps":
             result = normalize_stl_taps(args.taps, args.transform, args.output)
+            print(json.dumps(result, indent=2, allow_nan=False))
+            return 0
+        if args.action == "normalize-stl-context":
+            result = normalize_stl_context(args.geometry, args.transform, args.output)
             print(json.dumps(result, indent=2, allow_nan=False))
             return 0
         if args.action == "check-stl-native":

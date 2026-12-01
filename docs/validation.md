@@ -318,6 +318,12 @@ target building's pressure and force reports continue to use its own patch.
 The mesh audit lists the context volume and checks excluded volume against
 the entire scene.
 
+When both STL files were created in a shared CAD frame, first normalize the
+target with `normalize-stl` and save its JSON report. Then use
+`normalize-stl-context neighbors.stl transform.json --output neighbors-metres.stl`
+to apply that exact scale and origin to the surroundings. This keeps their
+position relative to the target building.
+
 `prepare-stl-directions --context-stl surrounding.stl` retains the same
 surrounding geometry as the wind angle changes. The study verifies the
 context checksum before running or combining results from its cases.
