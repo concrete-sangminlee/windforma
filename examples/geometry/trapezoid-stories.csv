@@ -1,0 +1,5 @@
+id,z_min_m,z_max_m,node_x_m,node_y_m,node_z_m
+lower,-1,10,2.5,-1.5,5
+middle,10,20,2.5,-1.5,15
+upper,20,30,2.5,-1.5,25
+roof,30,41,2.5,-1.5,38

@@ -398,6 +398,13 @@ to find the sampled winds governing each section component, horizontal
 force, overturning moment, and torsion. Each wind sample preserves its full
 set of coincident forces and moments for structural load combinations.
 
+Use `windforma stl-story-loads runs/cad-mesh examples/geometry/trapezoid-stories.csv`
+to transfer wall pressures to structural nodes. Each CSV row specifies a
+named tributary elevation band and the node's normalized `x,y,z` coordinates.
+The bands must cover the wall and share contiguous boundaries. The report
+gives the applied force and the couple about each node, then reconstructs
+the total force and origin moment for comparison against the pressure audit.
+
 The CI fixture `examples/geometry/trapezoid.stl` is a grounded trapezoidal prism with a 10,200 m³ solid volume. CI tests mesh generation and numerical screening, verifies the excluded volume within 1% for this fixture, and checks both pressure integration and height-band export.
 
 For a local wake refinement study, add `--wake-length-h 4 --wake-level 1` to `mesh-stl`. The region sweeps the building bounding box downstream by four building heights, with a lateral margin. For oblique winds the axis-aligned region is larger than the swept shape. The exact refinement box is recorded in `stl-mesh.json`. Compare mesh resolution and solution quantities before selecting a refinement level.

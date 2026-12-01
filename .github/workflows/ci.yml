@@ -154,6 +154,8 @@ jobs:
             > runs/ci-stl/pressure-bands.json
           windforma stl-section-loads runs/ci-stl --elevations -1 20 41 --require-converged \
             > runs/ci-stl/section-loads.json
+          windforma stl-story-loads runs/ci-stl examples/geometry/trapezoid-stories.csv --require-converged \
+            > runs/ci-stl/story-loads.json
           windforma stl-coefficients runs/ci-stl --reference-area-m2 600 \
             > runs/ci-stl/load-coefficients.json
           windforma stl-coefficients runs/ci-stl --reference-area-from-silhouette \
@@ -223,6 +225,7 @@ jobs:
             runs/ci-stl/building_pressure.csv
             runs/ci-stl/pressure-bands.json
             runs/ci-stl/section-loads.json
+            runs/ci-stl/story-loads.json
             runs/ci-stl/load-coefficients.json
             runs/ci-stl/silhouette-coefficients.json
             runs/ci-stl/wall-yplus.json
