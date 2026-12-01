@@ -30,6 +30,18 @@ class WorkflowTest(unittest.TestCase):
             self.assertIn("type atmBoundaryLayerInletVelocity;", original)
             self.assertEqual(json.loads((directory / "inputs.json").read_text())["wind"]["from_deg"], 270)
 
+    def test_prepared_inputs_round_trip_and_incomplete_case_cannot_be_reported(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            directory = Path(tmp) / "box"
+            config = ROOT / "examples" / "box.toml"
+            errors = io.StringIO()
+            with redirect_stdout(io.StringIO()), redirect_stderr(errors):
+                self.assertEqual(main(["prepare", str(config), "--case", str(directory)]), 0)
+                self.assertEqual(Job.read_case(directory), Job.read(config))
+                self.assertEqual(main(["report", str(directory)]), 1)
+            self.assertIn("log.checkMesh", errors.getvalue())
+            self.assertFalse((directory / "summary.json").exists())
+
     def test_oblique_wind_has_five_facades_and_no_symmetry_side(self):
         with tempfile.TemporaryDirectory() as tmp:
             config = Path(tmp) / "wind.toml"

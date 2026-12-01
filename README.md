@@ -19,7 +19,7 @@ windforma run examples/box.toml --case runs/box-results \
   --foam-launcher ./scripts/openfoam-docker --require-converged
 ```
 
-`WINDFORMA_FOAM_LAUNCHER` 환경변수로도 런처를 설정할 수 있습니다. 직접 작성한 런처는 `CASE_DIRECTORY COMMAND [ARG ...]`를 인수로 받아 케이스 디렉터리에서 명령을 실행해야 합니다. 병렬 해석에서는 OpenFOAM 실행 환경의 MPI를 사용합니다.
+`WINDFORMA_FOAM_LAUNCHER` 환경변수로도 런처를 설정할 수 있습니다. 직접 작성한 런처는 `CASE_DIRECTORY COMMAND [ARG ...]`를 인수로 받아 케이스 디렉터리에서 명령을 실행해야 합니다. 병렬 해석에서는 OpenFOAM 실행 환경의 MPI를 사용합니다. 이미 해석한 케이스의 CSV와 JSON은 `windforma report runs/box-results`로 다시 생성할 수 있습니다.
 
 ## 입력과 결과
 
