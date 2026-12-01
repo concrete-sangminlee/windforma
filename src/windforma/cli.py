@@ -56,6 +56,19 @@ def add_stl_refinement_arguments(command):
     command.add_argument("--layer-expansion", type=float)
 
 
+def add_envelope_limits(command):
+    command.add_argument("--require-converged", action="store_true")
+    command.add_argument("--maximum-angle-gap-deg", type=float, help="limit gaps between sampled directions")
+
+
+def print_envelope(result: dict, group: str, require_converged: bool) -> int:
+    print(json.dumps(result, indent=2, allow_nan=False))
+    passed = result["screening_pass_count"] == len(result[group])
+    if result["angular_coverage"]["gap_limit_met"] is False or (require_converged and not passed):
+        return 2
+    return 0
+
+
 def stl_mesh_options(args):
     layers = None
     if args.wall_layers:
@@ -123,11 +136,11 @@ def main(argv=None) -> int:
     run_study.add_argument("--require-converged", action="store_true")
     envelope = commands.add_parser("direction-envelope", help="report governing directions and load ranges")
     envelope.add_argument("study", type=Path, help="solved directional study directory")
-    envelope.add_argument("--require-converged", action="store_true")
+    add_envelope_limits(envelope)
     cladding = commands.add_parser("pressure-envelope", help="report governing tap pressures across directions")
     cladding.add_argument("study", type=Path, help="solved directional study directory")
     cladding.add_argument("taps", type=Path, help="tap coordinates CSV")
-    cladding.add_argument("--require-converged", action="store_true")
+    add_envelope_limits(cladding)
     inlet = commands.add_parser("inlet-profile", help="evaluate the neutral logarithmic inlet profile")
     inlet.add_argument("config", type=Path, help="case TOML")
     inlet.add_argument("--heights", nargs="+", type=float, required=True, help="heights above ground in metres")
@@ -192,12 +205,12 @@ def main(argv=None) -> int:
     stl_status.add_argument("--require-converged", action="store_true")
     stl_envelope = commands.add_parser("stl-direction-envelope", help="report signed loads across imported directions")
     stl_envelope.add_argument("study", type=Path)
-    stl_envelope.add_argument("--require-converged", action="store_true")
+    add_envelope_limits(stl_envelope)
     stl_cladding = commands.add_parser("stl-pressure-envelope", help="report pressures across imported directions")
     stl_cladding.add_argument("study", type=Path)
     stl_cladding.add_argument("taps", type=Path, help="CSV with id, x_m, y_m, z_m")
     stl_cladding.add_argument("--max-distance-m", type=float, required=True)
-    stl_cladding.add_argument("--require-converged", action="store_true")
+    add_envelope_limits(stl_cladding)
     mesh_report = commands.add_parser("report-stl-mesh", help="audit the resulting fluid mesh and patches")
     mesh_report.add_argument("case", type=Path)
     mesh_compare = commands.add_parser("compare-stl-mesh", help="compare two matching imported fluid meshes")
@@ -285,15 +298,11 @@ def main(argv=None) -> int:
             print(f"Numerical screening passed for {passed}/{len(reports)} directions")
             return 2 if args.require_converged and passed != len(reports) else 0
         if args.action == "direction-envelope":
-            result = directional_envelope(args.study.resolve())
-            print(json.dumps(result, indent=2, allow_nan=False))
-            passed = result["screening_pass_count"] == len(result["samples"])
-            return 2 if args.require_converged and not passed else 0
+            result = directional_envelope(args.study.resolve(), args.maximum_angle_gap_deg)
+            return print_envelope(result, "samples", args.require_converged)
         if args.action == "pressure-envelope":
-            result = pressure_envelope(args.study.resolve(), args.taps)
-            print(json.dumps(result, indent=2, allow_nan=False))
-            passed = result["screening_pass_count"] == len(result["directions"])
-            return 2 if args.require_converged and not passed else 0
+            result = pressure_envelope(args.study.resolve(), args.taps, args.maximum_angle_gap_deg)
+            return print_envelope(result, "directions", args.require_converged)
         if args.action == "inlet-profile":
             profile = inlet_profile(Job.read(args.config).wind, args.heights)
             print(json.dumps(profile, indent=2, allow_nan=False))
@@ -364,15 +373,11 @@ def main(argv=None) -> int:
             passed = result["screening_pass_count"] == len(result["cases"])
             return 2 if args.require_converged and not passed else 0
         if args.action == "stl-direction-envelope":
-            result = stl_direction_envelope(args.study.resolve())
-            print(json.dumps(result, indent=2, allow_nan=False))
-            passed = result["screening_pass_count"] == len(result["samples"])
-            return 2 if args.require_converged and not passed else 0
+            result = stl_direction_envelope(args.study.resolve(), args.maximum_angle_gap_deg)
+            return print_envelope(result, "samples", args.require_converged)
         if args.action == "stl-pressure-envelope":
-            result = stl_pressure_envelope(args.study.resolve(), args.taps, args.max_distance_m)
-            print(json.dumps(result, indent=2, allow_nan=False))
-            passed = result["screening_pass_count"] == len(result["directions"])
-            return 2 if args.require_converged and not passed else 0
+            result = stl_pressure_envelope(args.study.resolve(), args.taps, args.max_distance_m, args.maximum_angle_gap_deg)
+            return print_envelope(result, "directions", args.require_converged)
         if args.action == "report-stl-mesh":
             result = stl_mesh_report(args.case.resolve())
             print(json.dumps(result, indent=2, allow_nan=False))

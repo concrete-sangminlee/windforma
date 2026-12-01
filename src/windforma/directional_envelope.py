@@ -5,7 +5,7 @@ from pathlib import Path
 
 from .comparison import read_summary
 from .config import Job
-from .directional import study_cases
+from .directional import study_cases, validate_study_angles
 from .pressure_taps import read_taps, sample_coordinates
 
 
@@ -17,6 +17,25 @@ def range_with_angles(values: list[tuple], key: str) -> dict:
     return {
         "min": {"wind_from_deg": minimum[0], "value": minimum[1]},
         "max": {"wind_from_deg": maximum[0], "value": maximum[1]},
+    }
+
+
+def angular_coverage(samples: list[dict], maximum_gap_deg: float | None = None) -> dict:
+    angles = sorted(sample["wind_from_deg"] for sample in samples)
+    validate_study_angles(angles)
+    if maximum_gap_deg is not None and (not isfinite(maximum_gap_deg) or not 0 < maximum_gap_deg <= 360):
+        raise ValueError("maximum angular gap must be in (0, 360] degrees")
+    next_angles = angles[1:] + angles[:1]
+    gaps = [
+        {"start_wind_from_deg": start, "end_wind_from_deg": end,
+         "gap_deg": end - start if end > start else (360 - start) + end}
+        for start, end in zip(angles, next_angles, strict=True)
+    ]
+    widest = max(gaps, key=lambda gap: gap["gap_deg"])
+    return {
+        "sampled_angles_deg": angles, "gaps": gaps, "widest_gap": widest,
+        "maximum_gap_deg": maximum_gap_deg,
+        "gap_limit_met": None if maximum_gap_deg is None else widest["gap_deg"] <= maximum_gap_deg,
     }
 
 
@@ -56,9 +75,10 @@ def load_sample(case: Path, job: Job, report: dict) -> dict:
         raise ValueError(f"incomplete directional loads in {case}") from error
 
 
-def load_envelope(samples: list[dict]) -> dict:
+def load_envelope(samples: list[dict], maximum_gap_deg: float | None = None) -> dict:
     return {
         "samples": samples,
+        "angular_coverage": angular_coverage(samples, maximum_gap_deg),
         "screening_pass_count": sum(
             sample["screening_status"] == "screening_checks_passed" for sample in samples
         ),
@@ -70,12 +90,13 @@ def load_envelope(samples: list[dict]) -> dict:
     }
 
 
-def directional_envelope(directory: Path) -> dict:
+def directional_envelope(directory: Path, maximum_gap_deg: float | None = None) -> dict:
     reports = validated_directional_reports(directory)
-    return {"analysis": reports[0][2]["analysis"],
-            **load_envelope([load_sample(case, job, report) for case, job, report in reports])}
+    samples = [load_sample(case, job, report) for case, job, report in reports]
+    return {"analysis": reports[0][2]["analysis"], **load_envelope(samples, maximum_gap_deg)}
 
-def pressure_envelope(directory: Path, taps_path: Path) -> dict:
+
+def pressure_envelope(directory: Path, taps_path: Path, maximum_gap_deg: float | None = None) -> dict:
     taps = read_taps(taps_path)
     reports = validated_directional_reports(directory)
     directions = []
@@ -102,6 +123,7 @@ def pressure_envelope(directory: Path, taps_path: Path) -> dict:
         })
     return {
         "analysis": reports[0][2]["analysis"], "directions": directions, "taps": envelopes,
+        "angular_coverage": angular_coverage(directions, maximum_gap_deg),
         "screening_pass_count": sum(
             direction["screening_status"] == "screening_checks_passed" for direction in directions
         ),

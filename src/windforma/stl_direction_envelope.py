@@ -3,7 +3,7 @@
 from hashlib import sha256
 from pathlib import Path
 
-from .directional_envelope import load_envelope, load_sample, range_with_angles
+from .directional_envelope import angular_coverage, load_envelope, load_sample, range_with_angles
 from .pressure_taps import parse_taps
 from .stl_directional import stl_study_cases
 from .stl_solver import summarize_stl
@@ -21,7 +21,7 @@ def stl_direction_reports(directory: Path) -> tuple[dict, list]:
     return {"canonical_sha256": surfaces.pop(), "openfoam_build": builds.pop()}, cases
 
 
-def stl_direction_envelope(directory: Path) -> dict:
+def stl_direction_envelope(directory: Path, maximum_gap_deg: float | None = None) -> dict:
     identity, cases = stl_direction_reports(directory)
     samples = []
     for case, job, report in cases:
@@ -31,11 +31,12 @@ def stl_direction_envelope(directory: Path) -> dict:
         samples.append(sample)
     return {
         "schema_version": 1, "kind": "stl_direction_envelope",
-        **identity, **load_envelope(samples),
+        **identity, **load_envelope(samples, maximum_gap_deg),
     }
 
 
-def stl_pressure_envelope(directory: Path, path: Path, max_distance_m: float) -> dict:
+def stl_pressure_envelope(directory: Path, path: Path, max_distance_m: float,
+                          maximum_gap_deg: float | None = None) -> dict:
     raw = path.read_bytes()
     taps, _ = parse_taps(raw.decode("utf-8-sig"), facade_required=False)
     identity, cases = stl_direction_reports(directory)
@@ -62,6 +63,7 @@ def stl_pressure_envelope(directory: Path, path: Path, max_distance_m: float) ->
     return {
         "schema_version": 1, "kind": "stl_pressure_envelope", **identity,
         "taps_sha256": sha256(raw).hexdigest(), "max_distance_m": max_distance_m,
+        "angular_coverage": angular_coverage(directions, maximum_gap_deg),
         "screening_pass_count": sum(item["screening_status"] == "screening_checks_passed" for item in directions),
         "directions": directions, "taps": envelopes,
     }
