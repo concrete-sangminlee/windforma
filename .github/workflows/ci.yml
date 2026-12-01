@@ -153,6 +153,7 @@ jobs:
           assert mesh["fluid_regions"] == 1 and mesh["patches"]["building"]["faces"] > 0
           assert abs(mesh["removed_volume_error_percent"]) < 1
           assert solve["pressure_integration"]["matches_openfoam_loads"]
+          assert solve["execution_inputs"]["status"] == "verified"
           assert len(bands) == 4
           PY
       - name: Retain imported building diagnostics
@@ -164,6 +165,7 @@ jobs:
             runs/ci-stl/stl-mesh.json
             runs/ci-stl/mesh-report.json
             runs/ci-stl/stl-summary.json
+            runs/ci-stl/stl-solve-inputs.json
             runs/ci-stl/building_pressure.csv
             runs/ci-stl/pressure-bands.json
             runs/ci-stl/load-coefficients.json

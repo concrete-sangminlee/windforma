@@ -6,6 +6,7 @@ from math import isfinite
 from pathlib import Path
 
 from .config import Job
+from .stl_provenance import verify_stl_inputs
 
 
 def stl_coefficients(case: Path, area: float, length: float | None = None) -> dict:
@@ -22,6 +23,9 @@ def stl_coefficients(case: Path, area: float, length: float | None = None) -> di
             or report.get("wind_from_deg") != job.wind.from_deg):
         raise ValueError("imported solver report does not match case inputs")
 
+    inputs = verify_stl_inputs(case)
+    if inputs["status"] == "verified" and report.get("execution_inputs") != inputs:
+        raise ValueError("imported solver report is not tied to this execution snapshot; regenerate it")
     q_ref = job.wind.dynamic_pressure_pa
     force_scale = q_ref * area
     moment_scale = force_scale * reference_length
