@@ -64,3 +64,11 @@ windforma sample-pressure runs/box-reference examples/pressure_taps.csv > sample
 ```
 
 The result uses the cell pressure at an interior tap. If a tap meets a shared edge, the sampler returns an area-weighted average of the adjoining cells and reports the number of cells used. Taps outside the declared facade are rejected. Match reference pressure and speed definitions before comparing the sampled coefficients with measurements.
+
+Add an `observed_cp` column with measured mean pressure coefficients to calculate signed residuals (computed minus measured), bias, MAE, and RMSE across the taps.
+
+```bash
+windforma benchmark-pressure runs/box-reference measured-taps.csv > benchmark.json
+```
+
+The comparison weights all taps equally and records the SHA-256 of the supplied CSV. Confirm the measurement basis and coordinate alignment before interpreting these metrics.

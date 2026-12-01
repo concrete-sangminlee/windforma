@@ -5,7 +5,7 @@ import tempfile
 import unittest
 
 from windforma.config import Job
-from windforma.pressure_taps import sample_taps
+from windforma.pressure_taps import benchmark_taps, sample_taps
 
 
 class PressureTapTest(unittest.TestCase):
@@ -32,6 +32,13 @@ class PressureTapTest(unittest.TestCase):
             self.assertAlmostEqual(interior["cp"], 0.5)
             self.assertAlmostEqual(edge["cp"], 0.75)
             self.assertEqual(edge["cells_used"], 2)
+            taps.write_text("id,facade,x_m,y_m,z_m,observed_cp\n"
+                            "interior,west,-10,-0.5,0.5,0.4\nedge,west,-10,0,0.5,0.95\n")
+            benchmark = benchmark_taps(case, taps)
+            self.assertAlmostEqual(benchmark["metrics"]["bias_cp"], -0.05)
+            self.assertAlmostEqual(benchmark["metrics"]["mae_cp"], 0.15)
+            self.assertAlmostEqual(benchmark["metrics"]["rmse_cp"], 0.025**0.5)
+            self.assertEqual(len(benchmark["observations_sha256"]), 64)
             taps.write_text(header + "off_wall,west,-8,0,0.5\n")
             with self.assertRaisesRegex(ValueError, "does not lie on"):
                 sample_taps(case, taps)
