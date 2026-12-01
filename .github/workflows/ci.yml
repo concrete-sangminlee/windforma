@@ -83,3 +83,38 @@ jobs:
             runs/ci-box/postProcessing/wallYPlus/0/yPlus.dat
             runs/ci-box/log.*
           retention-days: 14
+
+  openfoam-abl:
+    name: OpenFOAM empty-domain ABL
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@ece7cb06caefa5fff74198d8649806c4678c61a1 # v6
+        with:
+          python-version: '3.12'
+      - name: Install Windforma
+        run: python -m pip install .
+      - name: Solve, sample, and audit the empty domain
+        run: |
+          windforma run-abl examples/box.toml --case runs/ci-abl \
+            --foam-launcher ./scripts/openfoam-docker --require-converged
+          windforma sample-abl runs/ci-abl --fractions 0.1 0.4 0.75 --heights 5 10 20 40 80 \
+            --foam-launcher ./scripts/openfoam-docker > runs/ci-abl/probes.json
+          windforma audit-abl runs/ci-abl runs/ci-abl/probes.json --max-speed-error-percent 5 \
+            > runs/ci-abl/profile-audit.json
+      - name: Retain atmospheric profile diagnostics
+        if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
+        with:
+          name: openfoam-empty-abl
+          path: |
+            runs/ci-abl/inputs.json
+            runs/ci-abl/abl-summary.json
+            runs/ci-abl/probes.json
+            runs/ci-abl/profile-audit.json
+            runs/ci-abl/log.*
+            runs/ci-abl/postProcessing/windformaProbe*/postProcess.log
+          retention-days: 14
