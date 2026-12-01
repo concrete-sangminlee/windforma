@@ -5,10 +5,10 @@ from pathlib import Path
 
 from .comparison import read_summary
 from .directional import study_cases
+from .pressure_taps import read_taps, sample_coordinates
 
 
-def range_with_angles(samples: list[dict], key: str) -> dict:
-    values = [(sample["wind_from_deg"], sample["loads"][key]) for sample in samples]
+def range_with_angles(values: list[tuple], key: str) -> dict:
     if any(type(value) not in (int, float) or not isfinite(value) for _, value in values):
         raise ValueError(f"non-finite directional quantity: {key}")
     minimum = min(values, key=lambda pair: pair[1])
@@ -19,8 +19,8 @@ def range_with_angles(samples: list[dict], key: str) -> dict:
     }
 
 
-def directional_envelope(directory: Path) -> dict:
-    samples = []
+def validated_directional_reports(directory: Path) -> list[tuple]:
+    reports = []
     analysis = None
     for case, job, cells in study_cases(directory):
         report = read_summary(case)
@@ -29,6 +29,14 @@ def directional_envelope(directory: Path) -> dict:
         if not report.get("analysis") or (analysis is not None and report["analysis"] != analysis):
             raise ValueError("directional reports must use the same analysis method")
         analysis = report["analysis"]
+        reports.append((case, job, report))
+    return reports
+
+
+def directional_envelope(directory: Path) -> dict:
+    reports = validated_directional_reports(directory)
+    samples = []
+    for case, job, report in reports:
         try:
             force = report["force_n"]
             moment = report["base_moment_nm"]
@@ -50,10 +58,46 @@ def directional_envelope(directory: Path) -> dict:
             raise ValueError(f"incomplete directional loads in {case}") from error
         samples.append(sample)
     return {
-        "analysis": analysis,
+        "analysis": reports[0][2]["analysis"],
         "samples": samples,
         "screening_pass_count": sum(
             sample["screening_status"] == "screening_checks_passed" for sample in samples
         ),
-        "envelope": {key: range_with_angles(samples, key) for key in samples[0]["loads"]},
+        "envelope": {
+            key: range_with_angles([(sample["wind_from_deg"], sample["loads"][key])
+                                    for sample in samples], key)
+            for key in samples[0]["loads"]
+        },
+    }
+
+def pressure_envelope(directory: Path, taps_path: Path) -> dict:
+    taps = read_taps(taps_path)
+    reports = validated_directional_reports(directory)
+    directions = []
+    per_tap = {identifier: [] for identifier, _, _ in taps}
+    for case, job, report in reports:
+        angle = job.wind.from_deg
+        try:
+            status = report["quality"]["status"]
+        except (TypeError, KeyError) as error:
+            raise ValueError(f"missing directional screening status in {case}") from error
+        directions.append({"wind_from_deg": angle, "screening_status": status})
+        for tap in sample_coordinates(case, taps)["samples"]:
+            per_tap[tap["id"]].append({
+                "wind_from_deg": angle, "cp": tap["cp"], "cells_used": tap["cells_used"],
+            })
+
+    envelopes = []
+    for identifier, facade, coords in taps:
+        samples = per_tap[identifier]
+        envelopes.append({
+            "id": identifier, "facade": facade, "xyz_m": coords,
+            "cp": range_with_angles([(sample["wind_from_deg"], sample["cp"]) for sample in samples], "cp"),
+            "samples": samples,
+        })
+    return {
+        "analysis": reports[0][2]["analysis"], "directions": directions, "taps": envelopes,
+        "screening_pass_count": sum(
+            direction["screening_status"] == "screening_checks_passed" for direction in directions
+        ),
     }

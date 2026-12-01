@@ -10,7 +10,7 @@ from .case import prepare_case
 from .comparison import compare_cases
 from .config import Job
 from .directional import STUDY_FILE, prepare_directions, run_directions
-from .directional_envelope import directional_envelope
+from .directional_envelope import directional_envelope, pressure_envelope
 from .grid_study import analyze_grid_study
 from .pressure_bands import pressure_bands
 from .pressure_taps import benchmark_taps, sample_taps
@@ -68,6 +68,10 @@ def main(argv=None) -> int:
     envelope = commands.add_parser("direction-envelope", help="report governing directions and load ranges")
     envelope.add_argument("study", type=Path, help="solved directional study directory")
     envelope.add_argument("--require-converged", action="store_true")
+    cladding = commands.add_parser("pressure-envelope", help="report governing tap pressures across directions")
+    cladding.add_argument("study", type=Path, help="solved directional study directory")
+    cladding.add_argument("taps", type=Path, help="tap coordinates CSV")
+    cladding.add_argument("--require-converged", action="store_true")
     args = parser.parse_args(argv)
     directory = getattr(args, "case", getattr(args, "study", None))
     try:
@@ -103,6 +107,11 @@ def main(argv=None) -> int:
             result = directional_envelope(args.study.resolve())
             print(json.dumps(result, indent=2, allow_nan=False))
             passed = result["screening_pass_count"] == len(result["samples"])
+            return 2 if args.require_converged and not passed else 0
+        if args.action == "pressure-envelope":
+            result = pressure_envelope(args.study.resolve(), args.taps)
+            print(json.dumps(result, indent=2, allow_nan=False))
+            passed = result["screening_pass_count"] == len(result["directions"])
             return 2 if args.require_converged and not passed else 0
         directory = directory.resolve()
         if args.action == "report":

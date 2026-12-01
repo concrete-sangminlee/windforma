@@ -2,10 +2,11 @@ import json
 from pathlib import Path
 import tempfile
 import unittest
+from unittest.mock import patch
 
 from windforma.config import Job
 from windforma.directional import prepare_directions
-from windforma.directional_envelope import directional_envelope
+from windforma.directional_envelope import directional_envelope, pressure_envelope
 
 
 EXAMPLE = Path(__file__).resolve().parents[1] / "examples/box.toml"
@@ -38,3 +39,16 @@ class DirectionalEnvelopeTest(unittest.TestCase):
             self.assertEqual(report["envelope"]["along_wind_force_n"]["max"], {
                 "wind_from_deg": 90, "value": 180,
             })
+
+
+            taps = path / "taps.csv"
+            taps.write_text("id,facade,x_m,y_m,z_m\nW1,west,-10,0,5\n")
+            with patch("windforma.directional_envelope.sample_coordinates") as sample:
+                sample.side_effect = [
+                    {"samples": [{"id": "W1", "cp": 0.8, "cells_used": 1}]},
+                    {"samples": [{"id": "W1", "cp": -0.4, "cells_used": 2}]},
+                ]
+                cladding = pressure_envelope(path, taps)
+            self.assertEqual(cladding["screening_pass_count"], 1)
+            self.assertEqual(cladding["taps"][0]["cp"]["min"], {"value": -0.4, "wind_from_deg": 90})
+            self.assertEqual(cladding["taps"][0]["samples"][1]["cells_used"], 2)

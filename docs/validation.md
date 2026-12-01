@@ -123,3 +123,11 @@ windforma direction-envelope runs/directional --require-converged > directional-
 ```
 
 The envelope gives signed minima and maxima, with their governing directions, for the sampled global loads and wind-axis forces. It also records the numerical screening status for each direction. Increase directional resolution around extrema before interpreting governing directions for design.
+
+For cladding locations, evaluate the same tap coordinates in every solved direction:
+
+```bash
+windforma pressure-envelope runs/directional examples/pressure_taps.csv --require-converged
+```
+
+The output retains each sampled mean pressure coefficient and identifies which sampled directions produced the largest suction and pressure. Transient or peak pressures require separate modeling and validation.
