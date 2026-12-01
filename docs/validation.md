@@ -177,3 +177,11 @@ windforma audit-abl runs/empty-abl empty-abl-profiles.json
 Velocity errors are vector differences normalized by the specified reference wind speed. Turbulence errors are relative to the prescribed local values. Use `--max-speed-error-percent` to apply a project-specific velocity tolerance. If that tolerance is exceeded, the report is printed and the command returns exit status 2. A passing tolerance applies only to the sampled locations and fields.
 
 To test an equilibrium neutral ABL coefficient combination, set `solver.equilibrium_abl_diffusion = true`. This explicitly selects the k–ε coefficients Cμ = 0.09, C1 = 1.44 and C2 = 1.92, and sets `sigmaEps` to κ² / (√Cμ × (C2 − C1)), about 1.16736. The value follows from balancing diffusion and the k–ε source terms for the analytical neutral profile. The choice is optional. Compare empty-domain drift and building loads before using it for a project because the wall treatment, upper boundary and mesh still affect the developing flow.
+
+Compare two cases prepared with the same wind, reference building and domain by sampling both at identical points.
+
+```bash
+windforma compare-abl runs/empty-abl baseline-profiles.json runs/empty-equilibrium candidate-profiles.json
+```
+
+The comparison reports changes in maximum velocity error and station RMS errors, along with the numerical screening status of both solves.
