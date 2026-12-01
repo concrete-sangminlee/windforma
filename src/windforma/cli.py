@@ -9,6 +9,7 @@ from xml.etree.ElementTree import ParseError
 from .case import prepare_case
 from .comparison import compare_cases
 from .config import Job
+from .grid_study import analyze_grid_study
 from .results import summarize
 
 
@@ -40,12 +41,18 @@ def main(argv=None) -> int:
     compare_command = commands.add_parser("compare", help="compare two reports for the same building and wind")
     compare_command.add_argument("baseline", type=Path, help="baseline case directory")
     compare_command.add_argument("candidate", type=Path, help="candidate case directory")
+    study_command = commands.add_parser("grid-study", help="analyze three successively refined grids")
+    study_command.add_argument("cases", type=Path, nargs=3, help="three case directories in any order")
     args = parser.parse_args(argv)
     directory = getattr(args, "case", None)
     try:
         if args.action == "compare":
             comparison = compare_cases(args.baseline.resolve(), args.candidate.resolve())
             print(json.dumps(comparison, indent=2, allow_nan=False))
+            return 0
+        if args.action == "grid-study":
+            study = analyze_grid_study([case.resolve() for case in args.cases])
+            print(json.dumps(study, indent=2, allow_nan=False))
             return 0
         directory = directory.resolve()
         if args.action == "report":
