@@ -13,6 +13,7 @@ from .history import FIELDS, RESIDUAL, residual_history, write_history
 from .mesh import FACADE_NORMALS, FACADES
 from .mesh_quality import read_mesh_quality
 from .provenance import case_checksums, observe_run
+from .wall_resolution import wall_resolution
 
 
 RESIDUAL_LIMIT = 1e-4
@@ -175,6 +176,7 @@ def summarize(job: Job, directory: Path, expected_cells: int | None = None) -> d
     pressure_check = reconcile_pressures(
         face_rows, forces[-1][4:7], moments[-1][4:7], force_scale, moment_scale
     )
+    y_plus = wall_resolution(directory, s.iterations)
     report = {
         "schema_version": 1,
         "analysis": "steady_incompressible_rans_k_epsilon",
@@ -204,6 +206,7 @@ def summarize(job: Job, directory: Path, expected_cells: int | None = None) -> d
             "vertical": fz / force_scale,
         },
         "facade_pressure": facade_stats,
+        "wall_y_plus": y_plus,
         "surface_pressure_reconciliation": pressure_check,
         "quality": quality,
     }

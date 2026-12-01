@@ -63,6 +63,7 @@ jobs:
           test -s runs/ci-box/summary.json
           test -s runs/ci-box/facade_pressure.csv
           test -s runs/ci-box/convergence.csv
+          test -s runs/ci-box/postProcessing/wallYPlus/0/yPlus.dat
           cp runs/ci-box/summary.json runs/ci-box/original-summary.json
           windforma report runs/ci-box --require-converged
           cmp runs/ci-box/original-summary.json runs/ci-box/summary.json
@@ -76,5 +77,6 @@ jobs:
             runs/ci-box/summary.json
             runs/ci-box/facade_pressure.csv
             runs/ci-box/convergence.csv
+            runs/ci-box/postProcessing/wallYPlus/0/yPlus.dat
             runs/ci-box/log.*
           retention-days: 14

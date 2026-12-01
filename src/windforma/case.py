@@ -101,6 +101,13 @@ functions
         writeControl timeStep;
         writeInterval 1;
     }}
+    wallYPlus
+    {{
+        type yPlus;
+        libs (fieldFunctionObjects);
+        executeControl writeTime;
+        writeControl writeTime;
+    }}
 }}
 """
 

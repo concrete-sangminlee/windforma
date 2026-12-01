@@ -2,7 +2,7 @@
 
 Record the solver build and observed MPI rank count from `summary.json`. Case file SHA-256 values describe the files present when the report was generated.
 
-Use the example case to verify case generation, the OpenFOAM run, and extraction of surface pressures, forces, and moments. The report includes the measured mesh non-orthogonality, aspect ratio, skewness, and cell-volume range from `checkMesh`. The numerical checks cover the final SIMPLE residuals, load variation in the final 20 iterations, and agreement between integrated exported surface pressures and the OpenFOAM pressure loads.
+Use the example case to verify case generation, the OpenFOAM run, and extraction of surface pressures, forces, and moments. The report includes the measured mesh non-orthogonality, aspect ratio, skewness, and cell-volume range from `checkMesh`. New solves record minimum, mean, and maximum wall y+ for the ground, facades, and roof. Compare the reported values with the wall treatment in the case. Earlier solves can still be reported, with unavailable y+ statistics shown as null. The numerical checks cover the final SIMPLE residuals, load variation in the final 20 iterations, and agreement between integrated exported surface pressures and the OpenFOAM pressure loads.
 
 ```bash
 windforma run examples/box.toml --case runs/box-reference \
@@ -42,5 +42,7 @@ Use this diagnostic with systematically refined, geometrically similar grids in 
 2. Select a published isolated-building wind-tunnel dataset with documented geometry, inflow, reference height, reference pressure, and tap positions. Record the dataset source and terms.
 3. Match the setup and compare pressure coefficients at the measured taps and available global force and moment coefficients. Report uncertainty in both the measurements and the model comparison.
 4. Run at least three systematically refined meshes and record the mesh metrics, wall treatment, and changes in the quantities of interest. Report the remaining sensitivity and any differences between wind directions.
+
+In the baseline 34,617-cell case, the reported wall y+ range spans approximately 130,000 to 464,000. Treat the baseline as a reproducibility case. Assess the wall-model and mesh sensitivity separately before accepting the loads.
 
 The current steady RANS workflow produces mean loads. Peak cladding pressures, fluctuating structural loads, and code-based design checks require dedicated methods and validation.
