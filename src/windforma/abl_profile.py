@@ -5,6 +5,14 @@ from math import isfinite, log1p
 from .config import RANS_C_MU, VON_KARMAN, Wind
 
 
+KEPSILON_C1 = 1.44
+KEPSILON_C2 = 1.92
+
+
+def equilibrium_sigma_epsilon() -> float:
+    return VON_KARMAN**2 / (RANS_C_MU**0.5 * (KEPSILON_C2 - KEPSILON_C1))
+
+
 def inlet_sample(wind: Wind, height: float) -> dict:
     if not isfinite(height) or height < 0:
         raise ValueError("inlet profile heights must be finite and nonnegative")

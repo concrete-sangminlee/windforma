@@ -49,6 +49,7 @@ class Solver:
     ground_first_cell_m: float | None = None
     roof_first_cell_m: float | None = None
     facade_first_cell_m: float | None = None
+    equilibrium_abl_diffusion: bool = False
 
 
 @dataclass(frozen=True)
@@ -103,7 +104,9 @@ def read_section(model, values, name):
     for key, value in vars(section).items():
         if model is Solver and key.endswith("_first_cell_m") and value is None:
             continue
-        if model is Solver and key in {"cells_per_height", "iterations", "ranks"}:
+        if model is Solver and key == "equilibrium_abl_diffusion":
+            valid, expected = type(value) is bool, "a boolean"
+        elif model is Solver and key in {"cells_per_height", "iterations", "ranks"}:
             valid = type(value) is int and value > 0
             expected = "a positive integer"
         else:

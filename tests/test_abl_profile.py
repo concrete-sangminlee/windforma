@@ -1,7 +1,11 @@
+from dataclasses import asdict
+from pathlib import Path
+import tempfile
 import unittest
 
-from windforma.abl_profile import inlet_profile
-from windforma.config import Wind
+from windforma.abl_profile import equilibrium_sigma_epsilon, inlet_profile
+from windforma.case import prepare_case
+from windforma.config import Job, Wind
 
 
 class InletProfileTest(unittest.TestCase):
@@ -16,3 +20,20 @@ class InletProfileTest(unittest.TestCase):
         self.assertAlmostEqual(low["epsilon_m2_s3"] / reference["epsilon_m2_s3"], 40.1 / 10.1)
         with self.assertRaisesRegex(ValueError, "nonnegative"):
             inlet_profile(wind, [-1])
+
+    def test_equilibrium_diffusion_is_opt_in_and_uses_matching_coefficients(self):
+        example = Path(__file__).resolve().parents[1] / "examples/box.toml"
+        baseline = Job.read(example)
+        self.assertFalse(baseline.solver.equilibrium_abl_diffusion)
+        mapping = asdict(baseline)
+        mapping["solver"]["equilibrium_abl_diffusion"] = True
+        adjusted = Job.from_mapping(mapping)
+        with tempfile.TemporaryDirectory() as tmp:
+            case = Path(tmp) / "case"
+            prepare_case(adjusted, case, obstacle=False)
+            model = (case / "constant/turbulenceProperties").read_text()
+            self.assertIn(f"sigmaEps {equilibrium_sigma_epsilon():.12g};", model)
+        self.assertAlmostEqual(equilibrium_sigma_epsilon(), 1.16736111111)
+        mapping["solver"]["equilibrium_abl_diffusion"] = 1
+        with self.assertRaisesRegex(ValueError, "a boolean"):
+            Job.from_mapping(mapping)
