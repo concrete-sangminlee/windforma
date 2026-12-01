@@ -24,6 +24,7 @@ from .results import summarize
 from .runner import run_openfoam
 from .stl import inspect_stl
 from .stl_bands import stl_bands
+from .stl_comparison import compare_stl_solves
 from .stl_coefficients import stl_coefficients
 from .stl_copy import copy_stl_mesh
 from .stl_mesh import WallLayers, prepare_stl_mesh, run_stl_mesh
@@ -162,6 +163,10 @@ def main(argv=None) -> int:
     cad_coeff.add_argument("case", type=Path)
     cad_coeff.add_argument("--reference-area-m2", type=float, required=True)
     cad_coeff.add_argument("--reference-length-m", type=float)
+    cad_compare = commands.add_parser("compare-stl", help="compare matched imported building solves")
+    cad_compare.add_argument("baseline", type=Path)
+    cad_compare.add_argument("candidate", type=Path)
+    cad_compare.add_argument("--require-converged", action="store_true")
     args = parser.parse_args(argv)
     directory = getattr(args, "case", getattr(args, "study", getattr(args, "output", None)))
     try:
@@ -296,6 +301,10 @@ def main(argv=None) -> int:
             result = stl_coefficients(args.case.resolve(), args.reference_area_m2, args.reference_length_m)
             print(json.dumps(result, indent=2, allow_nan=False))
             return 0
+        if args.action == "compare-stl":
+            result = compare_stl_solves(args.baseline.resolve(), args.candidate.resolve())
+            print(json.dumps(result, indent=2, allow_nan=False))
+            return 2 if args.require_converged and not result["both_screening_passed"] else 0
         directory = directory.resolve()
         if args.action == "report":
             job = Job.read_case(directory)

@@ -1,12 +1,10 @@
 """Normalize imported-building resultants with explicit design references."""
 
-from hashlib import sha256
-import json
 from math import isfinite
 from pathlib import Path
 
 from .config import Job
-from .stl_provenance import verify_stl_inputs
+from .stl_summary import read_stl_summary
 
 
 def stl_coefficients(case: Path, area: float, length: float | None = None) -> dict:
@@ -15,17 +13,8 @@ def stl_coefficients(case: Path, area: float, length: float | None = None) -> di
     if any(not isfinite(value) or value <= 0 for value in (area, reference_length)):
         raise ValueError("reference area and length must be finite and positive")
 
-    source = (case / "stl-summary.json").read_bytes()
-    report = json.loads(source)
-    if (not isinstance(report, dict) or report.get("schema_version") != 1
-            or report.get("kind") != "stl_steady_rans"
-            or report.get("solver_iteration") != job.solver.iterations
-            or report.get("wind_from_deg") != job.wind.from_deg):
-        raise ValueError("imported solver report does not match case inputs")
+    report, source_hash = read_stl_summary(case, job)
 
-    inputs = verify_stl_inputs(case)
-    if inputs["status"] == "verified" and report.get("execution_inputs") != inputs:
-        raise ValueError("imported solver report is not tied to this execution snapshot; regenerate it")
     q_ref = job.wind.dynamic_pressure_pa
     force_scale = q_ref * area
     moment_scale = force_scale * reference_length
@@ -51,7 +40,7 @@ def stl_coefficients(case: Path, area: float, length: float | None = None) -> di
         status = report["quality"]["status"]
         return {
             "schema_version": 1, "kind": "stl_load_coefficients",
-            "source_summary_sha256": sha256(source).hexdigest(),
+            "source_summary_sha256": source_hash,
             "screening_status": status,
             "reference_dynamic_pressure_pa": q_ref,
             "reference_area_m2": area,

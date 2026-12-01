@@ -296,3 +296,9 @@ windforma mesh-stl examples/box.toml examples/geometry/trapezoid.stl --case runs
 The requested first thickness is in metres. OpenFOAM can omit layers where local geometry or quality limits prevent extrusion. Windforma raises an error when no layer cells are retained. Compare layer coverage and wall y+ after solving. The controls leave the ground patch on its existing rough-wall treatment.
 
 `report-stl-mesh` includes `wall_layer_coverage` when layers were requested. It reconciles the final retained cell count with `checkMesh` and records the face coverage OpenFOAM reported in its last extrusion iteration. Face coverage counts faces. Assess wall treatment using y+ and the physical distribution of area as well.
+
+```bash
+windforma compare-stl runs/cad-mesh runs/prism --require-converged
+```
+
+The comparison requires identical normalized geometry, wind, and domain. It reports changes in force, overturning moment, building mean y+, and mesh cells alongside layer coverage and both numerical screening statuses.
