@@ -167,3 +167,11 @@ windforma sample-abl runs/empty-abl --fractions 0.1 0.4 0.75 --heights 5 10 20 4
 ```
 
 The output records velocity vectors, turbulent kinetic energy, and dissipation at each location. The OpenFOAM probe dictionary, raw values, and command log are retained in a uniquely named `postProcessing` subdirectory.
+
+Check the sampled downstream profiles against the prescribed inlet at the same heights.
+
+```bash
+windforma audit-abl runs/empty-abl empty-abl-profiles.json
+```
+
+Velocity errors are vector differences normalized by the specified reference wind speed. Turbulence errors are relative to the prescribed local values. Use `--max-speed-error-percent` to apply a project-specific velocity tolerance. If that tolerance is exceeded, the report is printed and the command returns exit status 2. A passing tolerance applies only to the sampled locations and fields.
