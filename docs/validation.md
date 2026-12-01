@@ -233,3 +233,11 @@ windforma report-stl-mesh runs/cad-mesh
 ```
 
 The mesh report checks for a single connected fluid region and the expected nonempty inlet, outlet, ground, top, and building patches. It estimates the excluded volume from the outer mesh bounds minus the fluid cell volumes and compares it with the STL solid volume. Use this check to detect missing solids and geometry loss. Small volume differences alone do not establish surface accuracy.
+
+## Solve the imported mesh
+
+```bash
+windforma run-stl runs/cad-mesh --foam-launcher ./scripts/openfoam-docker --require-converged
+```
+
+Run this on a fresh imported fluid mesh. It preserves the mesh and applies the neutral inlet, rough ground, and a smooth wall condition on the imported building. The solver writes total, pressure, and viscous force and moment contributions, a convergence history, and an imported-wall pressure VTP. The numerical screening scale uses the projected bounding box area and does not characterize the exact projected area of a general shape.
