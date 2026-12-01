@@ -28,6 +28,7 @@ from .stl_comparison import compare_stl_solves
 from .stl_coefficients import stl_coefficients
 from .stl_copy import copy_stl_mesh
 from .stl_mesh import NearWallRefinement, WallLayers, prepare_stl_mesh, run_stl_mesh
+from .stl_mesh_comparison import compare_stl_meshes
 from .stl_mesh_report import stl_mesh_report
 from .stl_native import check_stl_native
 from .stl_qualification import qualify_stl
@@ -146,6 +147,9 @@ def main(argv=None) -> int:
     stl_mesh.add_argument("--foam-launcher", default=os.environ.get("WINDFORMA_FOAM_LAUNCHER"))
     mesh_report = commands.add_parser("report-stl-mesh", help="audit the resulting fluid mesh and patches")
     mesh_report.add_argument("case", type=Path)
+    mesh_compare = commands.add_parser("compare-stl-mesh", help="compare two matching imported fluid meshes")
+    mesh_compare.add_argument("baseline", type=Path)
+    mesh_compare.add_argument("candidate", type=Path)
     cad_solve = commands.add_parser("run-stl", help="solve a fresh imported STL fluid mesh")
     cad_solve.add_argument("case", type=Path)
     cad_solve.add_argument("--foam-launcher", default=os.environ.get("WINDFORMA_FOAM_LAUNCHER"))
@@ -289,6 +293,10 @@ def main(argv=None) -> int:
             return 0
         if args.action == "report-stl-mesh":
             result = stl_mesh_report(args.case.resolve())
+            print(json.dumps(result, indent=2, allow_nan=False))
+            return 0
+        if args.action == "compare-stl-mesh":
+            result = compare_stl_meshes(args.baseline.resolve(), args.candidate.resolve())
             print(json.dumps(result, indent=2, allow_nan=False))
             return 0
         if args.action == "run-stl":

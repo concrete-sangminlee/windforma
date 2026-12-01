@@ -301,6 +301,11 @@ The requested first thickness is in metres. OpenFOAM can omit layers where local
 windforma compare-stl runs/cad-mesh runs/prism --require-converged
 ```
 
+Use `windforma compare-stl-mesh runs/cad-mesh runs/prism` before running the
+solver to compare cell count, wall face count, mesh quality, excluded volume
+error, and retained layers. The command requires the same normalized STL,
+wind, building dimensions, and domain settings in both cases.
+
 The comparison requires identical normalized geometry, wind, and domain. It reports changes in force, overturning moment, building mean y+, and mesh cells alongside layer coverage and both numerical screening statuses.
 
 New imported solves export the wall's per-face y+ along with pressure. Measure the area within a range selected for the project's wall model:
