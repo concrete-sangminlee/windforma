@@ -255,3 +255,9 @@ windforma report-stl runs/cad-mesh --require-converged
 ```
 
 Pressure integration mismatch marks the report for review. Wall y+ is reported for diagnosis and still needs to be assessed against the chosen wall treatment.
+
+```bash
+windforma stl-pressure-bands runs/cad-mesh --edges -1 10 20 30 41
+```
+
+For imported geometry, the requested heights must cover the snapped wall's actual elevation range. The command clips each polygon's triangles at the band boundaries and allocates the parent-face pressure using signed area projected onto its normal. This preserves the integrated pressure resultant and base moment across the bands. Horizontal faces on an interior band boundary are assigned to the band immediately above it.

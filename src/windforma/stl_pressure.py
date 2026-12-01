@@ -14,15 +14,23 @@ def cross(a, b):
     return (a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0])
 
 
-def polygon_area_center(points) -> tuple:
+def polygon_triangles(points):
     reference = tuple(fsum(axis) / len(points) for axis in zip(*points, strict=True))
-    triangles = []
     for a, b in zip(points, points[1:] + points[:1], strict=True):
-        u = tuple(value - center for value, center in zip(a, reference, strict=True))
-        v = tuple(value - center for value, center in zip(b, reference, strict=True))
-        normal = tuple(value / 2 for value in cross(u, v))
-        midpoint = tuple((x + y + z) / 3 for x, y, z in zip(reference, a, b, strict=True))
-        triangles.append((normal, midpoint))
+        yield reference, a, b
+
+
+def triangle_area_center(points) -> tuple:
+    a, b, c = points
+    u = tuple(end - start for start, end in zip(a, b, strict=True))
+    v = tuple(end - start for start, end in zip(a, c, strict=True))
+    normal = tuple(value / 2 for value in cross(u, v))
+    center = tuple(fsum(axis) / 3 for axis in zip(a, b, c, strict=True))
+    return normal, center
+
+
+def polygon_area_center(points) -> tuple:
+    triangles = [triangle_area_center(triangle) for triangle in polygon_triangles(points)]
     vector = tuple(fsum(normal[axis] for normal, _ in triangles) for axis in range(3))
     area = hypot(*vector)
     if area <= 0 or not isfinite(area):
@@ -34,8 +42,7 @@ def polygon_area_center(points) -> tuple:
     return vector, center
 
 
-def audit_stl_pressure(case: Path) -> dict:
-    job = Job.read_case(case)
+def building_pressure_geometry(case: Path, job: Job) -> tuple:
     paths = list((case / "VTK").rglob("building.vtp"))
     if not (case / "stl-mesh.json").is_file() or len(paths) != 1:
         raise ValueError("pressure integration requires the final building VTP from an imported STL solve")
@@ -44,7 +51,12 @@ def audit_stl_pressure(case: Path) -> dict:
     patches = read_boundary_inventory(case / "constant/polyMesh/boundary")
     if len(faces) != patches.get("building", {}).get("faces"):
         raise ValueError("VTK building face count differs from the OpenFOAM patch")
-    values = surface_field(piece, "p", len(faces), 1, path)
+    return faces, surface_field(piece, "p", len(faces), 1, path)
+
+
+def audit_stl_pressure(case: Path) -> dict:
+    job = Job.read_case(case)
+    faces, values = building_pressure_geometry(case, job)
     reference_pressure = job.wind.dynamic_pressure_pa
     loads = case / "postProcessing/buildingLoads/0"
     reference_f = read_loads(loads / "force.dat", job.solver.iterations)[-1][4:7]
