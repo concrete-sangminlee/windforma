@@ -21,6 +21,12 @@ windforma run examples/box.toml --case runs/box-results \
 
 `WINDFORMA_FOAM_LAUNCHER` 환경변수로도 런처를 설정할 수 있습니다. 직접 작성한 런처는 `CASE_DIRECTORY COMMAND [ARG ...]`를 인수로 받아 케이스 디렉터리에서 명령을 실행해야 합니다. 병렬 해석에서는 OpenFOAM 실행 환경의 MPI를 사용합니다. 이미 해석한 케이스의 CSV와 JSON은 `windforma report runs/box-results`로 다시 생성할 수 있습니다.
 
+같은 건물과 풍향·풍속을 사용한 두 케이스의 하중과 면별 평균 압력계수 변화를 비교할 수 있습니다.
+
+```bash
+windforma compare runs/box-reference runs/box-refined
+```
+
 ## 입력과 결과
 
 [예제 설정](examples/box.toml)의 폭은 동–서 방향, 깊이는 남–북 방향입니다. 풍향은 북쪽에서 시계방향으로 증가하며 바람이 불어오는 방향을 뜻합니다. 예를 들어 270°는 서풍입니다. 풍속은 지정한 기준 높이에서의 평균 풍속입니다. 유입 경계는 중립 로그 풍속 프로파일을 사용합니다. 거칠기 길이와 공기 밀도를 입력할 수 있습니다.

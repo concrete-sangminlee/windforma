@@ -1,4 +1,5 @@
 import argparse
+import json
 import os
 from pathlib import Path
 import subprocess
@@ -6,6 +7,7 @@ import sys
 from xml.etree.ElementTree import ParseError
 
 from .case import prepare_case
+from .comparison import compare_cases
 from .config import Job
 from .results import summarize
 
@@ -35,9 +37,16 @@ def main(argv=None) -> int:
         "--require-converged", action="store_true",
         help="return status 2 if the residual or load stability checks fail",
     )
+    compare_command = commands.add_parser("compare", help="compare two reports for the same building and wind")
+    compare_command.add_argument("baseline", type=Path, help="baseline case directory")
+    compare_command.add_argument("candidate", type=Path, help="candidate case directory")
     args = parser.parse_args(argv)
-    directory = args.case
+    directory = getattr(args, "case", None)
     try:
+        if args.action == "compare":
+            comparison = compare_cases(args.baseline.resolve(), args.candidate.resolve())
+            print(json.dumps(comparison, indent=2, allow_nan=False))
+            return 0
         directory = directory.resolve()
         if args.action == "report":
             job = Job.read_case(directory)

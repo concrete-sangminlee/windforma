@@ -12,6 +12,7 @@ sed -e 's/cells_per_height = 8/cells_per_height = 12/' \
     examples/box.toml > runs/box-refined.toml
 windforma run runs/box-refined.toml --case runs/box-refined \
   --foam-launcher ./scripts/openfoam-docker --require-converged
+windforma compare runs/box-reference runs/box-refined
 ```
 
 ## Recorded example
