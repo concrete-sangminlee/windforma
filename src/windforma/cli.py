@@ -24,6 +24,7 @@ from .results import summarize
 from .runner import run_openfoam
 from .stl import inspect_stl
 from .stl_bands import stl_bands
+from .stl_copy import copy_stl_mesh
 from .stl_mesh import prepare_stl_mesh, run_stl_mesh
 from .stl_mesh_report import stl_mesh_report
 from .stl_native import check_stl_native
@@ -148,6 +149,11 @@ def main(argv=None) -> int:
     cad_bands = commands.add_parser("stl-pressure-bands", help="integrate imported-building loads by elevation")
     cad_bands.add_argument("case", type=Path)
     cad_bands.add_argument("--edges", type=float, nargs="+", required=True)
+    cad_copy = commands.add_parser("copy-stl-mesh", help="reuse a validated imported mesh in a new solver case")
+    cad_copy.add_argument("source", type=Path)
+    cad_copy.add_argument("--case", type=Path, required=True)
+    cad_copy.add_argument("--iterations", type=int)
+    cad_copy.add_argument("--ranks", type=int)
     args = parser.parse_args(argv)
     directory = getattr(args, "case", getattr(args, "study", getattr(args, "output", None)))
     try:
@@ -263,6 +269,11 @@ def main(argv=None) -> int:
             return 2 if args.require_converged and status != "screening_checks_passed" else 0
         if args.action == "stl-pressure-bands":
             result = stl_bands(args.case.resolve(), args.edges)
+            print(json.dumps(result, indent=2, allow_nan=False))
+            return 0
+        if args.action == "copy-stl-mesh":
+            result = copy_stl_mesh(args.source.resolve(), args.case.resolve(),
+                                   iterations=args.iterations, ranks=args.ranks)
             print(json.dumps(result, indent=2, allow_nan=False))
             return 0
         directory = directory.resolve()
