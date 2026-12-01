@@ -10,6 +10,7 @@ import re
 from .domain_diagnostics import domain_bounds
 from .mesh_quality import read_mesh_quality
 from .provenance import read_build
+from .stl_layers import retained_layer_report
 
 
 def read_boundary_inventory(path: Path) -> dict:
@@ -61,10 +62,16 @@ def stl_mesh_report(case: Path) -> dict:
     if manifest.get("canonical_sha256", canonical) != canonical:
         raise ValueError("the mesh case surface no longer matches its preparation manifest")
 
+    requested = manifest.get("wall_layers")
+    layers = None if requested is None else retained_layer_report(
+        (case / "log.snappyHexMesh").read_text(encoding="utf-8"),
+        requested, mesh.cells, patches["building"]["faces"],
+    )
     return {
         "schema_version": 1, "kind": "stl_fluid_mesh_report",
         "openfoam_build": build, "openfoam_version": version, "canonical_sha256": canonical,
         "mesh_quality": asdict(mesh), "fluid_regions": 1, "patches": patches,
+        "wall_layer_coverage": layers,
         "manifest_surface_hash_checked": "canonical_sha256" in manifest,
         "domain_volume_m3": domain_volume, "geometry_volume_m3": solid,
         "removed_mesh_volume_m3": removed,
