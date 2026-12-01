@@ -516,6 +516,11 @@ windforma stl-wind-climate flow-envelope.json climate.csv \
 The report scales the steady mean-speed ratios per bin and gives the weighted
 mean speed, maximum bin mean speed, and hours strictly above each threshold.
 
+To use a climate direction between solved angles, set
+`--maximum-interpolation-gap-deg` to a project limit. The report records the
+two enclosing directions and their weights for linear interpolation of the
+mean-speed ratio. The same rule applies to intervals that cross north.
+
 Load and pressure envelopes for both geometry types report the gaps between
 sampled angles, including the interval that crosses north. Use
 `--maximum-angle-gap-deg` to require a project's sampling interval. The
