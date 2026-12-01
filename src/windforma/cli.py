@@ -7,6 +7,7 @@ import sys
 from xml.etree.ElementTree import ParseError
 
 from .abl_audit import audit_inlet
+from .abl_comparison import compare_profiles
 from .abl_drift import audit_profile_drift
 from .abl_probes import sample_empty_abl
 from .abl_profile import inlet_profile
@@ -97,6 +98,11 @@ def main(argv=None) -> int:
     drift.add_argument("case", type=Path, help="solved empty-domain case")
     drift.add_argument("probes", type=Path, help="JSON emitted by sample-abl")
     drift.add_argument("--max-speed-error-percent", type=float)
+    compare_abl = commands.add_parser("compare-abl", help="compare two matched empty-domain profile audits")
+    compare_abl.add_argument("baseline_case", type=Path)
+    compare_abl.add_argument("baseline_probes", type=Path)
+    compare_abl.add_argument("candidate_case", type=Path)
+    compare_abl.add_argument("candidate_probes", type=Path)
     args = parser.parse_args(argv)
     directory = getattr(args, "case", getattr(args, "study", None))
     try:
@@ -158,6 +164,13 @@ def main(argv=None) -> int:
             result = audit_profile_drift(args.case.resolve(), args.probes, args.max_speed_error_percent)
             print(json.dumps(result, indent=2, allow_nan=False))
             return 2 if result["velocity_error_limit_passed"] is False else 0
+        if args.action == "compare-abl":
+            result = compare_profiles(
+                args.baseline_case.resolve(), args.baseline_probes,
+                args.candidate_case.resolve(), args.candidate_probes,
+            )
+            print(json.dumps(result, indent=2, allow_nan=False))
+            return 0
         directory = directory.resolve()
         if args.action == "report":
             job = Job.read_case(directory)
