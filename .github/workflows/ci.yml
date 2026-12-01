@@ -142,6 +142,8 @@ jobs:
             > runs/ci-stl/pressure-bands.json
           windforma stl-coefficients runs/ci-stl --reference-area-m2 600 \
             > runs/ci-stl/load-coefficients.json
+          windforma stl-coefficients runs/ci-stl --reference-area-from-silhouette \
+            > runs/ci-stl/silhouette-coefficients.json
           windforma audit-stl-yplus runs/ci-stl --minimum-y-plus 30 --maximum-y-plus 300 \
             > runs/ci-stl/wall-yplus.json
           windforma sample-stl-pressure runs/ci-stl examples/geometry/trapezoid-taps.csv --max-distance-m 0.2 \
@@ -159,6 +161,8 @@ jobs:
           bands = json.loads((case / "pressure-bands.json").read_text())["bands"]
           taps = json.loads((case / "pressure-taps.json").read_text())["samples"]
           silhouette = json.loads((case / "projected-silhouette.json").read_text())["directions"]
+          fixed = json.loads((case / "load-coefficients.json").read_text())
+          projected = json.loads((case / "silhouette-coefficients.json").read_text())
           assert mesh["fluid_regions"] == 1 and mesh["patches"]["building"]["faces"] > 0
           assert abs(mesh["removed_volume_error_percent"]) < 1
           assert mesh["mesh_check_fingerprints"]["status"] == "verified"
@@ -170,6 +174,8 @@ jobs:
           assert max(tap["wall_distance_m"] for tap in taps) < 0.01
           for row, expected in zip(silhouette, (1400 / sqrt(2), 1160 / sqrt(2), 600), strict=True):
               assert isclose(row["projected_area_m2"], expected, rel_tol=1e-9)
+          assert projected["reference_area_m2"] == 600
+          assert fixed["force_coefficients"] == projected["force_coefficients"]
           PY
       - name: Retain imported building diagnostics
         if: ${{ !cancelled() }}
@@ -185,6 +191,7 @@ jobs:
             runs/ci-stl/building_pressure.csv
             runs/ci-stl/pressure-bands.json
             runs/ci-stl/load-coefficients.json
+            runs/ci-stl/silhouette-coefficients.json
             runs/ci-stl/wall-yplus.json
             runs/ci-stl/pressure-taps.json
             runs/ci-stl/projected-silhouette.json
