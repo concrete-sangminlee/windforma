@@ -358,6 +358,12 @@ To use the directional projected area, install `.[geometry]` and set
 coefficient report records the projection, wind angle, and STL checksum from
 the solved case. This keeps the choice of reference area explicit in the results.
 
+Use `windforma audit-stl-blockage runs/cad-mesh --maximum-blockage-percent 1`
+to divide the building silhouette area by the area of the exported inlet
+projected normal to the wind. The report compares the measured inlet area
+with the outer-domain estimate from `checkMesh` and records the project limit.
+This command uses the geometry extra and a completed inlet export.
+
 New imported runs record `stl-solve-inputs.json` before OpenFOAM starts. It binds the report to the mesh files, source surface, case inputs, boundary fields, and solver dictionaries. Regeneration rejects changed files. Summaries of older runs mark the missing execution snapshot explicitly.
 
 Request absolute-thickness prism layers on the imported building wall with:
