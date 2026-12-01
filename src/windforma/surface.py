@@ -1,4 +1,4 @@
-"""Read ASCII rectangular boundary data from OpenFOAM VTK exports."""
+"""Read ASCII polygon boundary data from OpenFOAM VTK exports."""
 
 from math import isfinite
 from pathlib import Path
@@ -12,8 +12,8 @@ def ascii_values(parent, path, convert, source):
     return [convert(value) for value in item.text.split()]
 
 
-def rectangular_surface(path: Path, iteration: int):
-    """Read a VTK polydata patch with axis-aligned rectangular cells."""
+def polydata(path: Path, iteration: int):
+    """Read oriented polygon vertices from a VTK boundary patch."""
     surface = ElementTree.parse(path)
     time, = ascii_values(surface, "./PolyData/FieldData/DataArray[@Name='TimeValue']", float, path)
     if time != iteration:
@@ -29,14 +29,26 @@ def rectangular_surface(path: Path, iteration: int):
 
     if (len(points) != int(piece.get("NumberOfPoints", "-1"))
             or not offsets or len(offsets) != int(piece.get("NumberOfPolys", "-1"))
-            or offsets != list(range(4, len(indices) + 1, 4)) or offsets[-1] != len(indices)
+            or offsets[-1] != len(indices)
+            or any(end - start < 3 for start, end in zip([0, *offsets[:-1]], offsets, strict=True))
             or not all(0 <= index < len(points) for index in indices)
             or not all(map(isfinite, xyz))):
-        raise ValueError(f"inconsistent rectangular surface data in {path}")
+        raise ValueError(f"inconsistent polygon surface data in {path}")
 
+    polygons = [
+        [points[index] for index in indices[start:end]]
+        for start, end in zip([0, *offsets[:-1]], offsets, strict=True)
+    ]
+    return piece, polygons
+
+
+def rectangular_surface(path: Path, iteration: int):
+    """Measure a VTK patch of axis-aligned rectangular cells."""
+    piece, polygons = polydata(path, iteration)
     geometry = []
-    for i in range(len(offsets)):
-        corners = [points[index] for index in indices[4 * i:4 * i + 4]]
+    for corners in polygons:
+        if len(corners) != 4:
+            raise ValueError(f"expected four vertices on each rectangular face in {path}")
         coords = list(zip(*corners))
         center = tuple(sum(axis) / 4 for axis in coords)
         bounds = tuple((min(axis), max(axis)) for axis in coords)

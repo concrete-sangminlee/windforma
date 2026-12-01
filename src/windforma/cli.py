@@ -26,6 +26,7 @@ from .stl import inspect_stl
 from .stl_mesh import prepare_stl_mesh, run_stl_mesh
 from .stl_mesh_report import stl_mesh_report
 from .stl_native import check_stl_native
+from .stl_pressure import audit_stl_pressure
 from .stl_solver import solve_stl
 from .stl_topology import check_stl
 from .stl_transform import normalize_stl
@@ -136,6 +137,8 @@ def main(argv=None) -> int:
     cad_solve.add_argument("case", type=Path)
     cad_solve.add_argument("--foam-launcher", default=os.environ.get("WINDFORMA_FOAM_LAUNCHER"))
     cad_solve.add_argument("--require-converged", action="store_true")
+    cad_pressure = commands.add_parser("audit-stl-pressure", help="integrate imported-wall VTK pressures")
+    cad_pressure.add_argument("case", type=Path)
     args = parser.parse_args(argv)
     directory = getattr(args, "case", getattr(args, "study", getattr(args, "output", None)))
     try:
@@ -236,6 +239,10 @@ def main(argv=None) -> int:
             status = result["quality"]["status"]
             print(f"Imported mesh screening: {status}; summary at {directory / 'stl-summary.json'}")
             return 2 if args.require_converged and status != "screening_checks_passed" else 0
+        if args.action == "audit-stl-pressure":
+            result = audit_stl_pressure(args.case.resolve())
+            print(json.dumps(result, indent=2, allow_nan=False))
+            return 0 if result["matches_openfoam_loads"] else 2
         directory = directory.resolve()
         if args.action == "report":
             job = Job.read_case(directory)
