@@ -1,4 +1,4 @@
-"""Record and verify the imported mesh and solver inputs used at execution."""
+"""Record and verify imported case fingerprints at meshing and solving."""
 
 import json
 from pathlib import Path
@@ -7,7 +7,13 @@ from .provenance import CASE_FILES, case_checksums
 
 
 SNAPSHOT = "stl-solve-inputs.json"
+MESH_SNAPSHOT = "stl-checked-mesh.json"
 MESH_FILES = ("points", "faces", "owner", "neighbour", "boundary")
+CHECKED_MESH_FILES = (
+    "system/blockMeshDict", "system/snappyHexMeshDict", "constant/triSurface/building.stl",
+    "log.surfaceCheck", "log.blockMesh", "log.snappyHexMesh", "log.checkMesh", "mesh-stl.sh",
+    *(f"constant/polyMesh/{name}" for name in MESH_FILES),
+)
 SOLVE_FILES = (
     *CASE_FILES, "stl-mesh.json", "constant/triSurface/building.stl",
     "system/snappyHexMeshDict", "run-openfoam.sh",
@@ -16,26 +22,43 @@ SOLVE_FILES = (
 
 
 def record_stl_inputs(case: Path) -> dict:
-    record = {"schema_version": 1, "sha256": case_checksums(case, SOLVE_FILES)}
-    with (case / SNAPSHOT).open("x", encoding="utf-8") as stream:
+    return record_snapshot(case, SNAPSHOT, SOLVE_FILES)
+
+
+def record_checked_mesh(case: Path) -> dict:
+    return record_snapshot(case, MESH_SNAPSHOT, CHECKED_MESH_FILES)
+
+
+def record_snapshot(case: Path, filename: str, files: tuple[str, ...]) -> dict:
+    record = {"schema_version": 1, "sha256": case_checksums(case, files)}
+    with (case / filename).open("x", encoding="utf-8") as stream:
         json.dump(record, stream, indent=2)
         stream.write("\n")
     return record
 
 
 def verify_stl_inputs(case: Path) -> dict:
-    snapshot = case / SNAPSHOT
+    return verify_snapshot(case, SNAPSHOT, SOLVE_FILES, "execution", "imported solver inputs")
+
+
+def verify_checked_mesh(case: Path) -> dict:
+    return verify_snapshot(case, MESH_SNAPSHOT, CHECKED_MESH_FILES, "mesh_check", "imported mesh files")
+
+
+def verify_snapshot(case: Path, filename: str, files: tuple[str, ...], stage: str, subject: str) -> dict:
+    snapshot = case / filename
     if not snapshot.exists():
-        return {"status": "no_execution_snapshot"}
+        return {"status": f"no_{stage}_snapshot"}
     record = json.loads(snapshot.read_bytes())
     if (not isinstance(record, dict) or record.get("schema_version") != 1
             or not isinstance(record.get("sha256"), dict)):
-        raise ValueError("invalid imported solver input snapshot")
+        raise ValueError(f"invalid {subject} snapshot")
     expected = record["sha256"]
-    if set(expected) != set(SOLVE_FILES):
-        raise ValueError("incomplete imported solver input snapshot")
-    current = case_checksums(case, SOLVE_FILES)
-    changed = [name for name in SOLVE_FILES if current[name] != expected[name]]
+    if set(expected) != set(files):
+        raise ValueError(f"incomplete {subject} snapshot")
+    current = case_checksums(case, files)
+    changed = [name for name in files if current[name] != expected[name]]
     if changed:
-        raise ValueError(f"imported solver inputs changed since execution: {', '.join(changed)}")
+        when = stage.replace("_", " ")
+        raise ValueError(f"{subject} changed since {when}: {', '.join(changed)}")
     return {"status": "verified", "sha256": expected}
