@@ -165,6 +165,8 @@ jobs:
           windforma audit-stl-blockage runs/ci-stl --maximum-blockage-percent 1 \
             > runs/ci-stl/blockage.json
           windforma audit-inlet-flux runs/ci-stl > runs/ci-stl/inlet-flux.json
+          windforma sample-stl-flow runs/ci-stl examples/geometry/trapezoid-flow-points.csv \
+            --foam-launcher ./scripts/openfoam-docker > runs/ci-stl/flow-probes.json
           python - <<'PY'
           import json
           from math import isclose, sqrt
@@ -180,6 +182,7 @@ jobs:
           projected = json.loads((case / "silhouette-coefficients.json").read_text())
           blockage = json.loads((case / "blockage.json").read_text())
           inlet_flux = json.loads((case / "inlet-flux.json").read_text())
+          probes = json.loads((case / "flow-probes.json").read_text())["samples"]
           assert mesh["fluid_regions"] == 1 and mesh["patches"]["building"]["faces"] > 0
           assert abs(mesh["removed_volume_error_percent"]) < 1
           assert mesh["mesh_check_fingerprints"]["status"] == "verified"
@@ -197,6 +200,8 @@ jobs:
           assert isclose(blockage["blockage_percent"], 100 * 600 / 99600, rel_tol=1e-9)
           assert abs(inlet_flux["boundary_sampling_error_percent"]) < 0.01
           assert inlet_flux["face_centre_quadrature_error_percent"] > 0
+          assert [probe["id"] for probe in probes] == ["west", "east", "side", "above_roof"]
+          assert probes[0]["mean_speed_m_s"] > probes[1]["mean_speed_m_s"]
           PY
       - name: Retain imported building diagnostics
         if: ${{ !cancelled() }}
@@ -218,5 +223,7 @@ jobs:
             runs/ci-stl/projected-silhouette.json
             runs/ci-stl/blockage.json
             runs/ci-stl/inlet-flux.json
+            runs/ci-stl/flow-probes.json
+            runs/ci-stl/postProcessing/windformaProbe*/postProcess.log
             runs/ci-stl/log.*
           retention-days: 14

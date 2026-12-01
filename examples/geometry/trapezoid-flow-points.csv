@@ -1,0 +1,5 @@
+id,x_m,y_m,z_m
+west,-60,0,2
+east,60,0,2
+side,-8,-20,2
+above_roof,-2,0,46

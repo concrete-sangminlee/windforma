@@ -48,15 +48,9 @@ def read_probe_row(path: Path, iteration: int, count: int, components: int) -> l
     raise ValueError(f"missing probe results at iteration {iteration} in {path}")
 
 
-def sample_empty_abl(case: Path, fractions: list[float], heights: list[float],
-                     launcher: str | None) -> dict:
-    if not (case / ".windforma-empty-abl").is_file():
-        raise ValueError("ABL sampling requires a case created by run-abl")
-    job = Job.read_case(case)
-    iteration = job.solver.iterations
-    bounds = domain_bounds((case / "log.checkMesh").read_text(encoding="utf-8"))
-    locations = probe_locations(job, bounds, fractions, heights)
-
+def sample_volume_fields(case: Path, iteration: int, locations: list[tuple],
+                         fields: dict[str, int], launcher: str | None) -> tuple[dict, str]:
+    field_names = " ".join(fields)
     with tempfile.TemporaryDirectory(prefix="windformaProbe", dir=case) as temporary:
         path = Path(temporary)
         # Function object names become output paths. Use a unique valid OpenFOAM word.
@@ -70,7 +64,7 @@ functions
     {{
         type probes;
         libs (sampling);
-        fields (U k epsilon);
+        fields ({field_names});
         interpolationScheme cellPoint;
         probeLocations
         (
@@ -79,7 +73,7 @@ functions
     }}
 }}""")
         command = foam_command(case, [
-            "postProcess", "-latestTime", "-fields", "(U k epsilon)",
+            "postProcess", "-latestTime", "-fields", f"({field_names})",
             "-dict", dictionary.relative_to(case).as_posix(),
         ], launcher)
         output = case / "postProcessing" / name
@@ -89,13 +83,25 @@ functions
             raise ValueError(f"OpenFOAM probes produced no usable output: {detail[-3000:]}")
         (output / "postProcess.log").write_text(completed.stdout + completed.stderr, encoding="utf-8")
         (output / "probeDict").write_bytes(dictionary.read_bytes())
-        files = [list(output.glob(f"*/{field}")) for field in ("U", "k", "epsilon")]
-        if any(len(paths) != 1 for paths in files):
-            raise ValueError(f"expected one result file per probe field in {output}")
-        u, k, eps = (
-            read_probe_row(paths[0], iteration, len(locations), components)
-            for paths, components in zip(files, (3, 1, 1), strict=True)
-        )
+        results = {}
+        for field, components in fields.items():
+            paths = list(output.glob(f"*/{field}"))
+            if len(paths) != 1:
+                raise ValueError(f"expected one {field} probe result file in {output}")
+            results[field] = read_probe_row(paths[0], iteration, len(locations), components)
+    return results, output.relative_to(case).as_posix()
+
+
+def sample_empty_abl(case: Path, fractions: list[float], heights: list[float],
+                     launcher: str | None) -> dict:
+    if not (case / ".windforma-empty-abl").is_file():
+        raise ValueError("ABL sampling requires a case created by run-abl")
+    job = Job.read_case(case)
+    iteration = job.solver.iterations
+    bounds = domain_bounds((case / "log.checkMesh").read_text(encoding="utf-8"))
+    locations = probe_locations(job, bounds, fractions, heights)
+    fields, output = sample_volume_fields(case, iteration, locations, {"U": 3, "k": 1, "epsilon": 1}, launcher)
+    u, k, eps = (fields[field] for field in ("U", "k", "epsilon"))
 
     samples = []
     for i, (x, y, z) in enumerate(locations):
@@ -108,7 +114,7 @@ functions
         })
     return {
         "schema_version": 1, "kind": "empty_abl_probes",
-        "iteration": iteration, "raw_output": output.relative_to(case).as_posix(),
+        "iteration": iteration, "raw_output": output,
         "inputs_sha256": sha256((case / "inputs.json").read_bytes()).hexdigest(),
         "samples": samples,
     }

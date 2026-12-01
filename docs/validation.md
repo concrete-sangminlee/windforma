@@ -322,6 +322,20 @@ in Pa, and pressure coefficient. Windforma treats the face interior as planar
 and uses the nearest edge when the projection is outside the polygon. Pressure
 is constant within each face. The distance limit applies to every tap.
 
+Use volume probes to sample the solved flow around an imported building in
+the same normalized coordinates. Supply `id,x_m,y_m,z_m` for points inside
+the fluid domain.
+
+```bash
+windforma sample-stl-flow runs/cad-mesh examples/geometry/trapezoid-flow-points.csv \
+  --foam-launcher ./scripts/openfoam-docker
+```
+
+OpenFOAM uses `cellPoint` interpolation on the latest saved fields. The
+report contains velocity, mean speed relative to the inlet reference speed,
+gauge pressure, and turbulence quantities. The raw probes and OpenFOAM log
+are retained under the case's `postProcessing` directory.
+
 Add `observed_cp` to the tap CSV to compare simulated and observed pressure:
 
 ```bash
