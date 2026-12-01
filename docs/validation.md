@@ -496,6 +496,12 @@ Use the same tap coordinates across the solved directions with
 The minimum and maximum Cp for each tap include the corresponding wind
 direction. Each contributing sample retains its wall mapping and distance.
 
+`windforma stl-flow-envelope runs/cad-directions examples/geometry/trapezoid-flow-points.csv`
+samples the same volume points in each solved direction. It reports the
+minimum and maximum mean speed, speed ratio, and along-wind velocity at
+every point, together with the contributing OpenFOAM records. The command
+also supports `--require-converged` and `--maximum-angle-gap-deg`.
+
 Load and pressure envelopes for both geometry types report the gaps between
 sampled angles, including the interval that crosses north. Use
 `--maximum-angle-gap-deg` to require a project's sampling interval. The
