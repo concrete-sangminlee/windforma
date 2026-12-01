@@ -32,6 +32,7 @@ from .stl_coefficients import stl_coefficients
 from .stl_copy import copy_stl_mesh
 from .stl_direction_envelope import stl_direction_envelope, stl_pressure_envelope
 from .stl_directional import STL_STUDY_FILE, prepare_stl_directions, run_stl_directions, stl_direction_status
+from .stl_flow_probes import sample_stl_flow
 from .stl_grid_study import stl_grid_study
 from .stl_mesh import NearWallRefinement, WallLayers, prepare_stl_mesh, run_stl_mesh
 from .stl_mesh_comparison import compare_stl_meshes
@@ -247,6 +248,10 @@ def main(argv=None) -> int:
     cad_taps.add_argument("case", type=Path)
     cad_taps.add_argument("taps", type=Path, help="CSV with id, x_m, y_m, z_m")
     cad_taps.add_argument("--max-distance-m", type=float, required=True)
+    flow_probes = commands.add_parser("sample-stl-flow", help="probe imported-building flow inside the domain")
+    flow_probes.add_argument("case", type=Path)
+    flow_probes.add_argument("points", type=Path, help="CSV with id, x_m, y_m, z_m")
+    flow_probes.add_argument("--foam-launcher", default=os.environ.get("WINDFORMA_FOAM_LAUNCHER"))
     stl_benchmark = commands.add_parser("benchmark-stl-pressure", help="compare imported wall Cp with observations")
     stl_benchmark.add_argument("case", type=Path)
     stl_benchmark.add_argument("observations", type=Path, help="tap CSV with an observed_cp column")
@@ -440,6 +445,10 @@ def main(argv=None) -> int:
             return 0 if result["matches_openfoam_loads"] else 2
         if args.action == "sample-stl-pressure":
             result = sample_stl_taps(args.case.resolve(), args.taps, args.max_distance_m)
+            print(json.dumps(result, indent=2, allow_nan=False))
+            return 0
+        if args.action == "sample-stl-flow":
+            result = sample_stl_flow(args.case.resolve(), args.points, args.foam_launcher)
             print(json.dumps(result, indent=2, allow_nan=False))
             return 0
         if args.action == "benchmark-stl-pressure":
