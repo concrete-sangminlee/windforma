@@ -1,6 +1,6 @@
 # CFD validation
 
-Use the example case to verify case generation, the OpenFOAM run, and extraction of surface pressures, forces, and moments. The numerical checks cover the final SIMPLE residuals, load variation in the final 20 iterations, and agreement between integrated exported surface pressures and the OpenFOAM pressure loads.
+Use the example case to verify case generation, the OpenFOAM run, and extraction of surface pressures, forces, and moments. The report includes the measured mesh non-orthogonality, aspect ratio, skewness, and cell-volume range from `checkMesh`. The numerical checks cover the final SIMPLE residuals, load variation in the final 20 iterations, and agreement between integrated exported surface pressures and the OpenFOAM pressure loads.
 
 ```bash
 windforma run examples/box.toml --case runs/box-reference \
