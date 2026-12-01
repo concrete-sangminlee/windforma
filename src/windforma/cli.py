@@ -44,7 +44,7 @@ from .stl_mesh import NearWallRefinement, WallLayers, prepare_stl_mesh, run_stl_
 from .stl_mesh_comparison import compare_stl_meshes
 from .stl_mesh_report import stl_mesh_report
 from .stl_native import check_stl_native
-from .stl_qualification import qualify_stl
+from .stl_qualification import qualify_stl, qualify_stl_study
 from .stl_pressure import audit_stl_pressure
 from .stl_pressure_grid import stl_pressure_grid
 from .stl_projection import project_stl
@@ -368,6 +368,9 @@ def main(argv=None) -> int:
     cad_yplus.add_argument("--surface", type=Path)
     cad_qualify = commands.add_parser("qualify-stl", help="check an imported case against explicit criteria")
     cad_qualify.add_argument("case", type=Path)
+    study_qualify = commands.add_parser("qualify-stl-study", help="apply the same project criteria to every wind case")
+    study_qualify.add_argument("study", type=Path)
+    study_qualify.add_argument("criteria", type=Path)
     cad_qualify.add_argument("criteria", type=Path, help="project qualification TOML")
     cad_qualify.add_argument("--yplus-surface", type=Path)
     args = parser.parse_args(argv)
@@ -634,6 +637,10 @@ def main(argv=None) -> int:
             return 0
         if args.action == "qualify-stl":
             result = qualify_stl(args.case.resolve(), args.criteria, args.yplus_surface)
+            print(json.dumps(result, indent=2, allow_nan=False))
+            return 0 if result["passed"] else 2
+        if args.action == "qualify-stl-study":
+            result = qualify_stl_study(args.study.resolve(), args.criteria)
             print(json.dumps(result, indent=2, allow_nan=False))
             return 0 if result["passed"] else 2
         directory = directory.resolve()
