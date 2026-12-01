@@ -30,6 +30,7 @@ from .stl_copy import copy_stl_mesh
 from .stl_mesh import WallLayers, prepare_stl_mesh, run_stl_mesh
 from .stl_mesh_report import stl_mesh_report
 from .stl_native import check_stl_native
+from .stl_qualification import qualify_stl
 from .stl_pressure import audit_stl_pressure
 from .stl_solver import solve_stl, summarize_stl
 from .stl_yplus import audit_stl_yplus
@@ -173,6 +174,10 @@ def main(argv=None) -> int:
     cad_yplus.add_argument("--minimum-y-plus", type=float, required=True)
     cad_yplus.add_argument("--maximum-y-plus", type=float, required=True)
     cad_yplus.add_argument("--surface", type=Path)
+    cad_qualify = commands.add_parser("qualify-stl", help="check an imported case against explicit criteria")
+    cad_qualify.add_argument("case", type=Path)
+    cad_qualify.add_argument("criteria", type=Path, help="project qualification TOML")
+    cad_qualify.add_argument("--yplus-surface", type=Path)
     args = parser.parse_args(argv)
     directory = getattr(args, "case", getattr(args, "study", getattr(args, "output", None)))
     try:
@@ -317,6 +322,10 @@ def main(argv=None) -> int:
             )
             print(json.dumps(result, indent=2, allow_nan=False))
             return 0
+        if args.action == "qualify-stl":
+            result = qualify_stl(args.case.resolve(), args.criteria, args.yplus_surface)
+            print(json.dumps(result, indent=2, allow_nan=False))
+            return 0 if result["passed"] else 2
         directory = directory.resolve()
         if args.action == "report":
             job = Job.read_case(directory)
