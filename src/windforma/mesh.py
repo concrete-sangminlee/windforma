@@ -27,7 +27,10 @@ def foam_vector(values) -> str:
     return "(" + " ".join(format(value, ".12g") for value in values) + ")"
 
 
-def horizontal_axis(size: float, height: float, component: float, resolution: int):
+def horizontal_axis(
+    size: float, height: float, component: float, resolution: int,
+    first_wall_cell: float | None = None,
+):
     before = 15 if component < 0 else 5
     after = 15 if component > 0 else 5
     bounds = (-size / 2 - before * height, -size / 2, size / 2, size / 2 + after * height)
@@ -36,7 +39,16 @@ def horizontal_axis(size: float, height: float, component: float, resolution: in
         max(2, round(size / height * resolution)),
         max(6, round(after * resolution / 3)),
     )
-    return bounds, cells, (0.2, 1, 5)
+    grading = (0.2, 1, 5)
+    if first_wall_cell is not None:
+        setting = "solver.facade_first_cell_m"
+        lower = grading_for_first_cell(before * height, cells[0], first_wall_cell, setting)
+        upper = grading_for_first_cell(after * height, cells[2], first_wall_cell, setting)
+        reversed_lower = 1 / lower
+        if not isfinite(reversed_lower):
+            raise ValueError(f"{setting} is too large for geometric grading")
+        grading = (reversed_lower, 1, upper)
+    return bounds, cells, grading
 
 
 def grading_for_first_cell(length: float, cells: int, first: float, setting: str) -> float:
@@ -85,8 +97,12 @@ def vertex(i, j, k) -> int:
 def block_mesh(job: Job) -> tuple[str, dict[str, str], int]:
     b, s = job.building, job.solver
     direction = job.wind.direction
-    xs, nx, gx = horizontal_axis(b.width_m, b.height_m, direction[0], s.cells_per_height)
-    ys, ny, gy = horizontal_axis(b.depth_m, b.height_m, direction[1], s.cells_per_height)
+    xs, nx, gx = horizontal_axis(
+        b.width_m, b.height_m, direction[0], s.cells_per_height, s.facade_first_cell_m,
+    )
+    ys, ny, gy = horizontal_axis(
+        b.depth_m, b.height_m, direction[1], s.cells_per_height, s.facade_first_cell_m,
+    )
     zs = (0, b.height_m, 6 * b.height_m)
     nz = (max(2, s.cells_per_height), max(6, round(5 * s.cells_per_height / 3)))
     gz = (

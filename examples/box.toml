@@ -14,3 +14,6 @@ air_density_kg_m3 = 1.225
 cells_per_height = 8
 iterations = 400
 ranks = 2
+# ground_first_cell_m = 1.0
+# roof_first_cell_m = 1.25
+# facade_first_cell_m = 1.5

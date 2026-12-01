@@ -1,6 +1,11 @@
+from dataclasses import asdict
+import json
+from pathlib import Path
+import tempfile
 import unittest
 
-from windforma.grid_study import estimate_grid_uncertainty
+from windforma.config import Job
+from windforma.grid_study import analyze_grid_study, estimate_grid_uncertainty
 
 
 class GridStudyTest(unittest.TestCase):
@@ -21,3 +26,15 @@ class GridStudyTest(unittest.TestCase):
         ):
             with self.subTest(values=values):
                 self.assertEqual(estimate_grid_uncertainty(sizes, values)["status"], status)
+
+    def test_rejects_different_wall_spacing_in_grid_study(self):
+        example = Path(__file__).resolve().parents[1] / "examples/box.toml"
+        inputs = asdict(Job.read(example))
+        with tempfile.TemporaryDirectory() as tmp:
+            cases = [Path(tmp) / name for name in ("fine", "mid", "coarse")]
+            for case, spacing in zip(cases, (None, None, 0.1), strict=True):
+                case.mkdir()
+                inputs["solver"]["facade_first_cell_m"] = spacing
+                (case / "inputs.json").write_text(json.dumps(inputs))
+            with self.assertRaisesRegex(ValueError, "identical wall spacing"):
+                analyze_grid_study(cases)

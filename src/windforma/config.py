@@ -44,6 +44,7 @@ class Solver:
     ranks: int = 1
     ground_first_cell_m: float | None = None
     roof_first_cell_m: float | None = None
+    facade_first_cell_m: float | None = None
 
 
 @dataclass(frozen=True)
@@ -86,7 +87,7 @@ def read_section(model, values, name):
         raise ValueError(f"[{name}]: {error}") from error
 
     for key, value in vars(section).items():
-        if model is Solver and key in {"ground_first_cell_m", "roof_first_cell_m"} and value is None:
+        if model is Solver and key.endswith("_first_cell_m") and value is None:
             continue
         if model is Solver and key in {"cells_per_height", "iterations", "ranks"}:
             valid = type(value) is int and value > 0
