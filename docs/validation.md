@@ -507,6 +507,11 @@ projected normal to the wind. The report compares the measured inlet area
 with the outer-domain estimate from `checkMesh` and records the project limit.
 This command uses the geometry extra and a completed inlet export.
 
+For surrounding-building cases it also computes the complete scene
+silhouette, counting overlapping projections once. Use
+`--blockage-scope scene` when the specified blockage limit applies to the
+whole scene. The default limit scope is the target building.
+
 New imported runs record `stl-solve-inputs.json` before OpenFOAM starts. It binds the report to the mesh files, source surface, case inputs, boundary fields, and solver dictionaries. Regeneration rejects changed files. Summaries of older runs mark the missing execution snapshot explicitly.
 
 Request absolute-thickness prism layers on the imported building wall with:

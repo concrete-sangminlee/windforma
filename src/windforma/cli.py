@@ -307,6 +307,7 @@ def main(argv=None) -> int:
     blockage = commands.add_parser("audit-stl-blockage", help="measure imported silhouette blockage at the inlet")
     blockage.add_argument("case", type=Path)
     blockage.add_argument("--maximum-blockage-percent", type=float)
+    blockage.add_argument("--blockage-scope", choices=("target", "scene"), default="target")
     cad_bands = commands.add_parser("stl-pressure-bands", help="integrate imported-building loads by elevation")
     cad_bands.add_argument("case", type=Path)
     cad_bands.add_argument("--edges", type=float, nargs="+", required=True)
@@ -566,7 +567,7 @@ def main(argv=None) -> int:
             print(f"Imported mesh screening: {status}; summary at {directory / 'stl-summary.json'}")
             return 2 if args.require_converged and status != "screening_checks_passed" else 0
         if args.action == "audit-stl-blockage":
-            result = stl_blockage(args.case.resolve(), args.maximum_blockage_percent)
+            result = stl_blockage(args.case.resolve(), args.maximum_blockage_percent, scope=args.blockage_scope)
             print(json.dumps(result, indent=2, allow_nan=False))
             return 2 if result["blockage_limit_met"] is False else 0
         if args.action == "stl-pressure-bands":
