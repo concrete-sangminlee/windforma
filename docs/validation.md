@@ -310,3 +310,18 @@ windforma audit-stl-yplus runs/prism --minimum-y-plus 30 --maximum-y-plus 300
 ```
 
 The report gives the area-weighted mean and percentages below, within, and above the supplied range. For a previously solved case whose VTK lacks y+, export the final `building` patch with `foamToVTK -latestTime -ascii -no-internal -no-point-data -patches '(building)' -fields '(yPlus)' -name YPLUS-VTK`, then pass that `building.vtp` with `--surface`.
+
+## Qualify an imported case
+
+```bash
+windforma qualify-stl runs/prism project-criteria.toml
+```
+
+Set the limits from the project validation plan. For example, the following illustrates the file format.
+
+```toml
+[mesh]
+max_volume_error_percent = 0.25
+```
+
+Optional mesh criteria are `max_volume_error_percent`, `max_aspect_ratio`, `max_non_orthogonality_deg`, and `minimum_layer_face_percent`. Add `[solve]` with `require_screening_passed = true` to check the solved case status. The optional `[wall_y_plus]` table uses `minimum`, `maximum`, and `minimum_area_percent`. The command reports each actual value and limit, returns status 2 if a criterion fails, and can run mesh-only criteria before solving. The reported layer face fraction uses face counts. The y+ coverage uses wall area.
