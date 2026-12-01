@@ -227,3 +227,9 @@ windforma mesh-stl examples/box.toml building-metres.stl --case runs/cad-mesh \
 ```
 
 The command derives the building extents from the normalized STL and uses the supplied wind, domain and nominal resolution. OpenFOAM checks surface geometry, creates a single-block background, retains the exterior around the STL, snaps the fluid mesh and runs `checkMesh`. Logs and the mesh are retained in the case. First-cell options from the structured box solver do not set boundary layers for this mesh.
+
+```bash
+windforma report-stl-mesh runs/cad-mesh
+```
+
+The mesh report checks for a single connected fluid region and the expected nonempty inlet, outlet, ground, top, and building patches. It estimates the excluded volume from the outer mesh bounds minus the fluid cell volumes and compares it with the STL solid volume. Use this check to detect missing solids and geometry loss. Small volume differences alone do not establish surface accuracy.

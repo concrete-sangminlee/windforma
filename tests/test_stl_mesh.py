@@ -31,3 +31,35 @@ class STLMeshTest(unittest.TestCase):
             self.assertIn("locationInMesh (0 0 7);", snappy)
             self.assertIn("level (2 2);", snappy)
             self.assertTrue((case / "constant/triSurface/building.stl").is_file())
+
+    def test_boundary_inventory_preserves_patch_type_and_face_count(self):
+        from windforma.stl_mesh_report import read_boundary_inventory
+
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / "boundary"
+            path.write_text("""FoamFile
+{
+    class polyBoundaryMesh;
+}
+2
+(
+inlet
+{
+    type patch;
+    nFaces 7;
+    startFace 20;
+}
+building
+{
+    type wall;
+    inGroups 1(wall);
+    nFaces 12;
+    startFace 27;
+}
+)
+""")
+            info = read_boundary_inventory(path)
+            self.assertEqual(info, {
+                "inlet": {"type": "patch", "faces": 7},
+                "building": {"type": "wall", "faces": 12},
+            })

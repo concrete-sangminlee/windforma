@@ -24,6 +24,7 @@ from .results import summarize
 from .runner import run_openfoam
 from .stl import inspect_stl
 from .stl_mesh import prepare_stl_mesh, run_stl_mesh
+from .stl_mesh_report import stl_mesh_report
 from .stl_native import check_stl_native
 from .stl_topology import check_stl
 from .stl_transform import normalize_stl
@@ -128,6 +129,8 @@ def main(argv=None) -> int:
     stl_mesh.add_argument("--case", type=Path, required=True)
     stl_mesh.add_argument("--refinement-level", type=int, default=2)
     stl_mesh.add_argument("--foam-launcher", default=os.environ.get("WINDFORMA_FOAM_LAUNCHER"))
+    mesh_report = commands.add_parser("report-stl-mesh", help="audit the resulting fluid mesh and patches")
+    mesh_report.add_argument("case", type=Path)
     args = parser.parse_args(argv)
     directory = getattr(args, "case", getattr(args, "study", getattr(args, "output", None)))
     try:
@@ -217,6 +220,10 @@ def main(argv=None) -> int:
             prepare_stl_mesh(Job.read(args.config), args.geometry, directory, args.refinement_level)
             run_stl_mesh(directory, args.foam_launcher)
             print(f"STL fluid mesh passed checkMesh: {directory}")
+            return 0
+        if args.action == "report-stl-mesh":
+            result = stl_mesh_report(args.case.resolve())
+            print(json.dumps(result, indent=2, allow_nan=False))
             return 0
         directory = directory.resolve()
         if args.action == "report":
