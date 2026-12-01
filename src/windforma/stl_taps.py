@@ -7,6 +7,7 @@ from pathlib import Path
 
 from .config import Job
 from .pressure_taps import add_pressure_errors, parse_taps
+from .stl_observations import check_observation_metadata
 from .stl_pressure import building_pressure_geometry, polygon_area_center
 from .stl_provenance import verify_stl_inputs
 
@@ -95,15 +96,19 @@ def sample_stl_taps(case: Path, path: Path, max_distance_m: float) -> dict:
 
 
 def benchmark_stl_taps(case: Path, path: Path, max_distance_m: float,
-                       maximum_rmse_cp: float | None = None) -> dict:
+                       maximum_rmse_cp: float | None = None, *, metadata: Path | None = None) -> dict:
     if maximum_rmse_cp is not None and (not isfinite(maximum_rmse_cp) or maximum_rmse_cp < 0):
         raise ValueError("maximum RMSE Cp must be nonnegative and finite")
     data = path.read_bytes()
+    digest = sha256(data).hexdigest()
+    declared = {"status": "no_observation_metadata"} if metadata is None else check_observation_metadata(
+        case, metadata, digest,
+    )
     taps, observations = parse_taps(data.decode("utf-8-sig"), observed=True, facade_required=False)
     report = sample_stl_coordinates(case, taps, max_distance_m)
     metrics = add_pressure_errors(report["samples"], observations)
     met = None if maximum_rmse_cp is None else metrics["rmse_cp"] <= maximum_rmse_cp
     return {
-        **report, "kind": "stl_pressure_benchmark", "observations_sha256": sha256(data).hexdigest(),
+        **report, "kind": "stl_pressure_benchmark", "observations_sha256": digest, "observation_metadata": declared,
         "metrics": metrics, "maximum_rmse_cp": maximum_rmse_cp, "rmse_limit_met": met,
     }

@@ -208,6 +208,7 @@ def main(argv=None) -> int:
     stl_benchmark.add_argument("observations", type=Path, help="tap CSV with an observed_cp column")
     stl_benchmark.add_argument("--max-distance-m", type=float, required=True)
     stl_benchmark.add_argument("--maximum-rmse-cp", type=float)
+    stl_benchmark.add_argument("--metadata", type=Path, help="TOML declaring the source and matching conditions")
     cad_report = commands.add_parser("report-stl", help="regenerate imported geometry reports and audits")
     cad_report.add_argument("case", type=Path)
     cad_report.add_argument("--require-converged", action="store_true")
@@ -372,6 +373,7 @@ def main(argv=None) -> int:
         if args.action == "benchmark-stl-pressure":
             result = benchmark_stl_taps(
                 args.case.resolve(), args.observations, args.max_distance_m, args.maximum_rmse_cp,
+                metadata=args.metadata,
             )
             print(json.dumps(result, indent=2, allow_nan=False))
             return 2 if result["rmse_limit_met"] is False else 0
