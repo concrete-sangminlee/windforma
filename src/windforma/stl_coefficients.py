@@ -1,19 +1,28 @@
-"""Normalize imported-building resultants with explicit design references."""
+"""Normalize imported-building resultants with the selected reference area."""
 
 from math import isfinite
 from pathlib import Path
 
 from .config import Job
+from .stl_projection import project_stl
 from .stl_summary import read_stl_summary
 
 
-def stl_coefficients(case: Path, area: float, length: float | None = None) -> dict:
+def stl_coefficients(case: Path, area: float | None, length: float | None = None) -> dict:
     job = Job.read_case(case)
     reference_length = job.building.height_m if length is None else length
-    if any(not isfinite(value) or value <= 0 for value in (area, reference_length)):
+    dimensions = (reference_length,) if area is None else (area, reference_length)
+    if any(not isfinite(value) or value <= 0 for value in dimensions):
         raise ValueError("reference area and length must be finite and positive")
 
     report, source_hash = read_stl_summary(case, job)
+    reference = {"kind": "user_defined"}
+    if area is None:
+        projection = project_stl(case / "constant/triSurface/building.stl", 1, [job.wind.from_deg])
+        if projection["source_sha256"] != report.get("mesh", {}).get("canonical_sha256"):
+            raise ValueError("projected STL checksum does not match the imported solver report")
+        area = projection["directions"][0]["projected_area_m2"]
+        reference = {"kind": "normalized_stl_silhouette", "projection": projection}
 
     q_ref = job.wind.dynamic_pressure_pa
     force_scale = q_ref * area
@@ -44,6 +53,7 @@ def stl_coefficients(case: Path, area: float, length: float | None = None) -> di
             "screening_status": status,
             "reference_dynamic_pressure_pa": q_ref,
             "reference_area_m2": area,
+            "reference_area_provenance": reference,
             "reference_length_m": reference_length,
             "force_coefficients": {
                 **{key: vector(force, key, force_scale) for key in ("xyz", "pressure_xyz", "viscous_xyz")},
