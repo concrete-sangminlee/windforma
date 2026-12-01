@@ -22,6 +22,7 @@ from .pressure_bands import pressure_bands
 from .pressure_taps import benchmark_taps, sample_taps
 from .results import summarize
 from .runner import run_openfoam
+from .stl import inspect_stl
 
 
 def main(argv=None) -> int:
@@ -103,6 +104,9 @@ def main(argv=None) -> int:
     compare_abl.add_argument("baseline_probes", type=Path)
     compare_abl.add_argument("candidate_case", type=Path)
     compare_abl.add_argument("candidate_probes", type=Path)
+    stl = commands.add_parser("inspect-stl", help="measure and check imported STL geometry")
+    stl.add_argument("geometry", type=Path, help="ASCII or binary STL")
+    stl.add_argument("--scale-to-metres", type=float, required=True, help="metres per source unit")
     args = parser.parse_args(argv)
     directory = getattr(args, "case", getattr(args, "study", None))
     try:
@@ -169,6 +173,10 @@ def main(argv=None) -> int:
                 args.baseline_case.resolve(), args.baseline_probes,
                 args.candidate_case.resolve(), args.candidate_probes,
             )
+            print(json.dumps(result, indent=2, allow_nan=False))
+            return 0
+        if args.action == "inspect-stl":
+            result = inspect_stl(args.geometry, args.scale_to_metres)
             print(json.dumps(result, indent=2, allow_nan=False))
             return 0
         directory = directory.resolve()
