@@ -217,6 +217,7 @@ def main(argv=None) -> int:
     stl_directions.add_argument("geometry", type=Path, help="centered, grounded STL in metres")
     stl_directions.add_argument("--study", type=Path, required=True)
     stl_directions.add_argument("--angles", nargs="+", type=float, required=True)
+    stl_directions.add_argument("--context-stl", type=Path, help="fixed surrounding geometry for every wind direction")
     add_stl_refinement_arguments(stl_directions)
     run_stl_study = commands.add_parser("run-stl-directions", help="mesh and solve an imported directional study")
     run_stl_study.add_argument("study", type=Path)
@@ -442,6 +443,7 @@ def main(argv=None) -> int:
         if args.action == "prepare-stl-directions":
             study = prepare_stl_directions(
                 Job.read(args.config), args.geometry, args.study, args.angles, *stl_mesh_options(args),
+                context=args.context_stl,
             )
             print(f"Prepared {len(study['cases'])} imported cases: {args.study / STL_STUDY_FILE}")
             return 0
