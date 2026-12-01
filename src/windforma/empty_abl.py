@@ -27,6 +27,7 @@ def solve_empty_abl(job: Job, case: Path, launcher: str | None) -> dict:
     passed = max(residuals) <= RESIDUAL_LIMIT
     report = {
         "schema_version": 1, "kind": "empty_abl",
+        "fluid": job.reference_fluid_properties(),
         "mesh_quality": asdict(mesh),
         "run": observe_run(solver, (check, export), job.solver.ranks),
         "inlet_audit": case_inlet_audit(case, job),
