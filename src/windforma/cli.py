@@ -12,6 +12,7 @@ from .abl_drift import audit_profile_drift
 from .abl_flux import audit_inlet_flux
 from .abl_probes import sample_empty_abl
 from .abl_profile import inlet_profile
+from .boundary_flux import audit_open_boundary_flux
 from .case import prepare_case
 from .comparison import compare_cases
 from .config import Job
@@ -151,6 +152,8 @@ def main(argv=None) -> int:
     inlet_flux = commands.add_parser("audit-inlet-flux", help="integrate the inlet velocity and reference profiles")
     inlet_flux.add_argument("case", type=Path)
     inlet_flux.add_argument("--surface", type=Path, help="use an explicit final inlet.vtp export")
+    open_flux = commands.add_parser("audit-open-boundary-flux", help="check volume balance from exported velocities")
+    open_flux.add_argument("case", type=Path)
     audit.add_argument("case", type=Path, help="existing solved Windforma case")
     audit.add_argument("surface", type=Path, help="ASCII inlet VTP at the final iteration")
     empty = commands.add_parser("run-abl", help="solve an empty atmospheric boundary-layer domain")
@@ -329,6 +332,10 @@ def main(argv=None) -> int:
             return 0
         if args.action == "audit-inlet-flux":
             result = audit_inlet_flux(args.case.resolve(), args.surface)
+            print(json.dumps(result, indent=2, allow_nan=False))
+            return 0
+        if args.action == "audit-open-boundary-flux":
+            result = audit_open_boundary_flux(args.case.resolve())
             print(json.dumps(result, indent=2, allow_nan=False))
             return 0
         if args.action == "run-abl":

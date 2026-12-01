@@ -35,4 +35,4 @@ elif [[ ! -f .windforma-empty-abl ]]; then
         -patches '(east west north south roof)' -fields '(p)'
 fi
 run_logged foamToVTK.inlet foamToVTK -latestTime -ascii -no-internal -no-point-data \
-    -patches '(inlet)' -fields '(U k epsilon)' -name ABL-VTK
+    -patches '(inlet outlet)' -fields '(U k epsilon)' -name ABL-VTK

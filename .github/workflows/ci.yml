@@ -69,6 +69,15 @@ jobs:
           windforma report runs/ci-box --require-converged
           cmp runs/ci-box/original-summary.json runs/ci-box/summary.json
           windforma sample-pressure runs/ci-box examples/pressure_taps.csv > runs/ci-box/tap-samples.json
+          windforma audit-open-boundary-flux runs/ci-box > runs/ci-box/boundary-flux.json
+          python - <<'PY'
+          import json
+          from pathlib import Path
+          flux = json.loads(Path("runs/ci-box/boundary-flux.json").read_text())
+          assert flux["patches"]["inlet"]["inward_face_count"] > 0
+          assert flux["patches"]["outlet"]["outward_face_count"] > 0
+          assert abs(flux["imbalance_percent_of_inflow"]) < 0.1
+          PY
       - name: Retain reports and solver logs
         if: ${{ !cancelled() }}
         uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
@@ -78,6 +87,7 @@ jobs:
             runs/ci-box/inputs.json
             runs/ci-box/summary.json
             runs/ci-box/tap-samples.json
+            runs/ci-box/boundary-flux.json
             runs/ci-box/facade_pressure.csv
             runs/ci-box/convergence.csv
             runs/ci-box/postProcessing/wallYPlus/0/yPlus.dat
