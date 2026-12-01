@@ -36,7 +36,7 @@ from .stl_native import check_stl_native
 from .stl_qualification import qualify_stl
 from .stl_pressure import audit_stl_pressure
 from .stl_solver import solve_stl, summarize_stl
-from .stl_taps import sample_stl_taps
+from .stl_taps import benchmark_stl_taps, sample_stl_taps
 from .stl_yplus import audit_stl_yplus
 from .stl_topology import check_stl
 from .stl_transform import normalize_stl
@@ -203,6 +203,11 @@ def main(argv=None) -> int:
     cad_taps.add_argument("case", type=Path)
     cad_taps.add_argument("taps", type=Path, help="CSV with id, x_m, y_m, z_m")
     cad_taps.add_argument("--max-distance-m", type=float, required=True)
+    stl_benchmark = commands.add_parser("benchmark-stl-pressure", help="compare imported wall Cp with observations")
+    stl_benchmark.add_argument("case", type=Path)
+    stl_benchmark.add_argument("observations", type=Path, help="tap CSV with an observed_cp column")
+    stl_benchmark.add_argument("--max-distance-m", type=float, required=True)
+    stl_benchmark.add_argument("--maximum-rmse-cp", type=float)
     cad_report = commands.add_parser("report-stl", help="regenerate imported geometry reports and audits")
     cad_report.add_argument("case", type=Path)
     cad_report.add_argument("--require-converged", action="store_true")
@@ -364,6 +369,12 @@ def main(argv=None) -> int:
             result = sample_stl_taps(args.case.resolve(), args.taps, args.max_distance_m)
             print(json.dumps(result, indent=2, allow_nan=False))
             return 0
+        if args.action == "benchmark-stl-pressure":
+            result = benchmark_stl_taps(
+                args.case.resolve(), args.observations, args.max_distance_m, args.maximum_rmse_cp,
+            )
+            print(json.dumps(result, indent=2, allow_nan=False))
+            return 2 if result["rmse_limit_met"] is False else 0
         if args.action == "report-stl":
             directory = args.case.resolve()
             result = summarize_stl(directory)

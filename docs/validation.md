@@ -259,6 +259,17 @@ in Pa, and pressure coefficient. Windforma treats the face interior as planar
 and uses the nearest edge when the projection is outside the polygon. Pressure
 is constant within each face. The distance limit applies to every tap.
 
+Add `observed_cp` to the tap CSV to compare simulated and observed pressure:
+
+```bash
+windforma benchmark-stl-pressure runs/cad-mesh observations.csv --max-distance-m 0.2 --maximum-rmse-cp 0.1
+```
+
+The observations should use the case wind direction, mean pressure convention,
+and reference dynamic pressure. The report includes the signed Cp residual
+for each tap, bias, MAE, RMSE, and the observation file checksum. Exit status 2
+means the optional project RMSE limit was exceeded.
+
 `run-stl` now includes the pressure integration cross-check and ground/building y+ statistics in the summary. To regenerate them from a completed solve:
 
 ```bash

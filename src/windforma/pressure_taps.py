@@ -94,18 +94,22 @@ def benchmark_taps(directory: Path, file: Path) -> dict:
     source = file.read_bytes()
     taps, observations = parse_taps(source.decode("utf-8-sig"), observed=True)
     report = sample_coordinates(directory, taps)
+    report["observations_sha256"] = sha256(source).hexdigest()
+    report["metrics"] = add_pressure_errors(report["samples"], observations)
+    return report
+
+
+def add_pressure_errors(samples: list[dict], observations: dict[str, float]) -> dict:
     errors = []
-    for sample in report["samples"]:
+    for sample in samples:
         observed = observations[sample["id"]]
         error = sample["cp"] - observed
         sample.update(observed_cp=observed, error_cp=error)
         errors.append(error)
     count = len(errors)
-    report["observations_sha256"] = sha256(source).hexdigest()
-    report["metrics"] = {
+    return {
         "count": count,
         "bias_cp": fsum(errors) / count,
         "mae_cp": fsum(abs(error) for error in errors) / count,
         "rmse_cp": sqrt(fsum(error**2 for error in errors) / count),
     }
-    return report
