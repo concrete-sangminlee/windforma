@@ -12,6 +12,7 @@ from .config import Job
 from .history import FIELDS, RESIDUAL, residual_history, write_history
 from .mesh import FACADE_NORMALS, FACADES
 from .mesh_quality import read_mesh_quality
+from .provenance import case_checksums, observe_run
 
 
 RESIDUAL_LIMIT = 1e-4
@@ -151,6 +152,8 @@ def summarize(job: Job, directory: Path, expected_cells: int | None = None) -> d
     along, cross = fx * dx + fy * dy, -fx * dy + fy * dx
     mx, my, mz = moments[-1][1:4]
     log = (directory / "log.simpleFoam").read_text(encoding="utf-8")
+    export_log = (directory / "log.foamToVTK").read_text(encoding="utf-8")
+    observed = observe_run(log, (check_mesh, export_log), s.ranks)
     residuals = residual_history(log, s.iterations)
     quality = screening(log, forces, moments, force_scale, moment_scale)
 
@@ -179,6 +182,10 @@ def summarize(job: Job, directory: Path, expected_cells: int | None = None) -> d
         "mpi_ranks": s.ranks,
         "mesh_cells": mesh.cells,
         "mesh_quality": asdict(mesh),
+        "provenance": {
+            **observed,
+            "case_file_sha256_at_report_time": case_checksums(directory),
+        },
         "wind_from_deg": w.from_deg,
         "wind_towards_xy": w.direction,
         "reference_dynamic_pressure_pa": q_ref,

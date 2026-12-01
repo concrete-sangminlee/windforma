@@ -1,5 +1,7 @@
 # CFD validation
 
+Record the solver build and observed MPI rank count from `summary.json`. Case file SHA-256 values describe the files present when the report was generated.
+
 Use the example case to verify case generation, the OpenFOAM run, and extraction of surface pressures, forces, and moments. The report includes the measured mesh non-orthogonality, aspect ratio, skewness, and cell-volume range from `checkMesh`. The numerical checks cover the final SIMPLE residuals, load variation in the final 20 iterations, and agreement between integrated exported surface pressures and the OpenFOAM pressure loads.
 
 ```bash
