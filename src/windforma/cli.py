@@ -7,6 +7,7 @@ import sys
 from xml.etree.ElementTree import ParseError
 
 from .abl_audit import audit_inlet
+from .abl_drift import audit_profile_drift
 from .abl_probes import sample_empty_abl
 from .abl_profile import inlet_profile
 from .case import prepare_case
@@ -92,6 +93,10 @@ def main(argv=None) -> int:
     profiles.add_argument("--fractions", type=float, nargs="+", required=True)
     profiles.add_argument("--heights", type=float, nargs="+", required=True)
     profiles.add_argument("--foam-launcher", default=os.environ.get("WINDFORMA_FOAM_LAUNCHER"))
+    drift = commands.add_parser("audit-abl", help="assess downstream deviation from the prescribed inlet")
+    drift.add_argument("case", type=Path, help="solved empty-domain case")
+    drift.add_argument("probes", type=Path, help="JSON emitted by sample-abl")
+    drift.add_argument("--max-speed-error-percent", type=float)
     args = parser.parse_args(argv)
     directory = getattr(args, "case", getattr(args, "study", None))
     try:
@@ -149,6 +154,10 @@ def main(argv=None) -> int:
             result = sample_empty_abl(args.case.resolve(), args.fractions, args.heights, args.foam_launcher)
             print(json.dumps(result, indent=2, allow_nan=False))
             return 0
+        if args.action == "audit-abl":
+            result = audit_profile_drift(args.case.resolve(), args.probes, args.max_speed_error_percent)
+            print(json.dumps(result, indent=2, allow_nan=False))
+            return 2 if result["velocity_error_limit_passed"] is False else 0
         directory = directory.resolve()
         if args.action == "report":
             job = Job.read_case(directory)
