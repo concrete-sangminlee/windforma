@@ -1,6 +1,10 @@
+from pathlib import Path
+import tempfile
 import unittest
 
+from windforma.stl import inspect_stl
 from windforma.stl_topology import shell_topology
+from windforma.stl_transform import ascii_surface, normalize_stl
 
 
 A, B, C, D = (0, 0, 0), (1, 0, 0), (0, 1, 0), (0, 0, 1)
@@ -27,3 +31,18 @@ class TopologyTest(unittest.TestCase):
         self.assertEqual(pinched["open_edges"], 0)
         self.assertEqual(pinched["pinched_vertices"], 1)
         self.assertFalse(pinched["closed_and_consistently_oriented"])
+
+    def test_normalizes_units_and_references_without_overwriting(self):
+        triangles = [tuple(tuple((value + 3) * 1000 for value in point) for point in t)
+                     for t in TETRAHEDRON]
+        with tempfile.TemporaryDirectory() as tmp:
+            source, output = Path(tmp) / "source.stl", Path(tmp) / "normalized.stl"
+            source.write_bytes(ascii_surface(triangles))
+            result = normalize_stl(source, output, 0.001)
+            self.assertEqual(result["origin_in_source_units_xyz"], (3500, 3500, 3000))
+            self.assertAlmostEqual(result["volumes_m3"][0], 1 / 6)
+            report = inspect_stl(output, 1)
+            self.assertEqual(report["bounds_min_xyz_m"], (-0.5, -0.5, 0))
+            self.assertEqual(report["bounds_max_xyz_m"], (0.5, 0.5, 1))
+            with self.assertRaises(FileExistsError):
+                normalize_stl(source, output, 0.001)

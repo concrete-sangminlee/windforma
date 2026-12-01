@@ -201,3 +201,11 @@ windforma check-stl building.stl --scale-to-metres 0.001
 ```
 
 This check uses exact vertex coordinates to find open or nonmanifold edges, inconsistent winding, pinched vertices, duplicate faces and closed component volumes. It returns exit status 2 when the shells fail those checks or lack positive signed volumes. Geometric self-intersections require a separate check.
+
+For a closed, outward-wound surface, create an OpenFOAM-ready STL in metres:
+
+```bash
+windforma normalize-stl building.stl --scale-to-metres 0.001 --output building-metres.stl
+```
+
+The origin is shifted to the horizontal bounding-box center and lowest surface elevation. The tool recomputes facet normals without changing winding and reports the origin shift and file digests. The output path must be new.
