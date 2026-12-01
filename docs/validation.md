@@ -341,6 +341,11 @@ The report lists the minimum and maximum of each signed force and moment
 component, its governing sampled wind direction, and the screening status
 of every case. The reported limits cover the angles listed in the study.
 
+Use the same tap coordinates across the solved directions with
+`windforma stl-pressure-envelope runs/cad-directions examples/geometry/trapezoid-taps.csv --max-distance-m 0.2 --require-converged`.
+The minimum and maximum Cp for each tap include the corresponding wind
+direction. Each contributing sample retains its wall mapping and distance.
+
 The comparison requires identical normalized geometry, wind, and domain. It reports changes in force, overturning moment, building mean y+, and mesh cells alongside layer coverage and both numerical screening statuses.
 
 New imported solves export the wall's per-face y+ along with pressure. Measure the area within a range selected for the project's wall model:

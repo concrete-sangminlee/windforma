@@ -27,7 +27,7 @@ from .stl_bands import stl_bands
 from .stl_comparison import compare_stl_solves
 from .stl_coefficients import stl_coefficients
 from .stl_copy import copy_stl_mesh
-from .stl_direction_envelope import stl_direction_envelope
+from .stl_direction_envelope import stl_direction_envelope, stl_pressure_envelope
 from .stl_directional import STL_STUDY_FILE, prepare_stl_directions, run_stl_directions
 from .stl_mesh import NearWallRefinement, WallLayers, prepare_stl_mesh, run_stl_mesh
 from .stl_mesh_comparison import compare_stl_meshes
@@ -183,6 +183,11 @@ def main(argv=None) -> int:
     stl_envelope = commands.add_parser("stl-direction-envelope", help="report signed loads across imported directions")
     stl_envelope.add_argument("study", type=Path)
     stl_envelope.add_argument("--require-converged", action="store_true")
+    stl_cladding = commands.add_parser("stl-pressure-envelope", help="report pressures across imported directions")
+    stl_cladding.add_argument("study", type=Path)
+    stl_cladding.add_argument("taps", type=Path, help="CSV with id, x_m, y_m, z_m")
+    stl_cladding.add_argument("--max-distance-m", type=float, required=True)
+    stl_cladding.add_argument("--require-converged", action="store_true")
     mesh_report = commands.add_parser("report-stl-mesh", help="audit the resulting fluid mesh and patches")
     mesh_report.add_argument("case", type=Path)
     mesh_compare = commands.add_parser("compare-stl-mesh", help="compare two matching imported fluid meshes")
@@ -331,6 +336,11 @@ def main(argv=None) -> int:
             result = stl_direction_envelope(args.study.resolve())
             print(json.dumps(result, indent=2, allow_nan=False))
             passed = result["screening_pass_count"] == len(result["samples"])
+            return 2 if args.require_converged and not passed else 0
+        if args.action == "stl-pressure-envelope":
+            result = stl_pressure_envelope(args.study.resolve(), args.taps, args.max_distance_m)
+            print(json.dumps(result, indent=2, allow_nan=False))
+            passed = result["screening_pass_count"] == len(result["directions"])
             return 2 if args.require_converged and not passed else 0
         if args.action == "report-stl-mesh":
             result = stl_mesh_report(args.case.resolve())
