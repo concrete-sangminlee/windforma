@@ -187,3 +187,11 @@ windforma compare-abl runs/empty-abl baseline-profiles.json runs/empty-equilibri
 The comparison reports changes in maximum velocity error and station RMS errors, along with the numerical screening status of both solves.
 
 CI runs the empty-domain example as a regression check. It audits 15 locations and checks a 5% velocity-vector error bound relative to the reference speed for that particular example. Project acceptance still depends on the applicable benchmark, fields, and probe locations.
+
+## Inspect imported geometry
+
+```bash
+windforma inspect-stl building.stl --scale-to-metres 0.001
+```
+
+Choose the conversion from the CAD file's exported units, for example 0.001 for millimetres. Inspection reports the converted bounds and area, triangle count, and zero-area triangles. STL surface contents do not encode their units.
