@@ -23,6 +23,7 @@ from .pressure_taps import benchmark_taps, sample_taps
 from .results import summarize
 from .runner import run_openfoam
 from .stl import inspect_stl
+from .stl_mesh import prepare_stl_mesh, run_stl_mesh
 from .stl_native import check_stl_native
 from .stl_topology import check_stl
 from .stl_transform import normalize_stl
@@ -121,6 +122,12 @@ def main(argv=None) -> int:
     native_stl.add_argument("geometry", type=Path)
     native_stl.add_argument("--foam-launcher", default=os.environ.get("WINDFORMA_FOAM_LAUNCHER"))
     native_stl.add_argument("--log", type=Path, help="save the surfaceCheck output to a new file")
+    stl_mesh = commands.add_parser("mesh-stl", help="build an OpenFOAM fluid mesh around a normalized STL")
+    stl_mesh.add_argument("config", type=Path, help="case TOML for wind, domain, and resolution")
+    stl_mesh.add_argument("geometry", type=Path, help="centered, grounded STL in metres")
+    stl_mesh.add_argument("--case", type=Path, required=True)
+    stl_mesh.add_argument("--refinement-level", type=int, default=2)
+    stl_mesh.add_argument("--foam-launcher", default=os.environ.get("WINDFORMA_FOAM_LAUNCHER"))
     args = parser.parse_args(argv)
     directory = getattr(args, "case", getattr(args, "study", getattr(args, "output", None)))
     try:
@@ -205,6 +212,12 @@ def main(argv=None) -> int:
             result = check_stl_native(args.geometry, args.foam_launcher, args.log)
             print(json.dumps(result, indent=2, allow_nan=False))
             return 0 if result["passed"] else 2
+        if args.action == "mesh-stl":
+            directory = args.case.resolve()
+            prepare_stl_mesh(Job.read(args.config), args.geometry, directory, args.refinement_level)
+            run_stl_mesh(directory, args.foam_launcher)
+            print(f"STL fluid mesh passed checkMesh: {directory}")
+            return 0
         directory = directory.resolve()
         if args.action == "report":
             job = Job.read_case(directory)

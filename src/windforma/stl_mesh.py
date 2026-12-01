@@ -1,0 +1,143 @@
+"""Build an external fluid mesh around a normalized building STL."""
+
+from dataclasses import asdict, replace
+from importlib.resources import files
+import json
+from math import isclose
+from pathlib import Path
+import subprocess
+
+from .case import control_dict, write_foam
+from .config import Building, Job
+from .mesh import FACES, foam_vector, horizontal_axis, outer_patch
+from .runner import foam_command
+from .stl import decode_stl
+from .stl_topology import check_stl_data
+from .stl_transform import ascii_surface
+
+
+def background_mesh(job: Job) -> tuple[str, tuple]:
+    b, s = job.building, job.solver
+    dx, dy = job.wind.direction
+    xs, nx, _ = horizontal_axis(b.width_m, b.height_m, dx, s.cells_per_height, domain=job.domain)
+    ys, ny, _ = horizontal_axis(b.depth_m, b.height_m, dy, s.cells_per_height, domain=job.domain)
+    zs = (0.0, b.height_m * (1 + job.domain.above_roof_h))
+    lo, hi = (xs[0], ys[0], zs[0]), (xs[-1], ys[-1], zs[1])
+    vertices = [(lo[0], lo[1], lo[2]), (hi[0], lo[1], lo[2]),
+                (hi[0], hi[1], lo[2]), (lo[0], hi[1], lo[2]),
+                (lo[0], lo[1], hi[2]), (hi[0], lo[1], hi[2]),
+                (hi[0], hi[1], hi[2]), (lo[0], hi[1], hi[2])]
+    nz = max(6, round((1 + job.domain.above_roof_h) * s.cells_per_height / 3))
+    patches = {}
+    for offset, face, _ in FACES:
+        patch = outer_patch(offset, (dx, dy))
+        patches.setdefault(patch, []).append(foam_vector(face))
+    types = {"inlet": "patch", "outlet": "patch", "sides": "symmetry",
+             "ground": "wall", "top": "symmetry"}
+    boundary = "\n".join(
+        f"{name} {{ type {types[name]}; faces ({' '.join(faces)}); }}"
+        for name, faces in patches.items()
+    )
+    coordinates = "\n".join(map(foam_vector, vertices))
+    dimensions = foam_vector((sum(nx), sum(ny), nz))
+    return f"""scale 1;
+vertices (
+{coordinates}
+);
+blocks ( hex (0 1 2 3 4 5 6 7) {dimensions} simpleGrading (1 1 1) );
+boundary (
+{boundary}
+);
+""", (lo, hi)
+
+
+def snappy_settings(level: int, point: tuple) -> str:
+    return f"""castellatedMesh true;
+snap true;
+addLayers false;
+
+geometry {{ building.stl {{ type triSurfaceMesh; name building; }} }}
+castellatedMeshControls
+{{
+    maxLocalCells 2000000;
+    maxGlobalCells 2000000;
+    minRefinementCells 0;
+    nCellsBetweenLevels 2;
+    features ();
+    refinementSurfaces
+    {{
+        building {{ level ({level} {level}); patchInfo {{ type wall; }} }}
+    }}
+    resolveFeatureAngle 30;
+    refinementRegions {{}}
+    locationInMesh {foam_vector(point)};
+    allowFreeStandingZoneFaces true;
+}}
+snapControls
+{{
+    nSmoothPatch 3;
+    tolerance 2;
+    nSolveIter 30;
+    nRelaxIter 5;
+    nFeatureSnapIter 10;
+    implicitFeatureSnap true;
+    explicitFeatureSnap false;
+    multiRegionFeatureSnap false;
+}}
+addLayersControls {{}}
+meshQualityControls
+{{
+    #includeEtc "caseDicts/mesh/generation/meshQualityDict.cfg"
+}}
+mergeTolerance 1e-6;
+"""
+
+
+def prepare_stl_mesh(job: Job, geometry: Path, directory: Path, level: int) -> dict:
+    if level < 0:
+        raise ValueError("STL surface refinement level must be nonnegative")
+    if any(value is not None for value in (
+        job.solver.ground_first_cell_m, job.solver.roof_first_cell_m, job.solver.facade_first_cell_m,
+    )):
+        raise ValueError("first-cell grading settings apply to box meshes only")
+    data = geometry.read_bytes()
+    topology = check_stl_data(data, 1.0)
+    if not topology["outward_nonzero_shells"]:
+        raise ValueError("STL meshing requires closed outward geometry")
+    _, triangles = decode_stl(data)
+    bounds = tuple(zip(*(point for triangle in triangles for point in triangle), strict=True))
+    low, high = tuple(map(min, bounds)), tuple(map(max, bounds))
+    width, depth, height = (b - a for a, b in zip(low, high, strict=True))
+    if (min(width, depth, height) <= 0 or low[2] != 0
+            or not all(isclose(low[axis], -high[axis], rel_tol=1e-9) for axis in (0, 1))):
+        raise ValueError("STL needs metre-scale centered and grounded geometry; use normalize-stl")
+    job = replace(job, building=Building(width, depth, height))
+    block, (_, upper) = background_mesh(job)
+    # Retain the exterior connected component from a point above all STL geometry.
+    point = (0, 0, (height + upper[2]) / 2)
+    directory.mkdir(parents=True, exist_ok=False)
+    (directory / "system").mkdir()
+    surfaces = directory / "constant/triSurface"
+    surfaces.mkdir(parents=True)
+    (surfaces / "building.stl").write_bytes(ascii_surface(triangles))
+    write_foam(directory / "system/blockMeshDict", block)
+    write_foam(directory / "system/controlDict", control_dict(job, obstacle=False))
+    write_foam(directory / "system/snappyHexMeshDict", snappy_settings(level, point))
+    templates = files("windforma").joinpath("templates")
+    for name in ("fvSchemes", "fvSolution"):
+        write_foam(directory / "system" / name, templates.joinpath(name).read_text(encoding="ascii"))
+    script = templates.joinpath("mesh-stl.sh")
+    (directory / "mesh-stl.sh").write_text(script.read_text(encoding="ascii"), encoding="ascii")
+    (directory / "inputs.json").write_text(json.dumps(asdict(job), indent=2) + "\n", encoding="utf-8")
+    manifest = {
+        "schema_version": 1, "kind": "stl_mesh",
+        "source_sha256": topology["source_sha256"], "refinement_level": level,
+        "building_volume_m3": sum(part["signed_volume_m3"] for part in topology["components"]),
+    }
+    (directory / "stl-mesh.json").write_text(json.dumps(manifest, indent=2) + "\n", encoding="utf-8")
+    return manifest
+
+
+def run_stl_mesh(directory: Path, launcher: str | None) -> None:
+    command = foam_command(directory, ["bash", "mesh-stl.sh"], launcher)
+    subprocess.run(command, cwd=directory, check=True)

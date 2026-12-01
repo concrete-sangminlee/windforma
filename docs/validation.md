@@ -218,3 +218,12 @@ windforma check-stl-native building-metres.stl \
 ```
 
 This combines the Python topology checks with OpenFOAM's checks for illegal triangles, closed edges, and self-intersections. The OpenFOAM build is recorded in the report. The source STL is copied into a temporary working directory for the native check, and the original file is preserved.
+
+## Mesh an imported STL
+
+```bash
+windforma mesh-stl examples/box.toml building-metres.stl --case runs/cad-mesh \
+  --refinement-level 2 --foam-launcher ./scripts/openfoam-docker
+```
+
+The command derives the building extents from the normalized STL and uses the supplied wind, domain and nominal resolution. OpenFOAM checks surface geometry, creates a single-block background, retains the exterior around the STL, snaps the fluid mesh and runs `checkMesh`. Logs and the mesh are retained in the case. First-cell options from the structured box solver do not set boundary layers for this mesh.
