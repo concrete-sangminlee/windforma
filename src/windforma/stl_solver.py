@@ -13,6 +13,8 @@ from .provenance import observe_run
 from .results import read_loads, screening
 from .runner import run_openfoam
 from .stl_mesh_report import stl_mesh_report
+from .stl_pressure import audit_stl_pressure
+from .wall_resolution import wall_resolution
 
 
 def summarize_stl(case: Path) -> dict:
@@ -36,12 +38,17 @@ def summarize_stl(case: Path) -> dict:
     continuity = continuity_history(sections)
     quality = screening(log, forces, moments, load_scale, load_scale * building.height_m)
     quality["last_continuity_errors"] = continuity[-1]._asdict()
+    pressure = audit_stl_pressure(case)
+    if not pressure["matches_openfoam_loads"]:
+        quality["status"] = "review_required"
     fx, fy, fz = forces[-1][1:4]
     mx, my, mz = moments[-1][1:4]
     report = {
         "schema_version": 1, "kind": "stl_steady_rans", "solver_iteration": solver.iterations,
         "wind_from_deg": wind.from_deg, "run": observed, "mesh": mesh,
         "inlet_audit": case_inlet_audit(case, job),
+        "pressure_integration": pressure,
+        "wall_y_plus": wall_resolution(case, solver.iterations, {"ground", "building"}),
         "projected_bounding_box_area_m2": box_area,
         "force_n": {"xyz": (fx, fy, fz), "along_wind": fx * dx + fy * dy,
                     "cross_wind_left": -fx * dy + fy * dx, "pressure_xyz": forces[-1][4:7],

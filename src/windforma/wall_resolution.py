@@ -6,10 +6,10 @@ from pathlib import Path
 from .mesh import FACADES
 
 
-WALLS = {"ground", *FACADES}
+WALLS = frozenset({"ground", *FACADES})
 
 
-def read_wall_y_plus(path: Path, final_iteration: int) -> dict:
+def read_wall_y_plus(path: Path, final_iteration: int, expected=WALLS) -> dict:
     patches = {}
     for line in path.read_text(encoding="ascii").splitlines():
         line = line.strip()
@@ -26,16 +26,16 @@ def read_wall_y_plus(path: Path, final_iteration: int) -> dict:
                 or not 0 <= low <= mean <= high):
             raise ValueError(f"invalid y+ statistics for {patch} in {path}")
         patches[patch] = {"min": low, "max": high, "mean": mean}
-    if patches.keys() != WALLS:
-        missing = sorted(WALLS - patches.keys())
-        unexpected = sorted(patches.keys() - WALLS)
+    if patches.keys() != expected:
+        missing = sorted(expected - patches.keys())
+        unexpected = sorted(patches.keys() - expected)
         raise ValueError(f"invalid y+ patch set at iteration {final_iteration}: "
                          f"missing={missing}, unexpected={unexpected}")
     return patches
 
 
-def wall_resolution(directory: Path, final_iteration: int) -> dict | None:
+def wall_resolution(directory: Path, final_iteration: int, expected=WALLS) -> dict | None:
     path = directory / "postProcessing/wallYPlus/0/yPlus.dat"
     if "wallYPlus" in (directory / "system/controlDict").read_text(encoding="utf-8"):
-        return read_wall_y_plus(path, final_iteration)
+        return read_wall_y_plus(path, final_iteration, expected)
     return None
