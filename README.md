@@ -19,7 +19,7 @@ windforma run examples/box.toml --case runs/box-results \
   --foam-launcher ./scripts/openfoam-docker --require-converged
 ```
 
-`WINDFORMA_FOAM_LAUNCHER` 환경변수로도 런처를 설정할 수 있습니다. 직접 작성한 런처는 `CASE_DIRECTORY COMMAND [ARG ...]`를 인수로 받아 케이스 디렉터리에서 명령을 실행해야 합니다. 병렬 해석에서는 OpenFOAM 실행 환경의 MPI를 사용합니다. 이미 해석한 케이스의 CSV와 JSON은 `windforma report runs/box-results`로 다시 생성할 수 있습니다.
+`WINDFORMA_FOAM_LAUNCHER` 환경변수로도 런처를 설정할 수 있습니다. 직접 작성한 런처는 `CASE_DIRECTORY COMMAND [ARG ...]`를 인수로 받아 케이스 디렉터리에서 명령을 실행해야 합니다. 병렬 해석에서는 OpenFOAM 실행 환경의 MPI를 사용합니다. 이미 해석한 케이스의 압력·수렴 CSV와 요약 JSON은 `windforma report runs/box-results`로 다시 생성할 수 있습니다.
 
 같은 건물과 풍향·풍속을 사용한 두 케이스의 하중과 면별 평균 압력계수 변화를 비교할 수 있습니다.
 
@@ -35,6 +35,7 @@ windforma compare runs/box-reference runs/box-refined
 | --- | --- |
 | `summary.json` | 격자 수, 기준 동압, 풍향·횡풍 방향 힘, 전도·비틀림 모멘트, 면별 압력계수 범위와 면적가중 평균, 수치 검사 |
 | `facade_pressure.csv` | 각 격자 면의 중심 좌표, 면적, 게이지 압력(Pa), 압력계수 |
+| `convergence.csv` | 반복별 초기 잔차와 같은 반복의 전체 힘·모멘트 |
 | `postProcessing/buildingLoads/0/` | OpenFOAM의 반복별 힘·모멘트 기록 |
 | `VTK/`, `log.*` | 건물 표면 VTK와 계산 단계별 로그 |
 
