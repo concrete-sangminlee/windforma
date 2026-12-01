@@ -221,6 +221,11 @@ windforma compare-abl runs/empty-abl baseline-profiles.json runs/empty-equilibri
 
 The comparison reports changes in maximum velocity error and station RMS errors, along with the numerical screening status of both solves.
 
+For a terrain experiment, run both cases with the same settings and probe
+coordinates and vary `wind.ground_roughness_length_m`. Add
+`--vary-ground-roughness` to `compare-abl` to get the signed velocity,
+turbulent kinetic energy, and dissipation changes at each matched probe.
+
 CI runs the empty-domain example as a regression check. It audits 15 locations and checks a 5% velocity-vector error bound relative to the reference speed for that particular example. Project acceptance still depends on the applicable benchmark, fields, and probe locations.
 
 ## Inspect imported geometry
