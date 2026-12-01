@@ -11,6 +11,7 @@ from .domain_diagnostics import domain_bounds
 from .mesh_quality import read_mesh_quality
 from .provenance import read_build
 from .stl_layers import retained_layer_report
+from .stl_provenance import verify_checked_mesh
 
 
 def read_boundary_inventory(path: Path) -> dict:
@@ -31,6 +32,7 @@ def read_boundary_inventory(path: Path) -> dict:
 
 
 def stl_mesh_report(case: Path) -> dict:
+    checked_mesh = verify_checked_mesh(case)
     manifest = json.loads((case / "stl-mesh.json").read_bytes())
     if not isinstance(manifest, dict) or manifest.get("kind") != "stl_mesh" or manifest.get("schema_version") != 1:
         raise ValueError("invalid STL mesh manifest")
@@ -72,6 +74,7 @@ def stl_mesh_report(case: Path) -> dict:
         "openfoam_build": build, "openfoam_version": version, "canonical_sha256": canonical,
         "mesh_quality": asdict(mesh), "fluid_regions": 1, "patches": patches,
         "wall_layer_coverage": layers,
+        "mesh_check_fingerprints": checked_mesh,
         "manifest_surface_hash_checked": "canonical_sha256" in manifest,
         "domain_volume_m3": domain_volume, "geometry_volume_m3": solid,
         "removed_mesh_volume_m3": removed,

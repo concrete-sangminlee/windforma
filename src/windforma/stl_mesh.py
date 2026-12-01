@@ -14,6 +14,7 @@ from .mesh import FACES, foam_vector, horizontal_axis, outer_patch
 from .runner import foam_command
 from .stl import decode_stl
 from .stl_layers import layer_cell_counts
+from .stl_provenance import MESH_SNAPSHOT, record_checked_mesh
 from .stl_topology import check_stl_data
 from .stl_transform import ascii_surface
 
@@ -233,6 +234,8 @@ def prepare_stl_mesh(job: Job, geometry: Path, directory: Path, level: int,
 
 
 def run_stl_mesh(directory: Path, launcher: str | None) -> None:
+    if (directory / MESH_SNAPSHOT).exists():
+        raise ValueError("the existing STL mesh already has a completed mesh check")
     command = foam_command(directory, ["bash", "mesh-stl.sh"], launcher)
     subprocess.run(command, cwd=directory, check=True)
     manifest = json.loads((directory / "stl-mesh.json").read_bytes())
@@ -240,3 +243,4 @@ def run_stl_mesh(directory: Path, launcher: str | None) -> None:
         before, after = layer_cell_counts((directory / "log.snappyHexMesh").read_text(encoding="utf-8"))
         if before == after:
             raise ValueError("OpenFOAM retained no wall-layer cells; inspect log.snappyHexMesh")
+    record_checked_mesh(directory)

@@ -154,6 +154,8 @@ jobs:
           bands = json.loads((case / "pressure-bands.json").read_text())["bands"]
           assert mesh["fluid_regions"] == 1 and mesh["patches"]["building"]["faces"] > 0
           assert abs(mesh["removed_volume_error_percent"]) < 1
+          assert mesh["mesh_check_fingerprints"]["status"] == "verified"
+          assert solve["mesh"]["mesh_check_fingerprints"] == mesh["mesh_check_fingerprints"]
           assert solve["pressure_integration"]["matches_openfoam_loads"]
           assert solve["execution_inputs"]["status"] == "verified"
           assert len(bands) == 4
@@ -168,6 +170,7 @@ jobs:
             runs/ci-stl/mesh-report.json
             runs/ci-stl/stl-summary.json
             runs/ci-stl/stl-solve-inputs.json
+            runs/ci-stl/stl-checked-mesh.json
             runs/ci-stl/building_pressure.csv
             runs/ci-stl/pressure-bands.json
             runs/ci-stl/load-coefficients.json

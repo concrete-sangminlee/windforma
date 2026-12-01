@@ -306,6 +306,11 @@ solver to compare cell count, wall face count, mesh quality, excluded volume
 error, and retained layers. The command requires the same normalized STL,
 wind, building dimensions, and domain settings in both cases.
 
+After OpenFOAM passes `checkMesh`, Windforma writes checksums for the fluid
+mesh, source surface, mesh input files, and validation logs. `report-stl-mesh`
+and `run-stl` verify this record before using the mesh. `copy-stl-mesh`
+preserves the record when it copies the mesh for a new solver experiment.
+
 Prepare a directional study around the same normalized building with
 `windforma prepare-stl-directions examples/box.toml examples/geometry/trapezoid.stl --study runs/cad-directions --angles 90 270`.
 Each case has its own background domain and inlet and outlet patches. Surface
