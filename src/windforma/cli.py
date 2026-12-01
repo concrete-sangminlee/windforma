@@ -24,6 +24,7 @@ from .results import summarize
 from .runner import run_openfoam
 from .stl import inspect_stl
 from .stl_bands import stl_bands
+from .stl_coefficients import stl_coefficients
 from .stl_copy import copy_stl_mesh
 from .stl_mesh import prepare_stl_mesh, run_stl_mesh
 from .stl_mesh_report import stl_mesh_report
@@ -154,6 +155,10 @@ def main(argv=None) -> int:
     cad_copy.add_argument("--case", type=Path, required=True)
     cad_copy.add_argument("--iterations", type=int)
     cad_copy.add_argument("--ranks", type=int)
+    cad_coeff = commands.add_parser("stl-coefficients", help="compute imported loads using explicit reference dimensions")
+    cad_coeff.add_argument("case", type=Path)
+    cad_coeff.add_argument("--reference-area-m2", type=float, required=True)
+    cad_coeff.add_argument("--reference-length-m", type=float)
     args = parser.parse_args(argv)
     directory = getattr(args, "case", getattr(args, "study", getattr(args, "output", None)))
     try:
@@ -274,6 +279,10 @@ def main(argv=None) -> int:
         if args.action == "copy-stl-mesh":
             result = copy_stl_mesh(args.source.resolve(), args.case.resolve(),
                                    iterations=args.iterations, ranks=args.ranks)
+            print(json.dumps(result, indent=2, allow_nan=False))
+            return 0
+        if args.action == "stl-coefficients":
+            result = stl_coefficients(args.case.resolve(), args.reference_area_m2, args.reference_length_m)
             print(json.dumps(result, indent=2, allow_nan=False))
             return 0
         directory = directory.resolve()

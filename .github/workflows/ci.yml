@@ -140,6 +140,8 @@ jobs:
           windforma run-stl runs/ci-stl --foam-launcher ./scripts/openfoam-docker --require-converged
           windforma stl-pressure-bands runs/ci-stl --edges -1 10 20 30 41 \
             > runs/ci-stl/pressure-bands.json
+          windforma stl-coefficients runs/ci-stl --reference-area-m2 600 \
+            > runs/ci-stl/load-coefficients.json
           python - <<'PY'
           import json
           from pathlib import Path
@@ -164,5 +166,6 @@ jobs:
             runs/ci-stl/stl-summary.json
             runs/ci-stl/building_pressure.csv
             runs/ci-stl/pressure-bands.json
+            runs/ci-stl/load-coefficients.json
             runs/ci-stl/log.*
           retention-days: 14
