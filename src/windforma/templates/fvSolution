@@ -1,0 +1,26 @@
+solvers
+{
+    p
+    {
+        solver GAMG;
+        smoother GaussSeidel;
+        tolerance 1e-9;
+        relTol 0.01;
+    }
+    "(U|k|epsilon)"
+    {
+        solver smoothSolver;
+        smoother symGaussSeidel;
+        tolerance 1e-9;
+        relTol 0.01;
+    }
+}
+SIMPLE
+{
+    nNonOrthogonalCorrectors 0;
+}
+relaxationFactors
+{
+    fields { p 0.25; }
+    equations { U 0.55; "(k|epsilon)" 0.55; }
+}

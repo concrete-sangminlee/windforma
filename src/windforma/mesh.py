@@ -1,0 +1,107 @@
+"""A conformal, multi-block mesh for a rectangular building on level ground."""
+
+from itertools import product
+
+from .config import Job
+
+
+FACADE_NORMALS = {
+    "east": (1, 0, 0), "west": (-1, 0, 0),
+    "north": (0, 1, 0), "south": (0, -1, 0), "roof": (0, 0, 1),
+}
+FACADES = tuple(FACADE_NORMALS)
+OBSTACLE = (1, 1, 0)
+# (neighbour offset, outward-facing vertex order, building face opposite it)
+FACES = (
+    ((-1, 0, 0), (0, 4, 7, 3), "east"),
+    ((1, 0, 0), (1, 2, 6, 5), "west"),
+    ((0, -1, 0), (0, 1, 5, 4), "north"),
+    ((0, 1, 0), (3, 7, 6, 2), "south"),
+    ((0, 0, -1), (0, 3, 2, 1), ""),
+    ((0, 0, 1), (4, 5, 6, 7), ""),
+)
+
+
+def foam_vector(values) -> str:
+    return "(" + " ".join(format(value, ".12g") for value in values) + ")"
+
+
+def horizontal_axis(size: float, height: float, component: float, resolution: int):
+    before = 15 if component < 0 else 5
+    after = 15 if component > 0 else 5
+    bounds = (-size / 2 - before * height, -size / 2, size / 2, size / 2 + after * height)
+    cells = (
+        max(6, round(before * resolution / 3)),
+        max(2, round(size / height * resolution)),
+        max(6, round(after * resolution / 3)),
+    )
+    return bounds, cells, (0.2, 1, 5)
+
+
+def outer_patch(offset, direction) -> str:
+    if offset[2]:
+        return "top" if offset[2] > 0 else "ground"
+    projection = sum(a * b for a, b in zip(offset[:2], direction))
+    if projection < 0:
+        return "inlet"
+    if projection > 0:
+        return "outlet"
+    return "sides"
+
+
+def vertex(i, j, k) -> int:
+    return i + 4 * j + 16 * k
+
+
+def block_mesh(job: Job) -> tuple[str, dict[str, str], int]:
+    b, s = job.building, job.solver
+    direction = job.wind.direction
+    xs, nx, gx = horizontal_axis(b.width_m, b.height_m, direction[0], s.cells_per_height)
+    ys, ny, gy = horizontal_axis(b.depth_m, b.height_m, direction[1], s.cells_per_height)
+    zs = (0, b.height_m, 6 * b.height_m)
+    nz = (max(2, s.cells_per_height), max(6, round(5 * s.cells_per_height / 3)))
+    gz = (1, 5)
+    vertices = [foam_vector((x, y, z)) for z, y, x in product(zs, ys, xs)]
+    blocks = []
+    faces_by_patch: dict[str, list[str]] = {}
+    cell_count = 0
+    for i, j, k in product(range(3), range(3), range(2)):
+        if (i, j, k) == OBSTACLE:
+            continue
+        indices = (
+            vertex(i, j, k), vertex(i + 1, j, k), vertex(i + 1, j + 1, k), vertex(i, j + 1, k),
+            vertex(i, j, k + 1), vertex(i + 1, j, k + 1), vertex(i + 1, j + 1, k + 1),
+            vertex(i, j + 1, k + 1),
+        )
+        blocks.append(
+            f"hex {foam_vector(indices)} {foam_vector((nx[i], ny[j], nz[k]))}"
+            f" simpleGrading {foam_vector((gx[i], gy[j], gz[k]))}"
+        )
+        cell_count += nx[i] * ny[j] * nz[k]
+        for (di, dj, dk), face, facade in FACES:
+            ni, nj, nk = neighbour = (i + di, j + dj, k + dk)
+            if neighbour == OBSTACLE:
+                patch = facade or "roof"
+            elif not (0 <= ni < 3 and 0 <= nj < 3 and 0 <= nk < 2):
+                patch = outer_patch((di, dj, dk), direction)
+            else:
+                continue
+            faces_by_patch.setdefault(patch, []).append(foam_vector(indices[n] for n in face))
+
+    patch_types = {
+        "inlet": "patch", "outlet": "patch", "ground": "wall",
+        "top": "symmetry", "sides": "symmetry",
+        **dict.fromkeys(FACADES, "wall"),
+    }
+    patch_types = {name: kind for name, kind in patch_types.items() if name in faces_by_patch}
+    boundary = [
+        f"{name}\n{{\n    type {kind};\n    faces (\n        "
+        + "\n        ".join(faces_by_patch[name]) + "\n    );\n}"
+        for name, kind in patch_types.items()
+    ]
+    mesh = (
+        "scale 1;\nvertices\n(\n" + "\n".join(vertices) + "\n);\n"
+        "blocks\n(\n" + "\n".join(blocks) + "\n);\n"
+        "boundary\n(\n" + "\n".join(boundary) + "\n);\n"
+    )
+    return mesh, patch_types, cell_count

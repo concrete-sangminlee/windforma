@@ -1,0 +1,62 @@
+import argparse
+import os
+from pathlib import Path
+import subprocess
+import sys
+from xml.etree.ElementTree import ParseError
+
+from .case import prepare_case
+from .config import Job
+from .results import summarize
+
+
+def main(argv=None) -> int:
+    parser = argparse.ArgumentParser(prog="windforma")
+    commands = parser.add_subparsers(dest="action", required=True)
+    for action, help_text in (
+        ("prepare", "write an OpenFOAM case"),
+        ("run", "generate, solve and summarize an OpenFOAM case"),
+    ):
+        command = commands.add_parser(action, help=help_text)
+        command.add_argument("config", type=Path, help="building, wind and solver settings (TOML)")
+        command.add_argument("--case", type=Path, required=True, help="new case directory")
+        if action == "run":
+            command.add_argument(
+                "--foam-launcher", default=os.environ.get("WINDFORMA_FOAM_LAUNCHER"),
+                help="optional executable accepting CASE_DIRECTORY COMMAND [ARG ...]",
+            )
+            command.add_argument(
+                "--require-converged", action="store_true",
+                help="return status 2 if the residual or load stability checks fail",
+            )
+    args = parser.parse_args(argv)
+    directory = args.case
+    try:
+        directory = directory.resolve()
+        job = Job.read(args.config)
+        cells = prepare_case(job, directory)
+        print(f"Case: {directory} ({cells:,} cells)", flush=True)
+        if args.action == "prepare":
+            return 0
+
+        command = ["bash", "run-openfoam.sh", str(job.solver.ranks)]
+        if args.foam_launcher:
+            launcher = args.foam_launcher
+            if "/" in launcher:
+                launcher = str(Path(launcher).expanduser().absolute())
+            command = [launcher, str(directory), *command]
+        subprocess.run(command, cwd=directory, check=True)
+        report = summarize(job, directory, cells)
+        status = report["quality"]["status"]
+        print(f"Results: {directory / 'summary.json'}")
+        print(f"Facade pressures: {directory / 'facade_pressure.csv'}")
+        print(f"Numerical screening: {status}")
+        return 2 if args.require_converged and status != "screening_checks_passed" else 0
+    except FileExistsError:
+        print(f"windforma: case directory already exists: {directory}", file=sys.stderr)
+    except subprocess.CalledProcessError as error:
+        print(f"windforma: OpenFOAM failed (status {error.returncode}); see {directory}/log.*",
+              file=sys.stderr)
+    except (OSError, ValueError, OverflowError, ParseError) as error:
+        print(f"windforma: {error}", file=sys.stderr)
+    return 1

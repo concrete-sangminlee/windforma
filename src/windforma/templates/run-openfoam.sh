@@ -1,0 +1,29 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+ranks=$1
+run_logged() {
+    local log=$1
+    shift
+    printf 'OpenFOAM | %s\n' "$log"
+    if ! "$@" > "log.$log" 2>&1; then
+        tail -n 50 "log.$log" >&2
+        return 1
+    fi
+}
+
+run_logged blockMesh blockMesh
+run_logged checkMesh checkMesh
+if ! grep -Fxq 'Mesh OK.' log.checkMesh; then
+    tail -n 35 log.checkMesh >&2
+    exit 1
+fi
+if (( ranks > 1 )); then
+    run_logged decomposePar decomposePar
+    run_logged simpleFoam mpirun -np "$ranks" simpleFoam -parallel
+    run_logged reconstructPar reconstructPar -latestTime
+else
+    run_logged simpleFoam simpleFoam
+fi
+run_logged foamToVTK foamToVTK -latestTime -ascii -no-internal -no-point-data \
+    -patches '(east west north south roof)' -fields '(p)'

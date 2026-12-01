@@ -1,0 +1,86 @@
+from dataclasses import dataclass
+from math import cos, isfinite, log1p, radians, sin
+from pathlib import Path
+import tomllib
+
+
+@dataclass(frozen=True)
+class Building:
+    width_m: float
+    depth_m: float
+    height_m: float
+
+
+@dataclass(frozen=True)
+class Wind:
+    from_deg: float
+    reference_speed_m_s: float
+    reference_height_m: float
+    roughness_length_m: float
+    air_density_kg_m3: float = 1.225
+
+    @property
+    def direction(self) -> tuple[float, float]:
+        angle = radians(self.from_deg)
+        x, y = -sin(angle), -cos(angle)
+        return (0.0 if abs(x) < 1e-12 else x, 0.0 if abs(y) < 1e-12 else y)
+
+    @property
+    def friction_velocity(self) -> float:
+        return 0.41 * self.reference_speed_m_s / log1p(
+            self.reference_height_m / self.roughness_length_m
+        )
+
+    @property
+    def dynamic_pressure_pa(self) -> float:
+        return 0.5 * self.air_density_kg_m3 * self.reference_speed_m_s**2
+
+
+@dataclass(frozen=True)
+class Solver:
+    cells_per_height: int = 8
+    iterations: int = 400
+    ranks: int = 1
+
+
+@dataclass(frozen=True)
+class Job:
+    building: Building
+    wind: Wind
+    solver: Solver
+
+    @classmethod
+    def read(cls, path: Path) -> "Job":
+        with path.open("rb") as stream:
+            data = tomllib.load(stream)
+        extra = data.keys() - {"building", "wind", "solver"}
+        if extra:
+            raise ValueError(f"unknown TOML section(s): {', '.join(sorted(extra))}")
+        building = read_section(Building, data.get("building"), "building")
+        wind = read_section(Wind, data.get("wind"), "wind")
+        solver = read_section(Solver, data.get("solver", {}), "solver")
+        if not 0 <= wind.from_deg < 360:
+            raise ValueError("wind.from_deg must be in [0, 360)")
+        return cls(building, wind, solver)
+
+
+def read_section(model, values, name):
+    if not isinstance(values, dict):
+        raise ValueError(f"[{name}] must be a table")
+    try:
+        section = model(**values)
+    except TypeError as error:
+        raise ValueError(f"[{name}]: {error}") from error
+
+    for key, value in vars(section).items():
+        if model is Solver:
+            valid = type(value) is int and value > 0
+            expected = "a positive integer"
+        else:
+            valid = type(value) in (int, float) and isfinite(value)
+            if key != "from_deg":
+                valid = valid and value > 0
+            expected = "a finite number" if key == "from_deg" else "a positive finite number"
+        if not valid:
+            raise ValueError(f"{name}.{key} must be {expected}")
+    return section

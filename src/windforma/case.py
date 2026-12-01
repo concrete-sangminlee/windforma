@@ -1,0 +1,145 @@
+"""Write the configuration files for an OpenCFD OpenFOAM case."""
+
+from dataclasses import asdict
+from importlib.resources import files
+import json
+from pathlib import Path
+
+from .config import Job, Wind
+from .mesh import FACADES, block_mesh, foam_vector
+
+
+DIMENSIONS = {
+    "U": "[0 1 -1 0 0 0 0]",
+    "p": "[0 2 -2 0 0 0 0]",
+    "k": "[0 2 -2 0 0 0 0]",
+    "epsilon": "[0 2 -3 0 0 0 0]",
+    "nut": "[0 2 -1 0 0 0 0]",
+}
+
+
+def write_foam(path: Path, body: str, kind: str = "dictionary") -> None:
+    path.write_text(
+        f"FoamFile\n{{\n    version 2.0;\n    format ascii;\n    class {kind};\n"
+        f"    object {path.name};\n}}\n\n{body.strip()}\n",
+        encoding="ascii",
+    )
+
+
+def field_conditions(wind: Wind) -> dict[str, tuple[str, str, str, str, str]]:
+    direction = (*wind.direction, 0.0)
+    velocity = foam_vector([wind.reference_speed_m_s * value for value in direction])
+    u_star = wind.friction_velocity
+    k = u_star**2 / 0.09**0.5
+    epsilon = u_star**3 / (0.41 * (wind.reference_height_m + wind.roughness_length_m))
+    abl = (
+        f"flowDir {foam_vector(direction)}; zDir (0 0 1); kappa 0.41; Cmu 0.09;"
+        f" Uref {wind.reference_speed_m_s}; Zref {wind.reference_height_m};"
+        f" z0 uniform {wind.roughness_length_m}; d uniform 0;"
+    )
+    return {
+        # field: initial value, inlet, outlet, smooth building walls, rough ground
+        "U": (
+            velocity,
+            f"type atmBoundaryLayerInletVelocity; {abl} value uniform {velocity};",
+            f"type pressureInletOutletVelocity; value uniform {velocity};",
+            "type noSlip;",
+            "type noSlip;",
+        ),
+        "p": ("0", "type zeroGradient;", "type fixedValue; value uniform 0;",
+              "type zeroGradient;", "type zeroGradient;"),
+        "k": (
+            str(k),
+            f"type atmBoundaryLayerInletK; {abl} value uniform {k};",
+            f"type inletOutlet; inletValue uniform {k}; value uniform {k};",
+            f"type kqRWallFunction; value uniform {k};",
+            f"type kqRWallFunction; value uniform {k};",
+        ),
+        "epsilon": (
+            str(epsilon),
+            f"type atmBoundaryLayerInletEpsilon; {abl} value uniform {epsilon};",
+            f"type inletOutlet; inletValue uniform {epsilon}; value uniform {epsilon};",
+            f"type epsilonWallFunction; value uniform {epsilon};",
+            f"type epsilonWallFunction; value uniform {epsilon};",
+        ),
+        "nut": (
+            "0",
+            "type calculated; value uniform 0;",
+            "type calculated; value uniform 0;",
+            "type nutkWallFunction; value uniform 0;",
+            f"type atmNutkWallFunction; kappa 0.41; Cmu 0.09; z0 uniform {wind.roughness_length_m}; value uniform 0;",
+        ),
+    }
+
+
+def control_dict(job: Job) -> str:
+    return f"""
+application simpleFoam;
+startFrom startTime;
+startTime 0;
+stopAt endTime;
+endTime {job.solver.iterations};
+deltaT 1;
+writeControl timeStep;
+writeInterval {job.solver.iterations};
+purgeWrite 0;
+writeFormat binary;
+writePrecision 10;
+writeCompression off;
+runTimeModifiable false;
+
+functions
+{{
+    buildingLoads
+    {{
+        type forces;
+        libs (forces);
+        patches ({' '.join(FACADES)});
+        rho rhoInf;
+        rhoInf {job.wind.air_density_kg_m3};
+        CofR (0 0 0);
+        writeControl timeStep;
+        writeInterval 1;
+    }}
+}}
+"""
+
+
+def prepare_case(job: Job, directory: Path) -> int:
+    mesh, patches, cell_count = block_mesh(job)
+    if job.solver.ranks > cell_count:
+        raise ValueError(f"solver.ranks exceeds the number of mesh cells ({cell_count})")
+    directory.mkdir(parents=True, exist_ok=False)
+    for child in ("0", "constant", "system"):
+        (directory / child).mkdir()
+
+    templates = files("windforma").joinpath("templates")
+    write_foam(directory / "system/blockMeshDict", mesh)
+    write_foam(directory / "system/controlDict", control_dict(job))
+    for name in ("fvSchemes", "fvSolution"):
+        write_foam(directory / "system" / name, templates.joinpath(name).read_text(encoding="ascii"))
+    write_foam(directory / "system/decomposeParDict",
+               f"numberOfSubdomains {job.solver.ranks};\nmethod scotch;")
+    write_foam(directory / "constant/transportProperties",
+               "transportModel Newtonian;\nnu 1.5e-05;")
+    write_foam(directory / "constant/turbulenceProperties",
+               "simulationType RAS;\nRAS { RASModel kEpsilon; turbulence on; printCoeffs on; }")
+
+    for name, (initial, inlet, outlet, wall, ground) in field_conditions(job.wind).items():
+        conditions = {"inlet": inlet, "outlet": outlet, "ground": ground,
+                      **dict.fromkeys(FACADES, wall)}
+        boundary = "\n".join(
+            f"    {patch} {{ {conditions.get(patch, f'type {patch_type};')} }}"
+            for patch, patch_type in patches.items()
+        )
+        write_foam(
+            directory / "0" / name,
+            f"dimensions {DIMENSIONS[name]};\ninternalField uniform {initial};\n"
+            f"boundaryField\n{{\n{boundary}\n}}",
+            "volVectorField" if name == "U" else "volScalarField",
+        )
+    (directory / "run-openfoam.sh").write_text(
+        templates.joinpath("run-openfoam.sh").read_text(encoding="ascii"), encoding="ascii"
+    )
+    (directory / "inputs.json").write_text(json.dumps(asdict(job), indent=2) + "\n", encoding="utf-8")
+    return cell_count
