@@ -247,3 +247,11 @@ windforma audit-stl-pressure runs/cad-mesh
 ```
 
 The command writes face pressures, oriented area vectors, force and moment contributions to `building_pressure.csv`. It compares the integrated pressure loads with the OpenFOAM force object, using the projected bounding-box area for normalization. It returns exit status 2 if the integration check fails.
+
+`run-stl` now includes the pressure integration cross-check and ground/building y+ statistics in the summary. To regenerate them from a completed solve:
+
+```bash
+windforma report-stl runs/cad-mesh --require-converged
+```
+
+Pressure integration mismatch marks the report for review. Wall y+ is reported for diagnosis and still needs to be assessed against the chosen wall treatment.
