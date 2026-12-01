@@ -23,6 +23,7 @@ from .pressure_taps import benchmark_taps, sample_taps
 from .results import summarize
 from .runner import run_openfoam
 from .stl import inspect_stl
+from .stl_bands import stl_bands
 from .stl_mesh import prepare_stl_mesh, run_stl_mesh
 from .stl_mesh_report import stl_mesh_report
 from .stl_native import check_stl_native
@@ -142,6 +143,9 @@ def main(argv=None) -> int:
     cad_report = commands.add_parser("report-stl", help="regenerate imported geometry reports and audits")
     cad_report.add_argument("case", type=Path)
     cad_report.add_argument("--require-converged", action="store_true")
+    cad_bands = commands.add_parser("stl-pressure-bands", help="integrate imported-building loads by elevation")
+    cad_bands.add_argument("case", type=Path)
+    cad_bands.add_argument("--edges", type=float, nargs="+", required=True)
     args = parser.parse_args(argv)
     directory = getattr(args, "case", getattr(args, "study", getattr(args, "output", None)))
     try:
@@ -252,6 +256,10 @@ def main(argv=None) -> int:
             status = result["quality"]["status"]
             print(f"Imported mesh screening: {status}; summary at {directory / 'stl-summary.json'}")
             return 2 if args.require_converged and status != "screening_checks_passed" else 0
+        if args.action == "stl-pressure-bands":
+            result = stl_bands(args.case.resolve(), args.edges)
+            print(json.dumps(result, indent=2, allow_nan=False))
+            return 0
         directory = directory.resolve()
         if args.action == "report":
             job = Job.read_case(directory)
