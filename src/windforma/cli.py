@@ -9,6 +9,7 @@ from xml.etree.ElementTree import ParseError
 from .case import prepare_case
 from .comparison import compare_cases
 from .config import Job
+from .directional import STUDY_FILE, prepare_directions
 from .grid_study import analyze_grid_study
 from .pressure_bands import pressure_bands
 from .pressure_taps import benchmark_taps, sample_taps
@@ -54,8 +55,12 @@ def main(argv=None) -> int:
     bands = commands.add_parser("pressure-bands", help="integrate facade pressure into height bands")
     bands.add_argument("case", type=Path, help="existing solved Windforma case")
     bands.add_argument("--edges", nargs="+", type=float, required=True, help="band edges in metres")
+    directions = commands.add_parser("prepare-directions", help="prepare multiple wind directions")
+    directions.add_argument("config", type=Path, help="base building, wind and solver settings")
+    directions.add_argument("--study", type=Path, required=True, help="new study directory")
+    directions.add_argument("--angles", nargs="+", type=float, required=True, help="wind directions in degrees")
     args = parser.parse_args(argv)
-    directory = getattr(args, "case", None)
+    directory = getattr(args, "case", getattr(args, "study", None))
     try:
         if args.action == "compare":
             comparison = compare_cases(args.baseline.resolve(), args.candidate.resolve())
@@ -75,6 +80,10 @@ def main(argv=None) -> int:
         if args.action == "pressure-bands":
             result = pressure_bands(args.case.resolve(), args.edges)
             print(json.dumps(result, indent=2, allow_nan=False))
+            return 0
+        if args.action == "prepare-directions":
+            study = prepare_directions(Job.read(args.config), args.study, args.angles)
+            print(f"Prepared {len(study['cases'])} cases: {args.study / STUDY_FILE}")
             return 0
         directory = directory.resolve()
         if args.action == "report":
@@ -101,7 +110,7 @@ def main(argv=None) -> int:
         print(f"Numerical screening: {status}")
         return 2 if args.require_converged and status != "screening_checks_passed" else 0
     except FileExistsError:
-        print(f"windforma: case directory already exists: {directory}", file=sys.stderr)
+        print(f"windforma: directory already exists: {directory}", file=sys.stderr)
     except subprocess.CalledProcessError as error:
         print(f"windforma: OpenFOAM failed (status {error.returncode}); see {directory}/log.*",
               file=sys.stderr)

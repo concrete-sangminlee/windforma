@@ -96,3 +96,16 @@ above_roof_h = 5
 For oblique winds, the upstream and downstream distances apply along both horizontal axes with a nonzero wind component. A perpendicular axis uses the lateral distances. Changing domain extents also changes the nominal resolution blocks outside the building. Compare runs at fixed wall spacing and verify mesh resolution and wake clearance when interpreting domain sensitivity.
 
 The domain report records the measured mesh bounding box and clearances. Its projected inlet blockage is the projected building area divided by the sum of the upstream outer face areas projected normal to the wind. For oblique winds this is a geometry diagnostic. Inspect domain and wake sensitivity separately.
+
+## Prepare a wind-direction study
+
+```bash
+windforma prepare-directions examples/box.toml --study runs/directional --angles 0 45 90 180 270
+```
+
+Each angle is a wind-from azimuth in degrees. Each case has its own mesh dictionaries and a snapshot of the input settings. The relative paths and expected cell counts are recorded in `study.json` after preparation succeeds. For example, run the case for the first angle manually by passing its ranks to the generated script, then regenerate the report:
+
+```bash
+./scripts/openfoam-docker runs/directional/case-001 bash run-openfoam.sh 2
+windforma report runs/directional/case-001 --require-converged
+```
