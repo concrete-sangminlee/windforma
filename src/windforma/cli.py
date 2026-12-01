@@ -240,6 +240,8 @@ def main(argv=None) -> int:
     climate.add_argument("--reference-height-m", type=float, required=True)
     climate.add_argument("--speed-thresholds", type=float, nargs="+", required=True, help="mean wind speeds in m/s")
     climate.add_argument("--require-converged", action="store_true")
+    climate.add_argument("--maximum-interpolation-gap-deg", type=float,
+                         help="allow linear speed-ratio interpolation within this angle limit")
     mesh_report = commands.add_parser("report-stl-mesh", help="audit the resulting fluid mesh and patches")
     mesh_report.add_argument("case", type=Path)
     mesh_compare = commands.add_parser("compare-stl-mesh", help="compare two matching imported fluid meshes")
@@ -434,7 +436,10 @@ def main(argv=None) -> int:
             result = stl_flow_envelope(args.study.resolve(), args.points, args.foam_launcher, args.maximum_angle_gap_deg)
             return print_envelope(result, "directions", args.require_converged)
         if args.action == "stl-wind-climate":
-            result = evaluate_stl_wind_climate(args.envelope, args.climate, args.reference_height_m, args.speed_thresholds)
+            result = evaluate_stl_wind_climate(
+                args.envelope, args.climate, args.reference_height_m, args.speed_thresholds,
+                args.maximum_interpolation_gap_deg,
+            )
             print(json.dumps(result, indent=2, allow_nan=False))
             passed = result["screening_pass_count"] == len(result["solved_directions"])
             return 2 if args.require_converged and not passed else 0

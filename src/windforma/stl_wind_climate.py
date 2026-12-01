@@ -1,5 +1,6 @@
 """Apply binned reference wind observations to CFD mean-speed ratios."""
 
+from bisect import bisect_right
 import csv
 from hashlib import sha256
 from io import StringIO
@@ -15,6 +16,15 @@ class ClimateBin(NamedTuple):
     angle: float | None
     speed: float
     hours: float
+
+
+class DirectionBracket(NamedTuple):
+    start: float
+    end: float
+    end_weight: float
+
+    def blend(self, factors: dict) -> float:
+        return (1 - self.end_weight) * factors[self.start] + self.end_weight * factors[self.end]
 
 
 def parse_climate(raw: bytes) -> list[ClimateBin]:
@@ -39,8 +49,29 @@ def parse_climate(raw: bytes) -> list[ClimateBin]:
     return bins
 
 
+def direction_brackets(solved: list[float], used: set[float], maximum_gap_deg: float | None) -> dict:
+    if maximum_gap_deg is not None and (not isfinite(maximum_gap_deg) or not 0 < maximum_gap_deg <= 360):
+        raise ValueError("maximum climate interpolation gap must be in (0, 360] degrees")
+    missing = sorted(used - set(solved))
+    brackets = {angle: DirectionBracket(angle, angle, 0.0) for angle in sorted(used & set(solved))}
+    if missing and maximum_gap_deg is None:
+        raise ValueError(f"wind climate has unsampled positive-speed directions: {missing}")
+    if missing and len(solved) < 2:
+        raise ValueError("wind climate interpolation requires at least two solved directions")
+    solved = sorted(solved)
+    for angle in missing:
+        index = bisect_right(solved, angle)
+        start, end = solved[index - 1], solved[index % len(solved)]
+        gap = (end - start) % 360
+        if gap > maximum_gap_deg:
+            raise ValueError(f"wind climate direction {angle:g} degrees lies in a {gap:g}-degree interval, "
+                             f"exceeding the interpolation limit of {maximum_gap_deg:g} degrees")
+        brackets[angle] = DirectionBracket(start, end, ((angle - start) % 360) / gap)
+    return brackets
+
+
 def evaluate_stl_wind_climate(envelope: Path, climate: Path, reference_height_m: float,
-                              thresholds_m_s: list[float]) -> dict:
+                              thresholds_m_s: list[float], maximum_gap_deg: float | None = None) -> dict:
     if (not thresholds_m_s or any(not isfinite(value) or value <= 0 for value in thresholds_m_s)
             or len(set(thresholds_m_s)) != len(thresholds_m_s)):
         raise ValueError("wind climate speed thresholds must be distinct, finite, and positive")
@@ -64,9 +95,7 @@ def evaluate_stl_wind_climate(envelope: Path, climate: Path, reference_height_m:
 
     climate_bytes = climate.read_bytes()
     bins = parse_climate(climate_bytes)
-    missing = sorted({item.angle for item in bins if item.speed > 0} - set(angles))
-    if missing:
-        raise ValueError(f"wind climate has unsampled positive-speed directions: {missing}")
+    brackets = direction_brackets(angles, {item.angle for item in bins if item.speed > 0}, maximum_gap_deg)
     total_hours = fsum(item.hours for item in bins)
     results = []
     point_ids = set()
@@ -85,7 +114,7 @@ def evaluate_stl_wind_climate(envelope: Path, climate: Path, reference_height_m:
         if (set(factors) != set(angles) or len(samples) != len(angles)
                 or any(type(value) not in (float, int) or not isfinite(value) or value < 0 for value in factors.values())):
             raise ValueError(f"incomplete or invalid mean-speed ratios at {identifier!r}")
-        local = [item.speed * factors[item.angle] if item.speed else 0.0 for item in bins]
+        local = [item.speed * brackets[item.angle].blend(factors) if item.speed else 0.0 for item in bins]
         if not all(map(isfinite, local)):
             raise ValueError(f"local wind climate speeds are outside the numeric range at {identifier!r}")
         maximum_bin = max(range(len(bins)), key=local.__getitem__)
@@ -106,4 +135,7 @@ def evaluate_stl_wind_climate(envelope: Path, climate: Path, reference_height_m:
         "flow_envelope_sha256": sha256(raw).hexdigest(), "climate_sha256": sha256(climate_bytes).hexdigest(),
         "reference_height_m": reference_height_m, "recorded_hours": total_hours, "climate_bins": len(bins),
         "solved_directions": sorted(angles), "screening_pass_count": screened, "points": results,
+        "maximum_interpolation_gap_deg": maximum_gap_deg,
+        "direction_brackets": [{"wind_from_deg": angle, "start_deg": bracket.start, "end_deg": bracket.end,
+                                "end_weight": bracket.end_weight} for angle, bracket in sorted(brackets.items())],
     }
