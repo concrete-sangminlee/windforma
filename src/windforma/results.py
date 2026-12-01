@@ -9,6 +9,7 @@ from typing import NamedTuple
 from xml.etree import ElementTree
 
 from .config import Job
+from .history import FIELDS, RESIDUAL, residual_history, write_history
 from .mesh import FACADE_NORMALS, FACADES
 
 
@@ -16,7 +17,6 @@ RESIDUAL_LIMIT = 1e-4
 LOAD_WINDOW = 20
 LOAD_VARIATION_LIMIT = 0.01
 PRESSURE_INTEGRATION_LIMIT = 1e-4
-RESIDUAL = re.compile(r"Solving for (\w+), Initial residual = ([^,]+)")
 
 
 class PressureFace(NamedTuple):
@@ -88,7 +88,7 @@ def pressures(path: Path, iteration: int, density: float, q_ref: float):
 def screening(log: str, forces, moments, force_scale: float, moment_scale: float):
     last_iteration = log.rsplit("\nTime = ", 1)[-1]
     residuals = {name: float(value) for name, value in RESIDUAL.findall(last_iteration)}
-    expected = {"Ux", "Uy", "Uz", "p", "k", "epsilon"}
+    expected = set(FIELDS)
     if set(residuals) != expected or not all(map(isfinite, residuals.values())):
         raise ValueError("final SIMPLE iteration is missing finite residuals")
     window = min(len(forces), LOAD_WINDOW)
@@ -155,6 +155,7 @@ def summarize(job: Job, directory: Path, expected_cells: int | None = None) -> d
     along, cross = fx * dx + fy * dy, -fx * dy + fy * dx
     mx, my, mz = moments[-1][1:4]
     log = (directory / "log.simpleFoam").read_text(encoding="utf-8")
+    residuals = residual_history(log, s.iterations)
     quality = screening(log, forces, moments, force_scale, moment_scale)
 
     face_rows = []
@@ -206,6 +207,7 @@ def summarize(job: Job, directory: Path, expected_cells: int | None = None) -> d
         writer = csv.writer(stream)
         writer.writerow(PressureFace._fields)
         writer.writerows(face_rows)
+    write_history(directory / "convergence.csv", residuals, forces, moments)
     (directory / "summary.json").write_text(
         json.dumps(report, indent=2, allow_nan=False) + "\n", encoding="utf-8"
     )
