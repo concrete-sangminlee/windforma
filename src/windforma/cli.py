@@ -28,7 +28,7 @@ from .stl_comparison import compare_stl_solves
 from .stl_coefficients import stl_coefficients
 from .stl_copy import copy_stl_mesh
 from .stl_direction_envelope import stl_direction_envelope, stl_pressure_envelope
-from .stl_directional import STL_STUDY_FILE, prepare_stl_directions, run_stl_directions
+from .stl_directional import STL_STUDY_FILE, prepare_stl_directions, run_stl_directions, stl_direction_status
 from .stl_grid_study import stl_grid_study
 from .stl_mesh import NearWallRefinement, WallLayers, prepare_stl_mesh, run_stl_mesh
 from .stl_mesh_comparison import compare_stl_meshes
@@ -187,6 +187,9 @@ def main(argv=None) -> int:
     run_stl_study.add_argument("study", type=Path)
     run_stl_study.add_argument("--foam-launcher", default=os.environ.get("WINDFORMA_FOAM_LAUNCHER"))
     run_stl_study.add_argument("--require-converged", action="store_true")
+    stl_status = commands.add_parser("status-stl-directions", help="inspect the progress of an imported study")
+    stl_status.add_argument("study", type=Path)
+    stl_status.add_argument("--require-converged", action="store_true")
     stl_envelope = commands.add_parser("stl-direction-envelope", help="report signed loads across imported directions")
     stl_envelope.add_argument("study", type=Path)
     stl_envelope.add_argument("--require-converged", action="store_true")
@@ -355,6 +358,11 @@ def main(argv=None) -> int:
             passed = sum(report["quality"]["status"] == "screening_checks_passed" for report in reports)
             print(f"Numerical screening passed for {passed}/{len(reports)} imported directions")
             return 2 if args.require_converged and passed != len(reports) else 0
+        if args.action == "status-stl-directions":
+            result = stl_direction_status(args.study.resolve())
+            print(json.dumps(result, indent=2, allow_nan=False))
+            passed = result["screening_pass_count"] == len(result["cases"])
+            return 2 if args.require_converged and not passed else 0
         if args.action == "stl-direction-envelope":
             result = stl_direction_envelope(args.study.resolve())
             print(json.dumps(result, indent=2, allow_nan=False))
