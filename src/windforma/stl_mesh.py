@@ -13,7 +13,9 @@ from .config import Building, Job
 from .mesh import FACES, foam_vector, horizontal_axis, outer_patch
 from .runner import foam_command
 from .stl import decode_stl
+from .stl_context import CONTEXT_SURFACE, SCENE_SURFACE, prepare_context
 from .stl_layers import layer_cell_counts
+from .stl_mesh_report import stl_mesh_report
 from .stl_provenance import MESH_SNAPSHOT, record_checked_mesh
 from .stl_topology import check_stl_data
 from .stl_transform import ascii_surface
@@ -123,7 +125,7 @@ class NearWallRefinement:
 
 def snappy_settings(level: int, point: tuple, wake: WakeRegion | None = None,
                     layers: WallLayers | None = None,
-                    near_wall: NearWallRefinement | None = None) -> str:
+                    near_wall: NearWallRefinement | None = None, *, context: bool = False) -> str:
     geometry = refinement = ""
     if wake is not None:
         geometry = (f"wake {{ type searchableBox; min {foam_vector(wake.minimum_xyz_m)}; "
@@ -133,6 +135,10 @@ def snappy_settings(level: int, point: tuple, wake: WakeRegion | None = None,
         refinement += (
             f" building {{ mode distance; levels (({near_wall.distance_m:.12g} {near_wall.level})); }}"
         )
+    context_refinement = ""
+    if context:
+        geometry += " context.stl { type triSurfaceMesh; name context; }"
+        context_refinement = f"context {{ level ({level} {level}); patchInfo {{ type wall; }} }}"
     return f"""castellatedMesh true;
 snap true;
 addLayers {'true' if layers is not None else 'false'};
@@ -148,6 +154,7 @@ castellatedMeshControls
     refinementSurfaces
     {{
         building {{ level ({level} {level}); patchInfo {{ type wall; }} }}
+        {context_refinement}
     }}
     resolveFeatureAngle 30;
     refinementRegions {{ {refinement} }}
@@ -177,7 +184,7 @@ mergeTolerance 1e-6;
 def prepare_stl_mesh(job: Job, geometry: Path, directory: Path, level: int,
                      wake_length_h: float | None = None, wake_level: int | None = None,
                      layers: WallLayers | None = None,
-                     near_wall: NearWallRefinement | None = None) -> dict:
+                     near_wall: NearWallRefinement | None = None, *, context: Path | None = None) -> dict:
     if wake_length_h is None and wake_level is not None:
         raise ValueError("wake refinement needs an explicit wake length")
     if level < 0:
@@ -203,17 +210,23 @@ def prepare_stl_mesh(job: Job, geometry: Path, directory: Path, level: int,
         job, bounds, wake_length_h, 1 if wake_level is None else wake_level,
     )
     upper = bounds[1]
+    surroundings = None if context is None else prepare_context(context, triangles, bounds)
+    scene_height = height if surroundings is None else max(height, surroundings[0]["bounds_max_xyz_m"][2])
     # Retain the exterior connected component from a point above all STL geometry.
-    point = (0, 0, (height + upper[2]) / 2)
+    point = (0, 0, (scene_height + upper[2]) / 2)
     directory.mkdir(parents=True, exist_ok=False)
     (directory / "system").mkdir()
     surfaces = directory / "constant/triSurface"
     surfaces.mkdir(parents=True)
     canonical = ascii_surface(triangles)
     (surfaces / "building.stl").write_bytes(canonical)
+    if surroundings is not None:
+        (directory / CONTEXT_SURFACE).write_bytes(surroundings[1])
+        (directory / SCENE_SURFACE).write_bytes(surroundings[2])
     write_foam(directory / "system/blockMeshDict", block)
     write_foam(directory / "system/controlDict", control_dict(job, obstacle=False))
-    write_foam(directory / "system/snappyHexMeshDict", snappy_settings(level, point, wake, layers, near_wall))
+    write_foam(directory / "system/snappyHexMeshDict",
+               snappy_settings(level, point, wake, layers, near_wall, context=surroundings is not None))
     templates = files("windforma").joinpath("templates")
     write_foam(directory / "system" / "fvSchemes", templates.joinpath("fvSchemes").read_text(encoding="ascii"))
     write_fv_solution(job, directory, imported=True)
@@ -229,6 +242,8 @@ def prepare_stl_mesh(job: Job, geometry: Path, directory: Path, level: int,
         "near_wall_refinement": None if near_wall is None else asdict(near_wall),
         "building_volume_m3": sum(part["signed_volume_m3"] for part in topology["components"]),
     }
+    if surroundings is not None:
+        manifest["context"] = surroundings[0]
     (directory / "stl-mesh.json").write_text(json.dumps(manifest, indent=2) + "\n", encoding="utf-8")
     return manifest
 
@@ -244,3 +259,5 @@ def run_stl_mesh(directory: Path, launcher: str | None) -> None:
         if before == after:
             raise ValueError("OpenFOAM retained no wall-layer cells; inspect log.snappyHexMesh")
     record_checked_mesh(directory)
+    if "context" in manifest:
+        stl_mesh_report(directory)

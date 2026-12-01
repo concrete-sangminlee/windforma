@@ -14,6 +14,8 @@ def compare_stl_meshes(baseline: Path, candidate: Path) -> dict:
     first, second = (stl_mesh_report(case) for case in (baseline, candidate))
     if first["canonical_sha256"] != second["canonical_sha256"]:
         raise ValueError("mesh comparison requires the same normalized STL")
+    if first.get("context") != second.get("context"):
+        raise ValueError("mesh comparison requires the same surrounding geometry")
     geometry = first["geometry_volume_m3"]
     if geometry != second["geometry_volume_m3"]:
         raise ValueError("imported mesh manifests disagree on the STL volume")

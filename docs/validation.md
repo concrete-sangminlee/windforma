@@ -310,6 +310,14 @@ The mesh report checks for a single connected fluid region and the expected none
 
 ## Solve the imported mesh
 
+Use `mesh-stl --context-stl surrounding.stl` to include nearby buildings as
+additional walls. The context STL uses metres in the already normalized
+target coordinate frame. The combined scene is checked for surface
+intersections. OpenFOAM applies wall conditions to both surfaces, and the
+target building's pressure and force reports continue to use its own patch.
+The mesh audit lists the context volume and checks excluded volume against
+the entire scene.
+
 ```bash
 windforma run-stl runs/cad-mesh --foam-launcher ./scripts/openfoam-docker --require-converged
 ```

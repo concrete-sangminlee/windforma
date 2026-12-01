@@ -10,7 +10,7 @@ from .grid_study import estimate_grid_uncertainty
 from .stl_solver import summarize_stl
 
 
-MESH_CONTROLS = ("refinement_level", "wake_refinement", "wall_layers", "near_wall_refinement")
+MESH_CONTROLS = ("refinement_level", "wake_refinement", "wall_layers", "near_wall_refinement", "context")
 
 
 def stl_grid_cases(directories: list[Path]) -> list[tuple[Path, Job, dict]]:

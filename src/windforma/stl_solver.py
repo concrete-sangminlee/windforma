@@ -53,7 +53,8 @@ def summarize_stl(case: Path) -> dict:
         "simple_controls": solver.simple_controls(imported=True),
         "inlet_audit": case_inlet_audit(case, job),
         "pressure_integration": pressure,
-        "wall_y_plus": wall_resolution(case, solver.iterations, {"ground", "building"}),
+        "wall_y_plus": wall_resolution(case, solver.iterations,
+                                       {name for name, patch in mesh["patches"].items() if patch["type"] == "wall"}),
         "projected_bounding_box_area_m2": box_area,
         "force_n": {"xyz": (fx, fy, fz), "along_wind": fx * dx + fy * dy,
                     "cross_wind_left": -fx * dy + fy * dx, "pressure_xyz": forces[-1][4:7],
@@ -81,8 +82,9 @@ def solve_stl(case: Path, launcher: str | None) -> dict:
         marker.touch(exist_ok=False)
     except FileExistsError as error:
         raise ValueError("solver has already attempted this STL mesh") from error
-    initial_fields(job.wind, case, {name: patch["type"] for name, patch in mesh["patches"].items()},
-                   wall_names=("building",))
+    patches = {name: patch["type"] for name, patch in mesh["patches"].items()}
+    walls = tuple(name for name, kind in patches.items() if kind == "wall" and name != "ground")
+    initial_fields(job.wind, case, patches, wall_names=walls)
     write_foam(case / "system/controlDict", control_dict(job, load_patches=("building",)))
     write_model_files(job, case)
     write_foam(case / "system/decomposeParDict",

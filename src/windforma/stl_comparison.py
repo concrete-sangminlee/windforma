@@ -30,6 +30,7 @@ def compare_stl_solves(baseline: Path, candidate: Path) -> dict:
             "summary_sha256": {"baseline": first_digest, "candidate": second_digest},
             "screening_status": {"baseline": statuses[0], "candidate": statuses[1]},
             "both_screening_passed": all(status == "screening_checks_passed" for status in statuses),
+            "context": {"baseline": first_mesh.get("context"), "candidate": second_mesh.get("context")},
             "wall_layers": {"baseline": first_mesh["wall_layer_coverage"],
                             "candidate": second_mesh["wall_layer_coverage"]},
             "changes": {

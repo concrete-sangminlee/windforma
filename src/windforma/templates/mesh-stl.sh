@@ -11,7 +11,11 @@ run_logged() {
     fi
 }
 
-run_logged surfaceCheck surfaceCheck -checkSelfIntersection constant/triSurface/building.stl
+surface=constant/triSurface/building.stl
+if [[ -f constant/triSurface/scene.stl ]]; then
+    surface=constant/triSurface/scene.stl
+fi
+run_logged surfaceCheck surfaceCheck -checkSelfIntersection "$surface"
 if ! grep -Fq 'Surface is not self-intersecting' log.surfaceCheck ||
    ! grep -Fq 'Surface is closed. All edges connected to two faces.' log.surfaceCheck ||
    ! grep -Fq 'Surface has no illegal triangles.' log.surfaceCheck; then

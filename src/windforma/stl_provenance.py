@@ -4,6 +4,7 @@ import json
 from pathlib import Path
 
 from .provenance import CASE_FILES, case_checksums
+from .stl_context import context_case_files
 
 
 SNAPSHOT = "stl-solve-inputs.json"
@@ -22,11 +23,11 @@ SOLVE_FILES = (
 
 
 def record_stl_inputs(case: Path) -> dict:
-    return record_snapshot(case, SNAPSHOT, SOLVE_FILES)
+    return record_snapshot(case, SNAPSHOT, SOLVE_FILES + context_case_files(case))
 
 
 def record_checked_mesh(case: Path) -> dict:
-    return record_snapshot(case, MESH_SNAPSHOT, CHECKED_MESH_FILES)
+    return record_snapshot(case, MESH_SNAPSHOT, CHECKED_MESH_FILES + context_case_files(case))
 
 
 def record_snapshot(case: Path, filename: str, files: tuple[str, ...]) -> dict:
@@ -38,11 +39,11 @@ def record_snapshot(case: Path, filename: str, files: tuple[str, ...]) -> dict:
 
 
 def verify_stl_inputs(case: Path) -> dict:
-    return verify_snapshot(case, SNAPSHOT, SOLVE_FILES, "execution", "imported solver inputs")
+    return verify_snapshot(case, SNAPSHOT, SOLVE_FILES + context_case_files(case), "execution", "imported solver inputs")
 
 
 def verify_checked_mesh(case: Path) -> dict:
-    return verify_snapshot(case, MESH_SNAPSHOT, CHECKED_MESH_FILES, "mesh_check", "imported mesh files")
+    return verify_snapshot(case, MESH_SNAPSHOT, CHECKED_MESH_FILES + context_case_files(case), "mesh_check", "imported mesh files")
 
 
 def verify_snapshot(case: Path, filename: str, files: tuple[str, ...], stage: str, subject: str) -> dict:
