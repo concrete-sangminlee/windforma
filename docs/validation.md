@@ -149,3 +149,12 @@ windforma audit-inlet runs/box-reference "$(find runs/box-reference/ABL-VTK -nam
 ```
 
 The audit compares velocity vectors, turbulent kinetic energy and dissipation at the inlet face centers. It reports maximum errors and area-weighted RMSE values. The inlet agreement leaves downstream profile preservation open.
+
+## Solve an empty atmospheric boundary-layer domain
+
+```bash
+windforma run-abl examples/box.toml --case runs/empty-abl \
+    --foam-launcher ./scripts/openfoam-docker --require-converged
+```
+
+The case retains the box study's domain limits, rough ground, and mesh layout. The building volume becomes fluid and there are no building forces. The separate `abl-summary.json` records the residual and continuity diagnostics and checks the inlet fields. An inlet agreement and a converged solve leave the downstream profile to be checked separately.

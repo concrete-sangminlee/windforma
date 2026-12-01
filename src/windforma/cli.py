@@ -13,6 +13,7 @@ from .comparison import compare_cases
 from .config import Job
 from .directional import STUDY_FILE, prepare_directions, run_directions
 from .directional_envelope import directional_envelope, pressure_envelope
+from .empty_abl import solve_empty_abl
 from .grid_study import analyze_grid_study
 from .pressure_bands import pressure_bands
 from .pressure_taps import benchmark_taps, sample_taps
@@ -80,6 +81,11 @@ def main(argv=None) -> int:
     audit = commands.add_parser("audit-inlet", help="check exported inlet fields against the input profile")
     audit.add_argument("case", type=Path, help="existing solved Windforma case")
     audit.add_argument("surface", type=Path, help="ASCII inlet VTP at the final iteration")
+    empty = commands.add_parser("run-abl", help="solve an empty atmospheric boundary-layer domain")
+    empty.add_argument("config", type=Path, help="base case TOML defining the domain and wind")
+    empty.add_argument("--case", type=Path, required=True)
+    empty.add_argument("--foam-launcher", default=os.environ.get("WINDFORMA_FOAM_LAUNCHER"))
+    empty.add_argument("--require-converged", action="store_true")
     args = parser.parse_args(argv)
     directory = getattr(args, "case", getattr(args, "study", None))
     try:
@@ -129,6 +135,10 @@ def main(argv=None) -> int:
             result = audit_inlet(args.case.resolve(), args.surface)
             print(json.dumps(result, indent=2, allow_nan=False))
             return 0
+        if args.action == "run-abl":
+            result = solve_empty_abl(Job.read(args.config), args.case.resolve(), args.foam_launcher)
+            print(f"Empty-domain screening: {result['screening_status']}")
+            return 2 if args.require_converged and result["screening_status"] != "screening_checks_passed" else 0
         directory = directory.resolve()
         if args.action == "report":
             job = Job.read_case(directory)

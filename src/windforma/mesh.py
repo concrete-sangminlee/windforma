@@ -98,7 +98,7 @@ def vertex(i, j, k) -> int:
     return i + 4 * j + 16 * k
 
 
-def block_mesh(job: Job) -> tuple[str, dict[str, str], int]:
+def block_mesh(job: Job, *, obstacle: bool = True) -> tuple[str, dict[str, str], int]:
     b, s = job.building, job.solver
     direction = job.wind.direction
     xs, nx, gx = horizontal_axis(
@@ -123,7 +123,7 @@ def block_mesh(job: Job) -> tuple[str, dict[str, str], int]:
     faces_by_patch: dict[str, list[str]] = {}
     cell_count = 0
     for i, j, k in product(range(3), range(3), range(2)):
-        if (i, j, k) == OBSTACLE:
+        if obstacle and (i, j, k) == OBSTACLE:
             continue
         indices = (
             vertex(i, j, k), vertex(i + 1, j, k), vertex(i + 1, j + 1, k), vertex(i, j + 1, k),
@@ -137,7 +137,7 @@ def block_mesh(job: Job) -> tuple[str, dict[str, str], int]:
         cell_count += nx[i] * ny[j] * nz[k]
         for (di, dj, dk), face, facade in FACES:
             ni, nj, nk = neighbour = (i + di, j + dj, k + dk)
-            if neighbour == OBSTACLE:
+            if obstacle and neighbour == OBSTACLE:
                 patch = facade or "roof"
             elif not (0 <= ni < 3 and 0 <= nj < 3 and 0 <= nk < 2):
                 patch = outer_patch((di, dj, dk), direction)
