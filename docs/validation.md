@@ -30,17 +30,19 @@ Both runs passed the numerical checks. Refinement increased the along-wind force
 
 ## Three-grid diagnostics
 
-After solving three cases for the same building and wind, use `windforma grid-study CASE_A CASE_B CASE_C`. The cases must pass numerical screening and have the same domain volume. The report orders them using the domain-volume-equivalent cell size and reports the measured refinement ratios, fitted order, Richardson extrapolation, and fine-grid GCI when a positive monotonic fit exists. A non-monotonic or unresolved sequence has no uncertainty estimate.
+After solving three cases for the same building and wind, use `windforma grid-study CASE_A CASE_B CASE_C`. The cases must pass numerical screening and have the same domain volume and wall spacing settings. The report orders them using the domain-volume-equivalent cell size and reports the measured refinement ratios, fitted order, Richardson extrapolation, and fine-grid GCI when a positive monotonic fit exists. A non-monotonic or unresolved sequence has no uncertainty estimate.
 
 For the recorded example, add a third case at `cells_per_height = 6` and 400 iterations. The 15,100-cell case passed numerical screening. The sequence produces estimated fine-grid GCI values of 4.8% for along-wind force and 7.7% for overturning moment. These are preliminary discretization estimates for this sequence.
 
 Use this diagnostic with systematically refined, geometrically similar grids in the asymptotic range. Check refinement ratios and near-wall resolution before interpreting the estimate. The method follows the power-law error model described by [Celik et al.](https://doi.org/10.1115/1.2960953).
 
-## Vertical wall resolution
+## First-cell spacing
 
 Set `solver.ground_first_cell_m` and `solver.roof_first_cell_m` to size the first vertical cells above ground and above the roof. The solver retains the existing cell counts and redistributes vertical spacing geometrically across each corresponding block. The spacing carries across the full horizontal extent of each block. These settings leave horizontal spacing at the vertical facades unchanged.
 
 Compare maximum aspect ratio, wall y+, loads, and convergence when changing these settings. For the 8-cells-per-height example, the baseline first ground cell is 5 m high. The default first roof cell is set by the fixed expansion of the upper domain. In a repeat run with ground and roof first-cell heights of 1.0 m and 1.25 m, respectively, OpenFOAM produced those spacings. The reported mean y+ decreased from 226,092 to 44,174 on the ground and from 415,729 to 76,647 on the roof. The maximum aspect ratio was 30.4. Results remain sensitive to wall resolution.
+
+The `solver.facade_first_cell_m` setting specifies the first horizontal cell width adjacent to each of the four vertical facades. The horizontal grading extends through the full depth of each conformal block. Use it independently or together with the vertical settings and compare the resulting aspect ratios, y+, and loads. With the stated vertical settings and a 1.5 m facade first-cell width, OpenFOAM produced the requested width on all four facades. Mean wall y+ on the west facade decreased from 330,003 to 109,153 and the maximum aspect ratio increased to 54.1.
 
 ## Benchmark work
 
