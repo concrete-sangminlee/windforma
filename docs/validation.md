@@ -325,3 +325,12 @@ max_volume_error_percent = 0.25
 ```
 
 Optional mesh criteria are `max_volume_error_percent`, `max_aspect_ratio`, `max_non_orthogonality_deg`, and `minimum_layer_face_percent`. Add `[solve]` with `require_screening_passed = true` to check the solved case status. The optional `[wall_y_plus]` table uses `minimum`, `maximum`, and `minimum_area_percent`. The command reports each actual value and limit, returns status 2 if a criterion fails, and can run mesh-only criteria before solving. The reported layer face fraction uses face counts. The y+ coverage uses wall area.
+
+Refine the core mesh next to the imported surface independently of the wall layers:
+
+```bash
+windforma mesh-stl examples/box.toml examples/geometry/trapezoid.stl --case runs/wall-refined \
+  --wall-refine-distance-m 7 --wall-refine-level 3 --foam-launcher ./scripts/openfoam-docker
+```
+
+The distance is measured from the STL. Distance and wake refinement can be combined. After remeshing, inspect wall-layer coverage, mesh quality and y+ to assess whether the change improved the local result.

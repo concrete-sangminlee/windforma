@@ -110,13 +110,28 @@ def layer_settings(layers: WallLayers | None) -> str:
 """
 
 
+@dataclass(frozen=True)
+class NearWallRefinement:
+    distance_m: float
+    level: int
+
+    def __post_init__(self):
+        if not isfinite(self.distance_m) or self.distance_m <= 0 or type(self.level) is not int or self.level < 0:
+            raise ValueError("wall refinement needs a positive distance and a nonnegative level")
+
+
 def snappy_settings(level: int, point: tuple, wake: WakeRegion | None = None,
-                    layers: WallLayers | None = None) -> str:
+                    layers: WallLayers | None = None,
+                    near_wall: NearWallRefinement | None = None) -> str:
     geometry = refinement = ""
     if wake is not None:
         geometry = (f"wake {{ type searchableBox; min {foam_vector(wake.minimum_xyz_m)}; "
                     f"max {foam_vector(wake.maximum_xyz_m)}; }}")
         refinement = f"wake {{ mode inside; levels ((1e15 {wake.refinement_level})); }}"
+    if near_wall is not None:
+        refinement += (
+            f" building {{ mode distance; levels (({near_wall.distance_m:.12g} {near_wall.level})); }}"
+        )
     return f"""castellatedMesh true;
 snap true;
 addLayers {'true' if layers is not None else 'false'};
@@ -160,7 +175,8 @@ mergeTolerance 1e-6;
 
 def prepare_stl_mesh(job: Job, geometry: Path, directory: Path, level: int,
                      wake_length_h: float | None = None, wake_level: int | None = None,
-                     layers: WallLayers | None = None) -> dict:
+                     layers: WallLayers | None = None,
+                     near_wall: NearWallRefinement | None = None) -> dict:
     if wake_length_h is None and wake_level is not None:
         raise ValueError("wake refinement needs an explicit wake length")
     if level < 0:
@@ -196,7 +212,7 @@ def prepare_stl_mesh(job: Job, geometry: Path, directory: Path, level: int,
     (surfaces / "building.stl").write_bytes(canonical)
     write_foam(directory / "system/blockMeshDict", block)
     write_foam(directory / "system/controlDict", control_dict(job, obstacle=False))
-    write_foam(directory / "system/snappyHexMeshDict", snappy_settings(level, point, wake, layers))
+    write_foam(directory / "system/snappyHexMeshDict", snappy_settings(level, point, wake, layers, near_wall))
     templates = files("windforma").joinpath("templates")
     for name in ("fvSchemes", "fvSolution"):
         write_foam(directory / "system" / name, templates.joinpath(name).read_text(encoding="ascii"))
@@ -209,6 +225,7 @@ def prepare_stl_mesh(job: Job, geometry: Path, directory: Path, level: int,
         "canonical_sha256": sha256(canonical).hexdigest(),
         "wake_refinement": None if wake is None else asdict(wake),
         "wall_layers": None if layers is None else asdict(layers),
+        "near_wall_refinement": None if near_wall is None else asdict(near_wall),
         "building_volume_m3": sum(part["signed_volume_m3"] for part in topology["components"]),
     }
     (directory / "stl-mesh.json").write_text(json.dumps(manifest, indent=2) + "\n", encoding="utf-8")
