@@ -29,6 +29,7 @@ def audit_profile_drift(case: Path, probes: Path, limit_percent: float | None = 
 
     stations: dict[float, list[dict]] = {}
     points = set()
+    dx, dy = job.wind.direction
     for row in rows:
         try:
             fraction = row["station_fraction"]
@@ -47,6 +48,9 @@ def audit_profile_drift(case: Path, probes: Path, limit_percent: float | None = 
         stations.setdefault(fraction, []).append({
             "height_m": coords[2],
             "xyz_m": coords,
+            "along_wind_velocity_m_s": velocity[0] * dx + velocity[1] * dy,
+            "k_m2_s2": k,
+            "epsilon_m2_s3": epsilon,
             "velocity_vector_error_m_s": speed_error,
             "velocity_vector_error_percent_of_reference_speed": 100 * speed_error / job.wind.reference_speed_m_s,
             "k_relative_error_percent": 100 * (k / expected["k_m2_s2"] - 1),

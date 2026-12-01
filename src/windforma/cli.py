@@ -175,6 +175,8 @@ def main(argv=None) -> int:
     compare_abl.add_argument("baseline_probes", type=Path)
     compare_abl.add_argument("candidate_case", type=Path)
     compare_abl.add_argument("candidate_probes", type=Path)
+    compare_abl.add_argument("--vary-ground-roughness", action="store_true",
+                             help="compare signed profiles with matched cases that vary only ground roughness")
     stl = commands.add_parser("inspect-stl", help="measure and check imported STL geometry")
     stl.add_argument("geometry", type=Path, help="ASCII or binary STL")
     stl.add_argument("--scale-to-metres", type=float, required=True, help="metres per source unit")
@@ -354,6 +356,7 @@ def main(argv=None) -> int:
             result = compare_profiles(
                 args.baseline_case.resolve(), args.baseline_probes,
                 args.candidate_case.resolve(), args.candidate_probes,
+                vary_ground_roughness=args.vary_ground_roughness,
             )
             print(json.dumps(result, indent=2, allow_nan=False))
             return 0
