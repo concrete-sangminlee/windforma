@@ -402,6 +402,12 @@ OpenFOAM. Repeating it regenerates reports for completed cases and continues
 with untouched cases or cases with a validated fluid mesh. Inspect a case's
 logs when meshing or solving stops partway through that case.
 
+Use `windforma status-stl-directions runs/cad-directions` to inspect an
+existing study without running OpenFOAM. It shows the available artifacts,
+last logged solver iteration, and reported screening result for each angle.
+With `--require-converged`, the command returns status 2 until every angle has
+a valid report that passes the numerical checks.
+
 Generate a report with
 `windforma stl-direction-envelope runs/cad-directions --require-converged`.
 The report lists the minimum and maximum of each signed force and moment
