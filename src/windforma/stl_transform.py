@@ -26,6 +26,10 @@ def ascii_surface(triangles: list[Triangle]) -> bytes:
     return ("\n".join(records) + "\n").encode("ascii")
 
 
+def normalized_coordinates(point, origin, scale: float) -> tuple:
+    return tuple((value - shift) * scale for value, shift in zip(point, origin, strict=True))
+
+
 def normalize_stl(source: Path, output: Path, scale: float) -> dict:
     if not isfinite(scale) or scale <= 0:
         raise ValueError("STL unit scale must be finite and positive")
@@ -40,8 +44,7 @@ def normalize_stl(source: Path, output: Path, scale: float) -> dict:
     upper = tuple(max(axis) for axis in coordinates)
     origin = ((lower[0] + upper[0]) / 2, (lower[1] + upper[1]) / 2, lower[2])
     normalized = [
-        tuple(tuple((value - shift) * scale for value, shift in zip(vertex, origin, strict=True))
-              for vertex in triangle)
+        tuple(normalized_coordinates(vertex, origin, scale) for vertex in triangle)
         for triangle in triangles
     ]
     output_data = ascii_surface(normalized)

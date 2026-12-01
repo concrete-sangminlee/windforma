@@ -210,6 +210,17 @@ windforma normalize-stl building.stl --scale-to-metres 0.001 --output building-m
 
 The origin is shifted to the horizontal bounding-box center and lowest surface elevation. The tool recomputes facet normals without changing winding and reports the origin shift and file digests. The output path must be new.
 
+When tap coordinates use the same origin and units as the source STL, save the
+normalization report and apply it to the taps:
+
+```bash
+windforma normalize-stl building.stl --scale-to-metres 0.001 --output building-metres.stl > transform.json
+windforma normalize-stl-taps taps-source.csv transform.json --output taps-metres.csv
+```
+
+The input columns are `id,x,y,z` in source units. The output has `id,x_m,y_m,z_m`
+in the normalized geometry frame and preserves `observed_cp` when supplied.
+
 Run OpenFOAM's geometric checks on the normalized surface:
 
 ```bash
