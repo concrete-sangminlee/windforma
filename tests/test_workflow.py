@@ -8,7 +8,7 @@ import unittest
 from windforma.cli import main
 from windforma.config import Job
 from windforma.mesh import FACADES, block_mesh
-from windforma.results import pressures, reconcile_pressures, screening
+from windforma.results import pressure_resultant, pressures, reconcile_pressures, screening
 
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -75,7 +75,10 @@ class WorkflowTest(unittest.TestCase):
 </VTKFile>""")
             (row,) = pressures(face, 20, density=1.25, q_ref=200)
             self.assertEqual(row, ("west", 0, -2, 0, 1.5, 6, 100, 0.5))
-            check = reconcile_pressures([row], (600, 0, 0), (0, 900, 0), 1200, 3600)
+            force, moment = pressure_resultant([row])
+            self.assertEqual(force, (600, 0, 0))
+            self.assertEqual(moment, (0, 900, 0))
+            check = reconcile_pressures([row], force, moment, 1200, 3600)
             self.assertEqual(check["moment_coefficient_error"], 0)
             with self.assertRaisesRegex(ValueError, "pressure integral"):
                 reconcile_pressures([row], (-600, 0, 0), (0, 900, 0), 1200, 3600)
