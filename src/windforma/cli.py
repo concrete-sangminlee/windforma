@@ -9,11 +9,12 @@ from xml.etree.ElementTree import ParseError
 from .case import prepare_case
 from .comparison import compare_cases
 from .config import Job
-from .directional import STUDY_FILE, prepare_directions
+from .directional import STUDY_FILE, prepare_directions, run_directions
 from .grid_study import analyze_grid_study
 from .pressure_bands import pressure_bands
 from .pressure_taps import benchmark_taps, sample_taps
 from .results import summarize
+from .runner import run_openfoam
 
 
 def main(argv=None) -> int:
@@ -59,6 +60,10 @@ def main(argv=None) -> int:
     directions.add_argument("config", type=Path, help="base building, wind and solver settings")
     directions.add_argument("--study", type=Path, required=True, help="new study directory")
     directions.add_argument("--angles", nargs="+", type=float, required=True, help="wind directions in degrees")
+    run_study = commands.add_parser("run-directions", help="solve the cases in a directional study")
+    run_study.add_argument("study", type=Path, help="prepared study directory")
+    run_study.add_argument("--foam-launcher", default=os.environ.get("WINDFORMA_FOAM_LAUNCHER"))
+    run_study.add_argument("--require-converged", action="store_true")
     args = parser.parse_args(argv)
     directory = getattr(args, "case", getattr(args, "study", None))
     try:
@@ -85,6 +90,11 @@ def main(argv=None) -> int:
             study = prepare_directions(Job.read(args.config), args.study, args.angles)
             print(f"Prepared {len(study['cases'])} cases: {args.study / STUDY_FILE}")
             return 0
+        if args.action == "run-directions":
+            reports = run_directions(args.study.resolve(), args.foam_launcher)
+            passed = sum(report["quality"]["status"] == "screening_checks_passed" for report in reports)
+            print(f"Numerical screening passed for {passed}/{len(reports)} directions")
+            return 2 if args.require_converged and passed != len(reports) else 0
         directory = directory.resolve()
         if args.action == "report":
             job = Job.read_case(directory)
@@ -96,13 +106,7 @@ def main(argv=None) -> int:
             if args.action == "prepare":
                 return 0
 
-            command = ["bash", "run-openfoam.sh", str(job.solver.ranks)]
-            if args.foam_launcher:
-                launcher = args.foam_launcher
-                if "/" in launcher:
-                    launcher = str(Path(launcher).expanduser().absolute())
-                command = [launcher, str(directory), *command]
-            subprocess.run(command, cwd=directory, check=True)
+            run_openfoam(directory, job.solver.ranks, args.foam_launcher)
         report = summarize(job, directory, cells)
         status = report["quality"]["status"]
         print(f"Results: {directory / 'summary.json'}")
