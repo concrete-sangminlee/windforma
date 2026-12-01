@@ -72,3 +72,11 @@ windforma benchmark-pressure runs/box-reference measured-taps.csv > benchmark.js
 ```
 
 The comparison weights all taps equally and records the SHA-256 of the supplied CSV. Confirm the measurement basis and coordinate alignment before interpreting these metrics.
+
+## Integrate facade pressure by height
+
+```bash
+windforma pressure-bands runs/box-reference --edges 0 10 20 30 40 > bands.json
+```
+
+Edges are in metres and span all wall heights. The command clips each vertical face at band boundaries, integrates the pressure over the clipped area, and calculates moments about the building base center. The bands cover the four vertical facades. The roof and viscous forces are available separately in the case summary.
