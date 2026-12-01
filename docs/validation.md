@@ -160,6 +160,13 @@ flow from each patch, inspect inward and outward faces, and measure the net
 outflow as a percentage of the total inflow. This diagnostic uses face
 velocities exported to VTK.
 
+New runs also write OpenFOAM's native `sum(phi)` on each open patch at the
+final iteration. The same audit reports the native imbalance and the
+difference between native flux and the velocity-based estimate on each
+patch. The native flux is the quantity used in the solver's continuity
+equation. Older runs with velocity exports can still report the integrated
+velocity balance.
+
 The audit compares velocity vectors, turbulent kinetic energy and dissipation at the inlet face centers. It reports maximum errors and area-weighted RMSE values. The inlet agreement leaves downstream profile preservation open.
 
 ## Solve an empty atmospheric boundary-layer domain
