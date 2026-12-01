@@ -318,6 +318,11 @@ target building's pressure and force reports continue to use its own patch.
 The mesh audit lists the context volume and checks excluded volume against
 the entire scene.
 
+New surrounded solves also save a separate pressure and force history for
+the context patch. Run `audit-stl-pressure CASE --patch context` to integrate
+the context's wall pressure and compare its force and moment with the native
+OpenFOAM result. The target and context have separate pressure tables.
+
 When both STL files were created in a shared CAD frame, first normalize the
 target with `normalize-stl` and save its JSON report. Then use
 `normalize-stl-context neighbors.stl transform.json --output neighbors-metres.stl`

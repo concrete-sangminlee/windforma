@@ -284,6 +284,7 @@ def main(argv=None) -> int:
     cad_solve.add_argument("--require-converged", action="store_true")
     cad_pressure = commands.add_parser("audit-stl-pressure", help="integrate imported-wall VTK pressures")
     cad_pressure.add_argument("case", type=Path)
+    cad_pressure.add_argument("--patch", choices=("building", "context"), default="building")
     cad_taps = commands.add_parser("sample-stl-pressure", help="sample imported-building pressure at coordinates")
     cad_taps.add_argument("case", type=Path)
     cad_taps.add_argument("taps", type=Path, help="CSV with id, x_m, y_m, z_m")
@@ -538,7 +539,7 @@ def main(argv=None) -> int:
             print(f"Imported mesh screening: {status}; summary at {directory / 'stl-summary.json'}")
             return 2 if args.require_converged and status != "screening_checks_passed" else 0
         if args.action == "audit-stl-pressure":
-            result = audit_stl_pressure(args.case.resolve())
+            result = audit_stl_pressure(args.case.resolve(), args.patch)
             print(json.dumps(result, indent=2, allow_nan=False))
             return 0 if result["matches_openfoam_loads"] else 2
         if args.action == "sample-stl-pressure":

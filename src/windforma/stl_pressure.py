@@ -43,22 +43,28 @@ def polygon_area_center(points) -> tuple:
 
 
 def building_pressure_geometry(case: Path, job: Job) -> tuple:
-    paths = list((case / "VTK").rglob("building.vtp"))
+    return pressure_geometry(case, job, "building")
+
+
+def pressure_geometry(case: Path, job: Job, patch: str) -> tuple:
+    paths = list((case / "VTK").rglob(f"{patch}.vtp"))
     if not (case / "stl-mesh.json").is_file() or len(paths) != 1:
-        raise ValueError("pressure integration requires the final building VTP from an imported STL solve")
+        raise ValueError(f"pressure integration requires the final {patch} VTP from an imported STL solve")
     path = paths[0]
     piece, faces = polydata(path, job.solver.iterations)
     patches = read_boundary_inventory(case / "constant/polyMesh/boundary")
-    if len(faces) != patches.get("building", {}).get("faces"):
-        raise ValueError("VTK building face count differs from the OpenFOAM patch")
+    if len(faces) != patches.get(patch, {}).get("faces"):
+        raise ValueError(f"VTK {patch} face count differs from the OpenFOAM patch")
     return faces, surface_field(piece, "p", len(faces), 1, path)
 
 
-def audit_stl_pressure(case: Path) -> dict:
+def audit_stl_pressure(case: Path, patch: str = "building") -> dict:
+    if patch not in ("building", "context"):
+        raise ValueError("pressure audit patch must be building or context")
     job = Job.read_case(case)
-    faces, values = building_pressure_geometry(case, job)
+    faces, values = pressure_geometry(case, job, patch)
     reference_pressure = job.wind.dynamic_pressure_pa
-    loads = case / "postProcessing/buildingLoads/0"
+    loads = case / "postProcessing" / f"{patch}Loads" / "0"
     reference_f = read_loads(loads / "force.dat", job.solver.iterations)[-1][4:7]
     reference_m = read_loads(loads / "moment.dat", job.solver.iterations)[-1][4:7]
     records, forces, moments = [], [], []
@@ -78,7 +84,7 @@ def audit_stl_pressure(case: Path) -> dict:
     scale = projected_area * reference_pressure
     force_error = max(abs(a - b) for a, b in zip(force, reference_f, strict=True)) / scale
     moment_error = max(abs(a - b) for a, b in zip(moment, reference_m, strict=True)) / (scale * building.height_m)
-    table = case / "building_pressure.csv"
+    table = case / f"{patch}_pressure.csv"
     with table.open("w", newline="", encoding="utf-8") as stream:
         writer = csv.writer(stream)
         writer.writerow([
@@ -88,7 +94,7 @@ def audit_stl_pressure(case: Path) -> dict:
         ])
         writer.writerows(records)
     return {
-        "schema_version": 1, "face_count": len(faces), "table": table.name,
+        "schema_version": 1, "patch": patch, "face_count": len(faces), "table": table.name,
         "integrated_pressure_force_xyz_n": force, "integrated_pressure_moment_xyz_nm": moment,
         "openfoam_pressure_force_xyz_n": reference_f, "openfoam_pressure_moment_xyz_nm": reference_m,
         "force_coefficient_error": force_error, "moment_coefficient_error": moment_error,

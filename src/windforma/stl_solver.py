@@ -41,7 +41,9 @@ def summarize_stl(case: Path) -> dict:
     quality = screening(log, forces, moments, load_scale, load_scale * building.height_m)
     quality["last_continuity_errors"] = continuity[-1]._asdict()
     pressure = audit_stl_pressure(case)
-    if not pressure["matches_openfoam_loads"]:
+    control = (case / "system/controlDict").read_text(encoding="ascii")
+    surrounding_pressure = audit_stl_pressure(case, "context") if "contextLoads" in control else None
+    if not pressure["matches_openfoam_loads"] or (surrounding_pressure and not surrounding_pressure["matches_openfoam_loads"]):
         quality["status"] = "review_required"
     fx, fy, fz = forces[-1][1:4]
     mx, my, mz = moments[-1][1:4]
@@ -53,6 +55,7 @@ def summarize_stl(case: Path) -> dict:
         "simple_controls": solver.simple_controls(imported=True),
         "inlet_audit": case_inlet_audit(case, job),
         "pressure_integration": pressure,
+        "context_pressure_integration": surrounding_pressure,
         "wall_y_plus": wall_resolution(case, solver.iterations,
                                        {name for name, patch in mesh["patches"].items() if patch["type"] == "wall"}),
         "projected_bounding_box_area_m2": box_area,
@@ -85,7 +88,8 @@ def solve_stl(case: Path, launcher: str | None) -> dict:
     patches = {name: patch["type"] for name, patch in mesh["patches"].items()}
     walls = tuple(name for name, kind in patches.items() if kind == "wall" and name != "ground")
     initial_fields(job.wind, case, patches, wall_names=walls)
-    write_foam(case / "system/controlDict", control_dict(job, load_patches=("building",)))
+    write_foam(case / "system/controlDict",
+               control_dict(job, load_patches=("building",), context_loads="context" in patches))
     write_model_files(job, case)
     write_foam(case / "system/decomposeParDict",
                f"numberOfSubdomains {job.solver.ranks};\nmethod scotch;")

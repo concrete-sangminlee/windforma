@@ -28,8 +28,12 @@ else
     run_logged simpleFoam simpleFoam
 fi
 if [[ -f stl-mesh.json ]]; then
+    wall_patches='(building)'
+    if [[ -f constant/triSurface/context.stl ]]; then
+        wall_patches='(building context)'
+    fi
     run_logged foamToVTK foamToVTK -latestTime -ascii -no-internal -no-point-data \
-        -patches '(building)' -fields '(p yPlus)'
+        -patches "$wall_patches" -fields '(p yPlus)'
 elif [[ ! -f .windforma-empty-abl ]]; then
     run_logged foamToVTK foamToVTK -latestTime -ascii -no-internal -no-point-data \
         -patches '(east west north south roof)' -fields '(p)'
