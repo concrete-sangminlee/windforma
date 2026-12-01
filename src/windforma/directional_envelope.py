@@ -4,6 +4,7 @@ from math import isfinite
 from pathlib import Path
 
 from .comparison import read_summary
+from .config import Job
 from .directional import study_cases
 from .pressure_taps import read_taps, sample_coordinates
 
@@ -33,32 +34,30 @@ def validated_directional_reports(directory: Path) -> list[tuple]:
     return reports
 
 
-def directional_envelope(directory: Path) -> dict:
-    reports = validated_directional_reports(directory)
-    samples = []
-    for case, job, report in reports:
-        try:
-            force = report["force_n"]
-            moment = report["base_moment_nm"]
-            fx, fy, fz = force["xyz"]
-            mx, my, mz = moment["xyz"]
-            sample = {
-                "case": case.name,
-                "wind_from_deg": job.wind.from_deg,
-                "screening_status": report["quality"]["status"],
-                "loads": {
-                    "force_x_n": fx, "force_y_n": fy, "force_z_n": fz,
-                    "along_wind_force_n": force["along_wind"],
-                    "cross_wind_force_n": force["cross_wind_left"],
-                    "base_moment_x_nm": mx, "base_moment_y_nm": my, "base_torsion_nm": mz,
-                    "overturning_moment_nm": moment["overturning_resultant"],
-                },
-            }
-        except (KeyError, TypeError, ValueError) as error:
-            raise ValueError(f"incomplete directional loads in {case}") from error
-        samples.append(sample)
+def load_sample(case: Path, job: Job, report: dict) -> dict:
+    try:
+        force = report["force_n"]
+        moment = report["base_moment_nm"]
+        fx, fy, fz = force["xyz"]
+        mx, my, mz = moment["xyz"]
+        return {
+            "case": case.name,
+            "wind_from_deg": job.wind.from_deg,
+            "screening_status": report["quality"]["status"],
+            "loads": {
+                "force_x_n": fx, "force_y_n": fy, "force_z_n": fz,
+                "along_wind_force_n": force["along_wind"],
+                "cross_wind_force_n": force["cross_wind_left"],
+                "base_moment_x_nm": mx, "base_moment_y_nm": my, "base_torsion_nm": mz,
+                "overturning_moment_nm": moment["overturning_resultant"],
+            },
+        }
+    except (KeyError, TypeError, ValueError) as error:
+        raise ValueError(f"incomplete directional loads in {case}") from error
+
+
+def load_envelope(samples: list[dict]) -> dict:
     return {
-        "analysis": reports[0][2]["analysis"],
         "samples": samples,
         "screening_pass_count": sum(
             sample["screening_status"] == "screening_checks_passed" for sample in samples
@@ -69,6 +68,12 @@ def directional_envelope(directory: Path) -> dict:
             for key in samples[0]["loads"]
         },
     }
+
+
+def directional_envelope(directory: Path) -> dict:
+    reports = validated_directional_reports(directory)
+    return {"analysis": reports[0][2]["analysis"],
+            **load_envelope([load_sample(case, job, report) for case, job, report in reports])}
 
 def pressure_envelope(directory: Path, taps_path: Path) -> dict:
     taps = read_taps(taps_path)
