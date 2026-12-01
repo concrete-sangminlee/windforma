@@ -4,11 +4,27 @@ import tempfile
 import unittest
 
 from windforma.abl_profile import equilibrium_sigma_epsilon, inlet_profile
-from windforma.case import prepare_case
+from windforma.case import field_conditions, prepare_case
 from windforma.config import Job, Wind
 
 
 class InletProfileTest(unittest.TestCase):
+    def test_ground_roughness_changes_the_wall_condition_only(self):
+        example = Path(__file__).resolve().parents[1] / "examples/box.toml"
+        original = Job.read(example)
+        data = asdict(original)
+        data["wind"]["ground_roughness_length_m"] = 0.3
+        modified = Job.from_mapping(data)
+        before, after = field_conditions(original.wind), field_conditions(modified.wind)
+        self.assertEqual(before["U"], after["U"])
+        self.assertEqual(before["nut"][:-1], after["nut"][:-1])
+        self.assertIn("z0 uniform 0.1", before["nut"][-1])
+        self.assertIn("z0 uniform 0.3", after["nut"][-1])
+        self.assertEqual(inlet_profile(original.wind, [20])["samples"], inlet_profile(modified.wind, [20])["samples"])
+        data["wind"]["ground_roughness_length_m"] = 0
+        with self.assertRaisesRegex(ValueError, "wind.ground_roughness_length_m"):
+            Job.from_mapping(data)
+
     def test_matches_reference_speed_and_neutral_k_epsilon_scaling(self):
         wind = Wind(270, 20, 40, 0.1)
         ground, low, reference = inlet_profile(wind, [0, 10, 40])["samples"]

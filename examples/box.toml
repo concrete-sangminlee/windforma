@@ -8,6 +8,7 @@ from_deg = 270.0     # meteorological azimuth, clockwise from North
 reference_speed_m_s = 20.0
 reference_height_m = 40.0
 roughness_length_m = 0.1
+# ground_roughness_length_m = 0.3 # optional roughness of the ground within the domain
 air_density_kg_m3 = 1.225
 
 [solver]

@@ -35,6 +35,7 @@ def inlet_profile(wind: Wind, heights: list[float]) -> dict:
         "reference_speed_m_s": wind.reference_speed_m_s,
         "reference_height_m": wind.reference_height_m,
         "roughness_length_m": wind.roughness_length_m,
+        "ground_roughness_length_m": wind.effective_ground_roughness_length_m,
         "wind_from_deg": wind.from_deg,
         "friction_velocity_m_s": wind.friction_velocity,
         "samples": [inlet_sample(wind, height) for height in heights],
