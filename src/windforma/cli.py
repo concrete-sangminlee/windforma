@@ -7,6 +7,7 @@ import sys
 from xml.etree.ElementTree import ParseError
 
 from .abl_audit import audit_inlet
+from .abl_probes import sample_empty_abl
 from .abl_profile import inlet_profile
 from .case import prepare_case
 from .comparison import compare_cases
@@ -86,6 +87,11 @@ def main(argv=None) -> int:
     empty.add_argument("--case", type=Path, required=True)
     empty.add_argument("--foam-launcher", default=os.environ.get("WINDFORMA_FOAM_LAUNCHER"))
     empty.add_argument("--require-converged", action="store_true")
+    profiles = commands.add_parser("sample-abl", help="sample final empty-domain fields at ABL stations")
+    profiles.add_argument("case", type=Path, help="solved empty-domain case")
+    profiles.add_argument("--fractions", type=float, nargs="+", required=True)
+    profiles.add_argument("--heights", type=float, nargs="+", required=True)
+    profiles.add_argument("--foam-launcher", default=os.environ.get("WINDFORMA_FOAM_LAUNCHER"))
     args = parser.parse_args(argv)
     directory = getattr(args, "case", getattr(args, "study", None))
     try:
@@ -139,6 +145,10 @@ def main(argv=None) -> int:
             result = solve_empty_abl(Job.read(args.config), args.case.resolve(), args.foam_launcher)
             print(f"Empty-domain screening: {result['screening_status']}")
             return 2 if args.require_converged and result["screening_status"] != "screening_checks_passed" else 0
+        if args.action == "sample-abl":
+            result = sample_empty_abl(args.case.resolve(), args.fractions, args.heights, args.foam_launcher)
+            print(json.dumps(result, indent=2, allow_nan=False))
+            return 0
         directory = directory.resolve()
         if args.action == "report":
             job = Job.read_case(directory)
