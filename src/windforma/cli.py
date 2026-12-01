@@ -46,7 +46,7 @@ from .stl_pressure_grid import stl_pressure_grid
 from .stl_projection import project_stl
 from .stl_sections import stl_section_envelope, stl_section_loads
 from .stl_solver import solve_stl, summarize_stl
-from .stl_story_loads import transfer_story_loads
+from .stl_story_loads import export_story_load_cases, transfer_story_loads
 from .stl_tap_transform import normalize_stl_taps
 from .stl_taps import benchmark_stl_taps, sample_stl_taps
 from .stl_wind_climate import evaluate_stl_wind_climate
@@ -302,6 +302,11 @@ def main(argv=None) -> int:
     stories.add_argument("case", type=Path)
     stories.add_argument("schedule", type=Path)
     stories.add_argument("--require-converged", action="store_true")
+    structural_csv = commands.add_parser("export-stl-story-loads", help="write one structural load case per direction")
+    structural_csv.add_argument("study", type=Path)
+    structural_csv.add_argument("schedule", type=Path)
+    structural_csv.add_argument("--output", type=Path, required=True)
+    structural_csv.add_argument("--require-converged", action="store_true")
     cad_copy = commands.add_parser("copy-stl-mesh", help="reuse a validated imported mesh in a new solver case")
     cad_copy.add_argument("source", type=Path)
     cad_copy.add_argument("--case", type=Path, required=True)
@@ -536,6 +541,11 @@ def main(argv=None) -> int:
             print(json.dumps(result, indent=2, allow_nan=False))
             screened = result["screening_status"] == "screening_checks_passed"
             return 2 if not result["conservation"]["matches_pressure_audit"] or (args.require_converged and not screened) else 0
+        if args.action == "export-stl-story-loads":
+            directory = args.output
+            result = export_story_load_cases(args.study.resolve(), args.schedule, args.output, args.require_converged)
+            print(json.dumps(result, indent=2, allow_nan=False))
+            return 0
         if args.action == "copy-stl-mesh":
             result = copy_stl_mesh(args.source.resolve(), args.case.resolve(),
                                    iterations=args.iterations, ranks=args.ranks)

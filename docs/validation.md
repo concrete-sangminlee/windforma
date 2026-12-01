@@ -405,6 +405,12 @@ The bands must cover the wall and share contiguous boundaries. The report
 gives the applied force and the couple about each node, then reconstructs
 the total force and origin moment for comparison against the pressure audit.
 
+Export coherent directional load cases for a structural model with
+`windforma export-stl-story-loads runs/cad-directions examples/geometry/trapezoid-stories.csv --output loads.csv --require-converged`.
+The CSV contains a load case ID for each wind direction and six simultaneous
+force and couple components for each node, in N and N·m. The export checks
+conservation in every direction and reports the input and output checksums.
+
 The CI fixture `examples/geometry/trapezoid.stl` is a grounded trapezoidal prism with a 10,200 m³ solid volume. CI tests mesh generation and numerical screening, verifies the excluded volume within 1% for this fixture, and checks both pressure integration and height-band export.
 
 For a local wake refinement study, add `--wake-length-h 4 --wake-level 1` to `mesh-stl`. The region sweeps the building bounding box downstream by four building heights, with a lateral margin. For oblique winds the axis-aligned region is larger than the swept shape. The exact refinement box is recorded in `stl-mesh.json`. Compare mesh resolution and solution quantities before selecting a refinement level.

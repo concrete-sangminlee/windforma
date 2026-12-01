@@ -9,6 +9,7 @@ from typing import NamedTuple
 
 from .config import Job
 from .stl_bands import stl_bands
+from .stl_directional import stl_study_cases
 from .stl_pressure import cross
 from .stl_summary import read_stl_summary
 
@@ -77,4 +78,36 @@ def transfer_story_loads(case: Path, schedule: Path) -> dict:
         "conservation": {"force_xyz_n": force, "origin_moment_xyz_nm": moment,
                          "pressure_audit_force_xyz_n": targets[0], "pressure_audit_origin_moment_xyz_nm": targets[1],
                          "matches_pressure_audit": matches},
+    }
+
+
+def export_story_load_cases(study: Path, schedule: Path, output: Path, require_converged: bool = False) -> dict:
+    cases = stl_study_cases(study)
+    reports = [(case.name, transfer_story_loads(case, schedule)) for case, _ in cases]
+    identities = {(item["schedule_sha256"], item["canonical_sha256"], item["openfoam_build"]) for _, item in reports}
+    if len(identities) != 1:
+        raise ValueError("structural load cases require the same story schedule, STL, and OpenFOAM build")
+    if any(not item["conservation"]["matches_pressure_audit"] for _, item in reports):
+        raise ValueError("structural load export requires conservation in every direction")
+    if require_converged and any(item["screening_status"] != "screening_checks_passed" for _, item in reports):
+        raise ValueError("structural load export requires each direction to pass numerical screening")
+    table = StringIO(newline="")
+    writer = csv.writer(table, lineterminator="\n")
+    writer.writerow(("load_case", "wind_from_deg", "story_id", "z_min_m", "z_max_m", "node_x_m", "node_y_m", "node_z_m",
+                     "force_x_n", "force_y_n", "force_z_n", "couple_x_nm", "couple_y_nm", "couple_z_nm"))
+    for name, item in reports:
+        for story in item["stories"]:
+            writer.writerow((name, item["wind_from_deg"], story["id"], story["z_min_m"], story["z_max_m"],
+                             *story["node_xyz_m"], *story["force_xyz_n"], *story["couple_xyz_nm"]))
+    content = table.getvalue().encode("utf-8")
+    with output.open("xb") as stream:
+        stream.write(content)
+    schedule_hash, geometry_hash, build = identities.pop()
+    return {
+        "schema_version": 1, "kind": "stl_structural_load_cases", "output": str(output),
+        "output_sha256": sha256(content).hexdigest(), "schedule_sha256": schedule_hash,
+        "canonical_sha256": geometry_hash, "openfoam_build": build,
+        "load_cases": [{"id": name, "wind_from_deg": item["wind_from_deg"],
+                        "screening_status": item["screening_status"], "source_summary_sha256": item["source_summary_sha256"],
+                        "story_count": len(item["stories"])} for name, item in reports],
     }
