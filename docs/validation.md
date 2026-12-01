@@ -342,6 +342,11 @@ compares cladding pressure at the same target coordinates in two matched
 scenes. The report gives Cp and Pa changes and records how each coordinate
 was assigned to the baseline and candidate wall meshes.
 
+Reuse saved site probes with `compare-stl-context-flow BASELINE BASELINE_PROBES CANDIDATE CANDIDATE_PROBES`.
+The probe reports must come from `sample-stl-flow` on the selected runs and
+use the same point coordinates. The comparison gives signed changes in
+mean speed, along-wind velocity, pressure, and turbulence at each point.
+
 ```bash
 windforma run-stl runs/cad-mesh --foam-launcher ./scripts/openfoam-docker --require-converged
 ```
