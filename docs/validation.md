@@ -109,3 +109,11 @@ Each angle is a wind-from azimuth in degrees. Each case has its own mesh diction
 ./scripts/openfoam-docker runs/directional/case-001 bash run-openfoam.sh 2
 windforma report runs/directional/case-001 --require-converged
 ```
+
+Run a prepared study in order with:
+
+```bash
+windforma run-directions runs/directional --foam-launcher ./scripts/openfoam-docker --require-converged
+```
+
+The runner revalidates and regenerates completed reports and runs cases with no existing solver output. If a case was interrupted or failed, preserve its diagnostics and prepare a new study. If OpenFOAM finished successfully and only the report was missing, regenerate it with `windforma report` before resuming.
