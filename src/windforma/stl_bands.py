@@ -58,13 +58,22 @@ def stl_bands(case: Path, edges: list[float]) -> dict:
             or any(a >= b for a, b in zip(edges, edges[1:]))):
         raise ValueError("band boundaries must be finite and strictly increasing")
     faces, values = building_pressure_geometry(case, job)
-    elevations = [point[2] for face in faces for point in face]
-    low, high = min(elevations), max(elevations)
+    low, high = wall_elevations(faces)
     if edges[0] > low or edges[-1] < high:
         raise ValueError(f"band boundaries must cover the mesh wall elevations [{low:g}, {high:g}] m")
+    return {"schema_version": 1, "wall_elevation_range_m": (low, high),
+            "bands": pressure_bands_for_faces(faces, values, job.wind.air_density_kg_m3, edges)}
+
+
+def wall_elevations(faces: list) -> tuple[float, float]:
+    elevations = [point[2] for face in faces for point in face]
+    return min(elevations), max(elevations)
+
+
+def pressure_bands_for_faces(faces: list, values: list[float], density: float, edges: list[float]) -> list[dict]:
     totals = [[[] for _ in range(6)] for _ in edges[1:]]
     for face, pressure in zip(faces, values, strict=True):
-        loads = band_contributions(face, pressure * job.wind.air_density_kg_m3, edges)
+        loads = band_contributions(face, pressure * density, edges)
         for band, contributions in zip(totals, loads, strict=True):
             for row in contributions:
                 for axis, value in zip(band, row, strict=True):
@@ -74,4 +83,4 @@ def stl_bands(case: Path, edges: list[float]) -> dict:
         result = tuple(map(fsum, loads))
         records.append({"z_min_m": start, "z_max_m": end, "pressure_force_xyz_n": result[:3],
                         "pressure_base_moment_xyz_nm": result[3:]})
-    return {"schema_version": 1, "wall_elevation_range_m": (low, high), "bands": records}
+    return records
