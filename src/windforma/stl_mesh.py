@@ -1,6 +1,7 @@
 """Build an external fluid mesh around a normalized building STL."""
 
 from dataclasses import asdict, replace
+from hashlib import sha256
 from importlib.resources import files
 import json
 from math import isclose
@@ -119,7 +120,8 @@ def prepare_stl_mesh(job: Job, geometry: Path, directory: Path, level: int) -> d
     (directory / "system").mkdir()
     surfaces = directory / "constant/triSurface"
     surfaces.mkdir(parents=True)
-    (surfaces / "building.stl").write_bytes(ascii_surface(triangles))
+    canonical = ascii_surface(triangles)
+    (surfaces / "building.stl").write_bytes(canonical)
     write_foam(directory / "system/blockMeshDict", block)
     write_foam(directory / "system/controlDict", control_dict(job, obstacle=False))
     write_foam(directory / "system/snappyHexMeshDict", snappy_settings(level, point))
@@ -132,6 +134,7 @@ def prepare_stl_mesh(job: Job, geometry: Path, directory: Path, level: int) -> d
     manifest = {
         "schema_version": 1, "kind": "stl_mesh",
         "source_sha256": topology["source_sha256"], "refinement_level": level,
+        "canonical_sha256": sha256(canonical).hexdigest(),
         "building_volume_m3": sum(part["signed_volume_m3"] for part in topology["components"]),
     }
     (directory / "stl-mesh.json").write_text(json.dumps(manifest, indent=2) + "\n", encoding="utf-8")
