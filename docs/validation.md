@@ -521,6 +521,21 @@ To use a climate direction between solved angles, set
 two enclosing directions and their weights for linear interpolation of the
 mean-speed ratio. The same rule applies to intervals that cross north.
 
+Apply project-specific speed limits at the named probes with
+`windforma qualify-stl-wind-climate climate-report.json criteria.toml`.
+Each criterion tests the percentage of recorded hours strictly above a
+computed speed threshold.
+
+```toml
+[[limits]]
+id = "west"
+threshold_m_s = 4.0
+max_exceedance_percent = 30.0
+```
+
+The command returns status 2 for an exceeded limit or a point and threshold
+missing from the climate report.
+
 Load and pressure envelopes for both geometry types report the gaps between
 sampled angles, including the interval that crosses north. Use
 `--maximum-angle-gap-deg` to require a project's sampling interval. The
