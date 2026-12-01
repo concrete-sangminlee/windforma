@@ -25,6 +25,7 @@ class STLSolverTest(unittest.TestCase):
                             for name in ("inlet", "outlet", "ground", "building")},
             }
             with (patch("windforma.stl_solver.stl_mesh_report", return_value=report),
+                  patch("windforma.stl_solver.record_stl_inputs"),
                   patch("windforma.stl_solver.run_openfoam") as solver,
                   patch("windforma.stl_solver.summarize_stl", return_value={"ok": True})):
                 self.assertEqual(solve_stl(case, "runner"), {"ok": True})

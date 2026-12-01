@@ -14,10 +14,12 @@ from .results import read_loads, screening
 from .runner import run_openfoam
 from .stl_mesh_report import stl_mesh_report
 from .stl_pressure import audit_stl_pressure
+from .stl_provenance import record_stl_inputs, verify_stl_inputs
 from .wall_resolution import wall_resolution
 
 
 def summarize_stl(case: Path) -> dict:
+    inputs = verify_stl_inputs(case)
     job = Job.read_case(case)
     mesh = stl_mesh_report(case)
     wind, building, solver = job.wind, job.building, job.solver
@@ -46,6 +48,7 @@ def summarize_stl(case: Path) -> dict:
     report = {
         "schema_version": 1, "kind": "stl_steady_rans", "solver_iteration": solver.iterations,
         "wind_from_deg": wind.from_deg, "run": observed, "mesh": mesh,
+        "execution_inputs": inputs,
         "inlet_audit": case_inlet_audit(case, job),
         "pressure_integration": pressure,
         "wall_y_plus": wall_resolution(case, solver.iterations, {"ground", "building"}),
@@ -89,5 +92,6 @@ def solve_stl(case: Path, launcher: str | None) -> dict:
     (case / "run-openfoam.sh").write_text(
         templates.joinpath("run-openfoam.sh").read_text(encoding="ascii"), encoding="ascii",
     )
+    record_stl_inputs(case)
     run_openfoam(case, job.solver.ranks, launcher)
     return summarize_stl(case)

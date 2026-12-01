@@ -39,9 +39,9 @@ def observe_run(solver_log: str, related_logs: tuple[str, ...], expected_ranks: 
     }
 
 
-def case_checksums(directory: Path) -> dict[str, str]:
+def case_checksums(directory: Path, names: tuple[str, ...] = CASE_FILES) -> dict[str, str]:
     checksums = {}
-    for name in CASE_FILES:
+    for name in names:
         with (directory / name).open("rb") as stream:
             checksums[name] = hashlib.file_digest(stream, "sha256").hexdigest()
     return checksums

@@ -282,3 +282,5 @@ windforma stl-coefficients runs/cad-mesh --reference-area-m2 600 --reference-len
 ```
 
 The report uses the case reference dynamic pressure, the specified area, and the specified moment arm. The building height is the default moment reference length. It includes both total and pressure/viscous contributions and identifies the source summary by checksum.
+
+New imported runs record `stl-solve-inputs.json` before OpenFOAM starts. It binds the report to the mesh files, source surface, case inputs, boundary fields, and solver dictionaries. Regeneration rejects changed files. Summaries of older runs mark the missing execution snapshot explicitly.
