@@ -73,13 +73,13 @@ def field_conditions(wind: Wind) -> dict[str, tuple[str, str, str, str, str]]:
     }
 
 
-def control_dict(job: Job, *, obstacle: bool = True) -> str:
+def control_dict(job: Job, *, obstacle: bool = True, load_patches: tuple[str, ...] = FACADES) -> str:
     loads = f"""
     buildingLoads
     {{
         type forces;
         libs (forces);
-        patches ({' '.join(FACADES)});
+        patches ({' '.join(load_patches)});
         rho rhoInf;
         rhoInf {job.wind.air_density_kg_m3};
         CofR (0 0 0);
@@ -115,21 +115,8 @@ functions
 """
 
 
-def prepare_case(job: Job, directory: Path, *, obstacle: bool = True) -> int:
-    mesh, patches, cell_count = block_mesh(job, obstacle=obstacle)
-    if job.solver.ranks > cell_count:
-        raise ValueError(f"solver.ranks exceeds the number of mesh cells ({cell_count})")
-    directory.mkdir(parents=True, exist_ok=False)
-    for child in ("0", "constant", "system"):
-        (directory / child).mkdir()
 
-    templates = files("windforma").joinpath("templates")
-    write_foam(directory / "system/blockMeshDict", mesh)
-    write_foam(directory / "system/controlDict", control_dict(job, obstacle=obstacle))
-    for name in ("fvSchemes", "fvSolution"):
-        write_foam(directory / "system" / name, templates.joinpath(name).read_text(encoding="ascii"))
-    write_foam(directory / "system/decomposeParDict",
-               f"numberOfSubdomains {job.solver.ranks};\nmethod scotch;")
+def write_model_files(job: Job, directory: Path) -> None:
     write_foam(directory / "constant/transportProperties",
                "transportModel Newtonian;\nnu 1.5e-05;")
     diffusion = ""
@@ -143,9 +130,13 @@ def prepare_case(job: Job, directory: Path, *, obstacle: bool = True) -> int:
         f"simulationType RAS;\nRAS {{ RASModel kEpsilon; turbulence on; printCoeffs on; {diffusion} }}",
     )
 
-    for name, (initial, inlet, outlet, wall, ground) in field_conditions(job.wind).items():
+
+def initial_fields(wind: Wind, directory: Path, patches: dict[str, str],
+                   wall_names: tuple[str, ...] = FACADES) -> None:
+    (directory / "0").mkdir()
+    for name, (initial, inlet, outlet, wall, ground) in field_conditions(wind).items():
         conditions = {"inlet": inlet, "outlet": outlet, "ground": ground,
-                      **dict.fromkeys(FACADES, wall)}
+                      **dict.fromkeys(wall_names, wall)}
         boundary = "\n".join(
             f"    {patch} {{ {conditions.get(patch, f'type {patch_type};')} }}"
             for patch, patch_type in patches.items()
@@ -156,6 +147,25 @@ def prepare_case(job: Job, directory: Path, *, obstacle: bool = True) -> int:
             f"boundaryField\n{{\n{boundary}\n}}",
             "volVectorField" if name == "U" else "volScalarField",
         )
+
+
+def prepare_case(job: Job, directory: Path, *, obstacle: bool = True) -> int:
+    mesh, patches, cell_count = block_mesh(job, obstacle=obstacle)
+    if job.solver.ranks > cell_count:
+        raise ValueError(f"solver.ranks exceeds the number of mesh cells ({cell_count})")
+    directory.mkdir(parents=True, exist_ok=False)
+    for child in ("constant", "system"):
+        (directory / child).mkdir()
+
+    templates = files("windforma").joinpath("templates")
+    write_foam(directory / "system/blockMeshDict", mesh)
+    write_foam(directory / "system/controlDict", control_dict(job, obstacle=obstacle))
+    for name in ("fvSchemes", "fvSolution"):
+        write_foam(directory / "system" / name, templates.joinpath(name).read_text(encoding="ascii"))
+    write_foam(directory / "system/decomposeParDict",
+               f"numberOfSubdomains {job.solver.ranks};\nmethod scotch;")
+    write_model_files(job, directory)
+    initial_fields(job.wind, directory, patches)
     (directory / "run-openfoam.sh").write_text(
         templates.joinpath("run-openfoam.sh").read_text(encoding="ascii"), encoding="ascii"
     )

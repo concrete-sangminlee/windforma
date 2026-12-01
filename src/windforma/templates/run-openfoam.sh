@@ -12,11 +12,13 @@ run_logged() {
     fi
 }
 
-run_logged blockMesh blockMesh
-run_logged checkMesh checkMesh
-if ! grep -Fxq 'Mesh OK.' log.checkMesh; then
-    tail -n 35 log.checkMesh >&2
-    exit 1
+if [[ ! -f stl-mesh.json ]]; then
+    run_logged blockMesh blockMesh
+    run_logged checkMesh checkMesh
+    if ! grep -Fxq 'Mesh OK.' log.checkMesh; then
+        tail -n 35 log.checkMesh >&2
+        exit 1
+    fi
 fi
 if (( ranks > 1 )); then
     run_logged decomposePar decomposePar
@@ -25,7 +27,10 @@ if (( ranks > 1 )); then
 else
     run_logged simpleFoam simpleFoam
 fi
-if [[ ! -f .windforma-empty-abl ]]; then
+if [[ -f stl-mesh.json ]]; then
+    run_logged foamToVTK foamToVTK -latestTime -ascii -no-internal -no-point-data \
+        -patches '(building)' -fields '(p)'
+elif [[ ! -f .windforma-empty-abl ]]; then
     run_logged foamToVTK foamToVTK -latestTime -ascii -no-internal -no-point-data \
         -patches '(east west north south roof)' -fields '(p)'
 fi

@@ -26,6 +26,7 @@ from .stl import inspect_stl
 from .stl_mesh import prepare_stl_mesh, run_stl_mesh
 from .stl_mesh_report import stl_mesh_report
 from .stl_native import check_stl_native
+from .stl_solver import solve_stl
 from .stl_topology import check_stl
 from .stl_transform import normalize_stl
 
@@ -131,6 +132,10 @@ def main(argv=None) -> int:
     stl_mesh.add_argument("--foam-launcher", default=os.environ.get("WINDFORMA_FOAM_LAUNCHER"))
     mesh_report = commands.add_parser("report-stl-mesh", help="audit the resulting fluid mesh and patches")
     mesh_report.add_argument("case", type=Path)
+    cad_solve = commands.add_parser("run-stl", help="solve a fresh imported STL fluid mesh")
+    cad_solve.add_argument("case", type=Path)
+    cad_solve.add_argument("--foam-launcher", default=os.environ.get("WINDFORMA_FOAM_LAUNCHER"))
+    cad_solve.add_argument("--require-converged", action="store_true")
     args = parser.parse_args(argv)
     directory = getattr(args, "case", getattr(args, "study", getattr(args, "output", None)))
     try:
@@ -225,6 +230,12 @@ def main(argv=None) -> int:
             result = stl_mesh_report(args.case.resolve())
             print(json.dumps(result, indent=2, allow_nan=False))
             return 0
+        if args.action == "run-stl":
+            directory = args.case.resolve()
+            result = solve_stl(directory, args.foam_launcher)
+            status = result["quality"]["status"]
+            print(f"Imported mesh screening: {status}; summary at {directory / 'stl-summary.json'}")
+            return 2 if args.require_converged and status != "screening_checks_passed" else 0
         directory = directory.resolve()
         if args.action == "report":
             job = Job.read_case(directory)

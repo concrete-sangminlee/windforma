@@ -1,0 +1,86 @@
+"""Run the steady RANS workflow on an imported-building fluid mesh."""
+
+from importlib.resources import files
+import json
+from math import hypot
+from pathlib import Path
+
+from .abl_audit import case_inlet_audit
+from .case import control_dict, initial_fields, write_foam, write_model_files
+from .config import Job
+from .history import continuity_history, iteration_sections, residual_history, write_history
+from .provenance import observe_run
+from .results import read_loads, screening
+from .runner import run_openfoam
+from .stl_mesh_report import stl_mesh_report
+
+
+def summarize_stl(case: Path) -> dict:
+    job = Job.read_case(case)
+    mesh = stl_mesh_report(case)
+    wind, building, solver = job.wind, job.building, job.solver
+    dx, dy = wind.direction
+    dx_area = building.depth_m * building.height_m
+    dy_area = building.width_m * building.height_m
+    box_area = abs(dx) * dx_area + abs(dy) * dy_area
+    load_scale = wind.dynamic_pressure_pa * box_area
+    load_dir = case / "postProcessing/buildingLoads/0"
+    forces = read_loads(load_dir / "force.dat", solver.iterations)
+    moments = read_loads(load_dir / "moment.dat", solver.iterations)
+    log = (case / "log.simpleFoam").read_text(encoding="utf-8")
+    observed = observe_run(log, tuple(
+        (case / f"log.{name}").read_text(encoding="utf-8") for name in ("checkMesh", "foamToVTK")
+    ), solver.ranks)
+    sections = iteration_sections(log, solver.iterations)
+    residuals = residual_history(sections)
+    continuity = continuity_history(sections)
+    quality = screening(log, forces, moments, load_scale, load_scale * building.height_m)
+    quality["last_continuity_errors"] = continuity[-1]._asdict()
+    fx, fy, fz = forces[-1][1:4]
+    mx, my, mz = moments[-1][1:4]
+    report = {
+        "schema_version": 1, "kind": "stl_steady_rans", "solver_iteration": solver.iterations,
+        "wind_from_deg": wind.from_deg, "run": observed, "mesh": mesh,
+        "inlet_audit": case_inlet_audit(case, job),
+        "projected_bounding_box_area_m2": box_area,
+        "force_n": {"xyz": (fx, fy, fz), "along_wind": fx * dx + fy * dy,
+                    "cross_wind_left": -fx * dy + fy * dx, "pressure_xyz": forces[-1][4:7],
+                    "viscous_xyz": forces[-1][7:10]},
+        "base_moment_nm": {"xyz": (mx, my, mz), "overturning_resultant": hypot(mx, my),
+                           "torsion_z": mz, "pressure_xyz": moments[-1][4:7], "viscous_xyz": moments[-1][7:10]},
+        "quality": quality,
+    }
+    write_history(case / "convergence.csv", residuals, forces, moments, continuity)
+    (case / "stl-summary.json").write_text(
+        json.dumps(report, indent=2, allow_nan=False) + "\n", encoding="utf-8",
+    )
+    return report
+
+
+def solve_stl(case: Path, launcher: str | None) -> dict:
+    if any((case / name).exists() for name in ("0", "log.simpleFoam", "postProcessing", "VTK")):
+        raise ValueError("STL solve requires a freshly prepared mesh without solver outputs")
+    mesh = stl_mesh_report(case)
+    job = Job.read_case(case)
+    if job.solver.ranks > mesh["mesh_quality"]["cells"]:
+        raise ValueError("solver ranks exceed the STL mesh cell count")
+    marker = case / ".windforma-stl-solve-attempted"
+    try:
+        marker.touch(exist_ok=False)
+    except FileExistsError as error:
+        raise ValueError("solver has already attempted this STL mesh") from error
+    initial_fields(job.wind, case, {name: patch["type"] for name, patch in mesh["patches"].items()},
+                   wall_names=("building",))
+    write_foam(case / "system/controlDict", control_dict(job, load_patches=("building",)))
+    write_model_files(job, case)
+    write_foam(case / "system/decomposeParDict",
+               f"numberOfSubdomains {job.solver.ranks};\nmethod scotch;")
+    templates = files("windforma").joinpath("templates")
+    solution = templates.joinpath("fvSolution").read_text(encoding="ascii")
+    write_foam(case / "system/fvSolution", solution.replace("nNonOrthogonalCorrectors 0;",
+                                                            "nNonOrthogonalCorrectors 1;"))
+    (case / "run-openfoam.sh").write_text(
+        templates.joinpath("run-openfoam.sh").read_text(encoding="ascii"), encoding="ascii",
+    )
+    run_openfoam(case, job.solver.ranks, launcher)
+    return summarize_stl(case)
