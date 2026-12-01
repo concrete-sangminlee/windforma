@@ -67,6 +67,7 @@ jobs:
           cp runs/ci-box/summary.json runs/ci-box/original-summary.json
           windforma report runs/ci-box --require-converged
           cmp runs/ci-box/original-summary.json runs/ci-box/summary.json
+          windforma sample-pressure runs/ci-box examples/pressure_taps.csv > runs/ci-box/tap-samples.json
       - name: Retain reports and solver logs
         if: ${{ !cancelled() }}
         uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
@@ -75,6 +76,7 @@ jobs:
           path: |
             runs/ci-box/inputs.json
             runs/ci-box/summary.json
+            runs/ci-box/tap-samples.json
             runs/ci-box/facade_pressure.csv
             runs/ci-box/convergence.csv
             runs/ci-box/postProcessing/wallYPlus/0/yPlus.dat

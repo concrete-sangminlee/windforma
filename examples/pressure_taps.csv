@@ -1,0 +1,4 @@
+id,facade,x_m,y_m,z_m
+windward_lower,west,-10,2,7
+leeward_mid,east,10,-2,18
+roof_center,roof,2,1,40

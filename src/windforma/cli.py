@@ -10,6 +10,7 @@ from .case import prepare_case
 from .comparison import compare_cases
 from .config import Job
 from .grid_study import analyze_grid_study
+from .pressure_taps import sample_taps
 from .results import summarize
 
 
@@ -43,6 +44,9 @@ def main(argv=None) -> int:
     compare_command.add_argument("candidate", type=Path, help="candidate case directory")
     study_command = commands.add_parser("grid-study", help="analyze three successively refined grids")
     study_command.add_argument("cases", type=Path, nargs=3, help="three case directories in any order")
+    taps_command = commands.add_parser("sample-pressure", help="sample facade pressures at supplied tap coordinates")
+    taps_command.add_argument("case", type=Path, help="existing solved Windforma case")
+    taps_command.add_argument("taps", type=Path, help="CSV of ID, facade and coordinates")
     args = parser.parse_args(argv)
     directory = getattr(args, "case", None)
     try:
@@ -53,6 +57,9 @@ def main(argv=None) -> int:
         if args.action == "grid-study":
             study = analyze_grid_study([case.resolve() for case in args.cases])
             print(json.dumps(study, indent=2, allow_nan=False))
+            return 0
+        if args.action == "sample-pressure":
+            print(json.dumps(sample_taps(args.case.resolve(), args.taps), indent=2, allow_nan=False))
             return 0
         directory = directory.resolve()
         if args.action == "report":

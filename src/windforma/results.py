@@ -56,7 +56,8 @@ def ascii_values(parent, path, convert, source):
     return [convert(value) for value in item.text.split()]
 
 
-def pressures(path: Path, iteration: int, density: float, q_ref: float):
+def pressure_cells(path: Path, iteration: int, density: float, q_ref: float):
+    """Yield each surface sample together with its axis-aligned bounds."""
     surface = ElementTree.parse(path)
     time, = ascii_values(surface, "./PolyData/FieldData/DataArray[@Name='TimeValue']", float, path)
     if time != iteration:
@@ -82,12 +83,19 @@ def pressures(path: Path, iteration: int, density: float, q_ref: float):
         corners = [points[index] for index in indices[4 * i:4 * i + 4]]
         coords = list(zip(*corners))
         center = tuple(sum(axis) / 4 for axis in coords)
-        spans = sorted(max(axis) - min(axis) for axis in coords)
+        bounds = tuple((min(axis), max(axis)) for axis in coords)
+        spans = sorted(high - low for low, high in bounds)
         area = spans[1] * spans[2]
         if spans[0] != 0 or not isfinite(area) or area <= 0:
             raise ValueError(f"nonrectangular or degenerate face in {path}")
         pressure_pa = density * value
-        yield PressureFace(path.stem, i, *center, area, pressure_pa, pressure_pa / q_ref)
+        face = PressureFace(path.stem, i, *center, area, pressure_pa, pressure_pa / q_ref)
+        yield face, bounds
+
+
+def pressures(path: Path, iteration: int, density: float, q_ref: float):
+    for face, _ in pressure_cells(path, iteration, density, q_ref):
+        yield face
 
 
 def screening(log: str, forces, moments, force_scale: float, moment_scale: float):

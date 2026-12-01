@@ -1,0 +1,37 @@
+from dataclasses import asdict
+import json
+from pathlib import Path
+import tempfile
+import unittest
+
+from windforma.config import Job
+from windforma.pressure_taps import sample_taps
+
+
+class PressureTapTest(unittest.TestCase):
+    def test_samples_cell_interiors_and_averages_shared_edges(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            case = Path(tmp)
+            example = Path(__file__).resolve().parents[1] / "examples/box.toml"
+            (case / "inputs.json").write_text(json.dumps(asdict(Job.read(example))))
+            (case / "VTK").mkdir()
+            (case / "VTK/west.vtp").write_text("""<VTKFile type="PolyData">
+<PolyData>
+  <FieldData><DataArray Name="TimeValue" format="ascii">400</DataArray></FieldData>
+  <Piece NumberOfPoints="6" NumberOfPolys="2">
+    <Points><DataArray format="ascii">-10 -1 0 -10 0 0 -10 0 1 -10 -1 1 -10 1 0 -10 1 1</DataArray></Points>
+    <Polys><DataArray Name="connectivity" format="ascii">0 1 2 3 1 4 5 2</DataArray>
+      <DataArray Name="offsets" format="ascii">4 8</DataArray></Polys>
+    <CellData><DataArray Name="p" format="ascii">100 200</DataArray></CellData>
+  </Piece>
+</PolyData></VTKFile>""")
+            taps = case / "taps.csv"
+            header = "id,facade,x_m,y_m,z_m\n"
+            taps.write_text(header + "interior,west,-10,-0.5,0.5\nedge,west,-10,0,0.5\n")
+            interior, edge = sample_taps(case, taps)["samples"]
+            self.assertAlmostEqual(interior["cp"], 0.5)
+            self.assertAlmostEqual(edge["cp"], 0.75)
+            self.assertEqual(edge["cells_used"], 2)
+            taps.write_text(header + "off_wall,west,-8,0,0.5\n")
+            with self.assertRaisesRegex(ValueError, "does not lie on"):
+                sample_taps(case, taps)
