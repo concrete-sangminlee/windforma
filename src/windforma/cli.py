@@ -25,6 +25,7 @@ from .pressure_taps import benchmark_taps, sample_taps
 from .results import summarize
 from .runner import run_openfoam
 from .stl import inspect_stl
+from .stl_archive import archive_stl_case, verify_stl_archive
 from .stl_bands import stl_bands
 from .stl_blockage import stl_blockage
 from .stl_climate_qualification import qualify_stl_wind_climate
@@ -304,6 +305,11 @@ def main(argv=None) -> int:
     cad_report = commands.add_parser("report-stl", help="regenerate imported geometry reports and audits")
     cad_report.add_argument("case", type=Path)
     cad_report.add_argument("--require-converged", action="store_true")
+    archive = commands.add_parser("archive-stl-case", help="bundle a solved imported case for independent review")
+    archive.add_argument("case", type=Path)
+    archive.add_argument("--output", type=Path, required=True)
+    verify_archive = commands.add_parser("verify-stl-archive", help="verify an imported case archive and snapshots")
+    verify_archive.add_argument("archive", type=Path)
     blockage = commands.add_parser("audit-stl-blockage", help="measure imported silhouette blockage at the inlet")
     blockage.add_argument("case", type=Path)
     blockage.add_argument("--maximum-blockage-percent", type=float)
@@ -566,6 +572,14 @@ def main(argv=None) -> int:
             status = result["quality"]["status"]
             print(f"Imported mesh screening: {status}; summary at {directory / 'stl-summary.json'}")
             return 2 if args.require_converged and status != "screening_checks_passed" else 0
+        if args.action == "archive-stl-case":
+            directory = args.output
+            result = archive_stl_case(args.case, args.output)
+            print(json.dumps(result, indent=2, allow_nan=False))
+            return 0
+        if args.action == "verify-stl-archive":
+            print(json.dumps(verify_stl_archive(args.archive), indent=2, allow_nan=False))
+            return 0
         if args.action == "audit-stl-blockage":
             result = stl_blockage(args.case.resolve(), args.maximum_blockage_percent, scope=args.blockage_scope)
             print(json.dumps(result, indent=2, allow_nan=False))
