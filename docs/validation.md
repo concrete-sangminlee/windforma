@@ -444,6 +444,13 @@ windforma report-stl runs/cad-mesh --require-converged
 
 Pressure integration mismatch marks the report for review. Wall y+ is reported for diagnosis and still needs to be assessed against the chosen wall treatment.
 
+Use `archive-stl-case CASE --output case.zip` to package a solved case's
+inputs, mesh, final fields, and reports into one portable archive. It
+checks the mesh and execution snapshots against the archived files before
+publishing the ZIP. `verify-stl-archive case.zip` verifies its inventory
+and checksums without extracting it. After extraction, `report-stl` can
+regenerate the case report from its mesh, logs, and surface exports.
+
 ```bash
 windforma stl-pressure-bands runs/cad-mesh --edges -1 10 20 30 41
 ```
