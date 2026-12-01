@@ -9,6 +9,12 @@ VON_KARMAN = 0.41
 RANS_C_MU = 0.09
 
 
+def wind_direction(from_deg: float) -> tuple[float, float]:
+    angle = radians(from_deg)
+    x, y = -sin(angle), -cos(angle)
+    return (0.0 if abs(x) < 1e-12 else x, 0.0 if abs(y) < 1e-12 else y)
+
+
 @dataclass(frozen=True)
 class Building:
     width_m: float
@@ -26,9 +32,7 @@ class Wind:
 
     @property
     def direction(self) -> tuple[float, float]:
-        angle = radians(self.from_deg)
-        x, y = -sin(angle), -cos(angle)
-        return (0.0 if abs(x) < 1e-12 else x, 0.0 if abs(y) < 1e-12 else y)
+        return wind_direction(self.from_deg)
 
     @property
     def friction_velocity(self) -> float:

@@ -37,6 +37,7 @@ from .stl_native import check_stl_native
 from .stl_qualification import qualify_stl
 from .stl_pressure import audit_stl_pressure
 from .stl_pressure_grid import stl_pressure_grid
+from .stl_projection import project_stl
 from .stl_solver import solve_stl, summarize_stl
 from .stl_tap_transform import normalize_stl_taps
 from .stl_taps import benchmark_stl_taps, sample_stl_taps
@@ -169,6 +170,10 @@ def main(argv=None) -> int:
     stl = commands.add_parser("inspect-stl", help="measure and check imported STL geometry")
     stl.add_argument("geometry", type=Path, help="ASCII or binary STL")
     stl.add_argument("--scale-to-metres", type=float, required=True, help="metres per source unit")
+    projection = commands.add_parser("project-stl", help="measure the wind-facing silhouette of an STL")
+    projection.add_argument("geometry", type=Path)
+    projection.add_argument("--scale-to-metres", type=float, required=True)
+    projection.add_argument("--angles", nargs="+", type=float, required=True)
     check_geometry = commands.add_parser("check-stl", help="check STL shell topology and orientation")
     check_geometry.add_argument("geometry", type=Path)
     check_geometry.add_argument("--scale-to-metres", type=float, required=True)
@@ -332,6 +337,10 @@ def main(argv=None) -> int:
             return 0
         if args.action == "inspect-stl":
             result = inspect_stl(args.geometry, args.scale_to_metres)
+            print(json.dumps(result, indent=2, allow_nan=False))
+            return 0
+        if args.action == "project-stl":
+            result = project_stl(args.geometry, args.scale_to_metres, args.angles)
             print(json.dumps(result, indent=2, allow_nan=False))
             return 0
         if args.action == "check-stl":
