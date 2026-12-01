@@ -25,7 +25,9 @@ if (( ranks > 1 )); then
 else
     run_logged simpleFoam simpleFoam
 fi
-run_logged foamToVTK foamToVTK -latestTime -ascii -no-internal -no-point-data \
-    -patches '(east west north south roof)' -fields '(p)'
+if [[ ! -f .windforma-empty-abl ]]; then
+    run_logged foamToVTK foamToVTK -latestTime -ascii -no-internal -no-point-data \
+        -patches '(east west north south roof)' -fields '(p)'
+fi
 run_logged foamToVTK.inlet foamToVTK -latestTime -ascii -no-internal -no-point-data \
     -patches '(inlet)' -fields '(U k epsilon)' -name ABL-VTK

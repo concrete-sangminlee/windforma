@@ -73,7 +73,20 @@ def field_conditions(wind: Wind) -> dict[str, tuple[str, str, str, str, str]]:
     }
 
 
-def control_dict(job: Job) -> str:
+def control_dict(job: Job, *, obstacle: bool = True) -> str:
+    loads = f"""
+    buildingLoads
+    {{
+        type forces;
+        libs (forces);
+        patches ({' '.join(FACADES)});
+        rho rhoInf;
+        rhoInf {job.wind.air_density_kg_m3};
+        CofR (0 0 0);
+        writeControl timeStep;
+        writeInterval 1;
+    }}
+""" if obstacle else ""
     return f"""
 application simpleFoam;
 startFrom startTime;
@@ -91,18 +104,7 @@ runTimeModifiable false;
 
 functions
 {{
-    buildingLoads
-    {{
-        type forces;
-        libs (forces);
-        patches ({' '.join(FACADES)});
-        rho rhoInf;
-        rhoInf {job.wind.air_density_kg_m3};
-        CofR (0 0 0);
-        writeControl timeStep;
-        writeInterval 1;
-    }}
-    wallYPlus
+{loads}    wallYPlus
     {{
         type yPlus;
         libs (fieldFunctionObjects);
@@ -113,8 +115,8 @@ functions
 """
 
 
-def prepare_case(job: Job, directory: Path) -> int:
-    mesh, patches, cell_count = block_mesh(job)
+def prepare_case(job: Job, directory: Path, *, obstacle: bool = True) -> int:
+    mesh, patches, cell_count = block_mesh(job, obstacle=obstacle)
     if job.solver.ranks > cell_count:
         raise ValueError(f"solver.ranks exceeds the number of mesh cells ({cell_count})")
     directory.mkdir(parents=True, exist_ok=False)
@@ -123,7 +125,7 @@ def prepare_case(job: Job, directory: Path) -> int:
 
     templates = files("windforma").joinpath("templates")
     write_foam(directory / "system/blockMeshDict", mesh)
-    write_foam(directory / "system/controlDict", control_dict(job))
+    write_foam(directory / "system/controlDict", control_dict(job, obstacle=obstacle))
     for name in ("fvSchemes", "fvSolution"):
         write_foam(directory / "system" / name, templates.joinpath(name).read_text(encoding="ascii"))
     write_foam(directory / "system/decomposeParDict",
@@ -150,4 +152,6 @@ def prepare_case(job: Job, directory: Path) -> int:
         templates.joinpath("run-openfoam.sh").read_text(encoding="ascii"), encoding="ascii"
     )
     (directory / "inputs.json").write_text(json.dumps(asdict(job), indent=2) + "\n", encoding="utf-8")
+    if not obstacle:
+        (directory / ".windforma-empty-abl").touch()
     return cell_count
