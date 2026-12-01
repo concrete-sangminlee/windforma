@@ -131,3 +131,11 @@ windforma pressure-envelope runs/directional examples/pressure_taps.csv --requir
 ```
 
 The output retains each sampled mean pressure coefficient and identifies which sampled directions produced the largest suction and pressure. Transient or peak pressures require separate modeling and validation.
+
+## Check the input atmospheric boundary layer
+
+```bash
+windforma inlet-profile examples/box.toml --heights 0 10 20 40 80
+```
+
+The command evaluates the neutral logarithmic mean velocity and associated turbulence quantities prescribed at the inlet. Check that the reference speed, height and roughness match the benchmark. Use sampled downstream OpenFOAM fields to assess how the profile develops across the domain.

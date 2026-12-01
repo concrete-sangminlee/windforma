@@ -1,0 +1,33 @@
+"""Evaluate the neutral logarithmic atmospheric boundary layer at the inlet."""
+
+from math import isfinite, log1p
+
+from .config import RANS_C_MU, VON_KARMAN, Wind
+
+
+def inlet_sample(wind: Wind, height: float) -> dict:
+    if not isfinite(height) or height < 0:
+        raise ValueError("inlet profile heights must be finite and nonnegative")
+    u_star = wind.friction_velocity
+    roughness = wind.roughness_length_m
+    speed = u_star / VON_KARMAN * log1p(height / roughness)
+    dx, dy = wind.direction
+    return {
+        "height_m": height,
+        "mean_speed_m_s": speed,
+        "velocity_xyz_m_s": (speed * dx, speed * dy, 0.0),
+        "k_m2_s2": u_star**2 / RANS_C_MU**0.5,
+        "epsilon_m2_s3": u_star**3 / (VON_KARMAN * (height + roughness)),
+    }
+
+
+def inlet_profile(wind: Wind, heights: list[float]) -> dict:
+    return {
+        "model": "neutral_logarithmic",
+        "reference_speed_m_s": wind.reference_speed_m_s,
+        "reference_height_m": wind.reference_height_m,
+        "roughness_length_m": wind.roughness_length_m,
+        "wind_from_deg": wind.from_deg,
+        "friction_velocity_m_s": wind.friction_velocity,
+        "samples": [inlet_sample(wind, height) for height in heights],
+    }

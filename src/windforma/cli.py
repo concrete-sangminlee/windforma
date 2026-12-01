@@ -6,6 +6,7 @@ import subprocess
 import sys
 from xml.etree.ElementTree import ParseError
 
+from .abl_profile import inlet_profile
 from .case import prepare_case
 from .comparison import compare_cases
 from .config import Job
@@ -72,6 +73,9 @@ def main(argv=None) -> int:
     cladding.add_argument("study", type=Path, help="solved directional study directory")
     cladding.add_argument("taps", type=Path, help="tap coordinates CSV")
     cladding.add_argument("--require-converged", action="store_true")
+    inlet = commands.add_parser("inlet-profile", help="evaluate the neutral logarithmic inlet profile")
+    inlet.add_argument("config", type=Path, help="case TOML")
+    inlet.add_argument("--heights", nargs="+", type=float, required=True, help="heights above ground in metres")
     args = parser.parse_args(argv)
     directory = getattr(args, "case", getattr(args, "study", None))
     try:
@@ -113,6 +117,10 @@ def main(argv=None) -> int:
             print(json.dumps(result, indent=2, allow_nan=False))
             passed = result["screening_pass_count"] == len(result["directions"])
             return 2 if args.require_converged and not passed else 0
+        if args.action == "inlet-profile":
+            profile = inlet_profile(Job.read(args.config).wind, args.heights)
+            print(json.dumps(profile, indent=2, allow_nan=False))
+            return 0
         directory = directory.resolve()
         if args.action == "report":
             job = Job.read_case(directory)
