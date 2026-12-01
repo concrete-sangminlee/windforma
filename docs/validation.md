@@ -265,3 +265,12 @@ For imported geometry, the requested heights must cover the snapped wall's actua
 The CI fixture `examples/geometry/trapezoid.stl` is a grounded trapezoidal prism with a 10,200 m³ solid volume. CI tests mesh generation and numerical screening, verifies the excluded volume within 1% for this fixture, and checks both pressure integration and height-band export.
 
 For a local wake refinement study, add `--wake-length-h 4 --wake-level 1` to `mesh-stl`. The region sweeps the building bounding box downstream by four building heights, with a lateral margin. For oblique winds the axis-aligned region is larger than the swept shape. The exact refinement box is recorded in `stl-mesh.json`. Compare mesh resolution and solution quantities before selecting a refinement level.
+
+Reuse an existing, validated imported mesh for a solver experiment with a new rank or iteration count:
+
+```bash
+windforma copy-stl-mesh runs/cad-mesh --case runs/cad-serial --ranks 1
+windforma run-stl runs/cad-serial --foam-launcher ./scripts/openfoam-docker --require-converged
+```
+
+The copy carries the mesh, preparation files, and mesh diagnostics. It leaves the source case intact and starts without its fields, solver outputs, or processor directories.

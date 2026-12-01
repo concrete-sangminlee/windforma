@@ -47,7 +47,11 @@ def stl_mesh_report(case: Path) -> dict:
     removed = domain_volume - mesh.total_volume_m3
     if not 0 < removed < domain_volume:
         raise ValueError("fluid mesh does not exclude a measurable solid volume")
-    patches = read_boundary_inventory(case / "constant/polyMesh/boundary")
+    boundary_path = case / "constant/polyMesh/boundary"
+    copied_boundary = manifest.get("copied_boundary_sha256")
+    if copied_boundary is not None and sha256(boundary_path.read_bytes()).hexdigest() != copied_boundary:
+        raise ValueError("copied OpenFOAM boundary no longer matches the source checksum")
+    patches = read_boundary_inventory(boundary_path)
     if patches.get("building", {}).get("type") != "wall" or not patches["building"]["faces"]:
         raise ValueError("mesh has no nonempty building wall patch")
     if not all(patches.get(name, {}).get("faces") for name in ("inlet", "outlet", "ground", "top")):
