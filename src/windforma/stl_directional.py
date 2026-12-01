@@ -9,6 +9,7 @@ from subprocess import CalledProcessError
 
 from .config import Job
 from .directional import validate_study_angles
+from .stl_context import CONTEXT_SURFACE
 from .stl_mesh import NearWallRefinement, WallLayers, prepare_stl_mesh, run_stl_mesh
 from .stl_mesh_report import stl_mesh_report
 from .stl_solver import solve_stl, summarize_stl
@@ -23,23 +24,29 @@ SOLVER_TIME = re.compile(r"^Time\s*=\s*(\d+)\s*$")
 def prepare_stl_directions(job: Job, geometry: Path, directory: Path, angles: list[float], level: int,
                            wake_length_h: float | None = None, wake_level: int | None = None,
                            layers: WallLayers | None = None,
-                           near_wall: NearWallRefinement | None = None) -> dict:
+                           near_wall: NearWallRefinement | None = None, *, context: Path | None = None) -> dict:
     validate_study_angles(angles)
     directory.mkdir(parents=True, exist_ok=False)
     cases = []
     canonical = None
+    context_digest = None
     for index, angle in enumerate(angles, 1):
         directional_job = replace(job, wind=replace(job.wind, from_deg=angle))
         name = f"case-{index:03d}"
         mesh = prepare_stl_mesh(
             directional_job, geometry, directory / name, level, wake_length_h, wake_level, layers, near_wall,
+            context=context,
         )
-        if canonical is not None and mesh["canonical_sha256"] != canonical:
-            raise ValueError("the STL geometry changed while preparing the directional study")
+        current_context = mesh.get("context", {}).get("sha256")
+        if canonical is not None and (mesh["canonical_sha256"], current_context) != (canonical, context_digest):
+            raise ValueError("the STL scene changed while preparing the directional study")
         canonical = mesh["canonical_sha256"]
+        context_digest = current_context
         cases.append({"directory": name, "wind_from_deg": angle})
 
     study = {"schema_version": 1, "kind": "stl_wind_direction", "canonical_sha256": canonical, "cases": cases}
+    if context_digest is not None:
+        study["context_sha256"] = context_digest
     path = directory / STL_STUDY_FILE
     temporary = path.with_suffix(".tmp")
     temporary.write_text(json.dumps(study, indent=2, allow_nan=False) + "\n", encoding="utf-8")
@@ -71,6 +78,10 @@ def stl_study_cases(directory: Path) -> list[tuple[Path, Job]]:
         surface = case / "constant/triSurface/building.stl"
         if sha256(surface.read_bytes()).hexdigest() != manifest.get("canonical_sha256"):
             raise ValueError(f"normalized STL differs from study manifest in {case}")
+        surrounding = case / CONTEXT_SURFACE
+        context_digest = sha256(surrounding.read_bytes()).hexdigest() if surrounding.is_file() else None
+        if context_digest != manifest.get("context_sha256"):
+            raise ValueError(f"surrounding geometry differs from study manifest in {case}")
         results.append((case, job))
 
     validate_study_angles([job.wind.from_deg for _, job in results])

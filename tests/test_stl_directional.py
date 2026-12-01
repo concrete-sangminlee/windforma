@@ -5,13 +5,30 @@ import unittest
 from unittest.mock import patch
 
 from windforma.config import Job
+from windforma.stl import decode_stl
+from windforma.stl_context import CONTEXT_SURFACE
 from windforma.stl_directional import STL_STUDY_FILE, prepare_stl_directions, run_stl_directions, stl_study_cases
+from windforma.stl_transform import ascii_surface
 
 
 EXAMPLES = Path(__file__).resolve().parents[1] / "examples"
 
 
 class STLDirectionalTest(unittest.TestCase):
+    def test_rejects_different_surroundings_in_a_prepared_study(self):
+        geometry = EXAMPLES / "geometry/trapezoid.stl"
+        _, triangles = decode_stl(geometry.read_bytes())
+        with TemporaryDirectory() as temporary:
+            folder = Path(temporary)
+            context = folder / "neighbors.stl"
+            context.write_bytes(ascii_surface([tuple((x - 45, y, z) for x, y, z in face) for face in triangles]))
+            study = folder / "study"
+            prepare_stl_directions(Job.read(EXAMPLES / "box.toml"), geometry, study, [270, 90], 2, context=context)
+            self.assertEqual(len(stl_study_cases(study)), 2)
+            (study / "case-002" / CONTEXT_SURFACE).write_text("changed geometry")
+            with self.assertRaisesRegex(ValueError, "surrounding geometry differs"):
+                stl_study_cases(study)
+
     def test_opposite_winds_use_opposite_inlets_and_the_same_surface(self):
         job = Job.read(EXAMPLES / "box.toml")
         geometry = EXAMPLES / "geometry/trapezoid.stl"

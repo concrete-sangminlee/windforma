@@ -318,6 +318,10 @@ target building's pressure and force reports continue to use its own patch.
 The mesh audit lists the context volume and checks excluded volume against
 the entire scene.
 
+`prepare-stl-directions --context-stl surrounding.stl` retains the same
+surrounding geometry as the wind angle changes. The study verifies the
+context checksum before running or combining results from its cases.
+
 Use `compare-stl BASELINE CANDIDATE --context-experiment` to compare two
 scenes with the same target STL, wind, domain, meshing controls, solver
 settings, and OpenFOAM build. The report identifies the changed context
