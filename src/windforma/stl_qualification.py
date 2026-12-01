@@ -5,8 +5,11 @@ from math import isfinite
 from pathlib import Path
 import tomllib
 
+from .abl_flux import audit_inlet_flux
+from .boundary_flux import audit_open_boundary_flux
 from .config import Job
 from .stl_mesh_report import stl_mesh_report
+from .stl_provenance import verify_stl_inputs
 from .stl_summary import read_stl_summary
 from .stl_yplus import audit_stl_yplus
 
@@ -17,10 +20,16 @@ MESH_LIMITS = {
     "max_non_orthogonality_deg": ("<=", "max_non_orthogonality_deg"),
     "minimum_layer_face_percent": (">=", "layer_face_percent"),
 }
+OPEN_BOUNDARY_LIMITS = {"max_native_imbalance_percent", "max_velocity_imbalance_percent"}
+INLET_LIMITS = {
+    "max_inlet_sampling_error_percent": "boundary_sampling_error_percent",
+    "max_inlet_quadrature_error_percent": "face_centre_quadrature_error_percent",
+}
 ALLOWED = {
     "mesh": set(MESH_LIMITS),
     "solve": {"require_screening_passed"},
     "wall_y_plus": {"minimum", "maximum", "minimum_area_percent"},
+    "flow_balance": OPEN_BOUNDARY_LIMITS | INLET_LIMITS.keys(),
 }
 
 
@@ -40,6 +49,8 @@ def read_criteria(path: Path) -> tuple[dict, str]:
             raise ValueError(f"unknown or invalid qualification settings in {name!r}")
     for name, value in criteria.get("mesh", {}).items():
         check_number(f"mesh.{name}", value, 100 if name == "minimum_layer_face_percent" else None)
+    for name, value in criteria.get("flow_balance", {}).items():
+        check_number(f"flow_balance.{name}", value)
     require = criteria.get("solve", {}).get("require_screening_passed")
     if require is not None and type(require) is not bool:
         raise ValueError("solve.require_screening_passed must be a boolean")
@@ -51,7 +62,7 @@ def read_criteria(path: Path) -> tuple[dict, str]:
             check_number(f"wall_y_plus.{name}", value, 100 if name == "minimum_area_percent" else None)
         if wall["minimum"] >= wall["maximum"]:
             raise ValueError("wall_y_plus requires an increasing range")
-    if not (criteria.get("mesh") or require or wall):
+    if not (criteria.get("mesh") or require or wall or criteria.get("flow_balance")):
         raise ValueError("at least one qualification criterion is required")
     return criteria, sha256(raw).hexdigest()
 
@@ -64,6 +75,23 @@ def assessment(name: str, actual, comparator: str, limit) -> dict:
     else:
         passed = actual == limit
     return {"criterion": name, "actual": actual, "comparator": comparator, "limit": limit, "passed": passed}
+
+
+def assess_flow_balance(case: Path, limits: dict) -> list[dict]:
+    verify_stl_inputs(case)
+    actual = {}
+    if limits.keys() & OPEN_BOUNDARY_LIMITS:
+        flow = audit_open_boundary_flux(case)
+        native = flow["native_phi"]
+        actual.update({
+            "max_native_imbalance_percent": None if native is None else native["imbalance_percent_of_net_inlet"],
+            "max_velocity_imbalance_percent": flow["imbalance_percent_of_inflow"],
+        })
+    if limits.keys() & INLET_LIMITS.keys():
+        inlet = audit_inlet_flux(case)
+        actual.update({name: inlet[quantity] for name, quantity in INLET_LIMITS.items()})
+    return [assessment(f"flow_balance.{name}", None if actual[name] is None else abs(actual[name]), "<=", value)
+            for name, value in limits.items()]
 
 
 def qualify_stl(case: Path, path: Path, yplus_surface: Path | None = None) -> dict:
@@ -91,5 +119,7 @@ def qualify_stl(case: Path, path: Path, yplus_surface: Path | None = None) -> di
         measured = audit_stl_yplus(case, wall["minimum"], wall["maximum"], yplus_surface)
         checks.append(assessment("wall_y_plus.minimum_area_percent", measured["wall_area_percent"]["within"],
                                  ">=", wall["minimum_area_percent"]))
+    if criteria.get("flow_balance"):
+        checks.extend(assess_flow_balance(case, criteria["flow_balance"]))
     return {"schema_version": 1, "kind": "imported_case_qualification", "criteria_sha256": digest,
             "criteria": criteria, "checks": checks, "passed": all(check["passed"] for check in checks)}

@@ -167,6 +167,17 @@ patch. The native flux is the quantity used in the solver's continuity
 equation. Older runs with velocity exports can still report the integrated
 velocity balance.
 
+For imported cases, `qualify-stl` can apply project limits on the absolute
+value of these percentages. The requested criteria are evaluated independently.
+
+```toml
+[flow_balance]
+max_native_imbalance_percent = 0.001
+max_velocity_imbalance_percent = 0.1
+max_inlet_sampling_error_percent = 0.01
+max_inlet_quadrature_error_percent = 0.5
+```
+
 The audit compares velocity vectors, turbulent kinetic energy and dissipation at the inlet face centers. It reports maximum errors and area-weighted RMSE values. The inlet agreement leaves downstream profile preservation open.
 
 ## Solve an empty atmospheric boundary-layer domain
