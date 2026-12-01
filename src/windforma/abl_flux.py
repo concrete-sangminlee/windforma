@@ -50,6 +50,10 @@ def inlet_band(face: list) -> tuple[float, float, float, float]:
     return max(0, bottom), top, bottom_width, top_width
 
 
+def outward_face_flux(area_vector, velocity) -> float:
+    return fsum(area * component for area, component in zip(area_vector, velocity, strict=True))
+
+
 def audit_inlet_flux(case: Path, surface: Path | None = None) -> dict:
     job = Job.read_case(case)
     if surface is None:
@@ -73,7 +77,7 @@ def audit_inlet_flux(case: Path, surface: Path | None = None) -> dict:
         projected_area = -(ax * dx + ay * dy)
         if projected_area <= 0:
             raise ValueError("inlet face orientation is inconsistent with the wind direction")
-        measured.append(-fsum(a * u for a, u in zip(vector, velocities[3 * i:3 * i + 3], strict=True)))
+        measured.append(-outward_face_flux(vector, velocities[3 * i:3 * i + 3]))
         prescribed.append(projected_area * inlet_sample(job.wind, center[2])["mean_speed_m_s"])
         continuous.append(projected_area * mean_profile_speed(job.wind, *band))
 

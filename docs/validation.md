@@ -154,6 +154,12 @@ face-centre velocities and integrates the continuous log profile over each
 vertical face. For snapped near-horizontal edges, the continuous integral
 uses the mean edge heights and linearly varying face width.
 
+New solves export final inlet and outlet velocities. Use
+`windforma audit-open-boundary-flux runs/box-reference` to integrate signed
+flow from each patch, inspect inward and outward faces, and measure the net
+outflow as a percentage of the total inflow. This diagnostic uses face
+velocities exported to VTK.
+
 The audit compares velocity vectors, turbulent kinetic energy and dissipation at the inlet face centers. It reports maximum errors and area-weighted RMSE values. The inlet agreement leaves downstream profile preservation open.
 
 ## Solve an empty atmospheric boundary-layer domain
