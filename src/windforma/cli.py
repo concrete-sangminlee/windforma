@@ -44,6 +44,7 @@ from .stl_qualification import qualify_stl
 from .stl_pressure import audit_stl_pressure
 from .stl_pressure_grid import stl_pressure_grid
 from .stl_projection import project_stl
+from .stl_sections import stl_section_loads
 from .stl_solver import solve_stl, summarize_stl
 from .stl_tap_transform import normalize_stl_taps
 from .stl_taps import benchmark_stl_taps, sample_stl_taps
@@ -286,6 +287,11 @@ def main(argv=None) -> int:
     cad_bands = commands.add_parser("stl-pressure-bands", help="integrate imported-building loads by elevation")
     cad_bands.add_argument("case", type=Path)
     cad_bands.add_argument("--edges", type=float, nargs="+", required=True)
+    sections = commands.add_parser("stl-section-loads", help="report pressure resultants above structural elevations")
+    sections.add_argument("case", type=Path)
+    sections.add_argument("--elevations", nargs="+", type=float, required=True)
+    sections.add_argument("--reference-xy-m", nargs=2, type=float, default=(0, 0), metavar=("X", "Y"))
+    sections.add_argument("--require-converged", action="store_true")
     cad_copy = commands.add_parser("copy-stl-mesh", help="reuse a validated imported mesh in a new solver case")
     cad_copy.add_argument("source", type=Path)
     cad_copy.add_argument("--case", type=Path, required=True)
@@ -506,6 +512,10 @@ def main(argv=None) -> int:
             result = stl_bands(args.case.resolve(), args.edges)
             print(json.dumps(result, indent=2, allow_nan=False))
             return 0
+        if args.action == "stl-section-loads":
+            result = stl_section_loads(args.case.resolve(), args.elevations, tuple(args.reference_xy_m))
+            print(json.dumps(result, indent=2, allow_nan=False))
+            return 2 if args.require_converged and result["screening_status"] != "screening_checks_passed" else 0
         if args.action == "copy-stl-mesh":
             result = copy_stl_mesh(args.source.resolve(), args.case.resolve(),
                                    iterations=args.iterations, ranks=args.ranks)

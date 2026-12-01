@@ -152,6 +152,8 @@ jobs:
           windforma run-stl runs/ci-stl --foam-launcher ./scripts/openfoam-docker --require-converged
           windforma stl-pressure-bands runs/ci-stl --edges -1 10 20 30 41 \
             > runs/ci-stl/pressure-bands.json
+          windforma stl-section-loads runs/ci-stl --elevations -1 20 41 --require-converged \
+            > runs/ci-stl/section-loads.json
           windforma stl-coefficients runs/ci-stl --reference-area-m2 600 \
             > runs/ci-stl/load-coefficients.json
           windforma stl-coefficients runs/ci-stl --reference-area-from-silhouette \
@@ -183,6 +185,7 @@ jobs:
           blockage = json.loads((case / "blockage.json").read_text())
           inlet_flux = json.loads((case / "inlet-flux.json").read_text())
           probes = json.loads((case / "flow-probes.json").read_text())["samples"]
+          sections = json.loads((case / "section-loads.json").read_text())["sections"]
           assert mesh["fluid_regions"] == 1 and mesh["patches"]["building"]["faces"] > 0
           assert abs(mesh["removed_volume_error_percent"]) < 1
           assert mesh["mesh_check_fingerprints"]["status"] == "verified"
@@ -202,6 +205,9 @@ jobs:
           assert inlet_flux["face_centre_quadrature_error_percent"] > 0
           assert [probe["id"] for probe in probes] == ["west", "east", "side", "above_roof"]
           assert probes[0]["mean_speed_m_s"] > probes[1]["mean_speed_m_s"]
+          for actual, expected in zip(sections[0]["pressure_force_xyz_n"], solve["force_n"]["pressure_xyz"], strict=True):
+              assert isclose(actual, expected, rel_tol=1e-5, abs_tol=0.1)
+          assert sections[-1]["pressure_force_xyz_n"] == [0, 0, 0]
           PY
       - name: Retain imported building diagnostics
         if: ${{ !cancelled() }}
@@ -216,6 +222,7 @@ jobs:
             runs/ci-stl/stl-checked-mesh.json
             runs/ci-stl/building_pressure.csv
             runs/ci-stl/pressure-bands.json
+            runs/ci-stl/section-loads.json
             runs/ci-stl/load-coefficients.json
             runs/ci-stl/silhouette-coefficients.json
             runs/ci-stl/wall-yplus.json

@@ -386,6 +386,13 @@ windforma stl-pressure-bands runs/cad-mesh --edges -1 10 20 30 41
 
 For imported geometry, the requested heights must cover the snapped wall's actual elevation range. The command clips each polygon's triangles at the band boundaries and allocates the parent-face pressure using signed area projected onto its normal. This preserves the integrated pressure resultant and base moment across the bands. Horizontal faces on an interior band boundary are assigned to the band immediately above it.
 
+Calculate the external pressure resultant carried above structural elevations
+with `windforma stl-section-loads runs/cad-mesh --elevations 0 10 20 30`.
+Each moment is about `(x, y, z)` at the section elevation. The default
+horizontal reference is the normalized building origin. Use
+`--reference-xy-m X Y` for a different structural axis. The resultant
+includes pressure acting at or above the requested elevation.
+
 The CI fixture `examples/geometry/trapezoid.stl` is a grounded trapezoidal prism with a 10,200 m³ solid volume. CI tests mesh generation and numerical screening, verifies the excluded volume within 1% for this fixture, and checks both pressure integration and height-band export.
 
 For a local wake refinement study, add `--wake-length-h 4 --wake-level 1` to `mesh-stl`. The region sweeps the building bounding box downstream by four building heights, with a lateral margin. For oblique winds the axis-aligned region is larger than the swept shape. The exact refinement box is recorded in `stl-mesh.json`. Compare mesh resolution and solution quantities before selecting a refinement level.
