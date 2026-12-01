@@ -209,6 +209,7 @@ def main(argv=None) -> int:
     stl_mesh.add_argument("config", type=Path, help="case TOML for wind, domain, and resolution")
     stl_mesh.add_argument("geometry", type=Path, help="centered, grounded STL in metres")
     stl_mesh.add_argument("--case", type=Path, required=True)
+    stl_mesh.add_argument("--context-stl", type=Path, help="surrounding geometry in the target STL coordinate frame")
     add_stl_refinement_arguments(stl_mesh)
     stl_mesh.add_argument("--foam-launcher", default=os.environ.get("WINDFORMA_FOAM_LAUNCHER"))
     stl_directions = commands.add_parser("prepare-stl-directions", help="prepare imported meshes for wind directions")
@@ -431,7 +432,8 @@ def main(argv=None) -> int:
             return 0 if result["passed"] else 2
         if args.action == "mesh-stl":
             directory = args.case.resolve()
-            prepare_stl_mesh(Job.read(args.config), args.geometry, directory, *stl_mesh_options(args))
+            prepare_stl_mesh(Job.read(args.config), args.geometry, directory, *stl_mesh_options(args),
+                             context=args.context_stl)
             run_stl_mesh(directory, args.foam_launcher)
             print(f"STL fluid mesh passed checkMesh: {directory}")
             return 0

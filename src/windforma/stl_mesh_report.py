@@ -10,6 +10,7 @@ import re
 from .domain_diagnostics import domain_bounds
 from .mesh_quality import read_mesh_quality
 from .provenance import read_build
+from .stl_context import verified_context
 from .stl_layers import retained_layer_report
 from .stl_provenance import verify_checked_mesh
 
@@ -59,6 +60,8 @@ def stl_mesh_report(case: Path) -> dict:
         raise ValueError("mesh has no nonempty building wall patch")
     if not all(patches.get(name, {}).get("faces") for name in ("inlet", "outlet", "ground", "top")):
         raise ValueError("mesh is missing an inlet, outlet, ground or top patch")
+    context = verified_context(case, manifest, patches)
+    scene_volume = solid + (0.0 if context is None else context["volume_m3"])
     build, version = read_build(check)
     canonical = sha256((case / "constant/triSurface/building.stl").read_bytes()).hexdigest()
     if manifest.get("canonical_sha256", canonical) != canonical:
@@ -77,6 +80,7 @@ def stl_mesh_report(case: Path) -> dict:
         "mesh_check_fingerprints": checked_mesh,
         "manifest_surface_hash_checked": "canonical_sha256" in manifest,
         "domain_volume_m3": domain_volume, "geometry_volume_m3": solid,
+        "context": context, "scene_volume_m3": scene_volume,
         "removed_mesh_volume_m3": removed,
-        "removed_volume_error_percent": 100 * (removed / solid - 1),
+        "removed_volume_error_percent": 100 * (removed / scene_volume - 1),
     }

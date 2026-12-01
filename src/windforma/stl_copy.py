@@ -7,6 +7,7 @@ from pathlib import Path
 import shutil
 
 from .config import Job
+from .stl_context import context_case_files
 from .stl_mesh_report import stl_mesh_report
 from .stl_provenance import MESH_SNAPSHOT
 
@@ -30,7 +31,7 @@ def copy_stl_mesh(source: Path, destination: Path, *, iterations: int | None = N
     if job.solver.ranks > report["mesh_quality"]["cells"]:
         raise ValueError("solver ranks exceed the STL mesh cell count")
     poly_mesh = source / "constant/polyMesh"
-    sources = [source / name for name in FILES]
+    sources = [source / name for name in FILES + context_case_files(source)]
     if (source / MESH_SNAPSHOT).is_file():
         sources.extend(source / name for name in (MESH_SNAPSHOT, "mesh-stl.sh"))
     parents = ("system", "constant", "constant/triSurface")
