@@ -27,6 +27,7 @@ from .runner import run_openfoam
 from .stl import inspect_stl
 from .stl_bands import stl_bands
 from .stl_blockage import stl_blockage
+from .stl_climate_qualification import qualify_stl_wind_climate
 from .stl_comparison import compare_stl_solves
 from .stl_coefficients import stl_coefficients
 from .stl_copy import copy_stl_mesh
@@ -242,6 +243,9 @@ def main(argv=None) -> int:
     climate.add_argument("--require-converged", action="store_true")
     climate.add_argument("--maximum-interpolation-gap-deg", type=float,
                          help="allow linear speed-ratio interpolation within this angle limit")
+    qualify_climate = commands.add_parser("qualify-stl-wind-climate", help="apply project mean wind-speed limits")
+    qualify_climate.add_argument("report", type=Path, help="JSON emitted by stl-wind-climate")
+    qualify_climate.add_argument("criteria", type=Path, help="project exceedance limits in TOML")
     mesh_report = commands.add_parser("report-stl-mesh", help="audit the resulting fluid mesh and patches")
     mesh_report.add_argument("case", type=Path)
     mesh_compare = commands.add_parser("compare-stl-mesh", help="compare two matching imported fluid meshes")
@@ -443,6 +447,10 @@ def main(argv=None) -> int:
             print(json.dumps(result, indent=2, allow_nan=False))
             passed = result["screening_pass_count"] == len(result["solved_directions"])
             return 2 if args.require_converged and not passed else 0
+        if args.action == "qualify-stl-wind-climate":
+            result = qualify_stl_wind_climate(args.report, args.criteria)
+            print(json.dumps(result, indent=2, allow_nan=False))
+            return 0 if result["passed"] else 2
         if args.action == "report-stl-mesh":
             result = stl_mesh_report(args.case.resolve())
             print(json.dumps(result, indent=2, allow_nan=False))
