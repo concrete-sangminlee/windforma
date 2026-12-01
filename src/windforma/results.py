@@ -57,8 +57,8 @@ def ascii_values(parent, path, convert, source):
     return [convert(value) for value in item.text.split()]
 
 
-def pressure_cells(path: Path, iteration: int, density: float, q_ref: float):
-    """Yield each surface sample together with its axis-aligned bounds."""
+def rectangular_surface(path: Path, iteration: int):
+    """Read a VTK polydata patch with axis-aligned rectangular cells."""
     surface = ElementTree.parse(path)
     time, = ascii_values(surface, "./PolyData/FieldData/DataArray[@Name='TimeValue']", float, path)
     if time != iteration:
@@ -71,16 +71,16 @@ def pressure_cells(path: Path, iteration: int, density: float, q_ref: float):
     points = list(zip(xyz[0::3], xyz[1::3], xyz[2::3], strict=True))
     indices = ascii_values(piece, "./Polys/DataArray[@Name='connectivity']", int, path)
     offsets = ascii_values(piece, "./Polys/DataArray[@Name='offsets']", int, path)
-    values = ascii_values(piece, "./CellData/DataArray[@Name='p']", float, path)
 
     if (len(points) != int(piece.get("NumberOfPoints", "-1"))
-            or len(values) != len(offsets) or len(values) != int(piece.get("NumberOfPolys", "-1"))
+            or not offsets or len(offsets) != int(piece.get("NumberOfPolys", "-1"))
             or offsets != list(range(4, len(indices) + 1, 4)) or offsets[-1] != len(indices)
             or not all(0 <= index < len(points) for index in indices)
-            or not all(map(isfinite, xyz)) or not all(map(isfinite, values))):
+            or not all(map(isfinite, xyz))):
         raise ValueError(f"inconsistent rectangular surface data in {path}")
 
-    for i, value in enumerate(values):
+    geometry = []
+    for i in range(len(offsets)):
         corners = [points[index] for index in indices[4 * i:4 * i + 4]]
         coords = list(zip(*corners))
         center = tuple(sum(axis) / 4 for axis in coords)
@@ -89,6 +89,22 @@ def pressure_cells(path: Path, iteration: int, density: float, q_ref: float):
         area = spans[1] * spans[2]
         if spans[0] != 0 or not isfinite(area) or area <= 0:
             raise ValueError(f"nonrectangular or degenerate face in {path}")
+        geometry.append((center, bounds, area))
+    return piece, geometry
+
+
+def surface_field(piece, name: str, count: int, components: int, path: Path) -> list[float]:
+    values = ascii_values(piece, f"./CellData/DataArray[@Name='{name}']", float, path)
+    if len(values) != count * components or not all(map(isfinite, values)):
+        raise ValueError(f"invalid {name} cell data in {path}")
+    return values
+
+
+def pressure_cells(path: Path, iteration: int, density: float, q_ref: float):
+    """Yield each surface sample together with its axis-aligned bounds."""
+    piece, geometry = rectangular_surface(path, iteration)
+    values = surface_field(piece, "p", len(geometry), 1, path)
+    for i, ((center, bounds, area), value) in enumerate(zip(geometry, values, strict=True)):
         pressure_pa = density * value
         face = PressureFace(path.stem, i, *center, area, pressure_pa, pressure_pa / q_ref)
         yield face, bounds

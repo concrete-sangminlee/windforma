@@ -6,6 +6,7 @@ import subprocess
 import sys
 from xml.etree.ElementTree import ParseError
 
+from .abl_audit import audit_inlet
 from .abl_profile import inlet_profile
 from .case import prepare_case
 from .comparison import compare_cases
@@ -76,6 +77,9 @@ def main(argv=None) -> int:
     inlet = commands.add_parser("inlet-profile", help="evaluate the neutral logarithmic inlet profile")
     inlet.add_argument("config", type=Path, help="case TOML")
     inlet.add_argument("--heights", nargs="+", type=float, required=True, help="heights above ground in metres")
+    audit = commands.add_parser("audit-inlet", help="check exported inlet fields against the input profile")
+    audit.add_argument("case", type=Path, help="existing solved Windforma case")
+    audit.add_argument("surface", type=Path, help="ASCII inlet VTP at the final iteration")
     args = parser.parse_args(argv)
     directory = getattr(args, "case", getattr(args, "study", None))
     try:
@@ -120,6 +124,10 @@ def main(argv=None) -> int:
         if args.action == "inlet-profile":
             profile = inlet_profile(Job.read(args.config).wind, args.heights)
             print(json.dumps(profile, indent=2, allow_nan=False))
+            return 0
+        if args.action == "audit-inlet":
+            result = audit_inlet(args.case.resolve(), args.surface)
+            print(json.dumps(result, indent=2, allow_nan=False))
             return 0
         directory = directory.resolve()
         if args.action == "report":
