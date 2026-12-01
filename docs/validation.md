@@ -185,3 +185,5 @@ windforma compare-abl runs/empty-abl baseline-profiles.json runs/empty-equilibri
 ```
 
 The comparison reports changes in maximum velocity error and station RMS errors, along with the numerical screening status of both solves.
+
+CI runs the empty-domain example as a regression check. It audits 15 locations and checks a 5% velocity-vector error bound relative to the reference speed for that particular example. Project acceptance still depends on the applicable benchmark, fields, and probe locations.
