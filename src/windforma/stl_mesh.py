@@ -13,6 +13,7 @@ from .config import Building, Job
 from .mesh import FACES, foam_vector, horizontal_axis, outer_patch
 from .runner import foam_command
 from .stl import decode_stl
+from .stl_layers import layer_cell_counts
 from .stl_topology import check_stl_data
 from .stl_transform import ascii_surface
 
@@ -73,7 +74,44 @@ def wake_region(job: Job, bounds: tuple, length_h: float, level: int) -> WakeReg
     return WakeRegion(lower, upper, level)
 
 
-def snappy_settings(level: int, point: tuple, wake: WakeRegion | None = None) -> str:
+@dataclass(frozen=True)
+class WallLayers:
+    count: int
+    first_layer_m: float
+    expansion_ratio: float = 1.25
+
+    def __post_init__(self):
+        if (type(self.count) is not int or self.count <= 0
+                or not isfinite(self.first_layer_m) or self.first_layer_m <= 0
+                or not isfinite(self.expansion_ratio) or self.expansion_ratio <= 0):
+            raise ValueError("wall layer count, first thickness, and expansion must be positive")
+
+
+def layer_settings(layers: WallLayers | None) -> str:
+    if layers is None:
+        return ""
+    return f"""
+    relativeSizes false;
+    layers {{ building {{ nSurfaceLayers {layers.count}; }} }}
+    expansionRatio {layers.expansion_ratio:.12g};
+    firstLayerThickness {layers.first_layer_m:.12g};
+    minThickness {0.3 * layers.first_layer_m:.12g};
+    nGrow 0;
+    featureAngle 60;
+    nRelaxIter 5;
+    nSmoothSurfaceNormals 1;
+    nSmoothNormals 3;
+    nSmoothThickness 10;
+    maxFaceThicknessRatio 0.5;
+    maxThicknessToMedialRatio 0.3;
+    minMedialAxisAngle 90;
+    nBufferCellsNoExtrude 0;
+    nLayerIter 50;
+"""
+
+
+def snappy_settings(level: int, point: tuple, wake: WakeRegion | None = None,
+                    layers: WallLayers | None = None) -> str:
     geometry = refinement = ""
     if wake is not None:
         geometry = (f"wake {{ type searchableBox; min {foam_vector(wake.minimum_xyz_m)}; "
@@ -81,7 +119,7 @@ def snappy_settings(level: int, point: tuple, wake: WakeRegion | None = None) ->
         refinement = f"wake {{ mode inside; levels ((1e15 {wake.refinement_level})); }}"
     return f"""castellatedMesh true;
 snap true;
-addLayers false;
+addLayers {'true' if layers is not None else 'false'};
 
 geometry {{ building.stl {{ type triSurfaceMesh; name building; }} {geometry} }}
 castellatedMeshControls
@@ -111,7 +149,7 @@ snapControls
     explicitFeatureSnap false;
     multiRegionFeatureSnap false;
 }}
-addLayersControls {{}}
+addLayersControls {{{layer_settings(layers)}}}
 meshQualityControls
 {{
     #includeEtc "caseDicts/mesh/generation/meshQualityDict.cfg"
@@ -121,7 +159,8 @@ mergeTolerance 1e-6;
 
 
 def prepare_stl_mesh(job: Job, geometry: Path, directory: Path, level: int,
-                     wake_length_h: float | None = None, wake_level: int | None = None) -> dict:
+                     wake_length_h: float | None = None, wake_level: int | None = None,
+                     layers: WallLayers | None = None) -> dict:
     if wake_length_h is None and wake_level is not None:
         raise ValueError("wake refinement needs an explicit wake length")
     if level < 0:
@@ -157,7 +196,7 @@ def prepare_stl_mesh(job: Job, geometry: Path, directory: Path, level: int,
     (surfaces / "building.stl").write_bytes(canonical)
     write_foam(directory / "system/blockMeshDict", block)
     write_foam(directory / "system/controlDict", control_dict(job, obstacle=False))
-    write_foam(directory / "system/snappyHexMeshDict", snappy_settings(level, point, wake))
+    write_foam(directory / "system/snappyHexMeshDict", snappy_settings(level, point, wake, layers))
     templates = files("windforma").joinpath("templates")
     for name in ("fvSchemes", "fvSolution"):
         write_foam(directory / "system" / name, templates.joinpath(name).read_text(encoding="ascii"))
@@ -169,6 +208,7 @@ def prepare_stl_mesh(job: Job, geometry: Path, directory: Path, level: int,
         "source_sha256": topology["source_sha256"], "refinement_level": level,
         "canonical_sha256": sha256(canonical).hexdigest(),
         "wake_refinement": None if wake is None else asdict(wake),
+        "wall_layers": None if layers is None else asdict(layers),
         "building_volume_m3": sum(part["signed_volume_m3"] for part in topology["components"]),
     }
     (directory / "stl-mesh.json").write_text(json.dumps(manifest, indent=2) + "\n", encoding="utf-8")
@@ -178,3 +218,8 @@ def prepare_stl_mesh(job: Job, geometry: Path, directory: Path, level: int,
 def run_stl_mesh(directory: Path, launcher: str | None) -> None:
     command = foam_command(directory, ["bash", "mesh-stl.sh"], launcher)
     subprocess.run(command, cwd=directory, check=True)
+    manifest = json.loads((directory / "stl-mesh.json").read_bytes())
+    if manifest.get("wall_layers") is not None:
+        before, after = layer_cell_counts((directory / "log.snappyHexMesh").read_text(encoding="utf-8"))
+        if before == after:
+            raise ValueError("OpenFOAM retained no wall-layer cells; inspect log.snappyHexMesh")
