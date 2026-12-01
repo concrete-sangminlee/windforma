@@ -30,6 +30,7 @@ from .stl_blockage import stl_blockage
 from .stl_climate_qualification import qualify_stl_wind_climate
 from .stl_comparison import compare_stl_solves
 from .stl_coefficients import stl_coefficients
+from .stl_context_study import compare_context_studies
 from .stl_copy import copy_stl_mesh
 from .stl_direction_envelope import stl_direction_envelope, stl_pressure_envelope
 from .stl_directional import STL_STUDY_FILE, prepare_stl_directions, run_stl_directions, stl_direction_status
@@ -245,6 +246,10 @@ def main(argv=None) -> int:
     section_envelope.add_argument("--elevations", nargs="+", type=float, required=True)
     section_envelope.add_argument("--reference-xy-m", nargs=2, type=float, default=(0, 0), metavar=("X", "Y"))
     add_envelope_limits(section_envelope)
+    context_study = commands.add_parser("compare-stl-context-studies", help="compare matched surroundings by direction")
+    context_study.add_argument("baseline_study", type=Path)
+    context_study.add_argument("candidate_study", type=Path)
+    add_envelope_limits(context_study)
     climate = commands.add_parser("stl-wind-climate", help="estimate mean-speed exceedance from binned reference wind")
     climate.add_argument("envelope", type=Path, help="JSON emitted by stl-flow-envelope")
     climate.add_argument("climate", type=Path, help="CSV of wind direction, reference speed, and hours")
@@ -471,6 +476,10 @@ def main(argv=None) -> int:
             result = stl_section_envelope(
                 args.study.resolve(), args.elevations, tuple(args.reference_xy_m), args.maximum_angle_gap_deg,
             )
+            return print_envelope(result, "directions", args.require_converged)
+        if args.action == "compare-stl-context-studies":
+            result = compare_context_studies(args.baseline_study.resolve(), args.candidate_study.resolve(),
+                                             args.maximum_angle_gap_deg)
             return print_envelope(result, "directions", args.require_converged)
         if args.action == "stl-wind-climate":
             result = evaluate_stl_wind_climate(

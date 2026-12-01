@@ -332,6 +332,11 @@ settings, and OpenFOAM build. The report identifies the changed context
 and lists the separate pressure, viscous, and total force and moment
 changes in each axis. The mesh is generated for each scene.
 
+Use `compare-stl-context-studies BASELINE_STUDY CANDIDATE_STUDY` to run that
+comparison at each common solved wind direction. Both studies must contain
+the same angles. The report identifies the largest and smallest signed
+changes in along-wind force and overturning moment across the sampled winds.
+
 ```bash
 windforma run-stl runs/cad-mesh --foam-launcher ./scripts/openfoam-docker --require-converged
 ```
