@@ -44,7 +44,7 @@ from .stl_qualification import qualify_stl
 from .stl_pressure import audit_stl_pressure
 from .stl_pressure_grid import stl_pressure_grid
 from .stl_projection import project_stl
-from .stl_sections import stl_section_loads
+from .stl_sections import stl_section_envelope, stl_section_loads
 from .stl_solver import solve_stl, summarize_stl
 from .stl_tap_transform import normalize_stl_taps
 from .stl_taps import benchmark_stl_taps, sample_stl_taps
@@ -236,6 +236,11 @@ def main(argv=None) -> int:
     flow_envelope.add_argument("points", type=Path, help="CSV with id, x_m, y_m, z_m")
     flow_envelope.add_argument("--foam-launcher", default=os.environ.get("WINDFORMA_FOAM_LAUNCHER"))
     add_envelope_limits(flow_envelope)
+    section_envelope = commands.add_parser("stl-section-envelope", help="compare structural section loads across directions")
+    section_envelope.add_argument("study", type=Path)
+    section_envelope.add_argument("--elevations", nargs="+", type=float, required=True)
+    section_envelope.add_argument("--reference-xy-m", nargs=2, type=float, default=(0, 0), metavar=("X", "Y"))
+    add_envelope_limits(section_envelope)
     climate = commands.add_parser("stl-wind-climate", help="estimate mean-speed exceedance from binned reference wind")
     climate.add_argument("envelope", type=Path, help="JSON emitted by stl-flow-envelope")
     climate.add_argument("climate", type=Path, help="CSV of wind direction, reference speed, and hours")
@@ -444,6 +449,11 @@ def main(argv=None) -> int:
             return print_envelope(result, "directions", args.require_converged)
         if args.action == "stl-flow-envelope":
             result = stl_flow_envelope(args.study.resolve(), args.points, args.foam_launcher, args.maximum_angle_gap_deg)
+            return print_envelope(result, "directions", args.require_converged)
+        if args.action == "stl-section-envelope":
+            result = stl_section_envelope(
+                args.study.resolve(), args.elevations, tuple(args.reference_xy_m), args.maximum_angle_gap_deg,
+            )
             return print_envelope(result, "directions", args.require_converged)
         if args.action == "stl-wind-climate":
             result = evaluate_stl_wind_climate(
