@@ -3,7 +3,7 @@
 from itertools import product
 from math import exp, expm1, isfinite, log
 
-from .config import Job
+from .config import Domain, Job
 
 
 FACADE_NORMALS = {
@@ -29,10 +29,14 @@ def foam_vector(values) -> str:
 
 def horizontal_axis(
     size: float, height: float, component: float, resolution: int,
-    first_wall_cell: float | None = None,
+    first_wall_cell: float | None = None, domain: Domain = Domain(),
 ):
-    before = 15 if component < 0 else 5
-    after = 15 if component > 0 else 5
+    if component == 0:
+        before = after = domain.lateral_h
+    elif component > 0:
+        before, after = domain.upstream_h, domain.downstream_h
+    else:
+        before, after = domain.downstream_h, domain.upstream_h
     bounds = (-size / 2 - before * height, -size / 2, size / 2, size / 2 + after * height)
     cells = (
         max(6, round(before * resolution / 3)),
@@ -98,19 +102,20 @@ def block_mesh(job: Job) -> tuple[str, dict[str, str], int]:
     b, s = job.building, job.solver
     direction = job.wind.direction
     xs, nx, gx = horizontal_axis(
-        b.width_m, b.height_m, direction[0], s.cells_per_height, s.facade_first_cell_m,
+        b.width_m, b.height_m, direction[0], s.cells_per_height, s.facade_first_cell_m, job.domain,
     )
     ys, ny, gy = horizontal_axis(
-        b.depth_m, b.height_m, direction[1], s.cells_per_height, s.facade_first_cell_m,
+        b.depth_m, b.height_m, direction[1], s.cells_per_height, s.facade_first_cell_m, job.domain,
     )
-    zs = (0, b.height_m, 6 * b.height_m)
-    nz = (max(2, s.cells_per_height), max(6, round(5 * s.cells_per_height / 3)))
+    above_roof = job.domain.above_roof_h
+    zs = (0, b.height_m, (1 + above_roof) * b.height_m)
+    nz = (max(2, s.cells_per_height), max(6, round(above_roof * s.cells_per_height / 3)))
     gz = (
         1 if s.ground_first_cell_m is None else grading_for_first_cell(
             b.height_m, nz[0], s.ground_first_cell_m, "solver.ground_first_cell_m"
         ),
         5 if s.roof_first_cell_m is None else grading_for_first_cell(
-            5 * b.height_m, nz[1], s.roof_first_cell_m, "solver.roof_first_cell_m"
+            above_roof * b.height_m, nz[1], s.roof_first_cell_m, "solver.roof_first_cell_m"
         ),
     )
     vertices = [foam_vector((x, y, z)) for z, y, x in product(zs, ys, xs)]
