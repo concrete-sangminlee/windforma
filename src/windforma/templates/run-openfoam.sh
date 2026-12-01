@@ -29,7 +29,7 @@ else
 fi
 if [[ -f stl-mesh.json ]]; then
     run_logged foamToVTK foamToVTK -latestTime -ascii -no-internal -no-point-data \
-        -patches '(building)' -fields '(p)'
+        -patches '(building)' -fields '(p yPlus)'
 elif [[ ! -f .windforma-empty-abl ]]; then
     run_logged foamToVTK foamToVTK -latestTime -ascii -no-internal -no-point-data \
         -patches '(east west north south roof)' -fields '(p)'

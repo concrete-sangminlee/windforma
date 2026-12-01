@@ -302,3 +302,11 @@ windforma compare-stl runs/cad-mesh runs/prism --require-converged
 ```
 
 The comparison requires identical normalized geometry, wind, and domain. It reports changes in force, overturning moment, building mean y+, and mesh cells alongside layer coverage and both numerical screening statuses.
+
+New imported solves export the wall's per-face y+ along with pressure. Measure the area within a range selected for the project's wall model:
+
+```bash
+windforma audit-stl-yplus runs/prism --minimum-y-plus 30 --maximum-y-plus 300
+```
+
+The report gives the area-weighted mean and percentages below, within, and above the supplied range. For a previously solved case whose VTK lacks y+, export the final `building` patch with `foamToVTK -latestTime -ascii -no-internal -no-point-data -patches '(building)' -fields '(yPlus)' -name YPLUS-VTK`, then pass that `building.vtp` with `--surface`.
