@@ -23,6 +23,7 @@ from .pressure_taps import benchmark_taps, sample_taps
 from .results import summarize
 from .runner import run_openfoam
 from .stl import inspect_stl
+from .stl_native import check_stl_native
 from .stl_topology import check_stl
 from .stl_transform import normalize_stl
 
@@ -116,6 +117,10 @@ def main(argv=None) -> int:
     cad.add_argument("geometry", type=Path)
     cad.add_argument("--output", type=Path, required=True)
     cad.add_argument("--scale-to-metres", type=float, required=True)
+    native_stl = commands.add_parser("check-stl-native", help="validate a metre-scale STL with OpenFOAM")
+    native_stl.add_argument("geometry", type=Path)
+    native_stl.add_argument("--foam-launcher", default=os.environ.get("WINDFORMA_FOAM_LAUNCHER"))
+    native_stl.add_argument("--log", type=Path, help="save the surfaceCheck output to a new file")
     args = parser.parse_args(argv)
     directory = getattr(args, "case", getattr(args, "study", getattr(args, "output", None)))
     try:
@@ -196,6 +201,10 @@ def main(argv=None) -> int:
             result = normalize_stl(args.geometry, args.output, args.scale_to_metres)
             print(json.dumps(result, indent=2, allow_nan=False))
             return 0
+        if args.action == "check-stl-native":
+            result = check_stl_native(args.geometry, args.foam_launcher, args.log)
+            print(json.dumps(result, indent=2, allow_nan=False))
+            return 0 if result["passed"] else 2
         directory = directory.resolve()
         if args.action == "report":
             job = Job.read_case(directory)

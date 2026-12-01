@@ -209,3 +209,12 @@ windforma normalize-stl building.stl --scale-to-metres 0.001 --output building-m
 ```
 
 The origin is shifted to the horizontal bounding-box center and lowest surface elevation. The tool recomputes facet normals without changing winding and reports the origin shift and file digests. The output path must be new.
+
+Run OpenFOAM's geometric checks on the normalized surface:
+
+```bash
+windforma check-stl-native building-metres.stl \
+  --foam-launcher ./scripts/openfoam-docker --log surface-check.log
+```
+
+This combines the Python topology checks with OpenFOAM's checks for illegal triangles, closed edges, and self-intersections. The OpenFOAM build is recorded in the report. The source STL is copied into a temporary working directory for the native check, and the original file is preserved.

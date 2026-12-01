@@ -95,10 +95,13 @@ def shell_topology(triangles: list[Triangle], scale: float) -> dict:
     }
 
 
-def check_stl(path: Path, scale_to_metres: float) -> dict:
+def check_stl_data(data: bytes, scale_to_metres: float) -> dict:
     if not isfinite(scale_to_metres) or scale_to_metres <= 0:
         raise ValueError("STL unit scale must be finite and positive")
-    data = path.read_bytes()
     _, triangles = decode_stl(data)
     return {"source_sha256": sha256(data).hexdigest(), "scale_to_metres": scale_to_metres,
             **shell_topology(triangles, scale_to_metres)}
+
+
+def check_stl(path: Path, scale_to_metres: float) -> dict:
+    return check_stl_data(path.read_bytes(), scale_to_metres)
