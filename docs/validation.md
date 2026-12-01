@@ -524,6 +524,12 @@ silhouette, counting overlapping projections once. Use
 `--blockage-scope scene` when the specified blockage limit applies to the
 whole scene. The default limit scope is the target building.
 
+`./scripts/check-surrounded-case runs/context-check` runs the reference
+surrounded case with the pinned OpenFOAM launcher and the geometry extra.
+It checks both pressure integrations, structural load transfer, and separate
+target and scene blockage. It then replays the archived case and verifies
+that it reproduces the same report. CI runs the same script.
+
 New imported runs record `stl-solve-inputs.json` before OpenFOAM starts. It binds the report to the mesh files, source surface, case inputs, boundary fields, and solver dictionaries. Regeneration rejects changed files. Summaries of older runs mark the missing execution snapshot explicitly.
 
 Request absolute-thickness prism layers on the imported building wall with:
