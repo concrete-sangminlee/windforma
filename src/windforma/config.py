@@ -5,6 +5,10 @@ from pathlib import Path
 import tomllib
 
 
+VON_KARMAN = 0.41
+RANS_C_MU = 0.09
+
+
 @dataclass(frozen=True)
 class Building:
     width_m: float
@@ -28,7 +32,7 @@ class Wind:
 
     @property
     def friction_velocity(self) -> float:
-        return 0.41 * self.reference_speed_m_s / log1p(
+        return VON_KARMAN * self.reference_speed_m_s / log1p(
             self.reference_height_m / self.roughness_length_m
         )
 

@@ -5,7 +5,8 @@ from importlib.resources import files
 import json
 from pathlib import Path
 
-from .config import Job, Wind
+from .abl_profile import inlet_sample
+from .config import Job, RANS_C_MU, VON_KARMAN, Wind
 from .mesh import FACADES, block_mesh, foam_vector
 
 
@@ -29,11 +30,11 @@ def write_foam(path: Path, body: str, kind: str = "dictionary") -> None:
 def field_conditions(wind: Wind) -> dict[str, tuple[str, str, str, str, str]]:
     direction = (*wind.direction, 0.0)
     velocity = foam_vector([wind.reference_speed_m_s * value for value in direction])
-    u_star = wind.friction_velocity
-    k = u_star**2 / 0.09**0.5
-    epsilon = u_star**3 / (0.41 * (wind.reference_height_m + wind.roughness_length_m))
+    reference = inlet_sample(wind, wind.reference_height_m)
+    k = reference["k_m2_s2"]
+    epsilon = reference["epsilon_m2_s3"]
     abl = (
-        f"flowDir {foam_vector(direction)}; zDir (0 0 1); kappa 0.41; Cmu 0.09;"
+        f"flowDir {foam_vector(direction)}; zDir (0 0 1); kappa {VON_KARMAN}; Cmu {RANS_C_MU};"
         f" Uref {wind.reference_speed_m_s}; Zref {wind.reference_height_m};"
         f" z0 uniform {wind.roughness_length_m}; d uniform 0;"
     )
@@ -67,7 +68,7 @@ def field_conditions(wind: Wind) -> dict[str, tuple[str, str, str, str, str]]:
             "type calculated; value uniform 0;",
             "type calculated; value uniform 0;",
             "type nutkWallFunction; value uniform 0;",
-            f"type atmNutkWallFunction; kappa 0.41; Cmu 0.09; z0 uniform {wind.roughness_length_m}; value uniform 0;",
+            f"type atmNutkWallFunction; kappa {VON_KARMAN}; Cmu {RANS_C_MU}; z0 uniform {wind.roughness_length_m}; value uniform 0;",
         ),
     }
 
