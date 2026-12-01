@@ -306,6 +306,12 @@ solver to compare cell count, wall face count, mesh quality, excluded volume
 error, and retained layers. The command requires the same normalized STL,
 wind, building dimensions, and domain settings in both cases.
 
+Prepare a directional study around the same normalized building with
+`windforma prepare-stl-directions examples/box.toml examples/geometry/trapezoid.stl --study runs/cad-directions --angles 90 270`.
+Each case has its own background domain and inlet and outlet patches. Surface
+refinement, wake refinement, and wall layer options match `mesh-stl`. The
+study manifest records the common normalized geometry checksum and the angles.
+
 The comparison requires identical normalized geometry, wind, and domain. It reports changes in force, overturning moment, building mean y+, and mesh cells alongside layer coverage and both numerical screening statuses.
 
 New imported solves export the wall's per-face y+ along with pressure. Measure the area within a range selected for the project's wall model:

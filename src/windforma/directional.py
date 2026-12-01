@@ -15,12 +15,15 @@ from .runner import run_openfoam
 STUDY_FILE = "study.json"
 
 
-def prepare_directions(job: Job, directory: Path, angles: list[float]) -> dict:
+def validate_study_angles(angles: list[float]) -> None:
     if not angles or any(not isfinite(angle) or not 0 <= angle < 360 for angle in angles):
         raise ValueError("study angles must be finite degrees in [0, 360)")
     if len(set(angles)) != len(angles):
         raise ValueError("study angles must be unique")
 
+
+def prepare_directions(job: Job, directory: Path, angles: list[float]) -> dict:
+    validate_study_angles(angles)
     directory.mkdir(parents=True, exist_ok=False)
     cases = []
     for index, angle in enumerate(angles, 1):
