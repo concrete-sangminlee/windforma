@@ -6,13 +6,21 @@ from unittest.mock import patch
 
 from windforma.config import Job
 from windforma.directional import prepare_directions
-from windforma.directional_envelope import directional_envelope, pressure_envelope
+from windforma.directional_envelope import angular_coverage, directional_envelope, pressure_envelope
 
 
 EXAMPLE = Path(__file__).resolve().parents[1] / "examples/box.toml"
 
 
 class DirectionalEnvelopeTest(unittest.TestCase):
+    def test_coverage_checks_the_north_crossing_and_solo_direction(self):
+        angles = [{"wind_from_deg": angle} for angle in (350, 10, 180)]
+        result = angular_coverage(angles, 170)
+        self.assertEqual(result["sampled_angles_deg"], [10, 180, 350])
+        self.assertEqual(result["gaps"][-1], {"start_wind_from_deg": 350, "end_wind_from_deg": 10, "gap_deg": 20})
+        self.assertTrue(result["gap_limit_met"])
+        self.assertFalse(angular_coverage(angles[:1], 359)["gap_limit_met"])
+
     def test_ranges_preserve_global_sign_and_governing_direction(self):
         with tempfile.TemporaryDirectory() as tmp:
             path = Path(tmp) / "study"
