@@ -9,6 +9,7 @@ from typing import NamedTuple
 from xml.etree import ElementTree
 
 from .config import Job
+from .domain_diagnostics import domain_diagnostics
 from .history import (
     FIELDS, RESIDUAL, continuity_history, iteration_sections, residual_history, write_history,
 )
@@ -206,6 +207,7 @@ def summarize(job: Job, directory: Path, expected_cells: int | None = None) -> d
         "mpi_ranks": s.ranks,
         "mesh_cells": mesh.cells,
         "mesh_quality": asdict(mesh),
+        "domain": domain_diagnostics(check_mesh, job, projected_area),
         "provenance": {
             **observed,
             "case_file_sha256_at_report_time": case_checksums(directory),
