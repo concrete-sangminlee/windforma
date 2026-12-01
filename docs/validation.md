@@ -144,6 +144,13 @@ Set `solver.kinematic_viscosity_m2_s` when the fluid or physical scale calls
 for a different viscosity. The default is `1.5e-5 m²/s`. Reports give the
 Reynolds number based on the reference speed and the building height.
 
+The `solver` table can set `non_orthogonal_correctors`,
+`pressure_relaxation`, `velocity_relaxation`, and `turbulence_relaxation`.
+The default number of correctors is zero for box and empty-domain meshes
+and one for imported meshes. The relaxation factors default to 0.25 for
+pressure and 0.55 for velocity and turbulence. Each case report records
+the effective settings.
+
 `wind.roughness_length_m` defines the incoming profile. Set the optional
 `wind.ground_roughness_length_m` to model a different uniform terrain within
 the domain. OpenFOAM uses it in the ground `atmNutkWallFunction`. By default,

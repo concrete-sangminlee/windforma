@@ -61,6 +61,19 @@ class Solver:
     facade_first_cell_m: float | None = None
     equilibrium_abl_diffusion: bool = False
     kinematic_viscosity_m2_s: float = 1.5e-5
+    non_orthogonal_correctors: int | None = None
+    pressure_relaxation: float = 0.25
+    velocity_relaxation: float = 0.55
+    turbulence_relaxation: float = 0.55
+
+    def simple_controls(self, *, imported: bool = False) -> dict:
+        correctors = self.non_orthogonal_correctors
+        return {
+            "non_orthogonal_correctors": int(imported) if correctors is None else correctors,
+            "pressure_relaxation": self.pressure_relaxation,
+            "velocity_relaxation": self.velocity_relaxation,
+            "turbulence_relaxation": self.turbulence_relaxation,
+        }
 
 
 @dataclass(frozen=True)
@@ -123,12 +136,16 @@ def read_section(model, values, name):
         raise ValueError(f"[{name}]: {error}") from error
 
     for key, value in vars(section).items():
-        optional = ((model is Solver and key.endswith("_first_cell_m"))
+        optional = ((model is Solver and (key.endswith("_first_cell_m") or key == "non_orthogonal_correctors"))
                     or (model is Wind and key == "ground_roughness_length_m"))
         if optional and value is None:
             continue
         if model is Solver and key == "equilibrium_abl_diffusion":
             valid, expected = type(value) is bool, "a boolean"
+        elif model is Solver and key == "non_orthogonal_correctors":
+            valid, expected = type(value) is int and value >= 0, "a nonnegative integer"
+        elif model is Solver and key.endswith("_relaxation"):
+            valid, expected = type(value) in (int, float) and 0 < value <= 1, "in (0, 1]"
         elif model is Solver and key in {"cells_per_height", "iterations", "ranks"}:
             valid = type(value) is int and value > 0
             expected = "a positive integer"

@@ -6,7 +6,7 @@ from math import hypot
 from pathlib import Path
 
 from .abl_audit import case_inlet_audit
-from .case import control_dict, initial_fields, write_foam, write_model_files
+from .case import control_dict, initial_fields, write_foam, write_fv_solution, write_model_files
 from .config import Job
 from .history import continuity_history, iteration_sections, residual_history, write_history
 from .provenance import observe_run
@@ -50,6 +50,7 @@ def summarize_stl(case: Path) -> dict:
         "wind_from_deg": wind.from_deg, "run": observed, "mesh": mesh,
         "execution_inputs": inputs,
         "fluid": job.reference_fluid_properties(),
+        "simple_controls": solver.simple_controls(imported=True),
         "inlet_audit": case_inlet_audit(case, job),
         "pressure_integration": pressure,
         "wall_y_plus": wall_resolution(case, solver.iterations, {"ground", "building"}),
@@ -87,9 +88,7 @@ def solve_stl(case: Path, launcher: str | None) -> dict:
     write_foam(case / "system/decomposeParDict",
                f"numberOfSubdomains {job.solver.ranks};\nmethod scotch;")
     templates = files("windforma").joinpath("templates")
-    solution = templates.joinpath("fvSolution").read_text(encoding="ascii")
-    write_foam(case / "system/fvSolution", solution.replace("nNonOrthogonalCorrectors 0;",
-                                                            "nNonOrthogonalCorrectors 1;"))
+    write_fv_solution(job, case, imported=True)
     (case / "run-openfoam.sh").write_text(
         templates.joinpath("run-openfoam.sh").read_text(encoding="ascii"), encoding="ascii",
     )

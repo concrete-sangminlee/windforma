@@ -4,6 +4,7 @@ from dataclasses import asdict
 from importlib.resources import files
 import json
 from pathlib import Path
+from string import Template
 
 from .abl_profile import KEPSILON_C1, KEPSILON_C2, equilibrium_sigma_epsilon, inlet_sample
 from .config import Job, RANS_C_MU, VON_KARMAN, Wind
@@ -147,6 +148,12 @@ def write_model_files(job: Job, directory: Path) -> None:
     )
 
 
+def write_fv_solution(job: Job, directory: Path, *, imported: bool = False) -> None:
+    source = files("windforma").joinpath("templates", "fvSolution").read_text(encoding="ascii")
+    rendered = Template(source).substitute(job.solver.simple_controls(imported=imported))
+    write_foam(directory / "system" / "fvSolution", rendered)
+
+
 def initial_fields(wind: Wind, directory: Path, patches: dict[str, str],
                    wall_names: tuple[str, ...] = FACADES) -> None:
     (directory / "0").mkdir()
@@ -176,8 +183,8 @@ def prepare_case(job: Job, directory: Path, *, obstacle: bool = True) -> int:
     templates = files("windforma").joinpath("templates")
     write_foam(directory / "system/blockMeshDict", mesh)
     write_foam(directory / "system/controlDict", control_dict(job, obstacle=obstacle))
-    for name in ("fvSchemes", "fvSolution"):
-        write_foam(directory / "system" / name, templates.joinpath(name).read_text(encoding="ascii"))
+    write_foam(directory / "system" / "fvSchemes", templates.joinpath("fvSchemes").read_text(encoding="ascii"))
+    write_fv_solution(job, directory)
     write_foam(directory / "system/decomposeParDict",
                f"numberOfSubdomains {job.solver.ranks};\nmethod scotch;")
     write_model_files(job, directory)
