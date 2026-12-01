@@ -158,3 +158,12 @@ windforma run-abl examples/box.toml --case runs/empty-abl \
 ```
 
 The case retains the box study's domain limits, rough ground, and mesh layout. The building volume becomes fluid and there are no building forces. The separate `abl-summary.json` records the residual and continuity diagnostics and checks the inlet fields. An inlet agreement and a converged solve leave the downstream profile to be checked separately.
+
+Sample the final empty-domain flow at streamwise stations. Station fractions run from the inlet towards the outlet along the wind-aligned line through the building's original center.
+
+```bash
+windforma sample-abl runs/empty-abl --fractions 0.1 0.4 0.75 --heights 5 10 20 40 80 \
+    --foam-launcher ./scripts/openfoam-docker > empty-abl-profiles.json
+```
+
+The output records velocity vectors, turbulent kinetic energy, and dissipation at each location. The OpenFOAM probe dictionary, raw values, and command log are retained in a uniquely named `postProcessing` subdirectory.

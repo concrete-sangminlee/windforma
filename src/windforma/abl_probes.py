@@ -1,0 +1,114 @@
+"""Sample the solved empty-domain ABL at wind-aligned vertical stations."""
+
+from hashlib import sha256
+from math import isfinite
+from pathlib import Path
+import subprocess
+import tempfile
+
+from .case import write_foam
+from .config import Job
+from .domain_diagnostics import domain_bounds
+from .mesh import foam_vector
+from .runner import foam_command
+
+
+def probe_locations(job: Job, bounds, fractions: list[float], heights: list[float]) -> list[tuple]:
+    lower, upper = bounds
+    if (not fractions or not all(isfinite(v) and 0 < v < 1 for v in fractions)
+            or len(set(fractions)) != len(fractions)):
+        raise ValueError("station fractions must be distinct and strictly between zero and one")
+    if (not heights or not all(isfinite(v) and lower[2] < v < upper[2] for v in heights)
+            or len(set(heights)) != len(heights)):
+        raise ValueError("probe heights must be distinct and strictly inside the vertical domain")
+    dx, dy = job.wind.direction
+    upstream, downstream = [], []
+    for axis, component in enumerate((dx, dy)):
+        if component:
+            limits = sorted((lower[axis] / component, upper[axis] / component))
+            upstream.append(limits[0])
+            downstream.append(limits[1])
+    start, end = max(upstream), min(downstream)
+    return [((start + fraction * (end - start)) * dx,
+             (start + fraction * (end - start)) * dy, height)
+            for fraction in fractions for height in heights]
+
+
+def read_probe_row(path: Path, iteration: int, count: int, components: int) -> list[float]:
+    for line in path.read_text(encoding="ascii").splitlines():
+        line = line.strip()
+        if not line or line.startswith("#"):
+            continue
+        time, *values = map(float, line.replace("(", " ").replace(")", " ").split())
+        if time == iteration:
+            if len(values) != count * components or any(not isfinite(value) or abs(value) >= 1e299
+                                                       for value in values):
+                raise ValueError(f"invalid or out-of-mesh probe results in {path}")
+            return values
+    raise ValueError(f"missing probe results at iteration {iteration} in {path}")
+
+
+def sample_empty_abl(case: Path, fractions: list[float], heights: list[float],
+                     launcher: str | None) -> dict:
+    if not (case / ".windforma-empty-abl").is_file():
+        raise ValueError("ABL sampling requires a case created by run-abl")
+    job = Job.read_case(case)
+    iteration = job.solver.iterations
+    bounds = domain_bounds((case / "log.checkMesh").read_text(encoding="utf-8"))
+    locations = probe_locations(job, bounds, fractions, heights)
+
+    with tempfile.TemporaryDirectory(prefix="windformaProbe", dir=case) as temporary:
+        path = Path(temporary)
+        # Function object names become output paths. Use a unique valid OpenFOAM word.
+        name = path.name.replace("-", "_")
+        dictionary = path / "probeDict"
+        points = "\n".join(foam_vector(point) for point in locations)
+        write_foam(dictionary, f"""
+functions
+{{
+    {name}
+    {{
+        type probes;
+        libs (sampling);
+        fields (U k epsilon);
+        interpolationScheme cellPoint;
+        probeLocations
+        (
+            {points}
+        );
+    }}
+}}""")
+        command = foam_command(case, [
+            "postProcess", "-latestTime", "-fields", "(U k epsilon)",
+            "-dict", dictionary.relative_to(case).as_posix(),
+        ], launcher)
+        output = case / "postProcessing" / name
+        completed = subprocess.run(command, cwd=case, capture_output=True, text=True)
+        if completed.returncode or not output.is_dir():
+            detail = completed.stderr.strip() or completed.stdout.strip()
+            raise ValueError(f"OpenFOAM probes produced no usable output: {detail[-3000:]}")
+        (output / "postProcess.log").write_text(completed.stdout + completed.stderr, encoding="utf-8")
+        (output / "probeDict").write_bytes(dictionary.read_bytes())
+        files = [list(output.glob(f"*/{field}")) for field in ("U", "k", "epsilon")]
+        if any(len(paths) != 1 for paths in files):
+            raise ValueError(f"expected one result file per probe field in {output}")
+        u, k, eps = (
+            read_probe_row(paths[0], iteration, len(locations), components)
+            for paths, components in zip(files, (3, 1, 1), strict=True)
+        )
+
+    samples = []
+    for i, (x, y, z) in enumerate(locations):
+        samples.append({
+            "station_fraction": fractions[i // len(heights)],
+            "xyz_m": (x, y, z),
+            "velocity_xyz_m_s": u[3 * i:3 * i + 3],
+            "k_m2_s2": k[i],
+            "epsilon_m2_s3": eps[i],
+        })
+    return {
+        "schema_version": 1, "kind": "empty_abl_probes",
+        "iteration": iteration, "raw_output": output.relative_to(case).as_posix(),
+        "inputs_sha256": sha256((case / "inputs.json").read_bytes()).hexdigest(),
+        "samples": samples,
+    }

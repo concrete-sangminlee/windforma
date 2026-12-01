@@ -9,7 +9,7 @@ from .config import Job
 BOUNDING_BOX = re.compile(r"Overall domain bounding box[ \t]+\(([^)]+)\)[ \t]+\(([^)]+)\)")
 
 
-def domain_diagnostics(log: str, job: Job, frontal_area: float) -> dict:
+def domain_bounds(log: str) -> tuple[tuple[float, ...], tuple[float, ...]]:
     match = BOUNDING_BOX.search(log)
     if match is None:
         raise ValueError("checkMesh output is missing the domain bounding box")
@@ -18,6 +18,11 @@ def domain_diagnostics(log: str, job: Job, frontal_area: float) -> dict:
             or any(end <= start for start, end in zip(lower, upper, strict=True))):
         raise ValueError("checkMesh contains invalid domain bounds")
 
+    return lower, upper
+
+
+def domain_diagnostics(log: str, job: Job, frontal_area: float) -> dict:
+    lower, upper = domain_bounds(log)
     width, depth, height = (end - start for start, end in zip(lower, upper, strict=True))
     dx, dy = job.wind.direction
     inlet_area = height * (abs(dx) * depth + abs(dy) * width)
