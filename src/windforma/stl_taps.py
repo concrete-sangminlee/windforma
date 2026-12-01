@@ -2,7 +2,7 @@
 
 from dataclasses import dataclass
 from hashlib import sha256
-from math import dist, fsum, hypot, isfinite
+from math import dist, fsum, hypot, inf, isfinite
 from pathlib import Path
 
 from .config import Job
@@ -32,6 +32,7 @@ class WallPolygon:
     normal: tuple
     edges: tuple
     plane_axes: tuple
+    bounds: tuple
 
     @classmethod
     def from_vertices(cls, vertices):
@@ -39,8 +40,15 @@ class WallPolygon:
         area = hypot(*area_vector)
         normal = tuple(value / area for value in area_vector)
         dominant_axis = max(range(3), key=lambda axis: abs(normal[axis]))
+        bounds = [list(axis) for axis in zip(*vertices, strict=True)]
+        # Include the in-plane interior and the original edges of warped faces.
+        for vertex in vertices:
+            offset = tuple(p - c for p, c in zip(vertex, center, strict=True))
+            lifted = vertex[dominant_axis] - dot(offset, normal) / normal[dominant_axis]
+            bounds[dominant_axis].append(lifted)
         return cls(center, normal, tuple(zip(vertices, vertices[1:] + vertices[:1], strict=True)),
-                   tuple(axis for axis in range(3) if axis != dominant_axis))
+                   tuple(axis for axis in range(3) if axis != dominant_axis),
+                   tuple((min(values), max(values)) for values in bounds))
 
     def nearest(self, point):
         offset = tuple(p - c for p, c in zip(point, self.center, strict=True))
@@ -59,6 +67,49 @@ class WallPolygon:
                    key=lambda candidate: dist(point, candidate))
 
 
+@dataclass(frozen=True)
+class WallTree:
+    bounds: tuple
+    indices: tuple = ()
+    children: tuple = ()
+
+    @classmethod
+    def build(cls, polygons: list[WallPolygon], indices: tuple[int, ...] | None = None):
+        if indices is None:
+            indices = tuple(range(len(polygons)))
+        bounds = tuple(
+            (min(polygons[index].bounds[axis][0] for index in indices),
+             max(polygons[index].bounds[axis][1] for index in indices))
+            for axis in range(3)
+        )
+        if len(indices) <= 8:
+            return cls(bounds, indices)
+        axis = max(range(3), key=lambda axis: bounds[axis][1] - bounds[axis][0])
+        ordered = tuple(sorted(indices, key=lambda index: polygons[index].center[axis]))
+        middle = len(ordered) // 2
+        return cls(bounds, children=(cls.build(polygons, ordered[:middle]), cls.build(polygons, ordered[middle:])))
+
+    def lower_distance(self, point) -> float:
+        return hypot(*(max(low - value, value - high, 0.0)
+                       for value, (low, high) in zip(point, self.bounds, strict=True)))
+
+    def nearest(self, point, polygons: list[WallPolygon]) -> tuple:
+        best = (inf, -1, point)
+        # Leave room for rounding when a tap is equidistant from two faces.
+        tolerance = 1e-12 * max(1.0, *(abs(value) for value in point))
+        queue = [(0.0, self)]
+        while queue:
+            bound, node = queue.pop()
+            if bound > best[0] + tolerance:
+                continue
+            for index in node.indices:
+                projected = polygons[index].nearest(point)
+                best = min(best, (dist(point, projected), index, projected))
+            parts = [(child.lower_distance(point), child) for child in node.children]
+            queue.extend(sorted(parts, key=lambda part: part[0], reverse=True))
+        return best
+
+
 def sample_stl_coordinates(case: Path, taps: list, max_distance_m: float) -> dict:
     if not isfinite(max_distance_m) or max_distance_m <= 0:
         raise ValueError("maximum tap distance must be positive and finite")
@@ -66,12 +117,10 @@ def sample_stl_coordinates(case: Path, taps: list, max_distance_m: float) -> dic
     execution = verify_stl_inputs(case)
     faces, pressures = building_pressure_geometry(case, job)
     polygons = [WallPolygon.from_vertices(face) for face in faces]
+    tree = WallTree.build(polygons)
     samples = []
     for identifier, _, point in taps:
-        matches = (polygon.nearest(point) for polygon in polygons)
-        distance_m, face_index, projected = min(
-            (dist(point, projected), index, projected) for index, projected in enumerate(matches)
-        )
+        distance_m, face_index, projected = tree.nearest(point, polygons)
         if distance_m > max_distance_m:
             raise ValueError(f"tap {identifier!r} is {distance_m:.6g} m from the building wall, "
                              f"exceeding the {max_distance_m:.6g} m limit")
