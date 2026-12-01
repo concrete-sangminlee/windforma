@@ -75,20 +75,24 @@ def field_conditions(wind: Wind) -> dict[str, tuple[str, str, str, str, str]]:
     }
 
 
-def control_dict(job: Job, *, obstacle: bool = True, load_patches: tuple[str, ...] = FACADES) -> str:
-    loads = f"""
-    buildingLoads
+def control_dict(job: Job, *, obstacle: bool = True, load_patches: tuple[str, ...] = FACADES,
+                 context_loads: bool = False) -> str:
+    groups = {"buildingLoads": load_patches} if obstacle else {}
+    if context_loads:
+        groups["contextLoads"] = ("context",)
+    loads = "".join(f"""
+    {name}
     {{
         type forces;
         libs (forces);
-        patches ({' '.join(load_patches)});
+        patches ({' '.join(patches)});
         rho rhoInf;
         rhoInf {job.wind.air_density_kg_m3};
         CofR (0 0 0);
         writeControl timeStep;
         writeInterval 1;
     }}
-""" if obstacle else ""
+""" for name, patches in groups.items())
     boundary_flux = "".join(f"""
     {patch}Phi
     {{
