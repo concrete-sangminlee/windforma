@@ -7,6 +7,17 @@ from windforma.stl_qualification import qualify_stl, read_criteria
 
 
 class STLQualificationTest(unittest.TestCase):
+    def test_native_limit_requires_native_evidence(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            case = Path(tmp)
+            rules = case / "rules.toml"
+            rules.write_text("[flow_balance]\nmax_native_imbalance_percent = 0.01\n")
+            flow = {"native_phi": None, "imbalance_percent_of_inflow": 0.0}
+            with patch("windforma.stl_qualification.audit_open_boundary_flux", return_value=flow):
+                report = qualify_stl(case, rules)
+            self.assertIsNone(report["checks"][0]["actual"])
+            self.assertFalse(report["passed"])
+
     def test_mesh_criteria_can_run_before_solving(self):
         with tempfile.TemporaryDirectory() as tmp:
             case = Path(tmp)
