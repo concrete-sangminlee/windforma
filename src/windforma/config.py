@@ -60,6 +60,7 @@ class Solver:
     roof_first_cell_m: float | None = None
     facade_first_cell_m: float | None = None
     equilibrium_abl_diffusion: bool = False
+    kinematic_viscosity_m2_s: float = 1.5e-5
 
 
 @dataclass(frozen=True)
@@ -76,6 +77,16 @@ class Job:
     wind: Wind
     solver: Solver
     domain: Domain = Domain()
+
+    def reference_fluid_properties(self) -> dict:
+        viscosity = self.solver.kinematic_viscosity_m2_s
+        return {
+            "air_density_kg_m3": self.wind.air_density_kg_m3,
+            "kinematic_viscosity_m2_s": viscosity,
+            "reference_reynolds_number": self.wind.reference_speed_m_s * self.building.height_m / viscosity,
+            "reynolds_reference_speed_m_s": self.wind.reference_speed_m_s,
+            "reynolds_reference_length_m": self.building.height_m,
+        }
 
     @classmethod
     def read(cls, path: Path) -> "Job":

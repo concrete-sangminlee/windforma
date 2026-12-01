@@ -134,7 +134,7 @@ functions
 
 def write_model_files(job: Job, directory: Path) -> None:
     write_foam(directory / "constant/transportProperties",
-               "transportModel Newtonian;\nnu 1.5e-05;")
+               f"transportModel Newtonian;\nnu {job.solver.kinematic_viscosity_m2_s};")
     diffusion = ""
     if job.solver.equilibrium_abl_diffusion:
         diffusion = (

@@ -140,6 +140,10 @@ windforma inlet-profile examples/box.toml --heights 0 10 20 40 80
 
 The command evaluates the neutral logarithmic mean velocity and associated turbulence quantities prescribed at the inlet. Check that the reference speed, height and roughness match the benchmark. Use sampled downstream OpenFOAM fields to assess how the profile develops across the domain.
 
+Set `solver.kinematic_viscosity_m2_s` when the fluid or physical scale calls
+for a different viscosity. The default is `1.5e-5 m²/s`. Reports give the
+Reynolds number based on the reference speed and the building height.
+
 `wind.roughness_length_m` defines the incoming profile. Set the optional
 `wind.ground_roughness_length_m` to model a different uniform terrain within
 the domain. OpenFOAM uses it in the ground `atmNutkWallFunction`. By default,

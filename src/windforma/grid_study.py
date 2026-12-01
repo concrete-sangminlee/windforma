@@ -68,6 +68,8 @@ def analyze_grid_study(directories: list[Path]) -> dict:
     if any(job.solver.equilibrium_abl_diffusion != jobs[0].solver.equilibrium_abl_diffusion
            for job in jobs[1:]):
         raise ValueError("grid study requires identical ABL diffusion settings")
+    if any(job.solver.kinematic_viscosity_m2_s != jobs[0].solver.kinematic_viscosity_m2_s for job in jobs[1:]):
+        raise ValueError("grid study requires identical fluid viscosity")
     wall_spacings = {
         (job.solver.ground_first_cell_m, job.solver.roof_first_cell_m, job.solver.facade_first_cell_m)
         for job in jobs

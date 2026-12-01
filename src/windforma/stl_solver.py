@@ -49,6 +49,7 @@ def summarize_stl(case: Path) -> dict:
         "schema_version": 1, "kind": "stl_steady_rans", "solver_iteration": solver.iterations,
         "wind_from_deg": wind.from_deg, "run": observed, "mesh": mesh,
         "execution_inputs": inputs,
+        "fluid": job.reference_fluid_properties(),
         "inlet_audit": case_inlet_audit(case, job),
         "pressure_integration": pressure,
         "wall_y_plus": wall_resolution(case, solver.iterations, {"ground", "building"}),
