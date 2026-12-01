@@ -1,16 +1,17 @@
 """Convert OpenFOAM force histories and ASCII VTP face pressures to SI reports."""
 
 import csv
+from dataclasses import asdict
 import json
 from math import fsum, hypot, isfinite
 from pathlib import Path
-import re
 from typing import NamedTuple
 from xml.etree import ElementTree
 
 from .config import Job
 from .history import FIELDS, RESIDUAL, residual_history, write_history
 from .mesh import FACADE_NORMALS, FACADES
+from .mesh_quality import read_mesh_quality
 
 
 RESIDUAL_LIMIT = 1e-4
@@ -136,12 +137,7 @@ def reconcile_pressures(rows, force, moment, force_scale, moment_scale):
 def summarize(job: Job, directory: Path, expected_cells: int | None = None) -> dict:
     w, b, s = job.wind, job.building, job.solver
     check_mesh = (directory / "log.checkMesh").read_text(encoding="utf-8")
-    match = re.search(r"^\s*cells:\s+(\d+)\s*$", check_mesh, re.MULTILINE)
-    if "Mesh OK." not in check_mesh or match is None or int(match[1]) <= 0:
-        raise ValueError("OpenFOAM mesh check did not pass")
-    cells = int(match[1])
-    if expected_cells is not None and expected_cells != cells:
-        raise ValueError("OpenFOAM mesh check did not match the prepared mesh")
+    mesh = read_mesh_quality(check_mesh, expected_cells)
     loads = directory / "postProcessing/buildingLoads/0"
     forces = read_loads(loads / "force.dat", s.iterations)
     moments = read_loads(loads / "moment.dat", s.iterations)
@@ -181,7 +177,8 @@ def summarize(job: Job, directory: Path, expected_cells: int | None = None) -> d
         "analysis": "steady_incompressible_rans_k_epsilon",
         "solver_iteration": s.iterations,
         "mpi_ranks": s.ranks,
-        "mesh_cells": cells,
+        "mesh_cells": mesh.cells,
+        "mesh_quality": asdict(mesh),
         "wind_from_deg": w.from_deg,
         "wind_towards_xy": w.direction,
         "reference_dynamic_pressure_pa": q_ref,
