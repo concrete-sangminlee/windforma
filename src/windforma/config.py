@@ -48,10 +48,19 @@ class Solver:
 
 
 @dataclass(frozen=True)
+class Domain:
+    upstream_h: float = 5
+    downstream_h: float = 15
+    lateral_h: float = 5
+    above_roof_h: float = 5
+
+
+@dataclass(frozen=True)
 class Job:
     building: Building
     wind: Wind
     solver: Solver
+    domain: Domain = Domain()
 
     @classmethod
     def read(cls, path: Path) -> "Job":
@@ -67,7 +76,7 @@ class Job:
     def from_mapping(cls, data: object) -> "Job":
         if not isinstance(data, dict):
             raise ValueError("case inputs must contain building and wind tables")
-        extra = data.keys() - {"building", "wind", "solver"}
+        extra = data.keys() - {"building", "wind", "solver", "domain"}
         if extra:
             raise ValueError(f"unknown input section(s): {', '.join(sorted(extra))}")
         building = read_section(Building, data.get("building"), "building")
@@ -75,7 +84,8 @@ class Job:
         solver = read_section(Solver, data.get("solver", {}), "solver")
         if not 0 <= wind.from_deg < 360:
             raise ValueError("wind.from_deg must be in [0, 360)")
-        return cls(building, wind, solver)
+        domain = read_section(Domain, data.get("domain", {}), "domain")
+        return cls(building, wind, solver, domain)
 
 
 def read_section(model, values, name):

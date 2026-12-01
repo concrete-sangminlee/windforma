@@ -80,3 +80,17 @@ windforma pressure-bands runs/box-reference --edges 0 10 20 30 40 > bands.json
 ```
 
 Edges are in metres and span all wall heights. The command clips each vertical face at band boundaries, integrates the pressure over the clipped area, and calculates moments about the building base center. The bands cover the four vertical facades. The roof and viscous forces are available separately in the case summary.
+
+## Change computational domain extents
+
+The optional domain section defines clearance from the corresponding building face in units of building height.
+
+```toml
+[domain]
+upstream_h = 5
+downstream_h = 15
+lateral_h = 5
+above_roof_h = 5
+```
+
+For oblique winds, the upstream and downstream distances apply along both horizontal axes with a nonzero wind component. A perpendicular axis uses the lateral distances. Changing domain extents also changes the nominal resolution blocks outside the building. Compare runs at fixed wall spacing and verify mesh resolution and wake clearance when interpreting domain sensitivity.
