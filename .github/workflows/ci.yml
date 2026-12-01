@@ -77,6 +77,7 @@ jobs:
           assert flux["patches"]["inlet"]["inward_face_count"] > 0
           assert flux["patches"]["outlet"]["outward_face_count"] > 0
           assert abs(flux["imbalance_percent_of_inflow"]) < 0.1
+          assert abs(flux["native_phi"]["imbalance_percent_of_net_inlet"]) < 0.0001
           PY
       - name: Retain reports and solver logs
         if: ${{ !cancelled() }}
@@ -88,6 +89,7 @@ jobs:
             runs/ci-box/summary.json
             runs/ci-box/tap-samples.json
             runs/ci-box/boundary-flux.json
+            runs/ci-box/postProcessing/*Phi/0/surfaceFieldValue.dat
             runs/ci-box/facade_pressure.csv
             runs/ci-box/convergence.csv
             runs/ci-box/postProcessing/wallYPlus/0/yPlus.dat

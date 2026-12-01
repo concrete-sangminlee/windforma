@@ -87,6 +87,21 @@ def control_dict(job: Job, *, obstacle: bool = True, load_patches: tuple[str, ..
         writeInterval 1;
     }}
 """ if obstacle else ""
+    boundary_flux = "".join(f"""
+    {patch}Phi
+    {{
+        type surfaceFieldValue;
+        libs (fieldFunctionObjects);
+        regionType patch;
+        name {patch};
+        operation sum;
+        fields (phi);
+        writeFields false;
+        writePrecision 16;
+        executeControl writeTime;
+        writeControl writeTime;
+    }}
+""" for patch in ("inlet", "outlet"))
     return f"""
 application simpleFoam;
 startFrom startTime;
@@ -104,7 +119,7 @@ runTimeModifiable false;
 
 functions
 {{
-{loads}    wallYPlus
+{loads}{boundary_flux}    wallYPlus
     {{
         type yPlus;
         libs (fieldFunctionObjects);
