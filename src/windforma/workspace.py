@@ -408,34 +408,55 @@ def render_numerical_checks(report: dict) -> str:
     </section>'''
 
 
+def render_mesh_metric_table(title: str, anchor: str, source: dict, values: tuple) -> str:
+    rows = "".join(
+        f'<tr><th scope="row">{label}</th><td>{display}</td></tr>'
+        for label, key, unit, decimals in values
+        if (display := format_metric(source.get(key), unit, 1, decimals)) is not None
+    )
+    if not rows:
+        return ""
+    return f'''
+    <section class="diagnostics" aria-labelledby="{anchor}">
+      <h2 id="{anchor}">{title}</h2>
+      <div class="panel">
+        <table><thead><tr><th scope="col">검사 항목</th><th scope="col">계산값</th></tr></thead>
+          <tbody>{rows}</tbody>
+        </table>
+      </div>
+    </section>'''
+
+
 def render_wall_layer_checks(report: dict) -> str:
     coverage = field(report, "wall_layer_coverage")
     if coverage is None:
         coverage = field(report, "mesh", "wall_layer_coverage")
     if not isinstance(coverage, dict):
         return ""
-    values = (
+    return render_mesh_metric_table("벽면 층 생성 결과", "wall-layer-checks", coverage, (
         ("요청한 층 셀", "requested_layer_cells", "", 0),
         ("유지된 층 셀", "retained_layer_cells", "", 0),
         ("층 셀 유지율", "cell_coverage_percent", "%", 1),
         ("마지막 압출 벽면 비율", "last_reported_face_coverage_percent", "%", 1),
-    )
-    rows = "".join(
-        f'<tr><th scope="row">{label}</th><td>{display}</td></tr>'
-        for label, key, unit, decimals in values
-        if (display := format_metric(coverage.get(key), unit, 1, decimals)) is not None
-    )
-    if not rows:
+    ))
+
+
+def render_mesh_checks(report: dict) -> str:
+    mesh = field(report, "mesh")
+    mesh = mesh if isinstance(mesh, dict) else report
+    quality = field(mesh, "mesh_quality")
+    if not isinstance(quality, dict):
         return ""
-    return f'''
-    <section class="diagnostics" aria-labelledby="wall-layer-checks">
-      <h2 id="wall-layer-checks">벽면 층 생성 결과</h2>
-      <div class="panel">
-        <table><thead><tr><th scope="col">검사 항목</th><th scope="col">격자 생성 결과</th></tr></thead>
-          <tbody>{rows}</tbody>
-        </table>
-      </div>
-    </section>'''
+    measured = {**quality, "removed_volume_error_percent": mesh.get("removed_volume_error_percent")}
+    return render_mesh_metric_table("OpenFOAM 격자 진단", "mesh-checks", measured, (
+        ("최대 비직교 각도", "max_non_orthogonality_deg", "°", 2),
+        ("평균 비직교 각도", "mean_non_orthogonality_deg", "°", 2),
+        ("최대 종횡비", "max_aspect_ratio", "", 2),
+        ("최대 비대칭도 (skewness)", "max_skewness", "", 3),
+        ("최소 셀 체적", "min_cell_volume_m3", "m³", None),
+        ("등가 평균 셀 길이", "equivalent_cell_size_m", "m", None),
+        ("제외된 고체 체적의 상대 오차", "removed_volume_error_percent", "%", 2),
+    ))
 
 
 def render_inlet_preview(wind: Wind) -> str:
@@ -584,6 +605,7 @@ def render_case(root: Path, name: str, runs: LocalRuns | None = None, token: str
     {transfer}
     {create_study}
     {render_case_inputs(folder, entry.status in ('prepared', 'meshed', 'transient_pending'), transient=transient)}
+    {render_mesh_checks(report)}
     {render_wall_layer_checks(report)}
     {render_numerical_checks(report)}
     {history}
