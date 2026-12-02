@@ -8,6 +8,8 @@ Windforma is an open-source Python application with a local browser workspace an
 
 [Quick start](#quick-start) · [Workflow](#workflow) · [Validation](#validation) · [Contributing](CONTRIBUTING.md) · [MIT license](LICENSE)
 
+[![Windforma workspace showing a 45° OpenFOAM case and signed pressure samples](docs/images/workspace-results.jpg)](docs/workspace.md)
+
 ## Quick start
 
 Use Python 3.11 or later and OpenCFD OpenFOAM v2512. The Docker launcher below uses a pinned Linux amd64 image. A native v2512 installation on your shell path can run the same cases by omitting the launcher option.
@@ -22,6 +24,8 @@ windforma workspace --root runs --foam-launcher ./scripts/openfoam-docker
 ```
 
 Open the loopback URL printed in the terminal. Create a rectangular case or import `examples/geometry/trapezoid.stl` using metres. Select a wind direction, build and check the mesh, then run OpenFOAM. The case page displays loads, pressure, convergence, mesh quality and wall y+. Saved results remain in the case directory.
+
+[Workspace walkthrough and mobile captures](docs/workspace.md)
 
 For a first run from the command line:
 
