@@ -15,10 +15,12 @@ from urllib.parse import parse_qs, urlencode, urlsplit
 
 from .case import prepare_case
 from .config import Job
-from .workspace_geometry import STL_LIMIT, geometry_upload, inspect_geometry, render_geometry_form
+from .stl_story_loads import transfer_story_loads_data
+from .workspace_geometry import STL_LIMIT, geometry_upload, inspect_geometry, multipart_upload, render_geometry_form
 from .workspace_history import HISTORY_FILE, render_residual_history, residual_history_preview
 from .workspace_runs import STL_MESH_REPORT, LocalRuns, record_workspace_box
 from .workspace_setup import STL_SETUP_FIELDS, prepare_workspace_stl, setup_form, setup_job
+from .workspace_story import STORY_LIMIT, render_story_form
 from .workspace_view import preview_surface, render_shape_preview, shape_preview
 
 
@@ -336,6 +338,10 @@ def render_case(root: Path, name: str, runs: LocalRuns | None = None, token: str
     preview = render_shape_preview(case_url(name).replace("/case?", "/shape?", 1)) if preview_surface(folder) else ""
     history = (render_residual_history(case_url(name).replace("/case?", "/history?", 1))
                if is_case_file(folder / HISTORY_FILE) else "")
+    transfer = ""
+    if report.get("kind") == "stl_steady_rans":
+        url = case_url(name).replace("/case?", "/story?", 1)
+        transfer = f'<p><a class="secondary" href="{url}">층별 구조 하중</a></p>'
     error_note = f'<p class="form-error" role="alert">{escape(error)}</p>' if error else ""
     return render_page(f'{entry.name} · 해석 케이스', f'''
     <nav class="case-nav" aria-label="케이스 탐색"><a href="{escape(return_url)}">← 해석 케이스</a></nav>
@@ -345,6 +351,7 @@ def render_case(root: Path, name: str, runs: LocalRuns | None = None, token: str
     {controls}
     {body}
     {preview}
+    {transfer}
     {render_case_inputs(folder, entry.status in ('prepared', 'meshed'))}
     {render_numerical_checks(report)}
     {history}
@@ -401,7 +408,7 @@ class WorkspaceHandler(BaseHTTPRequestHandler):
             self.send_page(render_page(title, setup_form(self.token, imported=imported)))
         elif route.path == "/geometry":
             self.send_page(render_page("STL 형상 검사", render_geometry_form(self.token)))
-        elif route.path in ("/", "/case", "/solve-status", "/shape", "/history"):
+        elif route.path in ("/", "/case", "/solve-status", "/shape", "/history", "/story"):
             try:
                 query = parse_qs(route.query, errors="surrogatepass", max_num_fields=16)
                 if route.path == "/":
@@ -416,6 +423,9 @@ class WorkspaceHandler(BaseHTTPRequestHandler):
                         return
                     if route.path == "/history":
                         self.send_history(names[0] if len(names) == 1 else "")
+                        return
+                    if route.path == "/story":
+                        self.show_story(names[0] if len(names) == 1 else "")
                         return
                     page = (render_case(self.root, names[0], self.runs, self.token,
                                         return_url=listing_url(*listing_options(query))) if len(names) == 1 else None)
@@ -444,6 +454,9 @@ class WorkspaceHandler(BaseHTTPRequestHandler):
             return
         if self.path in ("/geometry", "/new-stl"):
             self.check_geometry(self.path == "/new-stl")
+            return
+        if self.path == "/story":
+            self.transfer_story()
             return
         run_routes = ("/solve", "/mesh", "/solve-stl")
         if self.path not in ("/new", *run_routes):
@@ -563,6 +576,48 @@ class WorkspaceHandler(BaseHTTPRequestHandler):
         self.send_header("Location", case_url(name))
         self.send_header("Content-Length", "0")
         self.end_headers()
+
+    def show_story(self, name: str, *, report: dict | None = None, error: str = "", status: int = 200) -> None:
+        folder = named_case_folder(self.root, name)
+        if folder is None or not is_case_file(folder / "stl-summary.json"):
+            self.send_error(404)
+            return
+        form = render_story_form(name, case_url(name), self.token, report=report, error=error)
+        self.send_page(render_page("층별 구조 하중", form), status)
+
+    def transfer_story(self) -> None:
+        if self.headers.get_content_type() != "multipart/form-data":
+            self.send_error(415)
+            return
+        try:
+            body = self.read_post_body(STORY_LIMIT + 8192)
+            if body is None:
+                return
+            values, names = multipart_upload(self.headers["Content-Type"], body, self.token, ("name", "schedule"))
+            name = values.get("name", b"").decode("utf-8")
+        except PermissionError:
+            self.send_error(403)
+            return
+        except TimeoutError:
+            self.send_error(408)
+            return
+        except ValueError:
+            self.send_error(400)
+            return
+        folder = named_case_folder(self.root, name)
+        if folder is None or not is_case_file(folder / "stl-summary.json"):
+            self.send_error(404)
+            return
+        schedule = values.get("schedule", b"")
+        if not (names.get("schedule") or "").lower().endswith(".csv") or not 0 < len(schedule) <= STORY_LIMIT:
+            self.show_story(name, error="1 MiB 이하의 층 및 절점 CSV를 선택하세요.", status=422)
+            return
+        try:
+            report = transfer_story_loads_data(folder, schedule)
+        except (OSError, ValueError, OverflowError, csv.Error) as error:
+            self.show_story(name, error=str(error), status=422)
+            return
+        self.show_story(name, report=report)
 
     def send_setup_error(self, values: dict[str, str], error: str, status: int) -> None:
         self.send_page(render_page("직육면체 케이스 만들기", setup_form(self.token, values, error)), status)
