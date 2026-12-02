@@ -1,0 +1,46 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+if [[ $# != 1 ]]; then
+    echo 'Usage: check-transient-steps OUTPUT_DIRECTORY' >&2
+    exit 2
+fi
+
+root=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/.." && pwd -P)
+output=$1
+launcher=${WINDFORMA_FOAM_LAUNCHER:-"$root/scripts/openfoam-docker"}
+mkdir -p -- "$(dirname -- "$output")"
+mkdir -- "$output"
+
+windforma() { python3 -m windforma "$@"; }
+windforma run-transient "$root/examples/transient-box.toml" --case "$output/coarse" \
+    --time-step-s 0.004 --steps 160 --foam-launcher "$launcher"
+windforma run-transient "$root/examples/transient-box.toml" --case "$output/refined" \
+    --time-step-s 0.002 --steps 320 --foam-launcher "$launcher"
+for case in coarse refined; do
+    windforma audit-transient-courant "$output/$case" --maximum-courant 0.25 > "$output/courant-$case.json"
+done
+windforma compare-transient-steps "$output/coarse" "$output/refined" \
+    --start-s 0.32 --end-s 0.64 > "$output/step-sensitivity.json"
+
+python3 - "$output" <<'PY'
+import json
+from pathlib import Path
+import sys
+
+root = Path(sys.argv[1])
+comparison = json.loads((root / 'step-sensitivity.json').read_bytes())
+assert comparison['time_step_refinement_ratio'] == 2
+assert comparison['execution_mesh_checksums_verified'] == [True, True]
+for kind, step_count, window_count in (('coarse', 160, 81), ('refined', 320, 161)):
+    case = root / kind
+    execution = json.loads((case / 'transient-summary.json').read_bytes())
+    observation = json.loads((root / f'courant-{kind}.json').read_bytes())
+    assert observation['sample_count'] == execution['sample_count'] == step_count
+    assert observation['limit_met'] and observation['log_matches_execution_checksum']
+    assert comparison[kind]['sample_count'] == window_count
+    assert comparison[kind]['sampled_time_range_s'] == [0.32, 0.64]
+    assert (case / 'postProcessing/wallYPlus/0/yPlus.dat').stat().st_size > 0
+    assert len(list((case / 'VTK').rglob('roof.vtp'))) == 1
+print(f'OpenFOAM transient evidence at {root / "step-sensitivity.json"}')
+PY
