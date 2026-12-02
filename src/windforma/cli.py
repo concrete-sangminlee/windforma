@@ -65,6 +65,7 @@ from .stl_transform import normalize_stl, normalize_stl_context
 from .transient import SUMMARY_FILE as TRANSIENT_SUMMARY, run_stl_transient, run_transient
 from .transient_comparison import compare_time_steps
 from .transient_courant import courant_report
+from .transient_force_benchmark import benchmark_transient_force
 from .transient_loads import export_load_series, load_window
 from .workspace import serve_workspace
 
@@ -159,6 +160,14 @@ def main(argv=None) -> int:
     time_comparison.add_argument("refined", type=Path, help="matched transient case with the smaller time step")
     time_comparison.add_argument("--start-s", type=float, required=True)
     time_comparison.add_argument("--end-s", type=float, required=True)
+    force_benchmark = commands.add_parser("benchmark-transient-force", help="compare pressure-force peaks on equal model-time blocks")
+    force_benchmark.add_argument("case", type=Path, help="completed rectangular transient case")
+    force_benchmark.add_argument("reference", type=Path, help="reference model-time force coefficient CSV")
+    force_benchmark.add_argument("metadata", type=Path, help="reference conditions and SHA-256 as JSON")
+    force_benchmark.add_argument("--model-start-s", type=float, required=True, help="exclude startup before this model time")
+    force_benchmark.add_argument("--reference-start-s", type=float, required=True, help="start time in the independent reference record")
+    force_benchmark.add_argument("--block-duration-s", type=float, required=True, help="same non-overlapping block duration for both records")
+    force_benchmark.add_argument("--blocks", type=int, required=True, help="number of complete blocks per record")
     prepared_command = commands.add_parser("run-prepared", help="solve a prepared rectangular building case")
     prepared_command.add_argument("case", type=Path, help="case from prepare or the workspace")
     prepared_command.add_argument("--foam-launcher", default=os.environ.get("WINDFORMA_FOAM_LAUNCHER"))
@@ -474,6 +483,12 @@ def main(argv=None) -> int:
             return 2 if report["limit_met"] is False else 0
         if args.action == "compare-transient-steps":
             report = compare_time_steps(args.coarse.resolve(), args.refined.resolve(), args.start_s, args.end_s)
+            print(json.dumps(report, indent=2, allow_nan=False))
+            return 0
+        if args.action == "benchmark-transient-force":
+            report = benchmark_transient_force(args.case.resolve(), args.reference, args.metadata,
+                                               model_start=args.model_start_s, reference_start=args.reference_start_s,
+                                               duration=args.block_duration_s, blocks=args.blocks)
             print(json.dumps(report, indent=2, allow_nan=False))
             return 0
         if args.action == "compare":

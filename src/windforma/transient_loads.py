@@ -10,7 +10,7 @@ from typing import TextIO
 from .transient import LOADS_FOLDER, read_transient_execution, read_transient_loads
 
 
-def load_samples(case: Path, start: float, end: float) -> tuple[list[tuple], dict]:
+def load_samples(case: Path, start: float, end: float, *, pressure_only: bool = False) -> tuple[list[tuple], dict]:
     raw, report, plan = read_transient_execution(case)
     if (not isfinite(start) or not isfinite(end) or not 0 <= start < end
             or (end > plan.duration_s and not isclose(end, plan.duration_s, rel_tol=1e-9))):
@@ -22,7 +22,8 @@ def load_samples(case: Path, start: float, end: float) -> tuple[list[tuple], dic
     if fingerprints != report.get("pressure_and_viscous_load_sha256"):
         raise ValueError("transient load files differ from the recorded execution")
     force, moment = (read_transient_loads(case / file, plan, data) for file, data in contents.items())
-    samples = [(f[0], f[1:4], m[1:4]) for f, m in zip(force, moment, strict=True)
+    components = slice(4, 7) if pressure_only else slice(1, 4)
+    samples = [(f[0], f[components], m[components]) for f, m in zip(force, moment, strict=True)
                if (f[0] >= start or isclose(f[0], start, rel_tol=1e-9))
                and (f[0] <= end or isclose(f[0], end, rel_tol=1e-9))]
     if not samples:

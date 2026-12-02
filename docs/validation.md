@@ -830,3 +830,62 @@ windforma transient-load-window runs/aij-transient --start-s 0.004 --end-s 0.008
 ```
 
 This short experiment checks time marching and modeled load transfer on the Case A prism mesh. OpenFOAM v2512 completed 40 steps on 57,917 cells. Maximum Courant number was 0.383 and the 0.004–0.008 s window contained 21 samples. The transient summary verifies the original imported geometry, checked mesh, and generated solver inputs. It records per-patch y+ with the final model time and raw-file checksum. The workspace identifies the imported geometry and displays the same model-time results and exports.
+
+## Compare measured pressure-force variation and peaks
+
+`benchmark-transient-force` compares along-wind pressure-force coefficients from a completed rectangular case and an independent reference. The coefficient is the pressure-only force projected onto the downwind vector, divided by reference dynamic pressure and the projected frontal area. The command verifies recorded CFD inputs, mesh and load files and checks the reference CSV against its metadata checksum. Both histories are compared at the reference cadence on equal-duration non-overlapping blocks. If the native solver steps divide the reference interval exactly, the command selects the native sample at each reference interval. This point sampling applies no antialiasing filter. Each block includes its end sample and excludes its start sample. Each record has its own start time, so peaks in independent laboratory and CFD records need no phase alignment.
+
+The JSON records each block's mean, population standard deviation and signed extrema, plus the median and range of each statistic across blocks. Block minima and maxima are observed sample extrema at the chosen duration and cadence. Design return periods, structural response, scale effects, and the statistical uncertainty of peak estimates require additional evidence.
+
+### University of Florida rectangular prism
+
+The UF NHERI record contains 20,000 pressure samples at 625 Hz across 509 taps. The model is 0.30 m along wind, 0.60 m across wind and 0.50 m tall, with a 12.2562 m/s roof reference speed. The reference reducer uses the 130 taps on each of the two opposing walls normal to the wind. Each tap represents the area bounded by midpoints to neighbouring taps and the wall edges. The windward area-mean Cp minus the leeward area-mean Cp gives the along-wind pressure-force coefficient. The Windforma model assigns west to the measured windward face and uses a bearing of 270°. [WE-UQ experiment and Duarte et al. (2023) citation](https://github.com/NHERI-SimCenter/WE-UQ/blob/2e6a617135111e618f0622ae3ee051e0c93e7d8b/Examples/weuq-0016/README.rst)
+
+```bash
+curl -fL https://raw.githubusercontent.com/NHERI-SimCenter/WE-UQ/2e6a617135111e618f0622ae3ee051e0c93e7d8b/Examples/weuq-0016/src/CpSimCenter.mat -o CpSimCenter.mat
+python -m pip install 'numpy>=1.26' 'scipy>=1.12'
+python scripts/prepare-uf-prism-reference.py CpSimCenter.mat runs/uf-prism-reference
+windforma run-transient examples/benchmarks/uf-prism-transient.toml --case runs/uf-prism \
+  --time-step-s 0.0016 --steps 3000 --foam-launcher ./scripts/openfoam-docker
+windforma benchmark-transient-force runs/uf-prism runs/uf-prism-reference/along-wind-force.csv \
+  runs/uf-prism-reference/reference.json --model-start-s 0.96 --reference-start-s 0 \
+  --block-duration-s 0.64 --blocks 6 > runs/uf-prism-benchmark.json
+windforma audit-transient-courant runs/uf-prism > runs/uf-prism-courant.json
+```
+
+The pilot uses 3,000 steps at 0.0016 s, excludes the first 0.96 s of the simulation, and compares six 0.64 s blocks of 400 samples. The model uses a smooth logarithmic inlet with assumed 0.0005 m roughness because the archived tap series does not provide the synchronized inflow turbulence. The reference window covers the first 3.84 s of the measured 32 s record.
+
+The sensitivity runs use 9 instead of 6 cells per building height or halve the time step on the original checked mesh. They retain the same executed model duration, 4.8 s. The half-step run contributes every second sample at the measured 625 Hz cadence.
+
+```bash
+sed 's/^cells_per_height = 6$/cells_per_height = 9/' examples/benchmarks/uf-prism-transient.toml > runs/uf-prism-fine.toml
+windforma run-transient runs/uf-prism-fine.toml --case runs/uf-prism-fine \
+  --time-step-s 0.0016 --steps 3000 --foam-launcher ./scripts/openfoam-docker
+windforma run-transient examples/benchmarks/uf-prism-transient.toml --case runs/uf-prism-half-step \
+  --time-step-s 0.0008 --steps 6000 --foam-launcher ./scripts/openfoam-docker
+for case in uf-prism-fine uf-prism-half-step; do
+  windforma benchmark-transient-force "runs/$case" runs/uf-prism-reference/along-wind-force.csv \
+    runs/uf-prism-reference/reference.json --model-start-s 0.96 --reference-start-s 0 \
+    --block-duration-s 0.64 --blocks 6 > "runs/$case-benchmark.json"
+  windforma audit-transient-courant "runs/$case" > "runs/$case-courant.json"
+done
+```
+
+The following values are medians across the first six blocks of each record. All CFD cases ran with OpenFOAM v2512 and two MPI ranks.
+
+| Record | Solver time step | Block mean | Block standard deviation | Block minimum | Block maximum | Maximum Courant number |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| UF wind tunnel | — | 1.078 | 0.295 | 0.514 | 1.685 | — |
+| CFD, 5,304 cells | 0.0016 s | 1.061 | 3.64 × 10⁻⁷ | 1.061 | 1.061 | 0.481 |
+| CFD, 14,730 cells | 0.0016 s | 1.108 | 6.63 × 10⁻⁷ | 1.108 | 1.108 | 0.665 |
+| CFD, 5,304 cells, half time step | 0.0008 s | 1.073 | 2.97 × 10⁻⁷ | 1.073 | 1.073 | 0.243 |
+
+![Medians and ranges for six force blocks show similar means and much smaller CFD maxima than the wind tunnel](images/uf-prism-peak-comparison.png)
+
+The CFD means are within 3% of the initial measured window. The median block maximum is 34–37% lower than measured across the three CFD runs, and the resolved fluctuations are small. Using each of eight disjoint 3.84 s windows of the test record in turn, the original CFD case underestimates the median block maximum by 22–44%. Grid refinement and halving the time step leave the peak deficit substantial. This smooth-inlet URANS setup fails to reproduce the measured pressure-force variation and does not qualify design peak loads. The sensitivities apply to the checked meshes and the evaluated model-time windows.
+
+### Compare an external CFD history
+
+Export the pressure contribution to along-wind force from the other solver at the common fixed cadence. Normalize by the same reference dynamic pressure and projected area. The CSV columns are `model_time_s,along_wind_pressure_force_coefficient`. Start the timeline at the first positive time step and supply one consecutive sample per row. Use the JSON produced by the UF reducer as a schema example, with `source_kind` set to `commercial_cfd`, the actual solver name and version in `source`, and a fresh `series_sha256`. Supply the actual model dimensions, wind-from bearing, roof reference speed and reference height under `conditions`. The CLI checks those values against the Windforma case.
+
+Record geometry, domain, inflow and turbulence model, mesh, solver settings, force surface selection, and run hardware with both cases. Preserve the raw solver exports for review. The comparison verifies the declared load and time basis and can expose disagreement in reported peaks. Like-for-like solver validation additionally depends on the experimental and numerical conditions in those source records.
