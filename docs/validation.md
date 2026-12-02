@@ -727,6 +727,8 @@ Across all 24 measured heights, the prescribed mean speed had RMSE 0.586 m/s and
 
 `windforma fit-inlet-roughness runs/aij-case-a/inputs.toml approach.csv --roughness-bounds-m 0.000001 0.02 --fit-heights-m 0.02 0.3` adjusts one parameter while holding the reference height and speed fixed. With the 16 points from 0.02 to 0.30 m, the fit changed roughness from 0.668 to 0.626 mm. Speed RMSE within that height range changed from 0.17817 to 0.17805 m/s. The eight remaining points worsened from 0.983 to 0.986 m/s. The JSON records both groups and leaves the case inputs untouched.
 
+To prescribe a measured velocity profile, add `inlet_velocity_profile = [[0.005, 2.745], [0.04, 3.667], [0.16, 4.491]]` to `[wind]`, using the heights in metres and speeds in m/s from the experiment. The example illustrates the input format. Supply at least two distinct heights in increasing order. OpenFOAM interpolates linearly and extends each end at its nearest speed. Windforma scales the speeds to match `reference_speed_m_s` at `reference_height_m`, so keep both reference quantities consistent with the experiment and check the reported scale. The wall roughness and inlet turbulence continue to follow the configured roughness-based models. Use `audit-inlet-flux` to compare native inlet velocity against the specified profile and its continuous area integral.
+
 ### Grid sensitivity for the measured mean-flow comparison
 
 Make two additional runs from the Case A prism and inputs with `cells_per_height = 8` and `14`, changing only that setting. Use `mesh-stl` and `run-stl` for each directory. Sample all three runs with `sample-stl-flow` and the same `observations.csv`. Supply each case with its own probe report.

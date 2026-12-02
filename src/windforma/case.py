@@ -39,11 +39,19 @@ def field_conditions(wind: Wind) -> dict[str, tuple[str, str, str, str, str]]:
         f" Uref {wind.reference_speed_m_s}; Zref {wind.reference_height_m};"
         f" z0 uniform {wind.roughness_length_m}; d uniform 0;"
     )
+    velocity_inlet = f"type atmBoundaryLayerInletVelocity; {abl} value uniform {velocity};"
+    if wind.inlet_velocity_profile is not None:
+        scale = wind.velocity_profile_scale
+        rows = " ".join(f"({height} {foam_vector([scale * speed * component for component in direction])})"
+                        for height, speed in wind.inlet_velocity_profile)
+        velocity_inlet = ("type fixedProfile; direction (0 0 1); origin 0; "
+                          "profile { type table; outOfBounds clamp; interpolationScheme linear; "
+                          f"values ({rows}); }} value uniform {velocity};")
     return {
         # field: initial value, inlet, outlet, smooth building walls, rough ground
         "U": (
             velocity,
-            f"type atmBoundaryLayerInletVelocity; {abl} value uniform {velocity};",
+            velocity_inlet,
             f"type pressureInletOutletVelocity; value uniform {velocity};",
             "type noSlip;",
             "type noSlip;",
