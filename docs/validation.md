@@ -912,6 +912,32 @@ Run the same command with `runs/uf-prism-fine.toml` from the mesh sensitivity ab
 
 Both OpenFOAM v2512 runs completed 3,000 steps on two MPI ranks. The LES configurations resolved a fluctuating load and reduced the median block maximum deficit to approximately 22%. The finer mesh was close to the measured mean and reproduced about a quarter of the measured block standard deviation. These two runs support an inlet sensitivity result. Design-peak qualification requires matched inflow turbulence, broader mesh and time-step studies, more independent records, and a design-duration peak estimate.
 
+### Diagnose fluctuation bands and peak duration
+
+Run the force benchmark with spectral segments and additional peak durations. Use the same compared model and reference intervals as in the LES experiment. `--save-diagnostics` writes the JSON to the case for the browser workspace. Omit the flag to write the JSON to standard output.
+
+```bash
+windforma benchmark-transient-force runs/uf-prism-les-fine runs/uf-prism-reference/along-wind-force.csv \
+  runs/uf-prism-reference/reference.json --model-start-s 0.96 --reference-start-s 0 \
+  --block-duration-s 0.64 --blocks 6 --spectrum-segment-samples 512 \
+  --band-edges-hz 0 4 12 40 312.5 --duration-sweep-s 0.16 0.32 0.64 1.28 --save-diagnostics
+```
+
+The one-sided Welch estimate removes each segment mean and applies a periodic Hann taper with half the segment length rounded down as overlap. The FFT pads other segment lengths to the next power of two. The report distinguishes nominal resolution from the displayed bin spacing. Band power sums frequency bins whose centres lie in the half-open interval, with the Nyquist bin included when the band ends there. Both records are analysed at the common cadence. Selecting alternate native samples to reach that cadence applies no antialiasing. Unused tail samples are reported for spectra and peak blocks.
+
+For the 14,730-cell case and the initial measured window, the spectrum used eight 512-sample segments at 625 Hz, with 1.22 Hz nominal resolution. Integrated power is in squared pressure-force coefficient.
+
+| Frequency band (model Hz) | OpenFOAM power | Measured power | OpenFOAM as a share of measured |
+| --- | ---: | ---: | ---: |
+| 0–4 | 0.002004 | 0.062541 | 3.2% |
+| 4–12 | 0.000532 | 0.018946 | 2.8% |
+| 12–40 | 0.000075 | 0.002768 | 2.7% |
+| 40–312.5 | 0.002474 | 0.001055 | 234% |
+
+The first three bands contain most of the observed force fluctuation power. The fine LES case retains about 6% of the total observed power across all bins. Both spectra reach their highest positive-frequency bin at 1.22 Hz, the first nonzero frequency bin at this resolution. Longer records are needed to distinguish nearby frequencies at that scale.
+
+Across 0.16, 0.32, 0.64 and 1.28 s blocks, the median maxima were 1.238, 1.272, 1.316 and 1.324 in the model and 1.495, 1.621, 1.685 and 1.741 in the reference. The relative shortfall increased from 17.2% to 24.0%. These are comparisons of recorded sample extrema over one selected window. A design-duration peak or return level requires longer and independent records.
+
 ### Compare an external CFD history
 
 Use the verified rectangular-case mesh to start a comparison in Ansys Fluent. The export checks the case fingerprints, writes an ASCII Fluent `.msh`, and imports it back into OpenFOAM. Checks compare cell count, bounding box, fluid volume, and the face counts of all named boundary zones.

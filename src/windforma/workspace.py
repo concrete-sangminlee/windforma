@@ -3,6 +3,7 @@
 import csv
 from dataclasses import dataclass
 from functools import partial
+from hashlib import sha256
 from html import escape
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from importlib.resources import files
@@ -27,8 +28,10 @@ from .stl_story_loads import collect_story_load_cases, transfer_story_loads_data
 from .transient import (
     LES_EXECUTION, LES_PLAN, PLAN_FILE as TRANSIENT_PLAN, SUMMARY_FILE as TRANSIENT_SUMMARY, URANS_EXECUTION, URANS_PLAN,
 )
+from .transient_force_benchmark import FORCE_DIAGNOSTICS_FILE
 from .transient_loads import export_load_series, load_window
 from .workspace_compare import MODES, comparison_form, context_pressure_form
+from .workspace_force import TITLE as FORCE_DIAGNOSTICS_TITLE, render_force_report
 from .workspace_geometry import STL_LIMIT, geometry_upload, inspect_geometry, multipart_upload, render_geometry_form
 from .workspace_history import HISTORY_FILE, render_residual_history, residual_history_preview
 from .workspace_runs import STL_MESH_REPORT, STL_PREPARATION, LocalRuns, record_workspace_box
@@ -72,6 +75,7 @@ EXPORTS = {
     "abl-summary.json": "Atmospheric boundary layer summary",
     TRANSIENT_SUMMARY: "Transient run summary",
     TRANSIENT_PLAN: "Model-time plan",
+    FORCE_DIAGNOSTICS_FILE: "Pressure force diagnostics",
     "inputs.json": "Case inputs",
     "geometry-import.json": "Original STL and coordinate transform",
     "target-transform.json": "Target building transform",
@@ -640,6 +644,8 @@ def render_case(root: Path, name: str, runs: LocalRuns | None = None, token: str
                if is_case_file(folder / HISTORY_FILE) else "")
     time_loads = (f'<a class="secondary" href="/transient-loads?{escape(query_base)}">Loads by time window</a>'
                   if entry.status == "transient_complete" else "")
+    force_diagnostics = (f'<a class="secondary" href="/force-diagnostics?{escape(query_base)}">{FORCE_DIAGNOSTICS_TITLE}</a>'
+                         if entry.status == "transient_complete" and is_case_file(folder / FORCE_DIAGNOSTICS_FILE) else "")
     wall_range = (f'<p><a class="secondary" href="/wall-range?{escape(query_base)}">Wall area by y⁺</a></p>'
                   if report.get("kind") == "stl_steady_rans" and (folder / "VTK").is_dir() else "")
     taps = (f'<a class="secondary" href="/pressure-taps?{escape(query_base)}">Pressure taps</a>'
@@ -656,7 +662,7 @@ def render_case(root: Path, name: str, runs: LocalRuns | None = None, token: str
                  if duplicate_mode(folder, entry.geometry) is not None else "")
     compare = (f'<a class="secondary" href="/compare-cases?{escape(query_base)}">Compare STL cases</a>'
                if study is None and report.get("kind") == "stl_steady_rans" else "")
-    tools = taps + time_loads + transfer + compare + create_study + duplicate
+    tools = taps + time_loads + force_diagnostics + transfer + compare + create_study + duplicate
     diagnostics = "".join((render_mesh_checks(report), render_wall_layer_checks(report), render_wall_y_plus(report),
                            wall_range, render_numerical_checks(report), history))
     jump_links = "".join(f'<a href="#{anchor}">{label}</a>' for content, anchor, label in (
@@ -758,7 +764,8 @@ class WorkspaceHandler(BaseHTTPRequestHandler):
             self.send_page(render_page("Check STL geometry", render_geometry_form(self.token)))
         elif route.path in ("/", "/case", "/solve-status", "/shape", "/history", "/story", "/study-story",
                             "/story-export", "/studies", "/study", "/new-study", "/study-loads", "/study-progress",
-                            "/transient-loads", "/wall-range", "/pressure-taps", "/duplicate", "/compare-cases", "/compare-pressure"):
+                            "/transient-loads", "/force-diagnostics", "/wall-range", "/pressure-taps", "/duplicate",
+                            "/compare-cases", "/compare-pressure"):
             try:
                 query = parse_qs(route.query, errors="surrogatepass", max_num_fields=16)
                 if route.path == "/":
@@ -792,6 +799,9 @@ class WorkspaceHandler(BaseHTTPRequestHandler):
                         return
                     if route.path == "/transient-loads":
                         self.show_time_loads(names[0] if len(names) == 1 else "", query)
+                        return
+                    if route.path == "/force-diagnostics":
+                        self.show_force_diagnostics(names[0] if len(names) == 1 else "", query)
                         return
                     if route.path == "/wall-range":
                         self.show_wall_range(names[0] if len(names) == 1 else "", query)
@@ -834,7 +844,7 @@ class WorkspaceHandler(BaseHTTPRequestHandler):
         elif route.path == "/workspace.css":
             content = ASSETS.joinpath("workspace.css").read_bytes()
             self.send_content(content, "text/css; charset=utf-8", 200)
-        elif route.path in ("/workspace.js", "/shape.js", "/history.js"):
+        elif route.path in ("/workspace.js", "/shape.js", "/history.js", "/force-spectrum.js"):
             content = ASSETS.joinpath(route.path.removeprefix("/")).read_bytes()
             self.send_content(content, "text/javascript; charset=utf-8", 200)
         else:
@@ -952,6 +962,37 @@ class WorkspaceHandler(BaseHTTPRequestHandler):
         <nav class="case-nav" aria-label="Case navigation"><a href="{back}">← Cases</a></nav>
         <div class="intro detail-intro"><div><h1>{title}</h1><p class="path">{escape(name)}</p></div></div>
         {details}'''), 200 if valid else 422)
+
+    def show_force_diagnostics(self, name: str, query: dict) -> None:
+        case = self.scoped_case(name, query)
+        if (case is None or not is_case_file(case / TRANSIENT_SUMMARY)
+                or not is_case_file(case / FORCE_DIAGNOSTICS_FILE)):
+            self.send_error(404)
+            return
+        study = query.get("study", [None])[0]
+        back = case_url(name, study)
+        download = f"/download?{back.removeprefix('/case?')}&file={FORCE_DIAGNOSTICS_FILE}"
+        status = 200
+        try:
+            report = read_report(case / FORCE_DIAGNOSTICS_FILE)
+            if report.get("kind") != "transient_pressure_force_benchmark":
+                raise ValueError("Save a pressure-force benchmark JSON that fits the workspace report limit.")
+            execution = report.get("cfd_execution")
+            with (case / TRANSIENT_SUMMARY).open("rb") as stream:
+                raw_summary = stream.read(REPORT_LIMIT + 1)
+            if len(raw_summary) > REPORT_LIMIT:
+                raise ValueError("The recorded execution exceeds the workspace report limit.")
+            digest = sha256(raw_summary).hexdigest()
+            if not isinstance(execution, dict) or execution.get("transient_summary_sha256") != digest:
+                raise ValueError("This report belongs to a different run. Regenerate the diagnostics for this case.")
+            details = render_force_report(report, download)
+        except (OSError, KeyError, TypeError, ValueError, OverflowError) as error:
+            details = f'<p class="form-error" role="alert">{escape(str(error))}</p>'
+            status = 422
+        self.send_page(render_page(FORCE_DIAGNOSTICS_TITLE, f'''
+        <nav class="case-nav" aria-label="Case navigation"><a href="{escape(back)}">← Case results</a></nav>
+        <div class="intro detail-intro"><div><h1>{FORCE_DIAGNOSTICS_TITLE}</h1><p class="path">{escape(name)}</p></div></div>
+        {details}'''), status)
 
     def show_wall_range(self, name: str, query: dict) -> None:
         case = self.scoped_case(name, query)

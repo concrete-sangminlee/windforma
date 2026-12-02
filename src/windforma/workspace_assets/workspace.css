@@ -135,8 +135,18 @@ tbody tr:hover { background: #f6fbfa; }
 .history-legend input { width: 1rem; height: 1rem; accent-color: #146455; }
 .history-legend label:nth-child(2) input { accent-color: #954617; }
 .history-legend label:nth-child(3) input { accent-color: #37558d; }
+.force-spectrum { margin-inline: 0; padding: .75rem; }
+.force-spectrum-controls, .force-spectrum-legend { display: flex; flex-wrap: wrap; gap: .7rem 1.1rem; align-items: center; }
+.force-spectrum-controls { justify-content: space-between; }
+.force-spectrum-controls select { min-height: 2.75rem; font: inherit; color: inherit; border: 1px solid #869da1; border-radius: 6px; background: #fff; }
+.force-spectrum-controls label, .force-spectrum-legend { font-size: .875rem; }
+.force-spectrum-legend span { display: inline-flex; gap: .4rem; align-items: center; }
+.force-spectrum-legend span::before { content: ""; width: 1rem; border-top: 2px solid #146455; }
+.force-spectrum-legend span:nth-child(2)::before { border-top: 2px dashed #954617; }
+.force-spectrum ~ .table-scroll + .table-scroll { margin-top: .75rem; }
 .table-scroll { overflow-x: auto; }
 .table-scroll table { min-width: 42rem; }
+.table-scroll.force-table-compact table { min-width: 22rem; }
 .table-scroll td { font-variant-numeric: tabular-nums; }
 .table-scroll:focus-visible { outline: 2px solid #126457; outline-offset: 2px; }
 .csv-columns { overflow-wrap: anywhere; }
