@@ -9,7 +9,7 @@ from tempfile import TemporaryDirectory
 from .abl_observations import read_inlet_observations
 from .config import Job
 from .stl import decode_stl, vertex_bounds
-from .stl_mesh import prepare_stl_mesh
+from .stl_mesh import NearWallRefinement, prepare_stl_mesh
 from .stl_transform import normalize_stl, normalize_stl_context
 from .workspace_geometry import UNIT_SCALES, geometry_fields
 from .workspace_runs import record_workspace_stl
@@ -47,13 +47,14 @@ SURFACE_FIELDS = (
 )
 WAKE_LENGTH = (("wake_length_h", "후류 길이 (H)", ""),)
 WAKE_LEVEL = (("wake_level", "후류 세분화 레벨", ""),)
+WALL_DISTANCE = (("wall_refine_distance_m", "대상 벽면 세분화 거리 (m)", ""),)
+WALL_LEVEL = (("wall_refine_level", "벽면 근접 세분화 레벨", ""),)
+STL_GRID_FIELDS = SURFACE_FIELDS + WAKE_LENGTH + WAKE_LEVEL + WALL_DISTANCE + WALL_LEVEL
 CASE_NAME = re.compile(r"[a-zA-Z0-9\uac00-\ud7a3][a-zA-Z0-9\uac00-\ud7a3_-]{0,63}")
 INLET_CSV_LIMIT = 2400
 STL_SETUP_FIELDS = {
     "name": 128,
-    **{key: 128 for key, _, _ in (
-        WIND_FIELDS + AIR_FIELDS + SOLVER_FIELDS + DOMAIN_FIELDS + SURFACE_FIELDS + WAKE_LENGTH + WAKE_LEVEL
-    )},
+    **{key: 128 for key, _, _ in WIND_FIELDS + AIR_FIELDS + SOLVER_FIELDS + DOMAIN_FIELDS + STL_GRID_FIELDS},
     "inlet_csv": INLET_CSV_LIMIT,
 }
 
@@ -142,6 +143,7 @@ def prepare_workspace_stl(root: Path, filename: str, unit: str, data: bytes, val
     if destination.exists() or destination.is_symlink():
         raise FileExistsError(destination)
     surfaces = integer_settings(values, SURFACE_FIELDS, 0)
+    target_level = surfaces.get("refinement_level", 2)
     context_level = surfaces.get("context_refinement_level")
     if context_level is not None and surroundings is None:
         raise ValueError("주변 표면 세분화 레벨을 지정하려면 주변 건물 STL을 함께 선택하세요.")
@@ -149,6 +151,12 @@ def prepare_workspace_stl(root: Path, filename: str, unit: str, data: bytes, val
     wake_level = integer_settings(values, WAKE_LEVEL, 0).get("wake_level")
     if wake_length is None and wake_level is not None:
         raise ValueError("후류 세분화 레벨을 지정하려면 후류 길이를 입력하세요.")
+    wall_distance = float_settings(values, WALL_DISTANCE).get("wall_refine_distance_m")
+    wall_level = integer_settings(values, WALL_LEVEL, 0).get("wall_refine_level")
+    if wall_distance is None and wall_level is not None:
+        raise ValueError("벽면 근접 세분화 레벨을 지정하려면 대상 벽면 세분화 거리를 입력하세요.")
+    near_wall = (NearWallRefinement(wall_distance, target_level if wall_level is None else wall_level)
+                 if wall_distance is not None else None)
     with TemporaryDirectory(prefix=".windforma-import-", dir=root) as directory:
         staging = Path(directory)
         source, normalized = staging / "source.stl", staging / "normalized.stl"
@@ -170,8 +178,7 @@ def prepare_workspace_stl(root: Path, filename: str, unit: str, data: bytes, val
         lower, upper = vertex_bounds(triangles)
         _, job = setup_job(values, tuple(high - low for low, high in zip(lower, upper, strict=True)))
         case = staging / "case"
-        mesh = prepare_stl_mesh(job, normalized, case, surfaces.get("refinement_level", 2),
-                                wake_length, wake_level,
+        mesh = prepare_stl_mesh(job, normalized, case, target_level, wake_length, wake_level, near_wall=near_wall,
                                 context=context, context_level=context_level)
         if mesh["canonical_sha256"] != transform["output_sha256"]:
             raise ValueError("정규화한 STL과 격자 입력의 체크섬이 다릅니다.")
@@ -205,7 +212,7 @@ def setup_form(token: str, values: dict[str, str] | None = None, error: str = ""
     inlet_csv = values.get("inlet_csv", "")
     profile_open = " open" if inlet_csv else ""
     air_open = " open" if any(values.get(key, initial) not in ("", initial) for key, _, initial in AIR_FIELDS) else ""
-    solver_fields = SOLVER_FIELDS + (SURFACE_FIELDS + WAKE_LENGTH + WAKE_LEVEL if imported else ())
+    solver_fields = SOLVER_FIELDS + (STL_GRID_FIELDS if imported else ())
     solver_open = " open" if any(values.get(key, initial) not in ("", initial) for key, _, initial in solver_fields) else ""
     domain_open = " open" if any(values.get(key, initial) not in ("", initial) for key, _, initial in DOMAIN_FIELDS) else ""
     surfaces = f'''
@@ -215,6 +222,10 @@ def setup_form(token: str, values: dict[str, str] | None = None, error: str = ""
       <div class="setup-fields">{fields(WAKE_LENGTH, constraints='step="any" min="0"')}
         {fields(WAKE_LEVEL, constraints='step="1" min="0"')}</div>
       <p class="path">후류 길이를 입력하면 풍하측을 세분화합니다. 레벨을 비우면 1로 설정합니다.</p>''' if imported else ""
+    wall = f'''
+      <div class="setup-fields">{fields(WALL_DISTANCE, constraints='step="any" min="0"')}
+        {fields(WALL_LEVEL, constraints='step="1" min="0"')}</div>
+      <p class="path">지정한 거리 안에서 대상 벽면 근처의 격자를 세분화합니다. 레벨을 비우면 대상 표면 레벨을 사용합니다.</p>''' if imported else ""
     return f'''
     <nav class="case-nav" aria-label="케이스 탐색"><a href="/">← 해석 케이스</a></nav>
     <div class="intro detail-intro"><div><h1>{heading}</h1><p class="path">{setup_hint}</p></div></div>
@@ -250,6 +261,7 @@ def setup_form(token: str, values: dict[str, str] | None = None, error: str = ""
         <div class="setup-fields">{fields(SOLVER_FIELDS, constraints='step="1" min="1"')}</div>
         {surfaces}
         {wake}
+        {wall}
         <p class="path">높이 기준 셀 수를 늘리면 기본 격자가 촘촘해집니다. MPI 프로세스 수는 실행 환경에 맞춰 지정하세요.</p>
       </details>
       <details class="solver-setup"{domain_open}>
