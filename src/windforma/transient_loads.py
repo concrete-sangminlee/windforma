@@ -7,7 +7,7 @@ from pathlib import Path
 from statistics import fmean, pstdev
 from typing import TextIO
 
-from .transient import LOADS_FOLDER, read_transient_execution, read_transient_loads
+from .transient import LES_EXECUTION, LOADS_FOLDER, read_transient_execution, read_transient_loads
 
 
 def load_samples(case: Path, start: float, end: float, *, pressure_only: bool = False) -> tuple[list[tuple], dict]:
@@ -28,11 +28,15 @@ def load_samples(case: Path, start: float, end: float, *, pressure_only: bool = 
                and (f[0] <= end or isclose(f[0], end, rel_tol=1e-9))]
     if not samples:
         raise ValueError("the selected model-time window contains no load samples")
-    return samples, {
+    evidence = {
         "time_basis": "model_seconds", "sample_count": len(samples), "time_step_s": plan.time_step_s,
         "requested_window_s": (start, end), "sampled_time_range_s": (samples[0][0], samples[-1][0]),
         "transient_summary_sha256": sha256(raw).hexdigest(), "load_files_sha256": fingerprints,
     }
+    if report["kind"] == LES_EXECUTION:
+        evidence["flow_model"] = "smagorinsky_les_with_dfsem_inlet"
+        evidence["inlet_turbulence"] = report["plan"]["inlet_turbulence"]
+    return samples, evidence
 
 
 def export_load_series(case: Path, start: float, end: float, output: TextIO) -> None:
@@ -57,8 +61,9 @@ def load_window(case: Path, start: float, end: float) -> dict:
                 "minimum": at(min(range(len(values)), key=values.__getitem__)),
                 "maximum": at(max(range(len(values)), key=values.__getitem__))}
 
+    kind = "transient_les_load_window" if "flow_model" in evidence else "transient_urans_load_window"
     return {
-        "schema_version": 1, "kind": "transient_urans_load_window", "load_basis": "modeled_discrete_samples",
+        "schema_version": 1, "kind": kind, "load_basis": "modeled_discrete_samples",
         **evidence,
         "force_n": {name: component(1, index) for index, name in enumerate("xyz")},
         "base_moment_nm": {name: component(2, index) for index, name in enumerate("xyz")},

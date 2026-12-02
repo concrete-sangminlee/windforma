@@ -8,6 +8,7 @@ from string import Template
 
 from .abl_profile import KEPSILON_C1, KEPSILON_C2, equilibrium_sigma_epsilon, inlet_sample
 from .config import Job, RANS_C_MU, TransientPlan, VON_KARMAN, Wind
+from .dfsem import DfsemInlet, PROFILE_FILE, dfsem_boundary_data
 from .mesh import FACADES, block_mesh, foam_vector
 
 
@@ -158,9 +159,13 @@ functions
 
 
 
-def write_model_files(job: Job, directory: Path) -> None:
+def write_model_files(job: Job, directory: Path, *, les: bool = False) -> None:
     write_foam(directory / "constant/transportProperties",
                f"transportModel Newtonian;\nnu {job.solver.kinematic_viscosity_m2_s};")
+    if les:
+        write_foam(directory / "constant/turbulenceProperties",
+                   "simulationType LES;\nLES { LESModel Smagorinsky; delta cubeRootVol; turbulence on; printCoeffs on; }")
+        return
     diffusion = ""
     if job.solver.equilibrium_abl_diffusion:
         diffusion = (
@@ -173,22 +178,31 @@ def write_model_files(job: Job, directory: Path) -> None:
     )
 
 
-def write_fv_solution(job: Job, directory: Path, *, imported: bool = False, transient: bool = False) -> None:
+def write_fv_solution(job: Job, directory: Path, *, imported: bool = False, transient: bool = False,
+                      les: bool = False) -> None:
     source = files("windforma").joinpath("templates", "fvSolution").read_text(encoding="ascii")
+    field_pattern = "(U|k|epsilon)(Final)?" if transient else "(U|k|epsilon)"
     rendered = Template(source).substitute(
         **job.solver.simple_controls(imported=imported),
         algorithm="PIMPLE" if transient else "SIMPLE",
         final_pressure="    pFinal { $p; relTol 0; }\n" if transient else "",
-        field_pattern="(U|k|epsilon)(Final)?" if transient else "(U|k|epsilon)",
+        field_pattern="U(Final)?" if les else field_pattern,
         time_correctors="    nOuterCorrectors 2;\n    nCorrectors 2;\n" if transient else "",
     )
     write_foam(directory / "system" / "fvSolution", rendered)
 
 
 def initial_fields(wind: Wind, directory: Path, patches: dict[str, str],
-                   wall_names: tuple[str, ...] = FACADES) -> None:
+                   wall_names: tuple[str, ...] = FACADES, *, dfsem: DfsemInlet | None = None) -> None:
     (directory / "0").mkdir()
     for name, (initial, inlet, outlet, wall, ground) in field_conditions(wind).items():
+        if dfsem is not None:
+            if name in ("k", "epsilon"):
+                continue
+            if name == "U":
+                inlet = dfsem.boundary_condition()
+            if name == "nut":
+                wall = "type nutUSpaldingWallFunction; value uniform 0;"
         conditions = {"inlet": inlet, "outlet": outlet, "ground": ground,
                       **dict.fromkeys(wall_names, wall)}
         boundary = "\n".join(
@@ -203,21 +217,31 @@ def initial_fields(wind: Wind, directory: Path, patches: dict[str, str],
         )
 
 
-def write_numerics(job: Job, directory: Path, *, imported: bool = False, transient: bool = False) -> None:
+def write_numerics(job: Job, directory: Path, *, imported: bool = False, transient: bool = False,
+                   les: bool = False) -> None:
     templates = files("windforma").joinpath("templates")
     if not imported or transient:
         schemes = templates.joinpath("fvSchemes").read_text(encoding="ascii")
         if transient:
-            schemes = schemes.replace("default steadyState;", "default Euler;", 1)
+            scheme = "backward" if les else "Euler"
+            schemes = schemes.replace("default steadyState;", f"default {scheme};", 1)
+        if les:
+            schemes = schemes.replace("bounded Gauss linearUpwind grad(U)", "Gauss LUST grad(U)")
         write_foam(directory / "system" / "fvSchemes", schemes)
-    write_fv_solution(job, directory, imported=imported, transient=transient)
+    write_fv_solution(job, directory, imported=imported, transient=transient, les=les)
     script = templates.joinpath("run-openfoam.sh").read_text(encoding="ascii")
     if transient:
         script = script.replace("simpleFoam", "pimpleFoam")
+    if les:
+        script = script.replace("'(U k epsilon)'", "'(U)'")
     (directory / "run-openfoam.sh").write_text(script, encoding="ascii")
 
 
-def prepare_case(job: Job, directory: Path, *, obstacle: bool = True, transient: TransientPlan | None = None) -> int:
+def prepare_case(job: Job, directory: Path, *, obstacle: bool = True, transient: TransientPlan | None = None,
+                 dfsem: DfsemInlet | None = None) -> int:
+    if dfsem is not None and (transient is None or not obstacle):
+        raise ValueError("DFSEM is supported for rectangular transient building cases")
+    boundary_data = dfsem_boundary_data(job, dfsem) if dfsem is not None else ()
     mesh, patches, cell_count = block_mesh(job, obstacle=obstacle)
     if job.solver.ranks > cell_count:
         raise ValueError(f"solver.ranks exceeds the number of mesh cells ({cell_count})")
@@ -227,11 +251,17 @@ def prepare_case(job: Job, directory: Path, *, obstacle: bool = True, transient:
 
     write_foam(directory / "system/blockMeshDict", mesh)
     write_foam(directory / "system/controlDict", control_dict(job, obstacle=obstacle, transient=transient))
-    write_numerics(job, directory, transient=transient is not None)
+    write_numerics(job, directory, transient=transient is not None, les=dfsem is not None)
     write_foam(directory / "system/decomposeParDict",
                f"numberOfSubdomains {job.solver.ranks};\nmethod scotch;")
-    write_model_files(job, directory)
-    initial_fields(job.wind, directory, patches)
+    write_model_files(job, directory, les=dfsem is not None)
+    initial_fields(job.wind, directory, patches, dfsem=dfsem)
+    if dfsem is not None:
+        (directory / PROFILE_FILE).write_bytes(dfsem.raw)
+        for name, kind, values in boundary_data:
+            path = directory / name
+            path.parent.mkdir(parents=True, exist_ok=True)
+            write_foam(path, f"{len(values)}\n(\n" + "\n".join(values) + "\n)", kind)
     (directory / "inputs.json").write_text(json.dumps(asdict(job), indent=2) + "\n", encoding="utf-8")
     if not obstacle:
         (directory / ".windforma-empty-abl").touch()
