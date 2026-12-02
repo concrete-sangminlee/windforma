@@ -697,6 +697,8 @@ The distance is measured from the STL. Distance and wake refinement can be combi
 
 `benchmark-stl-flow` compares a `sample-stl-flow` report with observed mean velocity components. Use a CSV with `id,x_m,y_m,z_m,u_m_s,v_m_s,w_m_s` and express both the coordinates and velocities in the case axes. Every ID and location must match a simulated probe. Cite the source and classify it as `wind_tunnel`, `field`, or `synthetic`.
 
+Include a `k_m2_s2` column when the observations also provide turbulent kinetic energy. The report pairs each measured value with the solved RANS field `k`, records errors in m²/s², and reports RMSE relative to the square of the reference mean speed.
+
 ```bash
 windforma benchmark-stl-flow runs/model flow-probes.json observations.csv \
   --source 'Dataset citation and persistent identifier' --dataset-kind wind_tunnel
@@ -716,6 +718,8 @@ curl -fL -o RS-caseA.csv 'https://raw.githubusercontent.com/Eddy3D-Dev/AIJ-Data-
 The prism is 0.08 × 0.08 × 0.16 m. Tunnel direction 0° blows toward +X and corresponds to Windforma direction 270°. The model uses 4.491 m/s at roof height, a 0.668 mm approach roughness length and an effective kinematic viscosity of 2.994 × 10⁻⁵ m²/s to match the reported Reynolds number of 24,000. This first solve uses open-domain boundaries and a neutral log-law inlet. Matching the experimental tunnel boundaries and measured turbulence profiles remains future calibration. [Geometry, coordinate frame and measured approach flow](https://github.com/Eddy3D-Dev/AIJ-Data-Validation/blob/c5f33b5bdb7da5000f20af3c481603b5149224b5/docs/cases/case-a/data.md)
 
 OpenFOAM v2512 at 600 iterations on 57,917 cells passed the numerical checks. Reference-speed-normalized RMSE was 23.9% along X, 5.2% along Y and 5.4% along Z. Mean streamwise bias was −0.66 m/s. The y+ audit measured 99.1% of the wall area in the illustrative range 30–300. The mean-velocity comparison applies to this configuration and resolution. Pressure and peak loads require separate validation.
+
+At those 186 locations, the modeled turbulent kinetic energy had a signed bias of −0.566 m²/s² and RMSE of 0.896 m²/s². This comparison uses the wind-tunnel workbook's `k` column. It quantifies the turbulence mismatch for the same initial configuration and grid.
 
 ### Grid sensitivity for the measured mean-flow comparison
 
