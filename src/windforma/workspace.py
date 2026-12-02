@@ -1,4 +1,4 @@
-"""Local, read-only browser for Windforma case folders."""
+"""Local browser workspace for Windforma case folders."""
 
 from dataclasses import dataclass
 from functools import partial
@@ -9,7 +9,11 @@ import json
 from math import isfinite
 from os import fstat
 from pathlib import Path
+from secrets import compare_digest, token_urlsafe
 from urllib.parse import parse_qs, urlencode, urlsplit
+
+from .case import prepare_case
+from .workspace_setup import setup_form, setup_job
 
 
 ASSETS = files("windforma").joinpath("workspace_assets")
@@ -92,6 +96,10 @@ def load_case(folder: Path) -> tuple[CaseEntry, dict] | None:
         return CaseEntry(folder.name, "STL 건물", "meshed"), {}
     if is_case_file(folder / "stl-mesh.json"):
         return CaseEntry(folder.name, "STL 건물", "prepared"), {}
+    if is_case_file(folder / ".windforma-empty-abl"):
+        return CaseEntry(folder.name, "빈 대기경계층", "prepared"), {}
+    if is_case_file(folder / "run-openfoam.sh"):
+        return CaseEntry(folder.name, "직육면체", "prepared"), {}
     return CaseEntry(folder.name, "유형 미확인", "prepared"), {}
 
 
@@ -142,8 +150,9 @@ def render_workspace(root: Path, search: str = "", status: str = "") -> str:
     total = f"{len(entries):,} / {len(all_entries):,}" if keyword or status else f"{len(entries):,}"
     return render_page("해석 케이스", f'''
     <div class="intro"><div><h1>해석 케이스</h1><p class="path">{escape(str(root))}</p></div>
-      <p class="count">{total}개 케이스</p></div>
+      <a class="primary" href="/new">케이스 만들기</a></div>
     {filters}
+    <p class="count">{total}개 케이스</p>
     <section class="panel" aria-label="케이스 목록">{cases}</section>''')
 
 
@@ -275,12 +284,17 @@ def render_page(title: str, content: str) -> str:
 
 
 class WorkspaceHandler(BaseHTTPRequestHandler):
-    def __init__(self, *args, root: Path, **kwargs):
+    def __init__(self, *args, root: Path, token: str, **kwargs):
         self.root = root
+        self.token = token
         super().__init__(*args, **kwargs)
 
+    @property
+    def local_host(self) -> str:
+        return f"127.0.0.1:{self.server.server_port}"
+
     def do_GET(self) -> None:
-        if self.headers.get("Host") != f"127.0.0.1:{self.server.server_port}":
+        if self.headers.get("Host") != self.local_host:
             self.send_error(400, "Use the local Windforma URL")
             return
         try:
@@ -291,7 +305,9 @@ class WorkspaceHandler(BaseHTTPRequestHandler):
         if route.path == "/download":
             self.download(route.query)
             return
-        if route.path in ("/", "/case"):
+        if route.path == "/new":
+            self.send_page(render_page("직육면체 케이스 만들기", setup_form(self.token)))
+        elif route.path in ("/", "/case"):
             try:
                 query = parse_qs(route.query, errors="surrogatepass", max_num_fields=16)
                 if route.path == "/":
@@ -312,18 +328,71 @@ class WorkspaceHandler(BaseHTTPRequestHandler):
             if page is None:
                 self.send_error(404)
                 return
-            content = page.encode("utf-8", errors="replace")
-            content_type = "text/html; charset=utf-8"
+            self.send_page(page)
         elif route.path == "/workspace.css":
             content = ASSETS.joinpath("workspace.css").read_bytes()
-            content_type = "text/css; charset=utf-8"
+            self.send_content(content, "text/css; charset=utf-8", 200)
         else:
             self.send_error(404)
+
+    def do_POST(self) -> None:
+        if self.headers.get("Host") != self.local_host or self.headers.get("Origin") != f"http://{self.local_host}":
+            self.send_error(403, "Use the local Windforma form")
             return
-        self.send_response(200)
+        if self.path != "/new":
+            self.send_error(404)
+            return
+        if self.headers.get_content_type() != "application/x-www-form-urlencoded":
+            self.send_error(415)
+            return
+        try:
+            length = int(self.headers.get("Content-Length", "0"))
+            if not 0 < length <= 8192:
+                self.send_error(413)
+                return
+            self.connection.settimeout(10)
+            query = parse_qs(self.rfile.read(length).decode("utf-8"), errors="strict", max_num_fields=16,
+                             keep_blank_values=True)
+            if any(len(items) != 1 for items in query.values()):
+                raise ValueError("duplicate form field")
+        except TimeoutError:
+            self.send_error(408)
+            return
+        except ValueError:
+            self.send_error(400)
+            return
+        values = {key: items[0] for key, items in query.items()}
+        if not compare_digest(values.get("token", "").encode("utf-8"), self.token.encode("ascii")):
+            self.send_error(403)
+            return
+        try:
+            name, job = setup_job(values)
+            prepare_case(job, self.root / name)
+        except FileExistsError:
+            self.send_setup_error(values, "같은 이름의 케이스나 폴더가 있습니다. 다른 이름을 입력하세요.", 409)
+            return
+        except (OverflowError, ValueError) as error:
+            self.send_setup_error(values, str(error), 422)
+            return
+        except OSError:
+            self.send_setup_error(values, "케이스 파일을 저장할 수 없습니다. 폴더 쓰기 권한을 확인하세요.", 503)
+            return
+        self.send_response(303)
+        self.send_header("Location", case_url(name))
+        self.send_header("Content-Length", "0")
+        self.end_headers()
+
+    def send_setup_error(self, values: dict[str, str], error: str, status: int) -> None:
+        self.send_page(render_page("직육면체 케이스 만들기", setup_form(self.token, values, error)), status)
+
+    def send_page(self, page: str, status: int = 200) -> None:
+        self.send_content(page.encode("utf-8", errors="replace"), "text/html; charset=utf-8", status)
+
+    def send_content(self, content: bytes, content_type: str, status: int) -> None:
+        self.send_response(status)
         self.send_header("Content-Type", content_type)
         self.send_header("Content-Length", str(len(content)))
-        self.send_header("Content-Security-Policy", "default-src 'none'; style-src 'self'; frame-ancestors 'none'")
+        self.send_header("Content-Security-Policy", "default-src 'none'; style-src 'self'; frame-ancestors 'none'; form-action 'self'")
         self.send_header("Cache-Control", "no-store")
         self.send_header("X-Content-Type-Options", "nosniff")
         self.end_headers()
@@ -363,12 +432,13 @@ class WorkspaceHandler(BaseHTTPRequestHandler):
 
 
 def serve_workspace(root: Path, port: int) -> None:
-    root = root.resolve(strict=True)
-    if not root.is_dir():
-        raise ValueError("workspace root must be a directory")
     if not 0 <= port <= 65535:
         raise ValueError("workspace port must be between 0 and 65535")
-    with ThreadingHTTPServer(("127.0.0.1", port), partial(WorkspaceHandler, root=root)) as server:
+    root = root.resolve()
+    if root.exists() and not root.is_dir():
+        raise ValueError("workspace root must be a directory")
+    root.mkdir(parents=True, exist_ok=True)
+    with ThreadingHTTPServer(("127.0.0.1", port), partial(WorkspaceHandler, root=root, token=token_urlsafe(32))) as server:
         print(f"Windforma workspace: http://127.0.0.1:{server.server_port}", flush=True)
         try:
             server.serve_forever()

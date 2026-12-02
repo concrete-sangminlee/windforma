@@ -3,6 +3,7 @@ from tempfile import TemporaryDirectory
 import unittest
 
 from windforma.workspace import render_case, render_numerical_checks, render_workspace, scan_cases
+from windforma.workspace_setup import setup_job
 
 
 class WorkspaceTests(unittest.TestCase):
@@ -65,3 +66,16 @@ class WorkspaceTests(unittest.TestCase):
         self.assertIn('<span class="status review">검토</span>', checks)
         self.assertIn('<span class="status passed">통과</span>', checks)
         self.assertEqual(render_numerical_checks({"quality": {"status": "review_required"}}), "")
+
+    def test_setup_uses_the_existing_job_validation(self):
+        values = {"name": "검증-01", "width_m": "20", "depth_m": "15", "height_m": "40",
+                  "from_deg": "0", "reference_speed_m_s": "25", "reference_height_m": "10",
+                  "roughness_length_m": ".1"}
+        name, job = setup_job(values)
+        self.assertEqual(name, "검증-01")
+        self.assertEqual(job.wind.direction, (0, -1))
+        self.assertEqual(job.wind.reference_speed_m_s, 25)
+        with self.assertRaisesRegex(ValueError, "wind.from_deg"):
+            setup_job({**values, "from_deg": "360"})
+        with self.assertRaisesRegex(ValueError, "케이스 이름"):
+            setup_job({**values, "name": "../outside"})
