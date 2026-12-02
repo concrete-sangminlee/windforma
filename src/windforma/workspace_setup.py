@@ -45,11 +45,15 @@ SURFACE_FIELDS = (
     ("refinement_level", "대상 표면 세분화 레벨", "2"),
     ("context_refinement_level", "주변 표면 세분화 레벨", ""),
 )
+WAKE_LENGTH = (("wake_length_h", "후류 길이 (H)", ""),)
+WAKE_LEVEL = (("wake_level", "후류 세분화 레벨", ""),)
 CASE_NAME = re.compile(r"[a-zA-Z0-9\uac00-\ud7a3][a-zA-Z0-9\uac00-\ud7a3_-]{0,63}")
 INLET_CSV_LIMIT = 2400
 STL_SETUP_FIELDS = {
     "name": 128,
-    **{key: 128 for key, _, _ in WIND_FIELDS + AIR_FIELDS + SOLVER_FIELDS + DOMAIN_FIELDS + SURFACE_FIELDS},
+    **{key: 128 for key, _, _ in (
+        WIND_FIELDS + AIR_FIELDS + SOLVER_FIELDS + DOMAIN_FIELDS + SURFACE_FIELDS + WAKE_LENGTH + WAKE_LEVEL
+    )},
     "inlet_csv": INLET_CSV_LIMIT,
 }
 
@@ -75,6 +79,18 @@ def integer_settings(values: dict[str, str], fields: tuple, minimum: int) -> dic
     return settings
 
 
+def float_settings(values: dict[str, str], fields: tuple) -> dict[str, float]:
+    settings = {}
+    for key, label, _ in fields:
+        value = values.get(key, "").strip()
+        if value:
+            try:
+                settings[key] = float(value)
+            except ValueError as error:
+                raise ValueError(f"{label}에 숫자를 입력하세요.") from error
+    return settings
+
+
 def setup_job(values: dict[str, str], dimensions: tuple[float, ...] | None = None) -> tuple[str, Job]:
     name = setup_name(values)
     inputs = {}
@@ -89,14 +105,8 @@ def setup_job(values: dict[str, str], dimensions: tuple[float, ...] | None = Non
             except ValueError as error:
                 raise ValueError(f"{label}에 숫자를 입력하세요.") from error
         inputs[section] = section_values
-    for section, fields in (("wind", AIR_FIELDS), ("domain", DOMAIN_FIELDS)):
-        for key, label, _ in fields:
-            value = values.get(key, "").strip()
-            if value:
-                try:
-                    inputs.setdefault(section, {})[key] = float(value)
-                except ValueError as error:
-                    raise ValueError(f"{label}에 숫자를 입력하세요.") from error
+    inputs["wind"].update(float_settings(values, AIR_FIELDS))
+    inputs["domain"] = float_settings(values, DOMAIN_FIELDS)
     solver = integer_settings(values, SOLVER_FIELDS, 1)
     if solver:
         inputs["solver"] = solver
@@ -135,6 +145,10 @@ def prepare_workspace_stl(root: Path, filename: str, unit: str, data: bytes, val
     context_level = surfaces.get("context_refinement_level")
     if context_level is not None and surroundings is None:
         raise ValueError("주변 표면 세분화 레벨을 지정하려면 주변 건물 STL을 함께 선택하세요.")
+    wake_length = float_settings(values, WAKE_LENGTH).get("wake_length_h")
+    wake_level = integer_settings(values, WAKE_LEVEL, 0).get("wake_level")
+    if wake_length is None and wake_level is not None:
+        raise ValueError("후류 세분화 레벨을 지정하려면 후류 길이를 입력하세요.")
     with TemporaryDirectory(prefix=".windforma-import-", dir=root) as directory:
         staging = Path(directory)
         source, normalized = staging / "source.stl", staging / "normalized.stl"
@@ -157,6 +171,7 @@ def prepare_workspace_stl(root: Path, filename: str, unit: str, data: bytes, val
         _, job = setup_job(values, tuple(high - low for low, high in zip(lower, upper, strict=True)))
         case = staging / "case"
         mesh = prepare_stl_mesh(job, normalized, case, surfaces.get("refinement_level", 2),
+                                wake_length, wake_level,
                                 context=context, context_level=context_level)
         if mesh["canonical_sha256"] != transform["output_sha256"]:
             raise ValueError("정규화한 STL과 격자 입력의 체크섬이 다릅니다.")
@@ -190,12 +205,16 @@ def setup_form(token: str, values: dict[str, str] | None = None, error: str = ""
     inlet_csv = values.get("inlet_csv", "")
     profile_open = " open" if inlet_csv else ""
     air_open = " open" if any(values.get(key, initial) not in ("", initial) for key, _, initial in AIR_FIELDS) else ""
-    solver_fields = SOLVER_FIELDS + (SURFACE_FIELDS if imported else ())
+    solver_fields = SOLVER_FIELDS + (SURFACE_FIELDS + WAKE_LENGTH + WAKE_LEVEL if imported else ())
     solver_open = " open" if any(values.get(key, initial) not in ("", initial) for key, _, initial in solver_fields) else ""
     domain_open = " open" if any(values.get(key, initial) not in ("", initial) for key, _, initial in DOMAIN_FIELDS) else ""
     surfaces = f'''
       <div class="setup-fields">{fields(SURFACE_FIELDS, constraints='step="1" min="0"')}</div>
       <p class="path">주변 레벨을 비우면 대상과 같은 표면 세분화 레벨을 적용합니다.</p>''' if imported else ""
+    wake = f'''
+      <div class="setup-fields">{fields(WAKE_LENGTH, constraints='step="any" min="0"')}
+        {fields(WAKE_LEVEL, constraints='step="1" min="0"')}</div>
+      <p class="path">후류 길이를 입력하면 풍하측을 세분화합니다. 레벨을 비우면 1로 설정합니다.</p>''' if imported else ""
     return f'''
     <nav class="case-nav" aria-label="케이스 탐색"><a href="/">← 해석 케이스</a></nav>
     <div class="intro detail-intro"><div><h1>{heading}</h1><p class="path">{setup_hint}</p></div></div>
@@ -230,6 +249,7 @@ def setup_form(token: str, values: dict[str, str] | None = None, error: str = ""
         <summary>격자와 계산 설정</summary>
         <div class="setup-fields">{fields(SOLVER_FIELDS, constraints='step="1" min="1"')}</div>
         {surfaces}
+        {wake}
         <p class="path">높이 기준 셀 수를 늘리면 기본 격자가 촘촘해집니다. MPI 프로세스 수는 실행 환경에 맞춰 지정하세요.</p>
       </details>
       <details class="solver-setup"{domain_open}>
