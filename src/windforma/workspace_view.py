@@ -14,25 +14,28 @@ BUILDING_SURFACE = Path("constant/triSurface/building.stl")
 PRESSURE_FILENAME = "building_pressure.csv"
 
 
-def preview_surface(case: Path) -> Path | None:
-    surface = case / BUILDING_SURFACE
+def preview_surface(case: Path, relative: Path = BUILDING_SURFACE) -> Path | None:
+    surface = case / relative
     if (surface.is_symlink() or surface.parent.is_symlink() or surface.parent.parent.is_symlink()
             or not surface.is_file()):
         return None
     return surface
 
 
-def shape_preview(surface: Path) -> dict:
+def shape_preview(surface: Path, *, frame: tuple[tuple, float] | None = None) -> dict:
     with surface.open("rb") as stream:
         data = stream.read(PREVIEW_LIMIT + 1)
     if len(data) > PREVIEW_LIMIT:
         raise ValueError("STL이 32 MiB보다 커서 미리 보기를 표시할 수 없습니다.")
     _, triangles = decode_stl(data)
-    lower, upper = vertex_bounds(triangles)
-    width = max(end - start for start, end in zip(lower, upper, strict=True))
-    if not isfinite(width) or width <= 0:
-        raise ValueError("형상의 좌표 범위를 표시할 수 없습니다.")
-    center = tuple(start / 2 + end / 2 for start, end in zip(lower, upper, strict=True))
+    if frame is None:
+        lower, upper = vertex_bounds(triangles)
+        width = max(end - start for start, end in zip(lower, upper, strict=True))
+        if not isfinite(width) or width <= 0:
+            raise ValueError("형상의 좌표 범위를 표시할 수 없습니다.")
+        center = tuple(start / 2 + end / 2 for start, end in zip(lower, upper, strict=True))
+    else:
+        center, width = frame
     count = min(len(triangles), PREVIEW_TRIANGLES)
     return {
         "model_triangles": len(triangles),
@@ -89,6 +92,10 @@ def render_shape_preview(url: str) -> str:
         </div>
       </div>
       <canvas role="img" aria-label="STL 건물의 입체 보기" width="640" height="360">STL 건물의 형상</canvas>
+      <div class="shape-pressure" data-shape-surroundings hidden>
+        <label><input type="checkbox" data-context-layer checked>주변 건물</label>
+        <span>청록색 대상 건물 · 회색 주변 건물</span>
+      </div>
       <div class="shape-pressure" data-shape-pressure hidden>
         <label><input type="checkbox" data-pressure-layer>외벽 Cp 표본</label>
         <span data-pressure-legend></span>

@@ -16,6 +16,7 @@ from urllib.parse import parse_qs, urlencode, urlsplit
 from .case import prepare_case
 from .config import Job
 from .directional_envelope import directional_envelope
+from .stl_context import CONTEXT_SURFACE
 from .stl_direction_envelope import stl_direction_envelope
 from .stl_story_loads import collect_story_load_cases, transfer_story_loads_data
 from .workspace_geometry import STL_LIMIT, geometry_upload, inspect_geometry, multipart_upload, render_geometry_form
@@ -900,6 +901,12 @@ class WorkspaceHandler(BaseHTTPRequestHandler):
             data["wind_from_deg"] = wind.from_deg
             data["wind_towards_xy"] = wind.direction
         pressure = folder / PRESSURE_FILENAME
+        context_surface = preview_surface(folder, Path(CONTEXT_SURFACE))
+        if context_surface is not None:
+            try:
+                data["surroundings"] = shape_preview(context_surface, frame=(data["center_m"], data["span_m"]))
+            except (OSError, ValueError, OverflowError) as error:
+                data["context_error"] = str(error)
         if is_case_file(folder / "stl-summary.json") and is_case_file(pressure):
             try:
                 data["pressure"] = pressure_preview(pressure, data["center_m"], data["span_m"])

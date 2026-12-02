@@ -6,6 +6,8 @@ const windCaption = panel.querySelector("[data-wind-caption]");
 const pressurePanel = panel.querySelector("[data-shape-pressure]");
 const pressureToggle = panel.querySelector("[data-pressure-layer]");
 const pressureLegend = panel.querySelector("[data-pressure-legend]");
+const contextPanel = panel.querySelector("[data-shape-surroundings]");
+const contextToggle = panel.querySelector("[data-context-layer]");
 const views = {
   iso: [-0.6, 0.48, "입체"],
   top: [0, Math.PI / 2, "평면"],
@@ -15,6 +17,7 @@ const views = {
 let triangles;
 let wind;
 let pressure;
+let surroundings;
 let selected = "iso";
 
 function drawArrow(origin, vector, length, text, color, ratio) {
@@ -61,28 +64,40 @@ function drawShape() {
     const depth = x * sy + y * cy;
     return [x * cy - y * sy, z * cp + depth * sp, z * sp - depth * cp];
   };
-  const projected = triangles.map(face => face.map(project));
-  let extent = 0;
-  for (const face of projected) {
-    for (const [x, y] of face) extent = Math.max(extent, Math.abs(x), Math.abs(y));
+  const projected = triangles.map(face => ({ points: face.map(project), primary: true }));
+  if (surroundings && contextToggle.checked) {
+    for (const face of surroundings.triangles) projected.push({ points: face.map(project), primary: false });
   }
-  if (!extent) return;
-  const scale = Math.min(width, height) * 0.4 / extent;
+  let minX = Infinity, minY = Infinity, maxX = -Infinity, maxY = -Infinity;
+  for (const face of projected) {
+    for (const [x, y] of face.points) {
+      minX = Math.min(minX, x);
+      minY = Math.min(minY, y);
+      maxX = Math.max(maxX, x);
+      maxY = Math.max(maxY, y);
+    }
+  }
+  const span = Math.max(maxX - minX, maxY - minY);
+  if (!span) return;
+  const scale = 0.78 * Math.min(width / (maxX - minX), height / (maxY - minY));
+  const plotX = (x) => width / 2 + (x - (minX + maxX) / 2) * scale;
+  const plotY = (y) => height / 2 - (y - (minY + maxY) / 2) * scale;
   const depth = (face) => face[0][2] + face[1][2] + face[2][2];
-  projected.sort((a, b) => depth(a) - depth(b));
+  projected.sort((a, b) => depth(a.points) - depth(b.points));
   context.clearRect(0, 0, width, height);
   context.strokeStyle = "rgba(8, 64, 56, .48)";
   context.lineWidth = Math.max(ratio * 0.55, 1);
-  for (const face of projected) {
+  for (const { points: face, primary } of projected) {
     const [a, b, c] = face;
     const winding = (b[0] - a[0]) * (c[1] - a[1]) - (b[1] - a[1]) * (c[0] - a[0]);
     if (Math.abs(winding) < 1e-9) continue;
     const value = Math.min(69, Math.max(34, 48 + depth(face) * 13));
-    context.fillStyle = `hsl(166 34% ${value}%)`;
+    context.fillStyle = primary ? `hsl(166 34% ${value}%)` : `hsl(207 12% ${Math.min(83, value + 22)}%)`;
+    context.strokeStyle = primary ? "rgba(8, 64, 56, .48)" : "rgba(59, 71, 79, .48)";
     context.beginPath();
-    context.moveTo(width / 2 + a[0] * scale, height / 2 - a[1] * scale);
-    context.lineTo(width / 2 + b[0] * scale, height / 2 - b[1] * scale);
-    context.lineTo(width / 2 + c[0] * scale, height / 2 - c[1] * scale);
+    context.moveTo(plotX(a[0]), plotY(a[1]));
+    context.lineTo(plotX(b[0]), plotY(b[1]));
+    context.lineTo(plotX(c[0]), plotY(c[1]));
     context.closePath();
     context.fill();
     context.stroke();
@@ -100,7 +115,7 @@ function drawShape() {
       context.strokeStyle = "#fff";
       context.lineWidth = ratio;
       context.beginPath();
-      context.arc(width / 2 + x * scale, height / 2 - y * scale, 3.6 * ratio, 0, Math.PI * 2);
+      context.arc(plotX(x), plotY(y), 3.6 * ratio, 0, Math.PI * 2);
       context.fill();
       context.stroke();
     }
@@ -125,10 +140,13 @@ for (const button of panel.querySelectorAll("[data-view]")) {
 if (context) {
   new ResizeObserver(drawShape).observe(canvas);
   pressureToggle.addEventListener("change", drawShape);
+  contextToggle.addEventListener("change", drawShape);
   fetch(panel.dataset.shapeUrl).then(async response => {
     const data = await response.json();
     if (!response.ok) throw new Error(data.error || "형상을 읽을 수 없습니다.");
     triangles = data.triangles;
+    surroundings = data.surroundings;
+    if (surroundings) contextPanel.hidden = false;
     wind = data.wind_towards_xy;
     pressure = data.pressure;
     if (pressure) {
@@ -146,7 +164,7 @@ if (context) {
     const current = triangles.length.toLocaleString("ko-KR");
     const total = data.model_triangles.toLocaleString("ko-KR");
     const shapeText = triangles.length === data.model_triangles ? `삼각형 ${total}개` : `${total}개 중 ${current}개 표시`;
-    status.textContent = data.pressure_error ? `${shapeText} · ${data.pressure_error}` : shapeText;
+    status.textContent = [shapeText, data.context_error, data.pressure_error].filter(Boolean).join(" · ");
     drawShape();
   }).catch(error => { status.textContent = `미리 보기를 표시할 수 없습니다. ${error.message}`; });
 } else {
