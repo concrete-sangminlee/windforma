@@ -3,9 +3,11 @@
 from email import policy
 from email.parser import BytesParser
 from html import escape
+from math import isfinite
 from secrets import compare_digest
 
-from .stl_topology import check_stl_data
+from .stl import decode_stl, vertex_bounds
+from .stl_topology import shell_topology
 
 
 STL_LIMIT = 12 * 1024 * 1024
@@ -69,7 +71,9 @@ def render_geometry_form(token: str, unit: str = "m", result: str = "", error: s
 
 
 def inspect_geometry(filename: str, unit: str, data: bytes) -> str:
-    report = check_stl_data(data, UNIT_SCALES[unit])
+    scale = UNIT_SCALES[unit]
+    encoding, triangles = decode_stl(data)
+    report = shell_topology(triangles, scale)
     passed = report["outward_nonzero_shells"]
     state, text = ("passed", "기본 형상 검사 통과") if passed else ("review", "형상 검토 필요")
     rows = "".join(f'<tr><th scope="row">{label}</th><td>{report[key]:,}</td></tr>'
@@ -77,11 +81,26 @@ def inspect_geometry(filename: str, unit: str, data: bytes) -> str:
     volumes = [component["signed_volume_m3"] for component in report["components"]]
     result_text = (f'닫힌 형상 {len(volumes):,}개 · 체적 합계 {sum(volumes):,.6g} m³' if passed else
                    '아래 항목을 확인하고 모델을 다시 내보내세요. 닫힌 모델도 법선이 바깥쪽을 향해야 합니다.')
+    lower, upper = (tuple(value * scale for value in point) for point in vertex_bounds(triangles))
+    extents = []
+    for axis, start, end in zip("XYZ", lower, upper, strict=True):
+        span = end - start
+        if not all(map(isfinite, (start, end, span))):
+            raise ValueError("형상 좌표가 계산 범위를 벗어났습니다. 모델 단위를 확인하세요.")
+        extents.append(f'<tr><th scope="row">{axis}</th><td>{start:,.6g}</td>'
+                       f'<td>{end:,.6g}</td><td>{span:,.6g}</td></tr>')
     return f'''
       <section class="diagnostics" aria-labelledby="geometry-result">
         <h2 id="geometry-result">{escape(filename)}</h2>
         <p><span class="status {state}">{text}</span></p>
         <p>{result_text}</p>
+        <p class="path">{encoding.upper()} · 삼각형 {len(triangles):,}개 · 입력 단위 {unit}</p>
+        <div class="panel geometry-bounds"><table>
+          <caption>원본의 좌표 범위 (m)</caption>
+          <thead><tr><th scope="col">축</th><th scope="col">최소</th><th scope="col">최대</th>
+            <th scope="col">길이</th></tr></thead>
+          <tbody>{"".join(extents)}</tbody>
+        </table></div>
         <div class="panel"><table><thead><tr><th scope="col">검사 항목</th><th scope="col">개수</th></tr></thead>
           <tbody>{rows}</tbody></table></div>
         <p class="path">표면끼리 교차하는지는 OpenFOAM의 격자 전 검사에서 확인할 수 있습니다.</p>

@@ -83,6 +83,9 @@ tbody tr:hover { background: #f6fbfa; }
   border: 1px solid #869da1; border-radius: 7px; background: #fff; font-weight: 650; }
 .setup select:focus-visible { outline: 2px solid #126457; outline-offset: 3px; }
 .geometry-submit { margin-top: .85rem; }
+.geometry-bounds { margin-block: .9rem; }
+.geometry-bounds caption { font-weight: 700; text-align: left; padding: .7rem 1rem; }
+.geometry-bounds td { font-variant-numeric: tabular-nums; }
 .form-error { margin: 0 0 1rem; padding: .65rem; background: #fff1d9; color: #704612; border-radius: 6px; }
 .run-actions { margin-block: 0 1rem; }
 .run-feedback { margin: 0 0 1rem; padding: .7rem; background: #e4f6ef; color: #165746; border-radius: 6px; }
