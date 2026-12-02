@@ -19,11 +19,13 @@ from .abl_profile import inlet_profile
 from .case import prepare_case
 from .config import Job, Wind
 from .directional_envelope import directional_envelope
+from .stl_comparison import compare_stl_solves
 from .stl_context import CONTEXT_SURFACE
 from .stl_direction_envelope import stl_direction_envelope
 from .stl_story_loads import collect_story_load_cases, transfer_story_loads_data
 from .transient import PLAN_FILE as TRANSIENT_PLAN, SUMMARY_FILE as TRANSIENT_SUMMARY
 from .transient_loads import export_load_series, load_window
+from .workspace_compare import MODES, comparison_form
 from .workspace_geometry import STL_LIMIT, geometry_upload, inspect_geometry, multipart_upload, render_geometry_form
 from .workspace_history import HISTORY_FILE, render_residual_history, residual_history_preview
 from .workspace_runs import STL_MESH_REPORT, STL_PREPARATION, LocalRuns, record_workspace_box
@@ -649,6 +651,8 @@ def render_case(root: Path, name: str, runs: LocalRuns | None = None, token: str
         create_study = f'<p><a class="secondary" href="{url}">이 케이스로 풍향 연구 만들기</a></p>'
     duplicate = (f'<p><a class="secondary" href="/duplicate?{escape(query_base)}">케이스 복제</a></p>'
                  if duplicate_mode(folder, entry.geometry) is not None else "")
+    compare = (f'<p><a class="secondary" href="/compare-cases?{escape(query_base)}">STL 케이스 비교</a></p>'
+               if study is None and report.get("kind") == "stl_steady_rans" else "")
     error_note = f'<p class="form-error" role="alert">{escape(error)}</p>' if error else ""
     return_label = "풍향 연구" if study is not None else "해석 케이스"
     case_context = f"{escape(study)} · {entry.geometry}" if study is not None else entry.geometry
@@ -666,6 +670,7 @@ def render_case(root: Path, name: str, runs: LocalRuns | None = None, token: str
     {transfer}
     {create_study}
     {duplicate}
+    {compare}
     {render_case_inputs(folder, entry.status in ('prepared', 'meshed', 'transient_pending'), transient=transient)}
     {render_mesh_checks(report)}
     {render_wall_layer_checks(report)}
@@ -745,7 +750,7 @@ class WorkspaceHandler(BaseHTTPRequestHandler):
             self.send_page(render_page("STL 형상 검사", render_geometry_form(self.token)))
         elif route.path in ("/", "/case", "/solve-status", "/shape", "/history", "/story", "/study-story",
                             "/story-export", "/studies", "/study", "/new-study", "/study-loads", "/study-progress",
-                            "/transient-loads", "/wall-range", "/pressure-taps", "/duplicate"):
+                            "/transient-loads", "/wall-range", "/pressure-taps", "/duplicate", "/compare-cases"):
             try:
                 query = parse_qs(route.query, errors="surrogatepass", max_num_fields=16)
                 if route.path == "/":
@@ -788,6 +793,9 @@ class WorkspaceHandler(BaseHTTPRequestHandler):
                         return
                     if route.path == "/duplicate":
                         self.show_duplicate(names[0] if len(names) == 1 else "", query)
+                        return
+                    if route.path == "/compare-cases":
+                        self.show_comparison(names[0] if len(names) == 1 else "", query)
                         return
                     if route.path in ("/story", "/study-story"):
                         self.show_story(names[0] if len(names) == 1 else "", study=route.path == "/study-story")
@@ -956,6 +964,36 @@ class WorkspaceHandler(BaseHTTPRequestHandler):
         case = load_case(folder) if folder is not None else None
         imported = duplicate_mode(folder, case[0].geometry) if case is not None else None
         return (folder, imported) if imported is not None else None
+
+    def show_comparison(self, name: str, query: dict) -> None:
+        baseline = named_case_folder(self.root, name)
+        if baseline is None or not is_case_file(baseline / "stl-summary.json"):
+            self.send_error(404)
+            return
+        selected = query.get("candidate", [""])[0]
+        mode = query.get("mode", ["loads"])[0]
+        if mode not in MODES or any(len(query.get(key, [])) > 1 for key in ("candidate", "mode", "format")):
+            self.send_error(400)
+            return
+        choices = [folder.name for folder in case_folders(self.root)
+                   if folder != baseline and is_case_file(folder / "stl-summary.json")]
+        report, error = None, ""
+        if selected or "format" in query:
+            try:
+                if selected not in choices:
+                    raise ValueError("다른 STL 해석 케이스를 선택하세요.")
+                report = compare_stl_solves(baseline, self.root / selected, context_experiment=mode == "context")
+            except (ValueError, OSError, OverflowError) as problem:
+                error = str(problem)
+        if "format" in query:
+            if query["format"] != ["json"] or report is None:
+                self.send_error(422 if error else 400)
+                return
+            data = (json.dumps(report, indent=2, allow_nan=False) + "\n").encode("utf-8")
+            self.send_content(data, "application/json; charset=utf-8", 200, attachment="stl-case-comparison.json")
+            return
+        body = comparison_form(name, choices, selected, mode, case_url(name), report, error)
+        self.send_page(render_page("STL 케이스 비교", body), 422 if error else 200)
 
     def show_duplicate(self, source: str, query: dict, name: str = "", error: str = "", status: int = 200) -> None:
         target = self.duplicate_target(source, query)
