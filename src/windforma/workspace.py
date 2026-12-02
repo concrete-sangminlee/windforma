@@ -50,6 +50,7 @@ EXPORTS = {
     "abl-summary.json": "대기경계층 요약",
     "inputs.json": "해석 입력",
     "geometry-import.json": "STL 원본과 좌표 변환 기록",
+    "target-transform.json": "대상 건물 좌표 변환",
     STL_MESH_REPORT: "격자 검사 결과",
 }
 
@@ -661,11 +662,13 @@ class WorkspaceHandler(BaseHTTPRequestHandler):
             return
         unit = "m"
         try:
-            body = self.read_post_body(STL_LIMIT + 8192)
+            body = self.read_post_body(STL_LIMIT * (2 if imported else 1) + 8192)
             if body is None:
                 return
             fields = STL_SETUP_FIELDS if imported else ()
-            filename, unit, data, values = geometry_upload(self.headers["Content-Type"], body, self.token, fields)
+            filename, unit, data, values, surroundings = geometry_upload(
+                self.headers["Content-Type"], body, self.token, fields, context=imported,
+            )
         except PermissionError:
             self.send_error(403)
             return
@@ -677,7 +680,7 @@ class WorkspaceHandler(BaseHTTPRequestHandler):
             return
         try:
             if imported:
-                name = prepare_workspace_stl(self.root, filename, unit, data, values)
+                name = prepare_workspace_stl(self.root, filename, unit, data, values, surroundings)
                 self.redirect_case(name)
             else:
                 form = render_geometry_form(self.token, unit, result=inspect_geometry(filename, unit, data))

@@ -13,6 +13,7 @@ from xml.etree.ElementTree import ParseError
 from .box_solver import BOX_SOLVE_MARKER, solve_prepared_box
 from .config import Job
 from .provenance import CASE_FILES
+from .stl_context import CONTEXT_FILES
 from .stl_mesh import run_stl_mesh
 from .stl_mesh_report import stl_mesh_report
 from .stl_provenance import CHECKED_MESH_FILES, MESH_SNAPSHOT, record_snapshot, verify_checked_mesh, verify_snapshot
@@ -40,7 +41,13 @@ def record_workspace_box(case: Path) -> None:
 
 
 def record_workspace_stl(case: Path) -> None:
-    record_snapshot(case, STL_PREPARATION, STL_PREPARATION_FILES)
+    record_snapshot(case, STL_PREPARATION, workspace_stl_inputs(case))
+
+
+def workspace_stl_inputs(case: Path) -> tuple[str, ...]:
+    if (case / "context-source.stl").is_file():
+        return (*STL_PREPARATION_FILES, "context-source.stl", "target-transform.json", *CONTEXT_FILES)
+    return STL_PREPARATION_FILES
 
 
 def verify_workspace_box(case: Path) -> None:
@@ -61,22 +68,23 @@ def verify_workspace_box(case: Path) -> None:
 
 
 def verify_workspace_stl_inputs(case: Path, *, meshed: bool) -> None:
+    inputs = workspace_stl_inputs(case)
     for folder in ("system", "constant", "constant/triSurface"):
         path = case / folder
         expected = {filename.removeprefix(f"{folder}/").split("/", 1)[0]
-                    for filename in STL_PREPARATION_FILES if filename.startswith(f"{folder}/")}
+                    for filename in inputs if filename.startswith(f"{folder}/")}
         if folder == "constant" and meshed:
             expected.add("polyMesh")
         if path.is_symlink() or not path.is_dir() or {item.name for item in path.iterdir()} != expected:
             raise ValueError("준비한 STL 격자 입력이 변경됐습니다. 원본을 복구하거나 새 케이스를 만드세요.")
-    for filename in (*STL_PREPARATION_FILES, STL_PREPARATION):
+    for filename in (*inputs, STL_PREPARATION):
         path = case / filename
         if not path.is_file() or path.is_symlink():
             raise ValueError("작업 공간에서 준비한 STL 케이스만 격자화할 수 있습니다.")
     template = files("windforma").joinpath("templates", "mesh-stl.sh")
     if (case / "mesh-stl.sh").read_bytes() != template.read_bytes():
         raise ValueError("Windforma에서 생성한 격자 실행 파일을 사용하세요.")
-    if verify_snapshot(case, STL_PREPARATION, STL_PREPARATION_FILES, "preparation", "STL inputs")["status"] != "verified":
+    if verify_snapshot(case, STL_PREPARATION, inputs, "preparation", "STL inputs")["status"] != "verified":
         raise ValueError("격자 입력 파일의 체크섬을 확인할 수 없습니다.")
 
 
