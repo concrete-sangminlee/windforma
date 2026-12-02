@@ -33,6 +33,7 @@ class Wind:
     air_density_kg_m3: float = 1.225
     ground_roughness_length_m: float | None = None
     inlet_velocity_profile: HeightTable | None = None
+    inlet_tke_profile: HeightTable | None = None
 
     @property
     def direction(self) -> tuple[float, float]:
@@ -143,7 +144,7 @@ def read_section(model, values, name):
         raise ValueError(f"[{name}]: {error}") from error
 
     for key, value in vars(section).items():
-        if model is Wind and key == "inlet_velocity_profile":
+        if model is Wind and key in {"inlet_velocity_profile", "inlet_tke_profile"}:
             continue
         optional = ((model is Solver and (key.endswith("_first_cell_m") or key == "non_orthogonal_correctors"))
                     or (model is Wind and key == "ground_roughness_length_m"))
@@ -174,4 +175,10 @@ def read_section(model, values, name):
         scale = section.velocity_profile_scale
         if scale <= 0 or not isfinite(scale * max(speed for _, speed in table)):
             raise ValueError(f"{field} cannot be scaled to wind.reference_speed_m_s")
+    if model is Wind and section.inlet_tke_profile is not None:
+        field = "wind.inlet_tke_profile"
+        table = read_height_table(section.inlet_tke_profile, field)
+        if any(energy <= 0 for _, energy in table):
+            raise ValueError(f"{field} requires strictly positive turbulent kinetic energy")
+        section = replace(section, inlet_tke_profile=table)
     return section

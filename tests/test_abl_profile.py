@@ -9,6 +9,25 @@ from windforma.config import Job, Wind
 
 
 class InletProfileTest(unittest.TestCase):
+    def test_tabulated_tke_is_independent_and_preserves_neutral_dissipation(self):
+        example = Path(__file__).resolve().parents[1] / "examples/box.toml"
+        original = Job.read(example)
+        data = asdict(original)
+        data["wind"]["inlet_tke_profile"] = [[10, 0.1], [30, 0.5], [60, 0.2]]
+        wind = Job.from_mapping(data).wind
+        profile = inlet_profile(wind, [0, 20, 60, 80])
+        self.assertEqual(profile["turbulent_kinetic_energy_model"], "tabulated")
+        for sample, energy in zip(profile["samples"], (0.1, 0.3, 0.2, 0.2), strict=True):
+            self.assertAlmostEqual(sample["k_m2_s2"], energy)
+        base_fields, table_fields = field_conditions(original.wind), field_conditions(wind)
+        self.assertEqual(base_fields["U"], table_fields["U"])
+        self.assertEqual(base_fields["epsilon"], table_fields["epsilon"])
+        self.assertIn("values ((10 0.1) (30 0.5) (60 0.2))", table_fields["k"][1])
+
+        data["wind"]["inlet_tke_profile"] = [[10, 0], [30, 1]]
+        with self.assertRaisesRegex(ValueError, "strictly positive turbulent kinetic energy"):
+            Job.from_mapping(data)
+
     def test_tabulated_velocity_clamps_and_matches_reference(self):
         example = Path(__file__).resolve().parents[1] / "examples/box.toml"
         data = asdict(Job.read(example))

@@ -168,7 +168,7 @@ def main(argv=None) -> int:
     cladding.add_argument("study", type=Path, help="solved directional study directory")
     cladding.add_argument("taps", type=Path, help="tap coordinates CSV")
     add_envelope_limits(cladding)
-    inlet = commands.add_parser("inlet-profile", help="evaluate the neutral logarithmic inlet profile")
+    inlet = commands.add_parser("inlet-profile", help="evaluate the configured inlet profiles at given heights")
     inlet.add_argument("config", type=Path, help="case TOML")
     inlet.add_argument("--heights", nargs="+", type=float, required=True, help="heights above ground in metres")
     inlet_benchmark = commands.add_parser("benchmark-inlet", help="check a prescribed inlet against measured approach flow")

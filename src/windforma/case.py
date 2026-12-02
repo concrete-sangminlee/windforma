@@ -28,6 +28,13 @@ def write_foam(path: Path, body: str, kind: str = "dictionary") -> None:
     )
 
 
+def fixed_height_profile(rows, initial: str) -> str:
+    table = " ".join(f"({height} {value})" for height, value in rows)
+    return ("type fixedProfile; direction (0 0 1); origin 0; "
+            "profile { type table; outOfBounds clamp; interpolationScheme linear; "
+            f"values ({table}); }} value uniform {initial};")
+
+
 def field_conditions(wind: Wind) -> dict[str, tuple[str, str, str, str, str]]:
     direction = (*wind.direction, 0.0)
     velocity = foam_vector([wind.reference_speed_m_s * value for value in direction])
@@ -42,11 +49,12 @@ def field_conditions(wind: Wind) -> dict[str, tuple[str, str, str, str, str]]:
     velocity_inlet = f"type atmBoundaryLayerInletVelocity; {abl} value uniform {velocity};"
     if wind.inlet_velocity_profile is not None:
         scale = wind.velocity_profile_scale
-        rows = " ".join(f"({height} {foam_vector([scale * speed * component for component in direction])})"
-                        for height, speed in wind.inlet_velocity_profile)
-        velocity_inlet = ("type fixedProfile; direction (0 0 1); origin 0; "
-                          "profile { type table; outOfBounds clamp; interpolationScheme linear; "
-                          f"values ({rows}); }} value uniform {velocity};")
+        rows = ((height, foam_vector([scale * speed * component for component in direction]))
+                for height, speed in wind.inlet_velocity_profile)
+        velocity_inlet = fixed_height_profile(rows, velocity)
+    energy_inlet = f"type atmBoundaryLayerInletK; {abl} value uniform {k};"
+    if wind.inlet_tke_profile is not None:
+        energy_inlet = fixed_height_profile(wind.inlet_tke_profile, str(k))
     return {
         # field: initial value, inlet, outlet, smooth building walls, rough ground
         "U": (
@@ -60,7 +68,7 @@ def field_conditions(wind: Wind) -> dict[str, tuple[str, str, str, str, str]]:
               "type zeroGradient;", "type zeroGradient;"),
         "k": (
             str(k),
-            f"type atmBoundaryLayerInletK; {abl} value uniform {k};",
+            energy_inlet,
             f"type inletOutlet; inletValue uniform {k}; value uniform {k};",
             f"type kqRWallFunction; value uniform {k};",
             f"type kqRWallFunction; value uniform {k};",
