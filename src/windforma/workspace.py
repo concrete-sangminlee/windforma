@@ -13,6 +13,7 @@ from os import fstat
 from pathlib import Path
 from secrets import compare_digest, token_urlsafe
 from urllib.parse import parse_qs, urlencode, urlsplit
+from xml.etree.ElementTree import ParseError
 
 from .abl_profile import inlet_profile
 from .case import prepare_case
@@ -29,6 +30,7 @@ from .workspace_runs import STL_MESH_REPORT, LocalRuns, record_workspace_box
 from .workspace_setup import STL_SETUP_FIELDS, prepare_workspace_stl, setup_form, setup_job
 from .workspace_story import STORY_LIMIT, StoryExports, render_story_form
 from .workspace_studies import DirectionStudy, named_study, prepare_workspace_study, render_new_study, study_library
+from .workspace_taps import TAP_LIMIT, render_tap_form, tap_report
 from .workspace_transient import model_time_form, requested_window
 from .workspace_view import PRESSURE_FILENAME, pressure_preview, preview_surface, render_shape_preview, shape_preview
 from .workspace_yplus import wall_range_form
@@ -633,6 +635,8 @@ def render_case(root: Path, name: str, runs: LocalRuns | None = None, token: str
                   if entry.status == "transient_complete" else "")
     wall_range = (f'<p><a class="secondary" href="/wall-range?{escape(query_base)}">y⁺ 면적 분포</a></p>'
                   if report.get("kind") == "stl_steady_rans" and (folder / "VTK").is_dir() else "")
+    taps = (f'<p><a class="secondary" href="/pressure-taps?{escape(query_base)}">압력 탭 검사</a></p>'
+            if tap_geometry(report) is not None and (folder / "VTK").is_dir() else "")
     transfer = ""
     if study is None and report.get("kind") == "stl_steady_rans":
         url = case_url(name).replace("/case?", "/story?", 1)
@@ -653,6 +657,7 @@ def render_case(root: Path, name: str, runs: LocalRuns | None = None, token: str
     {body}
     {preview}
     {render_facade_pressures(report)}
+    {taps}
     {time_loads}
     {transfer}
     {create_study}
@@ -687,6 +692,14 @@ def render_page(title: str, content: str) -> str:
 </html>'''
 
 
+def tap_geometry(report: dict) -> bool | None:
+    if report.get("kind") == "stl_steady_rans":
+        return True
+    if report.get("analysis") == "steady_incompressible_rans_k_epsilon":
+        return False
+    return None
+
+
 class WorkspaceHandler(BaseHTTPRequestHandler):
     def __init__(self, *args, root: Path, token: str, runs: LocalRuns, exports: StoryExports, **kwargs):
         self.root = root
@@ -719,7 +732,7 @@ class WorkspaceHandler(BaseHTTPRequestHandler):
             self.send_page(render_page("STL 형상 검사", render_geometry_form(self.token)))
         elif route.path in ("/", "/case", "/solve-status", "/shape", "/history", "/story", "/study-story",
                             "/story-export", "/studies", "/study", "/new-study", "/study-loads", "/study-progress",
-                            "/transient-loads", "/wall-range"):
+                            "/transient-loads", "/wall-range", "/pressure-taps"):
             try:
                 query = parse_qs(route.query, errors="surrogatepass", max_num_fields=16)
                 if route.path == "/":
@@ -757,6 +770,9 @@ class WorkspaceHandler(BaseHTTPRequestHandler):
                     if route.path == "/wall-range":
                         self.show_wall_range(names[0] if len(names) == 1 else "", query)
                         return
+                    if route.path == "/pressure-taps":
+                        self.show_taps(names[0] if len(names) == 1 else "", query)
+                        return
                     if route.path in ("/story", "/study-story"):
                         self.show_story(names[0] if len(names) == 1 else "", study=route.path == "/study-story")
                         return
@@ -792,6 +808,9 @@ class WorkspaceHandler(BaseHTTPRequestHandler):
             return
         if self.path in ("/story", "/study-story"):
             self.transfer_story(study=self.path == "/study-story")
+            return
+        if self.path == "/pressure-taps":
+            self.calculate_taps()
             return
         run_routes = ("/solve", "/mesh", "/solve-stl")
         if self.path not in ("/new", "/new-study", "/run-study", *run_routes):
@@ -901,6 +920,69 @@ class WorkspaceHandler(BaseHTTPRequestHandler):
         <nav class="case-nav" aria-label="케이스 탐색"><a href="{back}">← 해석 케이스</a></nav>
         <div class="intro detail-intro"><div><h1>{title}</h1><p class="path">{escape(name)}</p></div></div>
         {details}'''), 200 if valid else 422)
+
+    def tap_target(self, name: str, query: dict) -> tuple[Path, bool] | None:
+        folder = self.scoped_case(name, query)
+        case = load_case(folder) if folder is not None else None
+        if case is None:
+            return None
+        imported = tap_geometry(case[1])
+        pressure = folder / "VTK"
+        if imported is None or pressure.is_symlink() or not pressure.is_dir():
+            return None
+        return folder, imported
+
+    def show_taps(self, name: str, query: dict, *, distance: str = "", error: str = "", report: dict | None = None) -> None:
+        target = self.tap_target(name, query)
+        if target is None:
+            self.send_error(404)
+            return
+        _, imported = target
+        study = query.get("study", [None])[0]
+        form = render_tap_form(name, case_url(name, study), self.token, imported, study,
+                               distance=distance, error=error, report=report)
+        self.send_page(render_page("압력 탭 검사", form), 422 if error else 200)
+
+    def calculate_taps(self) -> None:
+        if self.headers.get_content_type() != "multipart/form-data":
+            self.send_error(415)
+            return
+        try:
+            body = self.read_post_body(TAP_LIMIT + 8192)
+            if body is None:
+                return
+            values, names = multipart_upload(self.headers["Content-Type"], body, self.token,
+                                             ("name", "study", "taps", "distance", "format"))
+            name, study, distance = (values.get(key, b"").decode("utf-8") for key in ("name", "study", "distance"))
+        except PermissionError:
+            self.send_error(403)
+            return
+        except TimeoutError:
+            self.send_error(408)
+            return
+        except ValueError:
+            self.send_error(400)
+            return
+        query = {"study": [study]} if study else {}
+        target = self.tap_target(name, query)
+        if target is None:
+            self.send_error(404)
+            return
+        folder, imported = target
+        try:
+            if not (names.get("taps") or "").lower().endswith(".csv"):
+                raise ValueError("압력 탭 좌표 CSV를 선택하세요.")
+            if any(not path.resolve().is_relative_to(folder.resolve()) for path in (folder / "VTK").rglob("*.vtp")):
+                raise ValueError("압력 표면 파일의 위치를 확인하세요.")
+            report = tap_report(folder, values.get("taps", b""), imported, distance)
+        except (ValueError, OSError, OverflowError, RuntimeError, csv.Error, ParseError) as problem:
+            self.show_taps(name, query, distance=distance, error=str(problem))
+            return
+        if values.get("format") == b"json":
+            data = (json.dumps(report, indent=2, ensure_ascii=False, allow_nan=False) + "\n").encode("utf-8")
+            self.send_content(data, "application/json; charset=utf-8", 200, attachment="pressure-taps.json")
+        else:
+            self.show_taps(name, query, distance=distance, report=report)
 
     def check_geometry(self, imported: bool = False) -> None:
         if self.headers.get_content_type() != "multipart/form-data":

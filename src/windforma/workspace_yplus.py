@@ -2,6 +2,7 @@
 
 from html import escape
 from pathlib import Path
+from xml.etree.ElementTree import ParseError
 
 from .stl_yplus import audit_stl_yplus
 
@@ -21,7 +22,7 @@ def wall_range_form(case: Path, query: dict, study: str | None) -> tuple[str, bo
                 raise ValueError("대상 건물의 최종 벽면 y⁺ 파일을 확인하세요.")
             report = audit_stl_yplus(case, float(minimum), float(maximum), surfaces[0])
             result = wall_range_table(report)
-        except (OSError, ValueError, OverflowError, RuntimeError) as problem:
+        except (OSError, ValueError, OverflowError, RuntimeError, ParseError) as problem:
             error = f'<p class="form-error" role="alert">입력 범위와 벽면 파일을 확인하세요. {escape(str(problem))}</p>'
     study_field = f'<input type="hidden" name="study" value="{escape(study)}">' if study is not None else ""
     return f'''
