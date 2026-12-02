@@ -4,10 +4,21 @@ import unittest
 
 from windforma.case import prepare_case
 from windforma.config import Job
+from windforma.stl_native import surface_check_diagnostic
 from windforma.workspace_runs import latest_solver_iteration, record_workspace_box, verify_workspace_box
 
 
 class WorkspaceRunTests(unittest.TestCase):
+    def test_distinguishes_generated_surface_files_from_solver_inputs(self):
+        with TemporaryDirectory() as temporary:
+            folder = Path(temporary)
+            for name in ("scene.vtp", "scene_1.obj", "scene_normal_1.obj", "scene.stl", "user.obj"):
+                path = folder / name
+                path.touch()
+                self.assertEqual(surface_check_diagnostic(path, scene=True), name in (
+                    "scene.vtp", "scene_1.obj", "scene_normal_1.obj"))
+                self.assertFalse(surface_check_diagnostic(path, scene=False))
+
     def test_validates_workspace_snapshot_before_openfoam_runs(self):
         with TemporaryDirectory() as temporary:
             case = Path(temporary) / "browser-case"

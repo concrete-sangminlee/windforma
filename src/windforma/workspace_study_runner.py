@@ -6,8 +6,9 @@ from pathlib import Path
 
 from .directional import STUDY_FILE, run_directions, study_cases
 from .provenance import CASE_FILES, case_checksums
-from .stl_context import context_case_files
+from .stl_context import SCENE_SURFACE, context_case_files
 from .stl_directional import STL_STUDY_FILE, run_stl_directions, stl_study_cases
+from .stl_native import surface_check_diagnostic
 
 
 STUDY_SOURCE = "workspace-study-source.json"
@@ -71,9 +72,13 @@ def verify_study_preparation(directory: Path, imported: bool) -> None:
             path = case / parent
             expected = {name.removeprefix(f"{parent}/").split("/", 1)[0]
                         for name in required if name.startswith(f"{parent}/")}
-            if imported and parent == "constant" and (case / "stl-checked-mesh.json").is_file():
+            meshed = imported and (case / "stl-checked-mesh.json").is_file()
+            if meshed and parent == "constant":
                 expected.add("polyMesh")
-            if {item.name for item in path.iterdir()} != expected:
+            actual = {item.name for item in path.iterdir()
+                      if not (meshed and parent == "constant/triSurface"
+                              and surface_check_diagnostic(item, scene=SCENE_SURFACE in required))}
+            if actual != expected:
                 raise ValueError(f"{case.name}의 OpenFOAM 준비 폴더에 예상하지 못한 파일이 있습니다.")
 
 

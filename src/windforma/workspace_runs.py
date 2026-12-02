@@ -13,9 +13,10 @@ from xml.etree.ElementTree import ParseError
 from .box_solver import BOX_SOLVE_MARKER, solve_prepared_box
 from .config import Job
 from .provenance import CASE_FILES
-from .stl_context import CONTEXT_FILES
+from .stl_context import CONTEXT_FILES, SCENE_SURFACE
 from .stl_mesh import run_stl_mesh
 from .stl_mesh_report import stl_mesh_report
+from .stl_native import surface_check_diagnostic
 from .stl_provenance import CHECKED_MESH_FILES, MESH_SNAPSHOT, record_snapshot, verify_checked_mesh, verify_snapshot
 from .stl_solver import STL_SOLVE_MARKER, solve_stl
 from .workspace_study_runner import STUDY_SOURCE, run_workspace_study, verify_study_preparation
@@ -75,7 +76,12 @@ def verify_workspace_stl_inputs(case: Path, *, meshed: bool) -> None:
                     for filename in inputs if filename.startswith(f"{folder}/")}
         if folder == "constant" and meshed:
             expected.add("polyMesh")
-        if path.is_symlink() or not path.is_dir() or {item.name for item in path.iterdir()} != expected:
+        if path.is_symlink() or not path.is_dir():
+            raise ValueError("준비한 STL 격자 입력 폴더를 확인할 수 없습니다.")
+        actual = {item.name for item in path.iterdir()
+                  if not (meshed and folder == "constant/triSurface"
+                          and surface_check_diagnostic(item, scene=SCENE_SURFACE in inputs))}
+        if actual != expected:
             raise ValueError("준비한 STL 격자 입력이 변경됐습니다. 원본을 복구하거나 새 케이스를 만드세요.")
     for filename in (*inputs, STL_PREPARATION):
         path = case / filename
