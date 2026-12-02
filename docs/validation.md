@@ -772,6 +772,8 @@ windforma transient-load-window runs/transient-box --start-s 0.32 --end-s 0.64 >
 
 In the workspace, open the completed case, choose **시간 구간 하중**, and enter the start and end in model seconds. The table shows the actual first and last samples and the timestamps of the signed extrema. **구간 하중 요약 JSON** downloads the same report as the CLI, including the simultaneous load vectors and native source fingerprints.
 
+Use **시계열 하중 CSV** or `windforma export-transient-series runs/transient-box --start-s 0.32 --end-s 0.64` for one row per recorded time. Columns contain model seconds, total force XYZ in newtons, and base moment XYZ in newton-metres. Save the JSON with the CSV to carry the model-time window and source fingerprints into independent review.
+
 `windforma audit-transient-courant runs/transient-box --maximum-courant 0.25` checks that the solver logged exactly one pre-step Courant observation for each planned physical step. Each observation is paired with the end time of the step it precedes. Supply a project-specific maximum to flag steps exceeding that threshold. The example threshold is a diagnostic setting for the demonstration case.
 
 ```bash
