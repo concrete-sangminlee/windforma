@@ -932,7 +932,8 @@ class WorkspaceHandler(BaseHTTPRequestHandler):
             return None
         return folder, imported
 
-    def show_taps(self, name: str, query: dict, *, distance: str = "", error: str = "", report: dict | None = None) -> None:
+    def show_taps(self, name: str, query: dict, *, distance: str = "", source: str = "", kind: str = "",
+                  error: str = "", report: dict | None = None) -> None:
         target = self.tap_target(name, query)
         if target is None:
             self.send_error(404)
@@ -940,7 +941,7 @@ class WorkspaceHandler(BaseHTTPRequestHandler):
         _, imported = target
         study = query.get("study", [None])[0]
         form = render_tap_form(name, case_url(name, study), self.token, imported, study,
-                               distance=distance, error=error, report=report)
+                               distance=distance, source=source, kind=kind, error=error, report=report)
         self.send_page(render_page("압력 탭 검사", form), 422 if error else 200)
 
     def calculate_taps(self) -> None:
@@ -952,8 +953,9 @@ class WorkspaceHandler(BaseHTTPRequestHandler):
             if body is None:
                 return
             values, names = multipart_upload(self.headers["Content-Type"], body, self.token,
-                                             ("name", "study", "taps", "distance", "format"))
-            name, study, distance = (values.get(key, b"").decode("utf-8") for key in ("name", "study", "distance"))
+                                             ("name", "study", "taps", "distance", "format", "source", "dataset_kind"))
+            name, study, distance, source, kind = (values.get(key, b"").decode("utf-8") for key in
+                                                   ("name", "study", "distance", "source", "dataset_kind"))
         except PermissionError:
             self.send_error(403)
             return
@@ -974,15 +976,15 @@ class WorkspaceHandler(BaseHTTPRequestHandler):
                 raise ValueError("압력 탭 좌표 CSV를 선택하세요.")
             if any(not path.resolve().is_relative_to(folder.resolve()) for path in (folder / "VTK").rglob("*.vtp")):
                 raise ValueError("압력 표면 파일의 위치를 확인하세요.")
-            report = tap_report(folder, values.get("taps", b""), imported, distance)
+            report = tap_report(folder, values.get("taps", b""), imported, distance, source=source, kind=kind)
         except (ValueError, OSError, OverflowError, RuntimeError, csv.Error, ParseError) as problem:
-            self.show_taps(name, query, distance=distance, error=str(problem))
+            self.show_taps(name, query, distance=distance, source=source, kind=kind, error=str(problem))
             return
         if values.get("format") == b"json":
             data = (json.dumps(report, indent=2, ensure_ascii=False, allow_nan=False) + "\n").encode("utf-8")
             self.send_content(data, "application/json; charset=utf-8", 200, attachment="pressure-taps.json")
         else:
-            self.show_taps(name, query, distance=distance, report=report)
+            self.show_taps(name, query, distance=distance, source=source, kind=kind, report=report)
 
     def check_geometry(self, imported: bool = False) -> None:
         if self.headers.get_content_type() != "multipart/form-data":
