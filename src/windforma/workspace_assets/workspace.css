@@ -42,6 +42,7 @@ tbody tr { border-top: 1px solid #e2e9e9; }
 tbody tr:hover { background: #f6fbfa; }
 .status { display: inline-block; padding: .17rem .55rem; border-radius: 6px; color: #40535c; background: #edf2f3; }
 .passed, .meshed { background: #e4f6ef; color: #165746; }
+.transient_complete { background: #e8f1fa; color: #224a73; }
 .review, .unavailable { background: #fff1d9; color: #704612; }
 .scope { margin: 1rem 0 2.5rem; }
 .empty { margin: 0; padding: 1.4rem 1rem; }
