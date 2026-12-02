@@ -7,11 +7,13 @@ from .directional_envelope import angular_coverage, load_envelope, load_sample, 
 from .pressure_taps import parse_taps
 from .stl_directional import stl_study_cases
 from .stl_solver import summarize_stl
+from .stl_summary import read_stl_summary
 from .stl_taps import sample_stl_coordinates
 
 
-def stl_direction_reports(directory: Path) -> tuple[dict, list]:
-    cases = [(case, job, summarize_stl(case)) for case, job in stl_study_cases(directory)]
+def stl_direction_reports(directory: Path, *, saved_only: bool = False) -> tuple[dict, list]:
+    cases = [(case, job, read_stl_summary(case, job)[0] if saved_only else summarize_stl(case))
+             for case, job in stl_study_cases(directory)]
     builds = {report["run"]["openfoam_build"] for _, _, report in cases}
     surfaces = {report["mesh"]["canonical_sha256"] for _, _, report in cases}
     if len(builds) != 1:
@@ -21,13 +23,13 @@ def stl_direction_reports(directory: Path) -> tuple[dict, list]:
     return {"canonical_sha256": surfaces.pop(), "openfoam_build": builds.pop()}, cases
 
 
-def stl_direction_envelope(directory: Path, maximum_gap_deg: float | None = None) -> dict:
-    identity, cases = stl_direction_reports(directory)
+def stl_direction_envelope(directory: Path, maximum_gap_deg: float | None = None, *, saved_only: bool = False) -> dict:
+    identity, cases = stl_direction_reports(directory, saved_only=saved_only)
     samples = []
     for case, job, report in cases:
         sample = load_sample(case, job, report)
         sample["mesh_cells"] = report["mesh"]["mesh_quality"]["cells"]
-        sample["execution_input_status"] = report["execution_inputs"]["status"]
+        sample["execution_input_status"] = report.get("execution_inputs", {}).get("status", "unavailable")
         samples.append(sample)
     return {
         "schema_version": 1, "kind": "stl_direction_envelope",

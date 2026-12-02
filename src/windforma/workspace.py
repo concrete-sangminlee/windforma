@@ -15,6 +15,8 @@ from urllib.parse import parse_qs, urlencode, urlsplit
 
 from .case import prepare_case
 from .config import Job
+from .directional_envelope import directional_envelope
+from .stl_direction_envelope import stl_direction_envelope
 from .stl_story_loads import collect_story_load_cases, transfer_story_loads_data
 from .workspace_geometry import STL_LIMIT, geometry_upload, inspect_geometry, multipart_upload, render_geometry_form
 from .workspace_history import HISTORY_FILE, render_residual_history, residual_history_preview
@@ -251,19 +253,65 @@ def render_study(study: DirectionStudy) -> str:
             label = name
         rows.append(f'<tr><th scope="row">{angle:g}°</th><td>{label}</td><td>{status}</td></tr>')
     title = study.directory.name
-    download = ""
-    if study.imported and reported == len(study.cases):
-        url = case_url(title).replace("/case?", "/study-story?", 1)
-        download = f'<p><a class="secondary" href="{url}">풍향별 구조 하중</a></p>'
+    actions = []
+    if reported == len(study.cases):
+        url = case_url(title).replace("/case?", "/study-loads?", 1)
+        actions.append(f'<a class="secondary" href="{url}">풍향별 하중 비교</a>')
+        if study.imported:
+            url = case_url(title).replace("/case?", "/study-story?", 1)
+            actions.append(f'<a class="secondary" href="{url}">풍향별 구조 하중</a>')
+    links = f'<div class="intro-actions study-actions">{"".join(actions)}</div>' if actions else ""
     return render_page(title, f'''
       <nav class="case-nav" aria-label="연구 탐색"><a href="/studies">← 풍향 연구</a></nav>
       <div class="intro detail-intro"><div><h1>{escape(title)}</h1><p class="path">{study.geometry}</p></div></div>
       <p class="count">결과 {reported:,} / {len(study.cases):,}개 · 수치 검사 통과 {passed:,}개</p>
-      {download}
+      {links}
       <section class="panel" aria-label="풍향별 상태">
         <table><thead><tr><th scope="col">불어오는 풍향</th><th scope="col">케이스</th>
           <th scope="col">저장 상태</th></tr></thead><tbody>{"".join(rows)}</tbody></table>
       </section>''')
+
+
+def render_study_loads(study: DirectionStudy) -> str:
+    name = study.directory.name
+    back = case_url(name).replace("/case?", "/study?", 1)
+    try:
+        report = (stl_direction_envelope(study.directory, saved_only=True) if study.imported
+                  else directional_envelope(study.directory))
+        gap = report["angular_coverage"]["widest_gap"]["gap_deg"]
+        quantities = (("순풍 하중", "along_wind_force_n", "kN"), ("횡풍 하중", "cross_wind_force_n", "kN"),
+                      ("전도 모멘트", "overturning_moment_nm", "kN·m"), ("비틀림", "base_torsion_nm", "kN·m"))
+        extremes = []
+        for label, key, unit in quantities:
+            limits = report["envelope"][key]
+            values = "".join(f'<td>{item["value"] / 1000:,.3f} {unit} <span class="count">({item["wind_from_deg"]:g}°)</span></td>'
+                             for item in (limits["min"], limits["max"]))
+            extremes.append(f'<tr><th scope="row">{label}</th>{values}</tr>')
+        angles = []
+        for sample in report["samples"]:
+            case = sample["case"]
+            url = escape(case_url(case, name))
+            status = "통과" if sample["screening_status"] == "screening_checks_passed" else "검토"
+            values = "".join(f'<td>{sample["loads"][key] / 1000:,.3f}</td>' for _, key, _ in quantities)
+            angles.append(f'<tr><th scope="row"><a href="{url}">{sample["wind_from_deg"]:g}°</a></th>{values}<td>{status}</td></tr>')
+        body = f'''
+          <p class="count">해석한 풍향 {len(angles)}개 · 수치 검사 통과 {report['screening_pass_count']}개 · 최대 풍향 간격 {gap:g}°</p>
+          <section class="panel geometry-bounds" aria-label="하중 범위">
+            <table><caption>계산한 풍향의 최소·최대</caption><thead><tr><th scope="col">항목</th>
+              <th scope="col">최소 (풍향)</th><th scope="col">최대 (풍향)</th></tr></thead>
+              <tbody>{"".join(extremes)}</tbody></table>
+          </section>
+          <div class="panel table-scroll" role="region" aria-label="풍향별 하중" tabindex="0">
+            <table><thead><tr><th scope="col">풍향</th><th scope="col">순풍 (kN)</th><th scope="col">횡풍 (kN)</th>
+              <th scope="col">전도 (kN·m)</th><th scope="col">비틀림 (kN·m)</th><th scope="col">수치 검사</th></tr></thead>
+              <tbody>{"".join(angles)}</tbody></table>
+          </div>'''
+    except (KeyError, OSError, TypeError, ValueError) as error:
+        body = f'<p class="form-error" role="alert">풍향별 하중을 읽을 수 없습니다. {escape(str(error))}</p>'
+    return render_page("풍향별 하중 비교", f'''
+      <nav class="case-nav" aria-label="연구 탐색"><a href="{back}">← 풍향 연구</a></nav>
+      <div class="intro detail-intro"><div><h1>풍향별 하중 비교</h1><p class="path">{escape(name)}</p></div></div>
+      {body}''')
 
 
 def field(report: dict, *keys: str):
@@ -472,7 +520,7 @@ class WorkspaceHandler(BaseHTTPRequestHandler):
         elif route.path == "/geometry":
             self.send_page(render_page("STL 형상 검사", render_geometry_form(self.token)))
         elif route.path in ("/", "/case", "/solve-status", "/shape", "/history", "/story", "/study-story",
-                            "/story-export", "/studies", "/study", "/new-study"):
+                            "/story-export", "/studies", "/study", "/new-study", "/study-loads"):
             try:
                 query = parse_qs(route.query, errors="surrogatepass", max_num_fields=16)
                 if route.path == "/":
@@ -484,12 +532,12 @@ class WorkspaceHandler(BaseHTTPRequestHandler):
                     if route.path == "/new-study":
                         self.show_new_study(names[0] if len(names) == 1 else "", {})
                         return
-                    if route.path == "/study":
+                    if route.path in ("/study", "/study-loads"):
                         study = named_study(self.root, names[0]) if len(names) == 1 else None
                         if study is None:
                             self.send_error(404)
                         else:
-                            self.send_page(render_study(study))
+                            self.send_page(render_study_loads(study) if route.path == "/study-loads" else render_study(study))
                         return
                     if route.path == "/solve-status":
                         self.send_solver_progress(names[0] if len(names) == 1 else "")
