@@ -27,6 +27,7 @@ from .workspace_runs import STL_MESH_REPORT, LocalRuns, record_workspace_box
 from .workspace_setup import STL_SETUP_FIELDS, prepare_workspace_stl, setup_form, setup_job
 from .workspace_story import STORY_LIMIT, StoryExports, render_story_form
 from .workspace_studies import DirectionStudy, named_study, prepare_workspace_study, render_new_study, study_library
+from .workspace_transient import model_time_form
 from .workspace_view import PRESSURE_FILENAME, pressure_preview, preview_surface, render_shape_preview, shape_preview
 
 
@@ -499,6 +500,8 @@ def render_case(root: Path, name: str, runs: LocalRuns | None = None, token: str
     preview = render_shape_preview(f"/shape?{query_base}") if preview_surface(folder) else ""
     history = (render_residual_history(f"/history?{query_base}")
                if is_case_file(folder / HISTORY_FILE) else "")
+    time_loads = (f'<p><a class="secondary" href="/transient-loads?{escape(query_base)}">시간 구간 하중</a></p>'
+                  if entry.status == "transient_complete" else "")
     transfer = ""
     if study is None and report.get("kind") == "stl_steady_rans":
         url = case_url(name).replace("/case?", "/story?", 1)
@@ -518,6 +521,7 @@ def render_case(root: Path, name: str, runs: LocalRuns | None = None, token: str
     {controls}
     {body}
     {preview}
+    {time_loads}
     {transfer}
     {create_study}
     {render_case_inputs(folder, entry.status in ('prepared', 'meshed', 'transient_pending'), transient=transient)}
@@ -578,7 +582,8 @@ class WorkspaceHandler(BaseHTTPRequestHandler):
         elif route.path == "/geometry":
             self.send_page(render_page("STL 형상 검사", render_geometry_form(self.token)))
         elif route.path in ("/", "/case", "/solve-status", "/shape", "/history", "/story", "/study-story",
-                            "/story-export", "/studies", "/study", "/new-study", "/study-loads", "/study-progress"):
+                            "/story-export", "/studies", "/study", "/new-study", "/study-loads", "/study-progress",
+                            "/transient-loads"):
             try:
                 query = parse_qs(route.query, errors="surrogatepass", max_num_fields=16)
                 if route.path == "/":
@@ -609,6 +614,9 @@ class WorkspaceHandler(BaseHTTPRequestHandler):
                         return
                     if route.path == "/history":
                         self.send_history(names[0] if len(names) == 1 else "", query)
+                        return
+                    if route.path == "/transient-loads":
+                        self.show_time_loads(names[0] if len(names) == 1 else "", query)
                         return
                     if route.path in ("/story", "/study-story"):
                         self.show_story(names[0] if len(names) == 1 else "", study=route.path == "/study-story")
@@ -706,6 +714,19 @@ class WorkspaceHandler(BaseHTTPRequestHandler):
         if len(body) != length:
             raise ValueError("incomplete request body")
         return body
+
+    def show_time_loads(self, name: str, query: dict) -> None:
+        case = self.scoped_case(name, query)
+        if case is None or not is_case_file(case / TRANSIENT_SUMMARY):
+            self.send_error(404)
+            return
+        details, valid = model_time_form(case, query)
+        back = escape(case_url(name))
+        title = "시간 구간 하중"
+        self.send_page(render_page(title, f'''
+        <nav class="case-nav" aria-label="케이스 탐색"><a href="{back}">← 해석 케이스</a></nav>
+        <div class="intro detail-intro"><div><h1>{title}</h1><p class="path">{escape(name)}</p></div></div>
+        {details}'''), 200 if valid else 422)
 
     def check_geometry(self, imported: bool = False) -> None:
         if self.headers.get_content_type() != "multipart/form-data":
