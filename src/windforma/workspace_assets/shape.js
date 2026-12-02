@@ -6,6 +6,9 @@ const windCaption = panel.querySelector("[data-wind-caption]");
 const pressurePanel = panel.querySelector("[data-shape-pressure]");
 const pressureToggle = panel.querySelector("[data-pressure-layer]");
 const pressureLegend = panel.querySelector("[data-pressure-legend]");
+const pressureScale = panel.querySelector("[data-pressure-scale]");
+const pressureLow = panel.querySelector("[data-pressure-low]");
+const pressureHigh = panel.querySelector("[data-pressure-high]");
 const pressureSurface = panel.querySelector("[data-pressure-surface]");
 const pressureSurfaceControl = panel.querySelector("[data-pressure-surface-control]");
 const contextPanel = panel.querySelector("[data-shape-surroundings]");
@@ -37,9 +40,16 @@ function updatePressureLegend() {
   const [minimum, maximum] = active.cp_range.map(value => value.toFixed(3));
   const count = active.sample_count.toLocaleString("en-US");
   const kept = active.samples.length < active.sample_count ? ` (${active.samples.length.toLocaleString("en-US")} shown)` : "";
-  const scale = pressure && contextPressure ? ` · Shared colour range ±${pressureBound.toFixed(3)}` : "";
-  pressureLegend.textContent = `Cp ${minimum} to ${maximum} · ${count} face centres${kept}${scale} · blue suction, red positive pressure`;
+  const scale = pressure && contextPressure ? " · Shared scale" : "";
+  pressureLegend.textContent = `Cp ${minimum} to ${maximum} · ${count} face centres${kept}${scale}`;
   if (pressureNotice) pressureLegend.textContent += ` · ${pressureNotice}`;
+}
+
+function pressureColor(cp) {
+  const neutral = [239, 236, 226];
+  const pole = cp < 0 ? [17, 76, 155] : [164, 46, 27];
+  const fraction = Math.min(Math.abs(cp) / pressureBound, 1);
+  return `rgb(${neutral.map((value, i) => Math.round(value + (pole[i] - value) * fraction)).join(",")})`;
 }
 
 function loadPressure() {
@@ -58,6 +68,9 @@ function loadPressure() {
     }
     pressureNotice = [data.pressure_error, data.context_pressure_error].filter(Boolean).join(" · ");
     pressureBound = Math.max(...(pressure?.cp_range || []).map(Math.abs), ...(contextPressure?.cp_range || []).map(Math.abs), 1e-8);
+    const limit = pressureBound < .001 || pressureBound >= 1e4 ? pressureBound.toExponential(2) : pressureBound.toFixed(3);
+    pressureLow.textContent = `−${limit}`;
+    pressureHigh.textContent = `+${limit}`;
     pressureSurface.value = pressure ? "target" : "context";
     refreshPressure();
   }).catch(error => {
@@ -70,6 +83,7 @@ function loadPressure() {
 function refreshPressure() {
   pressureSurfaceControl.hidden = !(pressureToggle.checked && pressure && contextPressure);
   pressureLegend.hidden = !pressureToggle.checked;
+  pressureScale.hidden = !(pressureToggle.checked && selectedPressure());
   if (pressureToggle.checked && pressureSurface.value === "context") contextToggle.checked = true;
   updatePressureLegend();
   drawShape();
@@ -165,8 +179,7 @@ function drawShape() {
     }
     visible.sort((a, b) => a[0][2] - b[0][2]);
     for (const [[x, y], cp] of visible) {
-      const shade = Math.min(Math.abs(cp) / pressureBound, 1);
-      context.fillStyle = `hsl(${cp < 0 ? 215 : 18} ${40 + shade * 47}% ${86 - shade * 48}%)`;
+      context.fillStyle = pressureColor(cp);
       context.strokeStyle = "#fff";
       context.lineWidth = ratio;
       context.beginPath();
@@ -202,14 +215,12 @@ if (context) {
     if (!contextToggle.checked && pressureSurface.value === "context") {
       if (pressure) pressureSurface.value = "target";
       else pressureToggle.checked = false;
-      updatePressureLegend();
     }
-    drawShape();
+    refreshPressure();
   });
   pressureSurface.addEventListener("change", () => {
     if (pressureSurface.value === "context") contextToggle.checked = true;
-    updatePressureLegend();
-    drawShape();
+    refreshPressure();
   });
   fetch(panel.dataset.shapeUrl).then(async response => {
     const data = await response.json();

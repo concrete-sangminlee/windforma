@@ -101,7 +101,12 @@ def render_shape_preview(url: str) -> str:
         <label data-pressure-surface-control hidden>Pressure surface<select data-pressure-surface>
           <option value="target">Target building</option><option value="context">Surroundings</option>
         </select></label>
-        <span data-pressure-legend role="status" hidden></span>
+        <p data-pressure-legend role="status" hidden></p>
+        <div class="pressure-scale" data-pressure-scale role="group" aria-label="Pressure coefficient colour scale" hidden>
+          <div class="pressure-gradient" aria-hidden="true"></div>
+          <div class="pressure-ticks"><span data-pressure-low></span><span>0</span><span data-pressure-high></span></div>
+          <div class="pressure-ticks"><span>Suction</span><span>Positive pressure</span></div>
+        </div>
       </div>
       <p class="shape-caption wind-caption" data-wind-caption hidden></p>
       <p class="shape-caption" data-shape-status role="status">Loading geometry</p>
