@@ -27,7 +27,7 @@ class WorkspaceRunTests(unittest.TestCase):
             verify_workspace_box(case)
             extra = case / "system" / "additional"
             extra.touch()
-            with self.assertRaisesRegex(ValueError, "입력 파일이 변경"):
+            with self.assertRaisesRegex(ValueError, "input files have changed"):
                 verify_workspace_box(case)
             extra.unlink()
             speed = case / "0" / "U"

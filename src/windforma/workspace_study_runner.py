@@ -42,23 +42,23 @@ def record_study_preparation(directory: Path, source: str, imported: bool) -> No
 def verify_study_preparation(directory: Path, imported: bool) -> None:
     source = directory / STUDY_SOURCE
     if source.is_symlink() or not source.is_file():
-        raise ValueError("작업 공간에서 생성한 풍향 연구를 선택하세요.")
+        raise ValueError("Choose a wind direction study created in the workspace.")
     record = json.loads(source.read_bytes())
     manifest = STL_STUDY_FILE if imported else STUDY_FILE
     if (not isinstance(record, dict) or record.get("schema_version") != 1
             or record.get("manifest_sha256") != case_checksums(directory, (manifest,))[manifest]
             or not isinstance(record.get("prepared_inputs"), dict)):
-        raise ValueError("연구의 원본 입력 기록을 검증할 수 없습니다. 원본 케이스에서 새 연구를 만드세요.")
+        raise ValueError("Unable to verify the study inputs. Create a new study from the source case.")
     cases = prepared_cases(directory, imported)
     if set(record["prepared_inputs"]) != {case.name for case in cases}:
-        raise ValueError("연구의 풍향별 입력 기록이 다릅니다.")
+        raise ValueError("The inputs differ across directions in the study.")
     script = "mesh-stl.sh" if imported else "run-openfoam.sh"
     template = files("windforma").joinpath("templates", script).read_bytes()
     summary = "stl-summary.json" if imported else "summary.json"
     for case in cases:
         result = case / summary
         if result.is_symlink():
-            raise ValueError(f"{case.name}의 결과 파일이 다른 경로를 가리킵니다.")
+            raise ValueError(f"Results for {case.name} point to a different path.")
         if result.is_file() and (not imported or (case / "log.foamToVTK.inlet").is_file()):
             continue
         required = prepared_files(case, imported)
@@ -67,7 +67,7 @@ def verify_study_preparation(directory: Path, imported: bool) -> None:
                 or any(not (case / path).is_file() or (case / path).is_symlink() for path in required)
                 or (case / script).read_bytes() != template
                 or case_checksums(case, required) != record["prepared_inputs"][case.name]):
-            raise ValueError(f"{case.name}의 OpenFOAM 준비 파일이 변경됐습니다.")
+            raise ValueError(f"Prepared OpenFOAM files for {case.name} have changed.")
         for parent in parents:
             path = case / parent
             expected = {name.removeprefix(f"{parent}/").split("/", 1)[0]
@@ -79,7 +79,7 @@ def verify_study_preparation(directory: Path, imported: bool) -> None:
                       if not (meshed and parent == "constant/triSurface"
                               and surface_check_diagnostic(item, scene=SCENE_SURFACE in required))}
             if actual != expected:
-                raise ValueError(f"{case.name}의 OpenFOAM 준비 폴더에 예상하지 못한 파일이 있습니다.")
+                raise ValueError(f"The OpenFOAM input folder for {case.name} contains unexpected files.")
 
 
 def run_workspace_study(directory: Path, launcher: str | None, imported: bool) -> None:

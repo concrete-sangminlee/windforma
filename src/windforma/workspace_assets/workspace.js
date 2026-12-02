@@ -9,7 +9,7 @@ if (runPanel) {
     try {
       const response = await fetch(runPanel.dataset.progressUrl, { cache: "no-store" });
       if (response.status === 404) {
-        message.textContent = "케이스를 찾을 수 없습니다.";
+        message.textContent = "The case could not be found.";
         return;
       }
       if (!response.ok) throw new Error("Status unavailable");
@@ -17,8 +17,8 @@ if (runPanel) {
       if (run.state === "finished" || run.state === "failed" || run.state === "idle") {
         meter.hidden = true;
         count.textContent = "";
-        message.textContent = run.message || (run.state === "finished" ? "계산 결과가 준비됐습니다." :
-          "실행 상태가 바뀌었습니다. 화면을 새로고침하세요.");
+        message.textContent = run.message || (run.state === "finished" ? "Results are ready." :
+          "Run status changed. Refresh the page.");
         return;
       }
       if (run.message && run.message !== message.textContent) message.textContent = run.message;
@@ -26,7 +26,7 @@ if (runPanel) {
         meter.hidden = false;
         meter.max = run.target;
         meter.value = Math.min(run.target, Math.max(meter.value, run.iteration));
-        count.textContent = `${meter.value.toLocaleString("ko-KR")} / ${meter.max.toLocaleString("ko-KR")}${run.unit || "회"}`;
+        count.textContent = `${meter.value.toLocaleString("en-US")} / ${meter.max.toLocaleString("en-US")} ${run.unit || "iterations"}`;
       }
     } catch {
       // Keep the last visible value and retry. Refresh also works without JavaScript.
