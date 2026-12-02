@@ -462,6 +462,9 @@ def render_case_inputs(folder: Path, expanded: bool, *, transient: bool = False)
                 value = mesh.get(key)
                 if type(value) is int and value >= 0:
                     fields += ((label, value, ""),)
+            wake = field(mesh, "wake_refinement", "refinement_level")
+            if type(wake) is int and wake >= 0:
+                fields += (("후류 세분화 레벨", wake, ""),)
         rows = "".join(f'<div><dt>{label}</dt><dd>{value:,.7g} {unit}</dd></div>' for label, value, unit in fields)
         body = f'<dl>{rows}</dl>{render_inlet_preview(wind)}'
     except (OSError, ValueError, OverflowError, RecursionError):
