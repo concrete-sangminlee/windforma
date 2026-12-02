@@ -459,6 +459,30 @@ def render_mesh_checks(report: dict) -> str:
     ))
 
 
+def render_wall_y_plus(report: dict) -> str:
+    patches = field(report, "wall_y_plus")
+    if not isinstance(patches, dict):
+        return ""
+    labels = {"ground": "지면", "building": "대상 건물", "context": "주변 건물", "roof": "지붕",
+              "east": "동쪽 외벽", "west": "서쪽 외벽", "north": "북쪽 외벽", "south": "남쪽 외벽"}
+    rows = []
+    for patch, values in patches.items():
+        readings = [field(values, name) for name in ("min", "mean", "max")]
+        if all(is_finite_number(value) for value in readings):
+            cells = "".join(f'<td>{format_metric(value, "", 1, None)}</td>' for value in readings)
+            rows.append(f'<tr><th scope="row">{escape(labels.get(patch, patch))}</th>{cells}</tr>')
+    if not rows:
+        return ""
+    return f'''
+    <section class="diagnostics" aria-labelledby="wall-yplus-checks">
+      <h2 id="wall-yplus-checks">벽면 y⁺</h2>
+      <div class="panel table-scroll" role="region" aria-label="벽면별 최종 y⁺" tabindex="0">
+        <table><thead><tr><th scope="col">벽면</th><th scope="col">최소</th>
+          <th scope="col">평균</th><th scope="col">최대</th></tr></thead><tbody>{"".join(rows)}</tbody></table>
+      </div>
+    </section>'''
+
+
 def render_inlet_preview(wind: Wind) -> str:
     velocity = wind.inlet_velocity_profile or ()
     energy = wind.inlet_tke_profile or ()
@@ -607,6 +631,7 @@ def render_case(root: Path, name: str, runs: LocalRuns | None = None, token: str
     {render_case_inputs(folder, entry.status in ('prepared', 'meshed', 'transient_pending'), transient=transient)}
     {render_mesh_checks(report)}
     {render_wall_layer_checks(report)}
+    {render_wall_y_plus(report)}
     {render_numerical_checks(report)}
     {history}
     <section class="exports" aria-labelledby="exports-heading">
