@@ -40,6 +40,7 @@ REPORTS = (
     ("summary.json", "직육면체"),
 )
 TRANSIENT_GEOMETRY = "직육면체 · 비정상"
+TRANSIENT_STL_GEOMETRY = "STL 건물 · 비정상"
 REPORT_LIMIT = 1024 * 1024
 PAGE_SIZE = 40
 STATUS_LABELS = {
@@ -116,11 +117,13 @@ def load_case(folder: Path) -> tuple[CaseEntry, dict] | None:
     if is_case_file(folder / TRANSIENT_SUMMARY):
         report = read_report(folder / TRANSIENT_SUMMARY)
         status = "transient_complete" if report.get("kind") == "transient_urans_execution" else "unavailable"
-        return CaseEntry(folder.name, TRANSIENT_GEOMETRY, status), report
+        geometry = TRANSIENT_STL_GEOMETRY if report.get("geometry") == "stl" else TRANSIENT_GEOMETRY
+        return CaseEntry(folder.name, geometry, status), report
     if is_case_file(folder / TRANSIENT_PLAN):
         report = read_report(folder / TRANSIENT_PLAN)
         status = "transient_pending" if report.get("kind") == "transient_urans_plan" else "unavailable"
-        return CaseEntry(folder.name, TRANSIENT_GEOMETRY, status), {"plan": report}
+        geometry = TRANSIENT_STL_GEOMETRY if report.get("geometry") == "stl" else TRANSIENT_GEOMETRY
+        return CaseEntry(folder.name, geometry, status), {"plan": report}
     for filename, geometry in REPORTS:
         if is_case_file(folder / filename):
             report = read_report(folder / filename)
@@ -462,7 +465,7 @@ def render_case(root: Path, name: str, runs: LocalRuns | None = None, token: str
     if case is None:
         return None
     entry, report = case
-    transient = entry.geometry == TRANSIENT_GEOMETRY
+    transient = entry.geometry in (TRANSIENT_GEOMETRY, TRANSIENT_STL_GEOMETRY)
     cells = field(report, "mesh_quality", "cells")
     if cells is None:
         cells = field(report, "mesh", "mesh_quality", "cells")
