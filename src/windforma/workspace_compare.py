@@ -46,8 +46,7 @@ def comparison_results(report: dict, baseline: str, candidate: str, mode: str) -
         change = report["changes"][key]
         if change is None:
             continue
-        data = "".join(f'<td>{change[column] / factor:,.{precision}f}</td>'
-                       for column in ("baseline", "candidate", "difference"))
+        data = difference_cells(change, factor, precision)
         relative = change["percent_change"]
         shown = f'{relative:+.2f}%' if relative is not None else '—'
         name = f'{label} ({unit})' if unit else label
@@ -55,6 +54,7 @@ def comparison_results(report: dict, baseline: str, candidate: str, mode: str) -
     states = {"screening_checks_passed": "수치 검사 통과", "review_required": "수치 검사 검토"}
     status = report["screening_status"]
     query = urlencode({"name": baseline, "candidate": candidate, "mode": mode, "format": "json"})
+    components = component_table(report["component_changes"]) if "component_changes" in report else ""
     return f'''
     <section class="diagnostics" aria-labelledby="comparison-result">
       <h2 id="comparison-result">{MODES[mode]}</h2>
@@ -64,5 +64,28 @@ def comparison_results(report: dict, baseline: str, candidate: str, mode: str) -
         <table><thead><tr><th scope="col">지표</th><th scope="col">기준</th><th scope="col">비교</th>
           <th scope="col">비교 − 기준</th><th scope="col">변화율</th></tr></thead><tbody>{"".join(rows)}</tbody></table>
       </div>
+      {components}
       <p><a class="secondary" href="/compare-cases?{escape(query)}">비교 결과 JSON</a></p>
     </section>'''
+
+
+def difference_cells(change: dict, factor: float, precision: int) -> str:
+    return "".join(f'<td>{change[column] / factor:,.{precision}f}</td>'
+                   for column in ("baseline", "candidate", "difference"))
+
+
+def component_table(components: dict) -> str:
+    rows = []
+    for quantity, name, units in (("force_n", "힘", "kN"), ("base_moment_nm", "기초 모멘트", "kN·m")):
+        for key, part in (("xyz", "전체"), ("pressure_xyz", "압력"), ("viscous_xyz", "점성")):
+            for axis in "xyz":
+                cells = difference_cells(components[quantity][key][axis], 1000, 3)
+                rows.append(f'<tr><th scope="row">{part} {name} {axis.upper()} ({units})</th>{cells}</tr>')
+    return f'''
+    <details class="case-inputs panel">
+      <summary>대상 건물의 힘과 모멘트 성분</summary>
+      <div class="table-scroll" tabindex="0" role="region" aria-label="축별 전체·압력·점성 성분">
+        <table><thead><tr><th scope="col">성분</th><th scope="col">기준</th>
+          <th scope="col">비교</th><th scope="col">비교 − 기준</th></tr></thead><tbody>{"".join(rows)}</tbody></table>
+      </div>
+    </details>'''
