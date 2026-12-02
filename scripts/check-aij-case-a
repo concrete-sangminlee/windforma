@@ -1,0 +1,82 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+if [[ $# != 2 ]]; then
+    echo 'Usage: check-aij-case-a AIJ_RS_CASE_A_CSV OUTPUT_DIRECTORY' >&2
+    exit 2
+fi
+
+root=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/.." && pwd -P)
+launcher=${WINDFORMA_FOAM_LAUNCHER:-"$root/scripts/openfoam-docker"}
+output=$2
+case_directory="$output/case"
+citation='AIJ UWE Case A (112), Ishihara et al., https://doi.org/10.5281/zenodo.15050147'
+
+python3 - "$1" "$output" <<'PY'
+import csv
+from hashlib import sha256
+from io import StringIO
+from pathlib import Path
+import sys
+
+from windforma.stl_transform import ascii_surface
+
+source, output = map(Path, sys.argv[1:])
+raw = source.read_bytes()
+if sha256(raw).hexdigest() != 'f7e3c2479ef4edb07731ee41c47b12b68e3e10f021c429ec9c9dddda3e8781ad':
+    raise SystemExit('AIJ Case A observation checksum differs from the pinned source')
+output.mkdir(parents=True)
+
+vertices = [(-.04, -.04, 0), (.04, -.04, 0), (.04, .04, 0), (-.04, .04, 0),
+            (-.04, -.04, .16), (.04, -.04, .16), (.04, .04, .16), (-.04, .04, .16)]
+faces = [(0, 3, 2, 1), (4, 5, 6, 7), (0, 1, 5, 4), (1, 2, 6, 5), (2, 3, 7, 6), (3, 0, 4, 7)]
+triangles = [tuple(vertices[index] for index in triangle)
+             for a, b, c, d in faces for triangle in ((a, b, c), (a, c, d))]
+(output / 'prism.stl').write_bytes(ascii_surface(triangles))
+
+source_columns = ('No.', 'x(m)', 'y(m)', 'z(m)', 'U(m/s)', 'V(m/s)', 'W(m/s)')
+reader = csv.DictReader(StringIO(raw.decode('utf-8-sig'), newline=''))
+with (output / 'observations.csv').open('w', encoding='utf-8', newline='') as destination:
+    writer = csv.writer(destination)
+    writer.writerow(('id', 'x_m', 'y_m', 'z_m', 'u_m_s', 'v_m_s', 'w_m_s'))
+    writer.writerows(tuple(row[column] for column in source_columns) for row in reader)
+PY
+
+cat > "$output/inputs.toml" <<'EOF'
+[building]
+width_m = 0.08
+depth_m = 0.08
+height_m = 0.16
+
+[wind]
+from_deg = 270.0
+reference_speed_m_s = 4.491
+reference_height_m = 0.16
+roughness_length_m = 0.000668
+
+[solver]
+cells_per_height = 10
+iterations = 600
+ranks = 2
+kinematic_viscosity_m2_s = 0.00002994
+EOF
+
+windforma() { python3 -m windforma "$@"; }
+windforma mesh-stl "$output/inputs.toml" "$output/prism.stl" --case "$case_directory" --foam-launcher "$launcher"
+windforma run-stl "$case_directory" --foam-launcher "$launcher" --require-converged
+windforma sample-stl-flow "$case_directory" "$output/observations.csv" --foam-launcher "$launcher" > "$output/probes.json"
+windforma benchmark-stl-flow "$case_directory" "$output/probes.json" "$output/observations.csv" \
+    --source "$citation" --dataset-kind wind_tunnel > "$output/benchmark.json"
+windforma audit-stl-yplus "$case_directory" --minimum-y-plus 30 --maximum-y-plus 300 > "$output/yplus.json"
+python3 - "$output/benchmark.json" <<'PY'
+import json
+from pathlib import Path
+import sys
+
+report = json.loads(Path(sys.argv[1]).read_bytes())
+if report['point_count'] != 186:
+    raise SystemExit('AIJ Case A should contain 186 matched observations')
+print('AIJ Case A mean-velocity RMSE (m/s)')
+for axis, metrics in report['metrics_by_axis'].items():
+    print(f"  {axis}: {metrics['rmse_m_s']:.4f}")
+PY
