@@ -157,13 +157,61 @@ def field(report: dict, *keys: str):
 
 
 def format_metric(value, unit: str, divisor: float, decimals: int) -> str | None:
+    if not is_finite_number(value):
+        return None
+    formatted = f'{value / divisor:,.{decimals}f}'
+    return f'{formatted}<small>{unit}</small>' if unit else formatted
+
+
+def numeric_values(value, expected: int | None = None) -> list:
+    if not isinstance(value, list) or (expected is not None and len(value) != expected):
+        return []
+    return value if all(is_finite_number(item) and item >= 0 for item in value) else []
+
+
+def is_finite_number(value) -> bool:
     try:
-        if type(value) in (int, float) and isfinite(value):
-            formatted = f'{value / divisor:,.{decimals}f}'
-            return f'{formatted}<small>{unit}</small>' if unit else formatted
+        return type(value) in (int, float) and isfinite(value)
     except OverflowError:
-        pass
-    return None
+        return False
+
+
+def render_numerical_checks(report: dict) -> str:
+    quality = report.get("quality")
+    if not isinstance(quality, dict):
+        return ""
+    residuals = quality.get("last_initial_residuals")
+    residual_entries = residuals.values() if isinstance(residuals, dict) else ()
+    residual_values = numeric_values(list(residual_entries))
+    forces = numeric_values(quality.get("force_coefficient_ranges_xyz"), 3)
+    moments = numeric_values(quality.get("moment_coefficient_ranges_xyz"), 3)
+    checks = (
+        ("최대 초기 잔차", max(residual_values, default=None), quality.get("residual_limit"), ".3g", False),
+        ("힘 계수 최대 변동폭", max(forces, default=None), quality.get("relative_load_variation_limit"), ".3g", False),
+        ("모멘트 계수 최대 변동폭", max(moments, default=None), quality.get("relative_load_variation_limit"), ".3g", False),
+        ("하중 검사에 사용한 반복 수", quality.get("load_window_samples"),
+         quality.get("required_load_window_samples"), ".0f", True),
+    )
+    rows = []
+    for label, actual, limit, precision, exact_match in checks:
+        if not is_finite_number(actual) or not is_finite_number(limit):
+            continue
+        comparison = "=" if exact_match else "≤"
+        passed = actual == limit if exact_match else actual <= limit
+        state, badge = ("passed", "통과") if passed else ("review", "검토")
+        rows.append(f'<tr><th scope="row">{label}</th><td>{actual:{precision}}</td>'
+                    f'<td>{comparison} {limit:{precision}}</td><td><span class="status {state}">{badge}</span></td></tr>')
+    if not rows:
+        return ""
+    return f'''
+    <section class="diagnostics" aria-labelledby="diagnostics-heading">
+      <h2 id="diagnostics-heading">수치 검사 상세</h2>
+      <div class="panel"><table>
+        <thead><tr><th scope="col">항목</th><th scope="col">계산값</th>
+          <th scope="col">기준</th><th scope="col">결과</th></tr></thead>
+        <tbody>{"".join(rows)}</tbody>
+      </table></div>
+    </section>'''
 
 
 def render_case(root: Path, name: str) -> str | None:
@@ -201,6 +249,7 @@ def render_case(root: Path, name: str) -> str | None:
     <div class="intro detail-intro"><div><h1>{escape(entry.name)}</h1><p class="path">{entry.geometry}</p></div>
       <div>{status_badge(entry)}</div></div>
     {body}
+    {render_numerical_checks(report)}
     <section class="exports" aria-labelledby="exports-heading">
       <h2 id="exports-heading">케이스 파일</h2><ul>{exports}</ul>
     </section>''')

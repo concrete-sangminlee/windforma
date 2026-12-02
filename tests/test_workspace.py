@@ -2,7 +2,7 @@ from pathlib import Path
 from tempfile import TemporaryDirectory
 import unittest
 
-from windforma.workspace import render_case, render_workspace, scan_cases
+from windforma.workspace import render_case, render_numerical_checks, render_workspace, scan_cases
 
 
 class WorkspaceTests(unittest.TestCase):
@@ -55,3 +55,13 @@ class WorkspaceTests(unittest.TestCase):
             self.assertIn("12,345", page)
             self.assertIn("123.46<small>kN</small>", page)
             self.assertIn("1,234.00<small>kN·m</small>", page)
+
+    def test_numerical_diagnostics_separate_failed_thresholds(self):
+        report = {"quality": {"last_initial_residuals": {"p": 0.01, "Ux": 0.00001},
+                              "residual_limit": 0.0001, "load_window_samples": 20,
+                              "required_load_window_samples": 20}}
+        checks = render_numerical_checks(report)
+        self.assertIn("≤ 0.0001", checks)
+        self.assertIn('<span class="status review">검토</span>', checks)
+        self.assertIn('<span class="status passed">통과</span>', checks)
+        self.assertEqual(render_numerical_checks({"quality": {"status": "review_required"}}), "")
