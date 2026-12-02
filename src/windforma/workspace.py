@@ -13,8 +13,9 @@ from pathlib import Path
 from secrets import compare_digest, token_urlsafe
 from urllib.parse import parse_qs, urlencode, urlsplit
 
+from .abl_profile import inlet_profile
 from .case import prepare_case
-from .config import Job
+from .config import Job, Wind
 from .directional_envelope import directional_envelope
 from .stl_context import CONTEXT_SURFACE
 from .stl_direction_envelope import stl_direction_envelope
@@ -388,6 +389,33 @@ def render_numerical_checks(report: dict) -> str:
     </section>'''
 
 
+def render_inlet_preview(wind: Wind) -> str:
+    velocity = wind.inlet_velocity_profile or ()
+    energy = wind.inlet_tke_profile or ()
+    if not velocity and not energy:
+        return ""
+    heights = sorted({wind.reference_height_m, *(height for height, _ in velocity + energy)})
+    if len(heights) > 12:
+        heights = sorted({wind.reference_height_m, *(heights[index * (len(heights) - 1) // 11] for index in range(12))})
+    profile = inlet_profile(wind, heights)
+    velocity_note = (f'풍속표 {len(velocity):,}점 · {velocity[0][0]:.6g}–{velocity[-1][0]:.6g} m · '
+                     f'기준 풍속 환산 배율 {profile["velocity_profile_scale"]:.6g}×'
+                     if velocity else '풍속 로그 법칙')
+    energy_note = (f'난류에너지표 {len(energy):,}점 · {energy[0][0]:.6g}–{energy[-1][0]:.6g} m'
+                   if energy else '난류에너지 중립 대기경계층 모델')
+    rows = "".join(f'<tr><th scope="row">{row["height_m"]:.6g}</th><td>{row["mean_speed_m_s"]:.6g}</td>'
+                   f'<td>{row["k_m2_s2"]:.6g}</td></tr>' for row in profile["samples"])
+    return f'''
+    <div class="inlet-preview">
+      <p class="path">{velocity_note} · {energy_note}. 표 높이 범위 밖에서는 가장 가까운 끝값을 적용합니다.</p>
+      <div class="table-scroll" tabindex="0" role="region" aria-labelledby="inlet-preview-caption"><table>
+        <caption id="inlet-preview-caption">설정된 유입 경계의 대표 높이별 값</caption>
+        <thead><tr><th scope="col">높이 (m)</th><th scope="col">적용 평균 풍속 (m/s)</th>
+          <th scope="col">적용 난류에너지 (m²/s²)</th></tr></thead><tbody>{rows}</tbody>
+      </table></div>
+    </div>'''
+
+
 def render_case_inputs(folder: Path, expanded: bool) -> str:
     try:
         job = Job.read_case(folder)
@@ -402,7 +430,7 @@ def render_case_inputs(folder: Path, expanded: bool) -> str:
             ("MPI 프로세스", solver.ranks, ""),
         )
         rows = "".join(f'<div><dt>{label}</dt><dd>{value:,.7g} {unit}</dd></div>' for label, value, unit in fields)
-        body = f'<dl>{rows}</dl>'
+        body = f'<dl>{rows}</dl>{render_inlet_preview(wind)}'
     except (OSError, ValueError, OverflowError, RecursionError):
         body = '<p class="empty">저장된 입력을 읽을 수 없습니다. 케이스 파일의 해석 입력 JSON을 확인하세요.</p>'
     open_attribute = ' open' if expanded else ''

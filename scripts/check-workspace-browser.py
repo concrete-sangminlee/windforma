@@ -32,12 +32,16 @@ def check_inlet_form(page, url: str, output: Path) -> None:
     page.get_by_role("button", name="케이스 만들기").click()
     page.get_by_role("alert").wait_for()
     assert profile.input_value() == "invalid"
-    profile.fill("height_m,mean_speed_m_s,k_m2_s2\n0,2,0.5\n40,20,0.7\n80,25,0.6")
+    profile.fill("height_m,mean_speed_m_s,k_m2_s2\n0,2,0.5\n40,10,0.7\n80,25,0.6")
     page.get_by_role("button", name="케이스 만들기").click()
     page.get_by_role("heading", name=name).wait_for()
     wind = Job.read_case(output / "cases" / name).wind
-    assert wind.inlet_velocity_profile[1] == (40, 20)
+    assert wind.inlet_velocity_profile[1] == (40, 10)
     assert wind.inlet_tke_profile[1] == (40, 0.7)
+    inlet_table = page.get_by_role("table", name="설정된 유입 경계의 대표 높이별 값")
+    reference = inlet_table.get_by_role("row").filter(has=page.get_by_role("rowheader", name="40", exact=True))
+    assert reference.get_by_role("cell").all_text_contents() == ["20", "0.7"]
+    page.get_by_text("기준 풍속 환산 배율 2×", exact=False).wait_for()
 
 
 def check_flow(page, url: str, output: Path) -> None:
