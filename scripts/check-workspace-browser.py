@@ -38,15 +38,15 @@ def check_inlet_form(page, url: str, output: Path) -> None:
     wind = Job.read_case(output / "cases" / name).wind
     assert wind.inlet_velocity_profile[1] == (40, 10)
     assert wind.inlet_tke_profile[1] == (40, 0.7)
-    inlet_table = page.get_by_role("table", name="설정된 유입 경계의 대표 높이별 값")
+    inlet_table = page.get_by_role("table", name="Inlet conditions at selected heights")
     reference = inlet_table.get_by_role("row").filter(has=page.get_by_role("rowheader", name="40", exact=True))
     assert reference.get_by_role("cell").all_text_contents() == ["20", "0.7"]
-    page.get_by_text("기준 풍속 환산 배율 2×", exact=False).wait_for()
+    page.get_by_text("Reference speed scale 2×", exact=False).wait_for()
 
 
 def check_flow(page, url: str, output: Path) -> None:
     page.goto(url)
-    page.get_by_role("link", name="케이스 만들기").click()
+    page.get_by_role("link", name="Create case").click()
     page.get_by_role("link", name="STL 가져오기").click()
     page.get_by_role("textbox", name="케이스 이름").fill(CASE_NAME)
     page.get_by_label("STL 파일").set_input_files(GEOMETRY)
@@ -63,17 +63,17 @@ def check_flow(page, url: str, output: Path) -> None:
     page.get_by_role("button", name="OpenFOAM 격자 생성").click()
     page.get_by_text("격자 생성 및 검사가 완료됐습니다.", exact=True).wait_for(timeout=180_000)
     page.get_by_role("link", name="상태 새로고침").click()
-    page.get_by_text("격자 검사 완료", exact=True).wait_for()
+    page.get_by_text("Mesh checked", exact=True).wait_for()
     page.get_by_role("button", name="OpenFOAM 실행").click()
     page.get_by_role("progressbar").wait_for(timeout=120_000)
     page.get_by_text("계산 결과가 준비됐습니다.", exact=True).wait_for(timeout=240_000)
     page.get_by_role("link", name="상태 새로고침").click()
-    page.get_by_text("수치 검사 통과", exact=True).wait_for()
+    page.get_by_text("Numerical checks passed", exact=True).wait_for()
     page.get_by_text("마지막 400회", exact=False).wait_for()
     assert page.evaluate("document.documentElement.scrollWidth === innerWidth")
     page.screenshot(path=output / "case-mobile.png", full_page=True)
 
-    page.get_by_role("link", name="층별 구조 하중").click()
+    page.get_by_role("link", name="Story loads").click()
     schedule = page.get_by_label("층 구간과 구조 절점 CSV")
     schedule.set_input_files({"name": "invalid.csv", "mimeType": "text/csv", "buffer": b"id\ninvalid\n"})
     page.get_by_role("button", name="층별 하중 계산").click()
