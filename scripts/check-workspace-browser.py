@@ -24,16 +24,16 @@ CASE_NAME = "browser-stl-45"
 def check_inlet_form(page, url: str, output: Path) -> None:
     name = "browser-profile"
     page.goto(f"{url}/new")
-    page.get_by_role("textbox", name="케이스 이름").fill(name)
-    page.get_by_text("실측 접근류 사용 (선택)", exact=True).focus()
+    page.get_by_role("textbox", name="Case name").fill(name)
+    page.get_by_text("Measured inlet profile (optional)", exact=True).focus()
     page.keyboard.press("Enter")
-    profile = page.get_by_role("textbox", name="높이별 접근류 CSV")
+    profile = page.get_by_role("textbox", name="Inlet profile CSV")
     profile.fill("invalid")
-    page.get_by_role("button", name="케이스 만들기").click()
+    page.get_by_role("button", name="Create case").click()
     page.get_by_role("alert").wait_for()
     assert profile.input_value() == "invalid"
     profile.fill("height_m,mean_speed_m_s,k_m2_s2\n0,2,0.5\n40,10,0.7\n80,25,0.6")
-    page.get_by_role("button", name="케이스 만들기").click()
+    page.get_by_role("button", name="Create case").click()
     page.get_by_role("heading", name=name).wait_for()
     wind = Job.read_case(output / "cases" / name).wind
     assert wind.inlet_velocity_profile[1] == (40, 10)
@@ -47,16 +47,16 @@ def check_inlet_form(page, url: str, output: Path) -> None:
 def check_flow(page, url: str, output: Path) -> None:
     page.goto(url)
     page.get_by_role("link", name="Create case").click()
-    page.get_by_role("link", name="STL 가져오기").click()
-    page.get_by_role("textbox", name="케이스 이름").fill(CASE_NAME)
-    page.get_by_label("STL 파일").set_input_files(GEOMETRY)
+    page.get_by_role("link", name="Import STL").click()
+    page.get_by_role("textbox", name="Case name").fill(CASE_NAME)
+    page.get_by_label("STL file").set_input_files(GEOMETRY)
     _, triangles = decode_stl(GEOMETRY.read_bytes())
     surrounding = ascii_surface([tuple((x - 45, y, z) for x, y, z in face) for face in triangles])
-    page.get_by_label("주변 건물 STL (선택)").set_input_files(
+    page.get_by_label("Surroundings STL (optional)").set_input_files(
         {"name": "surrounding.stl", "mimeType": "application/octet-stream", "buffer": surrounding},
     )
-    page.get_by_role("spinbutton", name="불어오는 풍향 (°)").fill("45")
-    page.get_by_role("button", name="케이스 만들기").click()
+    page.get_by_role("spinbutton", name="Wind from (°)").fill("45")
+    page.get_by_role("button", name="Create case").click()
     page.get_by_role("heading", name=CASE_NAME).wait_for()
     page.get_by_text("불어오는 방향 45°", exact=False).wait_for()
 
