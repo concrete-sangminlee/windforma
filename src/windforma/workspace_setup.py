@@ -26,6 +26,10 @@ WIND_FIELDS = (
     ("reference_height_m", "풍속 기준 높이 (m)", "40"),
     ("roughness_length_m", "유입 거칠기 길이 (m)", "0.1"),
 )
+AIR_FIELDS = (
+    ("ground_roughness_length_m", "지면 거칠기 길이 (m)", ""),
+    ("air_density_kg_m3", "공기 밀도 (kg/m³)", "1.225"),
+)
 SOLVER_FIELDS = (
     ("cells_per_height", "높이 기준 셀 수", "8"),
     ("iterations", "최대 반복 횟수", "400"),
@@ -34,7 +38,7 @@ SOLVER_FIELDS = (
 CASE_NAME = re.compile(r"[a-zA-Z0-9\uac00-\ud7a3][a-zA-Z0-9\uac00-\ud7a3_-]{0,63}")
 INLET_CSV_LIMIT = 2400
 STL_SETUP_FIELDS = {
-    "name": 128, **{key: 128 for key, _, _ in WIND_FIELDS + SOLVER_FIELDS}, "inlet_csv": INLET_CSV_LIMIT,
+    "name": 128, **{key: 128 for key, _, _ in WIND_FIELDS + AIR_FIELDS + SOLVER_FIELDS}, "inlet_csv": INLET_CSV_LIMIT,
 }
 
 
@@ -59,6 +63,13 @@ def setup_job(values: dict[str, str], dimensions: tuple[float, ...] | None = Non
             except ValueError as error:
                 raise ValueError(f"{label}에 숫자를 입력하세요.") from error
         inputs[section] = section_values
+    for key, label, _ in AIR_FIELDS:
+        value = values.get(key, "").strip()
+        if value:
+            try:
+                inputs["wind"][key] = float(value)
+            except ValueError as error:
+                raise ValueError(f"{label}에 숫자를 입력하세요.") from error
     solver = {}
     for key, label, _ in SOLVER_FIELDS:
         value = values.get(key, "").strip()
@@ -141,8 +152,7 @@ def prepare_workspace_stl(root: Path, filename: str, unit: str, data: bytes, val
 def setup_form(token: str, values: dict[str, str] | None = None, error: str = "", *, imported: bool = False) -> str:
     values = {} if values is None else values
 
-    def fields(items, *, integer: bool = False):
-        constraints = 'step="1" min="1"' if integer else 'required step="any"'
+    def fields(items, *, constraints: str = 'required step="any"'):
         return "".join(f'<label>{label}<input type="number" {constraints} name="{key}" '
                        f'value="{escape(values.get(key, initial))}"></label>' for key, label, initial in items)
 
@@ -156,6 +166,7 @@ def setup_form(token: str, values: dict[str, str] | None = None, error: str = ""
                 else f'<fieldset><legend>건물 치수</legend><div class="setup-fields">{fields(BUILDING_FIELDS)}</div></fieldset>')
     inlet_csv = values.get("inlet_csv", "")
     profile_open = " open" if inlet_csv else ""
+    air_open = " open" if any(values.get(key, initial) not in ("", initial) for key, _, initial in AIR_FIELDS) else ""
     solver_open = " open" if any(values.get(key, initial) not in ("", initial) for key, _, initial in SOLVER_FIELDS) else ""
     return f'''
     <nav class="case-nav" aria-label="케이스 탐색"><a href="/">← 해석 케이스</a></nav>
@@ -172,6 +183,11 @@ def setup_form(token: str, values: dict[str, str] | None = None, error: str = ""
       {geometry}
       <fieldset><legend>접근류</legend><div class="setup-fields">{fields(WIND_FIELDS)}</div>
         <p class="path">북쪽에서 시계방향으로 잽니다. 270°는 서쪽에서 오는 바람입니다.</p>
+        <details class="air-setup"{air_open}>
+          <summary>지면과 공기 설정</summary>
+          <div class="setup-fields">{fields(AIR_FIELDS, constraints='step="any" min="0"')}</div>
+          <p class="path">지면 값을 비우면 유입 거칠기 길이를 사용합니다. 공기 밀도를 적용해 압력과 힘을 계산합니다.</p>
+        </details>
         <details class="inlet-setup"{profile_open}>
           <summary>실측 접근류 사용 (선택)</summary>
           <label for="inlet-csv">높이별 접근류 CSV</label>
@@ -184,7 +200,7 @@ def setup_form(token: str, values: dict[str, str] | None = None, error: str = ""
       </fieldset>
       <details class="solver-setup"{solver_open}>
         <summary>격자와 계산 설정</summary>
-        <div class="setup-fields">{fields(SOLVER_FIELDS, integer=True)}</div>
+        <div class="setup-fields">{fields(SOLVER_FIELDS, constraints='step="1" min="1"')}</div>
         <p class="path">높이 기준 셀 수를 늘리면 기본 격자가 촘촘해집니다. MPI 프로세스 수는 실행 환경에 맞춰 지정하세요.</p>
       </details>
       <button class="primary" type="submit">케이스 만들기</button>
