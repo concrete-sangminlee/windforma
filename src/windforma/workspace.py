@@ -17,6 +17,7 @@ from .config import Job
 from .workspace_geometry import STL_LIMIT, geometry_upload, inspect_geometry, render_geometry_form
 from .workspace_runs import STL_MESH_REPORT, LocalRuns, record_workspace_box
 from .workspace_setup import STL_SETUP_FIELDS, prepare_workspace_stl, setup_form, setup_job
+from .workspace_view import preview_surface, render_shape_preview, shape_preview
 
 
 ASSETS = files("windforma").joinpath("workspace_assets")
@@ -330,6 +331,7 @@ def render_case(root: Path, name: str, runs: LocalRuns | None = None, token: str
         if is_case_file(folder / filename)
     )
     controls = runs.controls(folder, token, case_url(name), entry.status) if runs is not None else ""
+    preview = render_shape_preview(case_url(name).replace("/case?", "/shape?", 1)) if preview_surface(folder) else ""
     error_note = f'<p class="form-error" role="alert">{escape(error)}</p>' if error else ""
     return render_page(f'{entry.name} · 해석 케이스', f'''
     <nav class="case-nav" aria-label="케이스 탐색"><a href="{escape(return_url)}">← 해석 케이스</a></nav>
@@ -338,6 +340,7 @@ def render_case(root: Path, name: str, runs: LocalRuns | None = None, token: str
     {error_note}
     {controls}
     {body}
+    {preview}
     {render_case_inputs(folder, entry.status in ('prepared', 'meshed'))}
     {render_numerical_checks(report)}
     <section class="exports" aria-labelledby="exports-heading">
@@ -393,7 +396,7 @@ class WorkspaceHandler(BaseHTTPRequestHandler):
             self.send_page(render_page(title, setup_form(self.token, imported=imported)))
         elif route.path == "/geometry":
             self.send_page(render_page("STL 형상 검사", render_geometry_form(self.token)))
-        elif route.path in ("/", "/case", "/solve-status"):
+        elif route.path in ("/", "/case", "/solve-status", "/shape"):
             try:
                 query = parse_qs(route.query, errors="surrogatepass", max_num_fields=16)
                 if route.path == "/":
@@ -402,6 +405,9 @@ class WorkspaceHandler(BaseHTTPRequestHandler):
                     names = query.get("name", [])
                     if route.path == "/solve-status":
                         self.send_solver_progress(names[0] if len(names) == 1 else "")
+                        return
+                    if route.path == "/shape":
+                        self.send_shape(names[0] if len(names) == 1 else "")
                         return
                     page = (render_case(self.root, names[0], self.runs, self.token,
                                         return_url=listing_url(*listing_options(query))) if len(names) == 1 else None)
@@ -418,8 +424,8 @@ class WorkspaceHandler(BaseHTTPRequestHandler):
         elif route.path == "/workspace.css":
             content = ASSETS.joinpath("workspace.css").read_bytes()
             self.send_content(content, "text/css; charset=utf-8", 200)
-        elif route.path == "/workspace.js":
-            content = ASSETS.joinpath("workspace.js").read_bytes()
+        elif route.path in ("/workspace.js", "/shape.js"):
+            content = ASSETS.joinpath(route.path.removeprefix("/")).read_bytes()
             self.send_content(content, "text/javascript; charset=utf-8", 200)
         else:
             self.send_error(404)
@@ -575,6 +581,21 @@ class WorkspaceHandler(BaseHTTPRequestHandler):
             return
         progress = self.runs.progress(folder, case[0].status)
         self.send_content(json.dumps(progress, ensure_ascii=False).encode("utf-8"), "application/json; charset=utf-8", 200)
+
+    def send_shape(self, name: str) -> None:
+        folder = named_case_folder(self.root, name)
+        surface = preview_surface(folder) if folder is not None else None
+        if surface is None:
+            self.send_error(404)
+            return
+        try:
+            data = shape_preview(surface)
+        except (OverflowError, ValueError) as error:
+            body = json.dumps({"error": str(error)}, ensure_ascii=False).encode("utf-8")
+            self.send_content(body, "application/json; charset=utf-8", 422)
+            return
+        body = json.dumps(data, separators=(",", ":"), allow_nan=False).encode("utf-8")
+        self.send_content(body, "application/json; charset=utf-8", 200)
 
     def download(self, query_string: str) -> None:
         try:
