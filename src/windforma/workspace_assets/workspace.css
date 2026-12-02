@@ -71,13 +71,18 @@ tbody tr:hover { background: #f6fbfa; }
   background: #126457; font: inherit; font-weight: 700; text-decoration: none; cursor: pointer; white-space: nowrap; }
 .primary:focus-visible, .setup input:focus-visible { outline: 2px solid #126457; outline-offset: 3px; }
 .setup { padding: clamp(1rem, 3vw, 1.6rem); max-width: 49rem; }
-.setup input { border: 1px solid #869da1; border-radius: 7px; min-height: 2.75rem;
+.setup input, .setup select { border: 1px solid #869da1; border-radius: 7px; min-height: 2.75rem;
   min-width: 0; width: 100%; padding: .45rem .65rem; color: inherit; font: inherit; }
 .setup label { display: grid; gap: .3rem; font-size: .9rem; font-weight: 650; }
 .setup .case-name { max-width: 24rem; }
 .setup fieldset { border: 0; border-top: 1px solid #ccd9db; padding: .65rem 0 0; margin: 1.2rem 0; min-width: 0; }
 .setup legend { font-size: 1.1rem; font-weight: 750; padding-right: .75rem; }
 .setup-fields { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 10rem), 1fr)); gap: .65rem; }
+.intro-actions { display: flex; gap: .55rem; flex-wrap: wrap; }
+.secondary { display: inline-flex; align-items: center; min-height: 2.75rem; padding: .45rem .8rem;
+  border: 1px solid #869da1; border-radius: 7px; background: #fff; font-weight: 650; }
+.setup select:focus-visible { outline: 2px solid #126457; outline-offset: 3px; }
+.geometry-submit { margin-top: .85rem; }
 .form-error { margin: 0 0 1rem; padding: .65rem; background: #fff1d9; color: #704612; border-radius: 6px; }
 .run-actions { margin-block: 0 1rem; }
 .run-feedback { margin: 0 0 1rem; padding: .7rem; background: #e4f6ef; color: #165746; border-radius: 6px; }

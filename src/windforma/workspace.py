@@ -14,6 +14,7 @@ from urllib.parse import parse_qs, urlencode, urlsplit
 
 from .case import prepare_case
 from .config import Job
+from .workspace_geometry import STL_LIMIT, geometry_upload, inspect_geometry, render_geometry_form
 from .workspace_runs import LocalBoxRuns, record_workspace_box
 from .workspace_setup import setup_form, setup_job
 
@@ -196,7 +197,8 @@ def render_workspace(root: Path, search: str = "", status: str = "", page: int =
                  f'{page:,} / {page_count:,} 페이지</span>{following}</nav>')
     return render_page("해석 케이스", f'''
     <div class="intro"><div><h1>해석 케이스</h1><p class="path">{escape(str(root))}</p></div>
-      <a class="primary" href="/new">케이스 만들기</a></div>
+      <div class="intro-actions"><a class="secondary" href="/geometry">STL 검사</a>
+        <a class="primary" href="/new">케이스 만들기</a></div></div>
     {filters}
     <p class="count">{total}개 케이스</p>
     <section class="panel" aria-label="케이스 목록">{cases}</section>
@@ -384,6 +386,8 @@ class WorkspaceHandler(BaseHTTPRequestHandler):
             return
         if route.path == "/new":
             self.send_page(render_page("직육면체 케이스 만들기", setup_form(self.token)))
+        elif route.path == "/geometry":
+            self.send_page(render_page("STL 형상 검사", render_geometry_form(self.token)))
         elif route.path in ("/", "/case", "/solve-status"):
             try:
                 query = parse_qs(route.query, errors="surrogatepass", max_num_fields=16)
@@ -419,6 +423,9 @@ class WorkspaceHandler(BaseHTTPRequestHandler):
         if self.headers.get("Host") != self.local_host or self.headers.get("Origin") != f"http://{self.local_host}":
             self.send_error(403, "Use the local Windforma form")
             return
+        if self.path == "/geometry":
+            self.check_geometry()
+            return
         if self.path not in ("/new", "/solve"):
             self.send_error(404)
             return
@@ -426,12 +433,10 @@ class WorkspaceHandler(BaseHTTPRequestHandler):
             self.send_error(415)
             return
         try:
-            length = int(self.headers.get("Content-Length", "0"))
-            if not 0 < length <= 8192:
-                self.send_error(413)
+            body = self.read_post_body(8192)
+            if body is None:
                 return
-            self.connection.settimeout(10)
-            query = parse_qs(self.rfile.read(length).decode("utf-8"), errors="strict", max_num_fields=16,
+            query = parse_qs(body.decode("utf-8"), errors="strict", max_num_fields=16,
                              keep_blank_values=True)
             if any(len(items) != 1 for items in query.values()):
                 raise ValueError("duplicate form field")
@@ -463,6 +468,40 @@ class WorkspaceHandler(BaseHTTPRequestHandler):
             self.send_setup_error(values, "케이스 파일을 저장할 수 없습니다. 폴더 쓰기 권한을 확인하세요.", 503)
             return
         self.redirect_case(name)
+
+    def read_post_body(self, limit: int) -> bytes | None:
+        length = int(self.headers.get("Content-Length", "0"))
+        if not 0 < length <= limit:
+            self.send_error(413)
+            return None
+        self.connection.settimeout(10)
+        body = self.rfile.read(length)
+        if len(body) != length:
+            raise ValueError("incomplete request body")
+        return body
+
+    def check_geometry(self) -> None:
+        if self.headers.get_content_type() != "multipart/form-data":
+            self.send_error(415)
+            return
+        unit = "m"
+        try:
+            body = self.read_post_body(STL_LIMIT + 8192)
+            if body is None:
+                return
+            filename, unit, data = geometry_upload(self.headers["Content-Type"], body, self.token)
+            form = render_geometry_form(self.token, unit, result=inspect_geometry(filename, unit, data))
+        except PermissionError:
+            self.send_error(403)
+            return
+        except TimeoutError:
+            self.send_error(408)
+            return
+        except (ValueError, OverflowError) as error:
+            form = render_geometry_form(self.token, unit, error=str(error))
+            self.send_page(render_page("STL 형상 검사", form), 422)
+            return
+        self.send_page(render_page("STL 형상 검사", form))
 
     def start_solve(self, name: str) -> None:
         folder = named_case_folder(self.root, name)
