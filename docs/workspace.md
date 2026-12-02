@@ -16,6 +16,10 @@ Use the geometry views and **Surface Cp samples** to inspect the target and surr
 
 The desktop capture shows the repository's trapezoid example with a surrounding building and wind from 45°. Its steady OpenFOAM v2512 run used a checked 53,349-cell mesh. The displayed forces and pressure coefficients belong to this demonstration case.
 
+## Export structural loads
+
+From a solved STL case, open **Story loads** and upload a contiguous story schedule with node coordinates. The [trapezoid example schedule](../examples/geometry/trapezoid-stories.csv) defines four attachment nodes. Check the conservation status, then download **Structural loads CSV** and the **Verification record JSON**. Apply the force and moment together at each node in your structural model.
+
 ## Reproduce the captures
 
 The browser acceptance script runs the example in OpenFOAM. The capture script opens its saved result and takes the desktop and mobile screenshots in a new directory.
