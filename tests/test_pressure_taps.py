@@ -5,10 +5,20 @@ import tempfile
 import unittest
 
 from windforma.config import Job
-from windforma.pressure_taps import benchmark_taps, sample_taps
+from windforma.pressure_taps import FacadeIndex, benchmark_taps, sample_taps
 
 
 class PressureTapTest(unittest.TestCase):
+    def test_index_preserves_overlapping_matches_and_input_order(self):
+        index = FacadeIndex([
+            ("upper", ((0, 0), (7, 8), (0, 1))),
+            ("wide", ((0, 0), (0, 10), (0, 1))),
+            ("middle", ((0, 0), (4, 5), (0, 1))),
+        ], tolerance=0.001)
+        self.assertEqual(index.containing((0, 7.5, 0.5)), ["upper", "wide"])
+        self.assertEqual(index.containing((0, 3.9995, 0.5)), ["wide", "middle"])
+        self.assertEqual(index.containing((0.01, 7.5, 0.5)), [])
+
     def test_samples_cell_interiors_and_averages_shared_edges(self):
         with tempfile.TemporaryDirectory() as tmp:
             case = Path(tmp)

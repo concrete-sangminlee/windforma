@@ -1,8 +1,10 @@
 """Sample the CFD facade result at physical pressure-tap coordinates."""
 
+from bisect import bisect_left, bisect_right
 import csv
 from hashlib import sha256
 from io import StringIO
+from itertools import accumulate
 from math import fsum, isfinite, sqrt
 from pathlib import Path
 
@@ -55,6 +57,27 @@ def sample_taps(directory: Path, file: Path) -> dict:
     return sample_coordinates(directory, read_taps(file))
 
 
+class FacadeIndex:
+    def __init__(self, faces: list, tolerance: float):
+        self.tolerance = tolerance
+        self.axis = max(range(3), key=lambda axis: len({bounds[axis][0] for _, bounds in faces}))
+        self.faces = sorted(enumerate(faces), key=lambda row: row[1][1][self.axis][0])
+        self.starts = tuple(bounds[self.axis][0] - tolerance for _, (_, bounds) in self.faces)
+        # Prefix maxima keep overlapping intervals eligible even when their end points are unordered.
+        self.ends = tuple(accumulate((bounds[self.axis][1] + tolerance for _, (_, bounds) in self.faces), max))
+
+    def containing(self, point: tuple[float, ...]) -> list:
+        coordinate = point[self.axis]
+        start = bisect_left(self.ends, coordinate)
+        stop = bisect_right(self.starts, coordinate)
+        matches = [
+            (position, face) for position, (face, bounds) in self.faces[start:stop]
+            if all(low - self.tolerance <= value <= high + self.tolerance
+                   for value, (low, high) in zip(point, bounds, strict=True))
+        ]
+        return [face for _, face in sorted(matches)]
+
+
 def sample_coordinates(directory: Path, taps: list) -> dict:
     job = Job.read_case(directory)
     building = job.building
@@ -65,18 +88,15 @@ def sample_coordinates(directory: Path, taps: list) -> dict:
         paths = list((directory / "VTK").rglob(f"{facade}.vtp"))
         if len(paths) != 1:
             raise ValueError(f"expected one VTK surface file for facade {facade}")
-        surfaces[facade] = list(pressure_cells(
+        faces = list(pressure_cells(
             paths[0], job.solver.iterations,
             job.wind.air_density_kg_m3, job.wind.dynamic_pressure_pa,
         ))
+        surfaces[facade] = FacadeIndex(faces, tolerance)
 
     samples = []
     for identifier, facade, coords in taps:
-        matches = [
-            face for face, bounds in surfaces[facade]
-            if all(low - tolerance <= coordinate <= high + tolerance
-                   for coordinate, (low, high) in zip(coords, bounds, strict=True))
-        ]
+        matches = surfaces[facade].containing(coords)
         if not matches:
             raise ValueError(f"tap {identifier!r} does not lie on the {facade} facade")
         area = fsum(face.area_m2 for face in matches)
