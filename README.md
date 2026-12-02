@@ -31,6 +31,8 @@ windforma compare runs/box-reference runs/box-refined
 
 ## 입력과 결과
 
+기존 해석 케이스를 브라우저에서 살펴보려면 `windforma workspace --root runs`를 실행하고 표시된 로컬 주소를 여세요. 지정한 폴더의 바로 아래에 있는 케이스별로 해석 유형과 수치 검사 상태를 표시합니다.
+
 [예제 설정](examples/box.toml)의 폭은 동–서 방향, 깊이는 남–북 방향입니다. 풍향은 북쪽에서 시계방향으로 증가하며 바람이 불어오는 방향을 뜻합니다. 예를 들어 270°는 서풍입니다. 풍속은 지정한 기준 높이에서의 평균 풍속입니다. 유입 경계는 중립 로그 풍속 프로파일을 사용합니다. 거칠기 길이와 공기 밀도를 입력할 수 있습니다. `[solver]`의 `ground_first_cell_m`과 `roof_first_cell_m`으로 지면·지붕 위 첫 셀 높이를 각각 지정할 수 있습니다. `facade_first_cell_m`은 네 수직 외벽에 접한 첫 수평 셀의 폭을 지정합니다.
 
 | 파일 | 내용 |

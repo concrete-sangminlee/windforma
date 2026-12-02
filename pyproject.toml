@@ -16,4 +16,4 @@ geometry = ["shapely>=2.0,<3"]
 windforma = "windforma.cli:main"
 
 [tool.setuptools.package-data]
-windforma = ["templates/*"]
+windforma = ["templates/*", "workspace_assets/*"]

@@ -57,6 +57,7 @@ from .stl_wind_climate import evaluate_stl_wind_climate
 from .stl_yplus import audit_stl_yplus
 from .stl_topology import check_stl
 from .stl_transform import normalize_stl, normalize_stl_context
+from .workspace import serve_workspace
 
 
 def add_stl_refinement_arguments(command):
@@ -104,6 +105,9 @@ def stl_mesh_options(args):
 def main(argv=None) -> int:
     parser = argparse.ArgumentParser(prog="windforma")
     commands = parser.add_subparsers(dest="action", required=True)
+    workspace = commands.add_parser("workspace", help="open the local case browser")
+    workspace.add_argument("--root", type=Path, default=Path("runs"), help="directory containing case folders")
+    workspace.add_argument("--port", type=int, default=8765, help="local HTTP port")
     for action, help_text in (
         ("prepare", "write an OpenFOAM case"),
         ("run", "generate, solve and summarize an OpenFOAM case"),
@@ -381,6 +385,9 @@ def main(argv=None) -> int:
     args = parser.parse_args(argv)
     directory = getattr(args, "case", getattr(args, "study", getattr(args, "output", None)))
     try:
+        if args.action == "workspace":
+            serve_workspace(args.root, args.port)
+            return 0
         if args.action == "compare":
             comparison = compare_cases(args.baseline.resolve(), args.candidate.resolve())
             print(json.dumps(comparison, indent=2, allow_nan=False))
