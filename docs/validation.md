@@ -715,4 +715,19 @@ curl -fL -o RS-caseA.csv 'https://raw.githubusercontent.com/Eddy3D-Dev/AIJ-Data-
 
 The prism is 0.08 × 0.08 × 0.16 m. Tunnel direction 0° blows toward +X and corresponds to Windforma direction 270°. The model uses 4.491 m/s at roof height, a 0.668 mm approach roughness length and an effective kinematic viscosity of 2.994 × 10⁻⁵ m²/s to match the reported Reynolds number of 24,000. This first solve uses open-domain boundaries and a neutral log-law inlet. Matching the experimental tunnel boundaries and measured turbulence profiles remains future calibration. [Geometry, coordinate frame and measured approach flow](https://github.com/Eddy3D-Dev/AIJ-Data-Validation/blob/c5f33b5bdb7da5000f20af3c481603b5149224b5/docs/cases/case-a/data.md)
 
-OpenFOAM v2512 at 600 iterations on 57,917 cells passed the numerical checks. Reference-speed-normalized RMSE was 23.9% along X, 5.2% along Y and 5.4% along Z. Mean streamwise bias was −0.66 m/s. The y+ audit measured 99.1% of the wall area in the illustrative range 30–300. The mean-velocity comparison applies to this configuration and resolution. Pressure, peak loads, and the sensitivity of these errors to the grid require separate validation.
+OpenFOAM v2512 at 600 iterations on 57,917 cells passed the numerical checks. Reference-speed-normalized RMSE was 23.9% along X, 5.2% along Y and 5.4% along Z. Mean streamwise bias was −0.66 m/s. The y+ audit measured 99.1% of the wall area in the illustrative range 30–300. The mean-velocity comparison applies to this configuration and resolution. Pressure and peak loads require separate validation.
+
+### Grid sensitivity for the measured mean-flow comparison
+
+Make two additional runs from the Case A prism and inputs with `cells_per_height = 8` and `14`, changing only that setting. Use `mesh-stl` and `run-stl` for each directory. Sample all three runs with `sample-stl-flow` and the same `observations.csv`. Supply each case with its own probe report.
+
+```bash
+windforma benchmark-stl-flow-grid runs/aij-case-a/observations.csv \
+  --run runs/aij-grid-8 runs/aij-grid-8-probes.json \
+  --run runs/aij-case-a/case runs/aij-case-a/probes.json \
+  --run runs/aij-grid-14 runs/aij-grid-14-probes.json \
+  --source 'AIJ UWE Case A (112), https://doi.org/10.5281/zenodo.15050147' \
+  --dataset-kind wind_tunnel
+```
+
+The 28,794, 57,917 and 151,954-cell simulations gave streamwise RMSE of 1.022, 1.073 and 0.987 m/s. Streamwise velocities changed non-monotonically at 95 of 186 probes. Streamwise force also changed non-monotonically across these grids. Review the uncertainty status of each quantity before applying any extrapolation. The report keeps the grid sensitivity of each simulated velocity component separate from the observed error on each grid.
