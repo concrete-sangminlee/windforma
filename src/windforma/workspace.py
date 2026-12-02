@@ -7,6 +7,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from importlib.resources import files
 import json
 from math import isfinite
+from os import fstat
 from pathlib import Path
 from urllib.parse import parse_qs, urlencode, urlsplit
 
@@ -21,6 +22,16 @@ REPORT_LIMIT = 1024 * 1024
 STATUS_LABELS = {
     "passed": "수치 검사 통과", "review": "수치 검사 검토", "unavailable": "보고서 확인 필요",
     "meshed": "격자 검사 완료", "prepared": "입력 준비",
+}
+EXPORTS = {
+    "facade_pressure.csv": "외벽 압력",
+    "building_pressure.csv": "대상 건물 압력",
+    "context_pressure.csv": "주변 건물 압력",
+    "convergence.csv": "수렴 이력",
+    "summary.json": "계산 요약",
+    "stl-summary.json": "계산 요약",
+    "abl-summary.json": "대기경계층 요약",
+    "inputs.json": "해석 입력",
 }
 
 
@@ -58,9 +69,20 @@ def case_status(report: dict) -> str:
     return "unavailable"
 
 
+def is_case_folder(folder: Path) -> bool:
+    return (not folder.name.startswith(".") and not folder.is_symlink() and folder.is_dir()
+            and is_case_file(folder / "inputs.json"))
+
+
+def named_case_folder(root: Path, name: str) -> Path | None:
+    if not name or name.startswith(".") or "\x00" in name or Path(name).name != name:
+        return None
+    folder = root / name
+    return folder if is_case_folder(folder) else None
+
+
 def load_case(folder: Path) -> tuple[CaseEntry, dict] | None:
-    if (folder.name.startswith(".") or folder.is_symlink() or not folder.is_dir()
-            or not is_case_file(folder / "inputs.json")):
+    if not is_case_folder(folder):
         return None
     for filename, geometry in REPORTS:
         if is_case_file(folder / filename):
@@ -145,9 +167,8 @@ def format_metric(value, unit: str, divisor: float, decimals: int) -> str | None
 
 
 def render_case(root: Path, name: str) -> str | None:
-    if not name or name.startswith(".") or "\x00" in name or Path(name).name != name:
-        return None
-    case = load_case(root / name)
+    folder = named_case_folder(root, name)
+    case = load_case(folder) if folder is not None else None
     if case is None:
         return None
     entry, report = case
@@ -169,11 +190,20 @@ def render_case(root: Path, name: str) -> str | None:
         body = f'<dl class="metrics">{summaries}</dl>'
     else:
         body = '<div class="panel"><p class="empty">이 케이스에서 표시할 계산 지표가 없습니다.</p></div>'
+    exports = "".join(
+        f'<li><a href="/download?{escape(urlencode({"name": name, "file": filename}, errors="surrogatepass"))}">'
+        f'{label} <span>{Path(filename).suffix.upper()[1:]}</span></a></li>'
+        for filename, label in EXPORTS.items()
+        if is_case_file(folder / filename)
+    )
     return render_page(f'{entry.name} · 해석 케이스', f'''
     <nav class="case-nav" aria-label="케이스 탐색"><a href="/">← 해석 케이스</a></nav>
     <div class="intro detail-intro"><div><h1>{escape(entry.name)}</h1><p class="path">{entry.geometry}</p></div>
       <div>{status_badge(entry)}</div></div>
-    {body}''')
+    {body}
+    <section class="exports" aria-labelledby="exports-heading">
+      <h2 id="exports-heading">케이스 파일</h2><ul>{exports}</ul>
+    </section>''')
 
 
 def render_page(title: str, content: str) -> str:
@@ -208,6 +238,9 @@ class WorkspaceHandler(BaseHTTPRequestHandler):
             route = urlsplit(self.path)
         except ValueError:
             self.send_error(400)
+            return
+        if route.path == "/download":
+            self.download(route.query)
             return
         if route.path in ("/", "/case"):
             try:
@@ -246,6 +279,38 @@ class WorkspaceHandler(BaseHTTPRequestHandler):
         self.send_header("X-Content-Type-Options", "nosniff")
         self.end_headers()
         self.wfile.write(content)
+
+    def download(self, query_string: str) -> None:
+        try:
+            query = parse_qs(query_string, errors="surrogatepass", max_num_fields=16)
+        except ValueError:
+            self.send_error(400)
+            return
+        names, filenames = query.get("name", []), query.get("file", [])
+        folder = named_case_folder(self.root, names[0]) if len(names) == 1 else None
+        filename = filenames[0] if len(filenames) == 1 else ""
+        if folder is None or filename not in EXPORTS or not is_case_file(folder / filename):
+            self.send_error(404)
+            return
+        try:
+            stream = (folder / filename).open("rb")
+        except OSError:
+            self.send_error(404)
+            return
+        with stream:
+            length = fstat(stream.fileno()).st_size
+            content_type = "text/csv" if filename.endswith(".csv") else "application/json"
+            self.send_response(200)
+            self.send_header("Content-Type", content_type)
+            self.send_header("Content-Length", str(length))
+            self.send_header("Content-Disposition", f'attachment; filename="{filename}"')
+            self.send_header("Cache-Control", "no-store")
+            self.send_header("X-Content-Type-Options", "nosniff")
+            self.end_headers()
+            remaining = length
+            while remaining and (part := stream.read(min(remaining, 65536))):
+                self.wfile.write(part)
+                remaining -= len(part)
 
 
 def serve_workspace(root: Path, port: int) -> None:
