@@ -58,7 +58,7 @@ def check_flow(page, url: str, output: Path) -> None:
     page.get_by_role("spinbutton", name="Wind from (°)").fill("45")
     page.get_by_role("button", name="Create case").click()
     page.get_by_role("heading", name=CASE_NAME).wait_for()
-    page.get_by_text("불어오는 방향 45°", exact=False).wait_for()
+    page.get_by_text("Wind from 45°", exact=False).wait_for()
 
     page.get_by_role("button", name="OpenFOAM 격자 생성").click()
     page.get_by_text("격자 생성 및 검사가 완료됐습니다.", exact=True).wait_for(timeout=180_000)
@@ -69,7 +69,7 @@ def check_flow(page, url: str, output: Path) -> None:
     page.get_by_text("계산 결과가 준비됐습니다.", exact=True).wait_for(timeout=240_000)
     page.get_by_role("link", name="상태 새로고침").click()
     page.get_by_text("Numerical checks passed", exact=True).wait_for()
-    page.get_by_text("마지막 400회", exact=False).wait_for()
+    page.get_by_text("Final iteration 400", exact=False).wait_for()
     assert page.evaluate("document.documentElement.scrollWidth === innerWidth")
     page.screenshot(path=output / "case-mobile.png", full_page=True)
 

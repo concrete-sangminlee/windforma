@@ -45,8 +45,8 @@ function drawHistory() {
   plot.textBaseline = "top";
   plot.textAlign = "center";
   const labels = new Set([start, Math.round((start + end) / 2), end]);
-  for (const number of labels) plot.fillText(number.toLocaleString("ko-KR"), x(number), bounds.bottom + 5 * ratio);
-  plot.fillText("반복 횟수", (bounds.left + bounds.right) / 2, bounds.bottom + 22 * ratio);
+  for (const number of labels) plot.fillText(number.toLocaleString("en-US"), x(number), bounds.bottom + 5 * ratio);
+  plot.fillText("Iteration", (bounds.left + bounds.right) / 2, bounds.bottom + 22 * ratio);
 
   filters.forEach((checkbox, index) => {
     if (!checkbox.checked) return;
@@ -69,13 +69,13 @@ if (plot) {
   filters.forEach((checkbox) => checkbox.addEventListener("change", drawHistory));
   fetch(historyPanel.dataset.historyUrl).then(async response => {
     const data = await response.json();
-    if (!response.ok) throw new Error(data.error || "수렴 이력을 읽을 수 없습니다.");
+    if (!response.ok) throw new Error(data.error || "Unable to load convergence history.");
     series = data.samples;
     const [last, velocity, pressure, turbulence] = data.last;
-    const sample = series.length < data.total_iterations ? ` · ${series.length}점 표시` : "";
-    historyStatus.textContent = `마지막 ${last}회 · U ${velocity.toExponential(2)} · p ${pressure.toExponential(2)} · k·ε ${turbulence.toExponential(2)}${sample}`;
+    const sample = series.length < data.total_iterations ? ` · ${series.length} samples shown` : "";
+    historyStatus.textContent = `Final iteration ${last} · U ${velocity.toExponential(2)} · p ${pressure.toExponential(2)} · k·ε ${turbulence.toExponential(2)}${sample}`;
     drawHistory();
-  }).catch(error => { historyStatus.textContent = `수렴 이력을 표시할 수 없습니다. ${error.message}`; });
+  }).catch(error => { historyStatus.textContent = `Unable to display convergence history. ${error.message}`; });
 } else {
-  historyStatus.textContent = "브라우저에서 수렴 이력을 그릴 수 없습니다.";
+  historyStatus.textContent = "The browser cannot draw convergence history.";
 }
