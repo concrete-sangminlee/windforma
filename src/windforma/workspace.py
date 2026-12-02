@@ -27,7 +27,9 @@ from .transient_loads import export_load_series, load_window
 from .workspace_geometry import STL_LIMIT, geometry_upload, inspect_geometry, multipart_upload, render_geometry_form
 from .workspace_history import HISTORY_FILE, render_residual_history, residual_history_preview
 from .workspace_runs import STL_MESH_REPORT, LocalRuns, record_workspace_box
-from .workspace_setup import STL_SETUP_FIELDS, prepare_workspace_stl, setup_form, setup_job
+from .workspace_setup import (
+    STL_SETUP_FIELDS, duplicate_box_form, duplicate_workspace_box, prepare_workspace_stl, setup_form, setup_job,
+)
 from .workspace_story import STORY_LIMIT, StoryExports, render_story_form
 from .workspace_studies import DirectionStudy, named_study, prepare_workspace_study, render_new_study, study_library
 from .workspace_taps import TAP_LIMIT, render_tap_form, tap_report
@@ -645,6 +647,8 @@ def render_case(root: Path, name: str, runs: LocalRuns | None = None, token: str
     if study is None and entry.geometry in ("직육면체", "STL 건물"):
         url = case_url(name).replace("/case?", "/new-study?", 1)
         create_study = f'<p><a class="secondary" href="{url}">이 케이스로 풍향 연구 만들기</a></p>'
+    duplicate = (f'<p><a class="secondary" href="/duplicate?{escape(query_base)}">케이스 복제</a></p>'
+                 if entry.geometry == "직육면체" else "")
     error_note = f'<p class="form-error" role="alert">{escape(error)}</p>' if error else ""
     return_label = "풍향 연구" if study is not None else "해석 케이스"
     case_context = f"{escape(study)} · {entry.geometry}" if study is not None else entry.geometry
@@ -661,6 +665,7 @@ def render_case(root: Path, name: str, runs: LocalRuns | None = None, token: str
     {time_loads}
     {transfer}
     {create_study}
+    {duplicate}
     {render_case_inputs(folder, entry.status in ('prepared', 'meshed', 'transient_pending'), transient=transient)}
     {render_mesh_checks(report)}
     {render_wall_layer_checks(report)}
@@ -732,7 +737,7 @@ class WorkspaceHandler(BaseHTTPRequestHandler):
             self.send_page(render_page("STL 형상 검사", render_geometry_form(self.token)))
         elif route.path in ("/", "/case", "/solve-status", "/shape", "/history", "/story", "/study-story",
                             "/story-export", "/studies", "/study", "/new-study", "/study-loads", "/study-progress",
-                            "/transient-loads", "/wall-range", "/pressure-taps"):
+                            "/transient-loads", "/wall-range", "/pressure-taps", "/duplicate"):
             try:
                 query = parse_qs(route.query, errors="surrogatepass", max_num_fields=16)
                 if route.path == "/":
@@ -772,6 +777,9 @@ class WorkspaceHandler(BaseHTTPRequestHandler):
                         return
                     if route.path == "/pressure-taps":
                         self.show_taps(names[0] if len(names) == 1 else "", query)
+                        return
+                    if route.path == "/duplicate":
+                        self.show_duplicate(names[0] if len(names) == 1 else "", query)
                         return
                     if route.path in ("/story", "/study-story"):
                         self.show_story(names[0] if len(names) == 1 else "", study=route.path == "/study-story")
@@ -813,7 +821,7 @@ class WorkspaceHandler(BaseHTTPRequestHandler):
             self.calculate_taps()
             return
         run_routes = ("/solve", "/mesh", "/solve-stl")
-        if self.path not in ("/new", "/new-study", "/run-study", *run_routes):
+        if self.path not in ("/new", "/new-study", "/run-study", "/duplicate", *run_routes):
             self.send_error(404)
             return
         if self.headers.get_content_type() != "application/x-www-form-urlencoded":
@@ -845,6 +853,9 @@ class WorkspaceHandler(BaseHTTPRequestHandler):
             return
         if self.path == "/run-study":
             self.start_study(values.get("name", ""))
+            return
+        if self.path == "/duplicate":
+            self.duplicate_box(values)
             return
         try:
             name, job = setup_job(values)
@@ -931,6 +942,36 @@ class WorkspaceHandler(BaseHTTPRequestHandler):
         if imported is None or pressure.is_symlink() or not pressure.is_dir():
             return None
         return folder, imported
+
+    def duplicate_target(self, name: str, query: dict) -> Path | None:
+        folder = self.scoped_case(name, query)
+        case = load_case(folder) if folder is not None else None
+        return folder if case is not None and case[0].geometry == "직육면체" else None
+
+    def show_duplicate(self, source: str, query: dict, name: str = "", error: str = "", status: int = 200) -> None:
+        if self.duplicate_target(source, query) is None:
+            self.send_error(404)
+            return
+        study = query.get("study", [None])[0]
+        body = duplicate_box_form(source, case_url(source, study), self.token, study, name, error)
+        self.send_page(render_page("케이스 복제", body), status)
+
+    def duplicate_box(self, values: dict[str, str]) -> None:
+        source = values.get("source", "")
+        query = {"study": [values["study"]]} if values.get("study") else {}
+        target = self.duplicate_target(source, query)
+        if target is None:
+            self.send_error(404)
+            return
+        try:
+            name = duplicate_workspace_box(self.root, target, values)
+        except FileExistsError:
+            self.show_duplicate(source, query, values.get("name", ""), "같은 이름의 케이스나 폴더가 있습니다.", 409)
+            return
+        except (ValueError, OSError, OverflowError) as problem:
+            self.show_duplicate(source, query, values.get("name", ""), str(problem), 422)
+            return
+        self.redirect_case(name)
 
     def show_taps(self, name: str, query: dict, *, distance: str = "", source: str = "", kind: str = "",
                   error: str = "", report: dict | None = None) -> None:

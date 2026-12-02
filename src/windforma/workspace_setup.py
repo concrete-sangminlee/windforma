@@ -7,12 +7,13 @@ import re
 from tempfile import TemporaryDirectory
 
 from .abl_observations import read_inlet_observations
+from .case import prepare_case
 from .config import Job
 from .stl import decode_stl, vertex_bounds
 from .stl_mesh import NearWallRefinement, WallLayers, prepare_stl_mesh
 from .stl_transform import normalize_stl, normalize_stl_context
 from .workspace_geometry import UNIT_SCALES, geometry_fields
-from .workspace_runs import record_workspace_stl
+from .workspace_runs import record_workspace_box, record_workspace_stl
 
 
 BUILDING_FIELDS = (
@@ -139,6 +140,37 @@ def publish_prepared_directory(case: Path, destination: Path, manifest: str) -> 
         if item.name != manifest:
             item.replace(destination / item.name)
     (case / manifest).replace(destination / manifest)
+
+
+def duplicate_workspace_box(root: Path, source: Path, values: dict[str, str]) -> str:
+    name = setup_name(values)
+    destination = root / name
+    if destination.exists() or destination.is_symlink():
+        raise FileExistsError(destination)
+    job = Job.read_case(source)
+    with TemporaryDirectory(prefix=".windforma-copy-", dir=root) as folder:
+        prepared = Path(folder) / "case"
+        prepare_case(job, prepared)
+        record_workspace_box(prepared)
+        publish_prepared_directory(prepared, destination, "inputs.json")
+    return name
+
+
+def duplicate_box_form(source: str, back: str, token: str, study: str | None,
+                       name: str = "", error: str = "") -> str:
+    alert = f'<p class="form-error" role="alert">{escape(error)}</p>' if error else ""
+    scope = f'<input type="hidden" name="study" value="{escape(study)}">' if study else ""
+    return f'''
+    <nav class="case-nav" aria-label="케이스 탐색"><a href="{escape(back)}">← 원본 케이스</a></nav>
+    <div class="intro detail-intro"><div><h1>케이스 복제</h1><p class="path">{escape(source)}</p></div></div>
+    <form action="/duplicate" method="post" class="panel setup">
+      <input type="hidden" name="token" value="{escape(token)}">
+      <input type="hidden" name="source" value="{escape(source)}">{scope}
+      {alert}
+      <label class="case-name">새 케이스 이름<input name="name" maxlength="64" required value="{escape(name)}"></label>
+      <p class="path">원본 입력으로 새 OpenFOAM 케이스를 준비합니다.</p>
+      <button class="primary" type="submit">새 케이스 만들기</button>
+    </form>'''
 
 
 def prepare_workspace_stl(root: Path, filename: str, unit: str, data: bytes, values: dict[str, str],
