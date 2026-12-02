@@ -9,7 +9,7 @@ from tempfile import TemporaryDirectory
 from .config import Job
 from .stl import decode_stl, vertex_bounds
 from .stl_mesh import prepare_stl_mesh
-from .stl_transform import normalize_stl
+from .stl_transform import normalize_stl, normalize_stl_context
 from .workspace_geometry import UNIT_SCALES, geometry_fields
 from .workspace_runs import record_workspace_stl
 
@@ -64,7 +64,8 @@ def publish_prepared_directory(case: Path, destination: Path, manifest: str) -> 
     (case / manifest).replace(destination / manifest)
 
 
-def prepare_workspace_stl(root: Path, filename: str, unit: str, data: bytes, values: dict[str, str]) -> str:
+def prepare_workspace_stl(root: Path, filename: str, unit: str, data: bytes, values: dict[str, str],
+                          surroundings: tuple[str, bytes] | None = None) -> str:
     name = setup_name(values)
     destination = root / name
     if destination.exists() or destination.is_symlink():
@@ -74,15 +75,31 @@ def prepare_workspace_stl(root: Path, filename: str, unit: str, data: bytes, val
         source, normalized = staging / "source.stl", staging / "normalized.stl"
         source.write_bytes(data)
         transform = normalize_stl(source, normalized, UNIT_SCALES[unit])
+        transform["output"] = "constant/triSurface/building.stl"
+        context = None
+        context_record = None
+        if surroundings is not None:
+            name_context, raw_context = surroundings
+            context_source = staging / "context-source.stl"
+            context_source.write_bytes(raw_context)
+            transform_file = staging / "target-transform.json"
+            transform_file.write_text(json.dumps(transform, indent=2) + "\n", encoding="utf-8")
+            context = staging / "context.stl"
+            context_record = normalize_stl_context(context_source, transform_file, context)
+            context_record.update(source_name=name_context, output="constant/triSurface/context.stl")
         _, triangles = decode_stl(normalized.read_bytes())
         lower, upper = vertex_bounds(triangles)
         _, job = setup_job(values, tuple(high - low for low, high in zip(lower, upper, strict=True)))
         case = staging / "case"
-        mesh = prepare_stl_mesh(job, normalized, case, 2)
+        mesh = prepare_stl_mesh(job, normalized, case, 2, context=context)
         if mesh["canonical_sha256"] != transform["output_sha256"]:
             raise ValueError("정규화한 STL과 격자 입력의 체크섬이 다릅니다.")
         source.replace(case / "geometry-source.stl")
-        metadata = {**transform, "source_name": filename, "source_unit": unit, "output": "constant/triSurface/building.stl"}
+        metadata = {**transform, "source_name": filename, "source_unit": unit}
+        if context_record is not None:
+            context_source.replace(case / "context-source.stl")
+            transform_file.replace(case / "target-transform.json")
+            metadata["surroundings"] = context_record
         (case / "geometry-import.json").write_text(json.dumps(metadata, indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
         record_workspace_stl(case)
         publish_prepared_directory(case, destination, "inputs.json")
@@ -102,7 +119,7 @@ def setup_form(token: str, values: dict[str, str] | None = None, error: str = ""
     enctype = ' enctype="multipart/form-data"' if imported else ''
     setup_hint = ("원본 단위를 지정하면 형상을 미터로 변환하고 건물 중심과 바닥을 정렬합니다." if imported
                   else "예제 값을 편집해 OpenFOAM 입력 파일을 준비하세요.")
-    geometry = (f'<fieldset><legend>건물 STL</legend>{geometry_fields(values.get("unit", "m"))}</fieldset>' if imported
+    geometry = (f'<fieldset><legend>건물 STL</legend>{geometry_fields(values.get("unit", "m"), context=True)}</fieldset>' if imported
                 else f'<fieldset><legend>건물 치수</legend><div class="setup-fields">{fields(BUILDING_FIELDS)}</div></fieldset>')
     return f'''
     <nav class="case-nav" aria-label="케이스 탐색"><a href="/">← 해석 케이스</a></nav>

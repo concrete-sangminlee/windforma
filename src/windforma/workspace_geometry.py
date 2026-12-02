@@ -46,8 +46,9 @@ def multipart_upload(content_type: str, body: bytes, token: str,
 
 
 def geometry_upload(content_type: str, body: bytes, token: str,
-                    fields: tuple[str, ...] = ()) -> tuple[str, str, bytes, dict[str, str]]:
-    values, filenames = multipart_upload(content_type, body, token, ("unit", "geometry", *fields))
+                    fields: tuple[str, ...] = (), *, context: bool = False) -> tuple:
+    controls = ("unit", "geometry", *fields, "surroundings") if context else ("unit", "geometry", *fields)
+    values, filenames = multipart_upload(content_type, body, token, controls)
     unit = values.get("unit", b"").decode("ascii")
     data = values.get("geometry", b"")
     filename = filenames.get("geometry") or ""
@@ -56,18 +57,30 @@ def geometry_upload(content_type: str, body: bytes, token: str,
     form = {name: values.get(name, b"").decode("utf-8") for name in fields}
     if any(len(value) > 128 for value in form.values()):
         raise ValueError("입력 항목의 길이를 확인하세요.")
-    return filename, unit, data, form
+    surrounds = None
+    context_name = filenames.get("surroundings") or ""
+    context_data = values.get("surroundings", b"")
+    if context_name or context_data:
+        if not context_name.lower().endswith(".stl") or not 0 < len(context_data) <= STL_LIMIT:
+            raise ValueError("주변 건물 파일은 12 MiB 이하의 STL이어야 합니다.")
+        surrounds = context_name, context_data
+    return filename, unit, data, form, surrounds
 
 
-def geometry_fields(unit: str) -> str:
+def geometry_fields(unit: str, *, context: bool = False) -> str:
     options = "".join(f'<option value="{item}"{" selected" if item == unit else ""}>{item}</option>'
                       for item in UNIT_SCALES)
+    surroundings = '''
+      <label class="context-upload">주변 건물 STL (선택)<input type="file" name="surroundings" accept=".stl"
+        aria-describedby="context-frame"></label>
+      <p id="context-frame" class="path">주변 STL에는 대상과 같은 원본 단위와 좌표계를 사용하세요.</p>''' if context else ""
     return f'''
       <div class="setup-fields">
         <label>STL 파일<input type="file" name="geometry" accept=".stl" required aria-describedby="stl-size"></label>
         <label>모델 단위<select name="unit">{options}</select></label>
       </div>
-      <p id="stl-size" class="path">ASCII 또는 바이너리 STL, 최대 12 MiB</p>'''
+      <p id="stl-size" class="path">ASCII 또는 바이너리 STL, 파일당 최대 12 MiB</p>
+      {surroundings}'''
 
 
 def render_geometry_form(token: str, unit: str = "m", result: str = "", error: str = "") -> str:
