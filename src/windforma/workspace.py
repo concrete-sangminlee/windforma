@@ -6,7 +6,9 @@ from html import escape
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from importlib.resources import files
 import json
+from math import isfinite
 from pathlib import Path
+from urllib.parse import parse_qs, urlencode, urlsplit
 
 
 ASSETS = files("windforma").joinpath("workspace_assets")
@@ -16,6 +18,10 @@ REPORTS = (
     ("summary.json", "직육면체"),
 )
 REPORT_LIMIT = 1024 * 1024
+STATUS_LABELS = {
+    "passed": "수치 검사 통과", "review": "수치 검사 검토", "unavailable": "보고서 확인 필요",
+    "meshed": "격자 검사 완료", "prepared": "입력 준비",
+}
 
 
 @dataclass(frozen=True)
@@ -29,59 +35,63 @@ def is_case_file(path: Path) -> bool:
     return not path.is_symlink() and path.is_file()
 
 
-def read_case_status(path: Path) -> str:
+def read_report(path: Path) -> dict:
     try:
         with path.open("rb") as stream:
             raw = stream.read(REPORT_LIMIT + 1)
         if len(raw) > REPORT_LIMIT:
-            return "unavailable"
+            return {}
         report = json.loads(raw)
-        if not isinstance(report, dict) or report.get("schema_version") != 1:
-            return "unavailable"
-        quality = report.get("quality")
-        screening = report.get("screening_status")
-        if screening is None and isinstance(quality, dict):
-            screening = quality.get("status")
-        if screening == "screening_checks_passed":
-            return "passed"
-        if isinstance(screening, str) and screening:
-            return "review"
+        if isinstance(report, dict) and report.get("schema_version") == 1:
+            return report
     except (OSError, ValueError, RecursionError):
         pass
+    return {}
+
+
+def case_status(report: dict) -> str:
+    screening = report.get("screening_status", field(report, "quality", "status"))
+    if screening == "screening_checks_passed":
+        return "passed"
+    if isinstance(screening, str) and screening:
+        return "review"
     return "unavailable"
 
 
+def load_case(folder: Path) -> tuple[CaseEntry, dict] | None:
+    if (folder.name.startswith(".") or folder.is_symlink() or not folder.is_dir()
+            or not is_case_file(folder / "inputs.json")):
+        return None
+    for filename, geometry in REPORTS:
+        if is_case_file(folder / filename):
+            report = read_report(folder / filename)
+            return CaseEntry(folder.name, geometry, case_status(report)), report
+    if is_case_file(folder / "stl-checked-mesh.json"):
+        return CaseEntry(folder.name, "STL 건물", "meshed"), {}
+    if is_case_file(folder / "stl-mesh.json"):
+        return CaseEntry(folder.name, "STL 건물", "prepared"), {}
+    return CaseEntry(folder.name, "유형 미확인", "prepared"), {}
+
+
 def scan_cases(root: Path) -> list[CaseEntry]:
-    entries = []
-    for folder in sorted(root.iterdir(), key=lambda path: (path.name.casefold(), path.name)):
-        if folder.name.startswith(".") or folder.is_symlink() or not folder.is_dir():
-            continue
-        if not is_case_file(folder / "inputs.json"):
-            continue
-        for report, geometry in REPORTS:
-            if is_case_file(folder / report):
-                entries.append(CaseEntry(folder.name, geometry, read_case_status(folder / report)))
-                break
-        else:
-            if is_case_file(folder / "stl-checked-mesh.json"):
-                entries.append(CaseEntry(folder.name, "STL 건물", "meshed"))
-            elif is_case_file(folder / "stl-mesh.json"):
-                entries.append(CaseEntry(folder.name, "STL 건물", "prepared"))
-            else:
-                entries.append(CaseEntry(folder.name, "유형 미확인", "prepared"))
-    return entries
+    folders = sorted(root.iterdir(), key=lambda path: (path.name.casefold(), path.name))
+    return [case[0] for folder in folders if (case := load_case(folder)) is not None]
+
+
+def status_badge(entry: CaseEntry) -> str:
+    return f'<span class="status {entry.status}">{STATUS_LABELS[entry.status]}</span>'
+
+
+def case_url(name: str) -> str:
+    return "/case?" + urlencode({"name": name}, errors="surrogatepass")
 
 
 def render_workspace(root: Path) -> str:
-    labels = {
-        "passed": "수치 검사 통과", "review": "수치 검사 검토", "unavailable": "보고서 확인 필요",
-        "meshed": "격자 검사 완료", "prepared": "입력 준비",
-    }
     entries = scan_cases(root)
     if entries:
         rows = "".join(
-            f'<tr><th scope="row">{escape(entry.name)}</th><td>{entry.geometry}</td>'
-            f'<td><span class="status {entry.status}">{labels[entry.status]}</span></td></tr>'
+            f'<tr><th scope="row"><a href="{case_url(entry.name)}">{escape(entry.name)}</a></th>'
+            f'<td>{entry.geometry}</td><td>{status_badge(entry)}</td></tr>'
             for entry in entries
         )
         cases = (
@@ -91,20 +101,76 @@ def render_workspace(root: Path) -> str:
         )
     else:
         cases = '<p class="empty">이 폴더에 해석 케이스가 없습니다. 기존 케이스의 상위 폴더를 지정해 실행하세요.</p>'
+    return render_page("해석 케이스", f'''
+    <div class="intro"><div><h1>해석 케이스</h1><p class="path">{escape(str(root))}</p></div>
+      <p class="count">{len(entries):,}개 케이스</p></div>
+    <section class="panel" aria-label="케이스 목록">{cases}</section>''')
+
+
+def field(report: dict, *keys: str):
+    value = report
+    for key in keys:
+        if not isinstance(value, dict):
+            return None
+        value = value.get(key)
+    return value
+
+
+def format_metric(value, unit: str, divisor: float, decimals: int) -> str | None:
+    try:
+        if type(value) in (int, float) and isfinite(value):
+            formatted = f'{value / divisor:,.{decimals}f}'
+            return f'{formatted}<small>{unit}</small>' if unit else formatted
+    except OverflowError:
+        pass
+    return None
+
+
+def render_case(root: Path, name: str) -> str | None:
+    if not name or name.startswith(".") or "\x00" in name or Path(name).name != name:
+        return None
+    case = load_case(root / name)
+    if case is None:
+        return None
+    entry, report = case
+    cells = field(report, "mesh_quality", "cells")
+    if cells is None:
+        cells = field(report, "mesh", "mesh_quality", "cells")
+    metrics = (
+        ("불어오는 풍향", report.get("wind_from_deg"), "°", 1, 1),
+        ("격자 셀", cells, "", 1, 0),
+        ("순풍 하중", field(report, "force_n", "along_wind"), "kN", 1000, 2),
+        ("전도 모멘트", field(report, "base_moment_nm", "overturning_resultant"), "kN·m", 1000, 2),
+    )
+    summaries = "".join(
+        f'<div><dt>{label}</dt><dd>{formatted}</dd></div>'
+        for label, value, unit, divisor, decimals in metrics
+        if (formatted := format_metric(value, unit, divisor, decimals)) is not None
+    )
+    if summaries:
+        body = f'<dl class="metrics">{summaries}</dl>'
+    else:
+        body = '<div class="panel"><p class="empty">이 케이스에서 표시할 계산 지표가 없습니다.</p></div>'
+    return render_page(f'{entry.name} · 해석 케이스', f'''
+    <nav class="case-nav" aria-label="케이스 탐색"><a href="/">← 해석 케이스</a></nav>
+    <div class="intro detail-intro"><div><h1>{escape(entry.name)}</h1><p class="path">{entry.geometry}</p></div>
+      <div>{status_badge(entry)}</div></div>
+    {body}''')
+
+
+def render_page(title: str, content: str) -> str:
     return f'''<!doctype html>
 <html lang="ko">
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>해석 케이스 · Windforma</title>
+  <title>{escape(title)} · Windforma</title>
   <link rel="stylesheet" href="/workspace.css">
 </head>
 <body>
   <header class="masthead"><div class="frame brand"><span aria-hidden="true"></span>Windforma</div></header>
   <main class="frame">
-    <div class="intro"><div><h1>해석 케이스</h1><p class="path">{escape(str(root))}</p></div>
-      <p class="count">{len(entries):,}개 케이스</p></div>
-    <section class="panel" aria-label="케이스 목록">{cases}</section>
+    {content}
     <p class="scope">수치 검사는 계산 결과의 상태를 나타냅니다. 설계에 적용하려면 별도의 물리 검증이 필요합니다.</p>
   </main>
 </body>
@@ -120,14 +186,31 @@ class WorkspaceHandler(BaseHTTPRequestHandler):
         if self.headers.get("Host") != f"127.0.0.1:{self.server.server_port}":
             self.send_error(400, "Use the local Windforma URL")
             return
-        if self.path == "/":
+        try:
+            route = urlsplit(self.path)
+        except ValueError:
+            self.send_error(400)
+            return
+        if route.path in ("/", "/case"):
             try:
-                content = render_workspace(self.root).encode("utf-8")
+                if route.path == "/":
+                    page = render_workspace(self.root)
+                else:
+                    query = parse_qs(route.query, errors="surrogatepass", max_num_fields=16)
+                    names = query.get("name", [])
+                    page = render_case(self.root, names[0]) if len(names) == 1 else None
             except OSError:
                 self.send_error(503, "The selected case directory is unavailable")
                 return
+            except ValueError:
+                self.send_error(400)
+                return
+            if page is None:
+                self.send_error(404)
+                return
+            content = page.encode("utf-8", errors="replace")
             content_type = "text/html; charset=utf-8"
-        elif self.path == "/workspace.css":
+        elif route.path == "/workspace.css":
             content = ASSETS.joinpath("workspace.css").read_bytes()
             content_type = "text/css; charset=utf-8"
         else:
