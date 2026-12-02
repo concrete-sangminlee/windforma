@@ -1,11 +1,20 @@
 """Read the study inventory and its case order without altering solver files."""
 
 from dataclasses import dataclass
+from html import escape
 import json
+from math import hypot
 from pathlib import Path
+from tempfile import TemporaryDirectory
 
-from .directional import STUDY_FILE
-from .stl_directional import STL_STUDY_FILE
+from .config import Job
+from .directional import STUDY_FILE, prepare_directions, validate_study_angles
+from .provenance import case_checksums
+from .stl_context import CONTEXT_SURFACE, context_refinement_level
+from .stl_directional import STL_STUDY_FILE, prepare_stl_directions
+from .stl_mesh import NearWallRefinement, WallLayers
+from .workspace_setup import publish_prepared_directory, setup_name
+from .workspace_view import BUILDING_SURFACE, preview_surface
 
 
 @dataclass(frozen=True)
@@ -59,3 +68,92 @@ def named_study(root: Path, name: str) -> DirectionStudy | None:
     if not name or name.startswith(".") or "\x00" in name or Path(name).name != name:
         return None
     return read_study(root / name)
+
+
+def prepare_stl_study_from_case(source: Path, destination: Path, job: Job, angles: list[float]) -> None:
+    surface = preview_surface(source)
+    manifest_path = source / "stl-mesh.json"
+    if surface is None or manifest_path.is_symlink():
+        raise ValueError("STL 원본과 격자 설정을 확인할 수 없습니다.")
+    manifest = json.loads(manifest_path.read_bytes())
+    if not isinstance(manifest, dict) or manifest.get("kind") != "stl_mesh" or manifest.get("schema_version") != 1:
+        raise ValueError("STL 격자 설정을 읽을 수 없습니다.")
+    rel_surface = BUILDING_SURFACE.as_posix()
+    if case_checksums(source, (rel_surface,))[rel_surface] != manifest.get("canonical_sha256"):
+        raise ValueError("격자 설정과 건물 STL의 체크섬이 다릅니다.")
+    context = None
+    settings = manifest.get("context")
+    if settings is None and (source / CONTEXT_SURFACE).exists():
+        raise ValueError("주변 건물 STL의 격자 설정을 읽을 수 없습니다.")
+    if settings is not None:
+        context = source / CONTEXT_SURFACE
+        if (not isinstance(settings, dict) or context.is_symlink() or not context.is_file()
+                or case_checksums(source, (CONTEXT_SURFACE,))[CONTEXT_SURFACE] != settings.get("sha256")):
+            raise ValueError("주변 건물 STL이 원래 격자 설정과 다릅니다.")
+    wake = manifest.get("wake_refinement")
+    length = wake_level = None
+    try:
+        if wake is not None:
+            dx, dy = job.wind.direction
+            low, high = wake["minimum_xyz_m"], wake["maximum_xyz_m"]
+            length = hypot(high[0] - low[0] - job.building.width_m - job.building.height_m * abs(dy),
+                           high[1] - low[1] - job.building.depth_m - job.building.height_m * abs(dx)) / job.building.height_m
+            wake_level = wake["refinement_level"]
+            if type(wake_level) is not int or wake_level < 0:
+                raise ValueError("후류 세분화 수준을 확인하세요.")
+        layers = WallLayers(**manifest["wall_layers"]) if manifest.get("wall_layers") is not None else None
+        near_wall = (NearWallRefinement(**manifest["near_wall_refinement"])
+                     if manifest.get("near_wall_refinement") is not None else None)
+        level = manifest["refinement_level"]
+        if type(level) is not int or level < 0:
+            raise ValueError("STL 표면 세분화 수준을 확인하세요.")
+    except (IndexError, KeyError, TypeError) as error:
+        raise ValueError("STL 격자 세분화 설정을 읽을 수 없습니다.") from error
+    prepare_stl_directions(job, surface, destination, angles, level, length, wake_level, layers, near_wall,
+                           context=context, context_level=context_refinement_level(manifest))
+
+
+def prepare_workspace_study(root: Path, source: Path, values: dict[str, str]) -> str:
+    name = setup_name(values)
+    destination = root / name
+    if destination.exists() or destination.is_symlink():
+        raise FileExistsError(destination)
+    try:
+        angles = [float(value) for value in values.get("angles", "").replace(",", " ").split()]
+        validate_study_angles(angles)
+    except ValueError as error:
+        raise ValueError("0° 이상 360° 미만의 서로 다른 풍향을 쉼표나 공백으로 구분해 입력하세요.") from error
+    job = Job.read_case(source)
+    with TemporaryDirectory(prefix=".windforma-study-", dir=root) as directory:
+        study = Path(directory) / "study"
+        if (source / "stl-mesh.json").is_file():
+            prepare_stl_study_from_case(source, study, job, angles)
+            manifest = STL_STUDY_FILE
+        else:
+            if (source / ".windforma-empty-abl").exists() or not (source / "run-openfoam.sh").is_file():
+                raise ValueError("직육면체 또는 STL 건물 케이스에서 풍향 연구를 시작하세요.")
+            prepare_directions(job, study, angles)
+            manifest = STUDY_FILE
+        (study / "workspace-study-source.json").write_text(
+            json.dumps({"schema_version": 1, "source_case": source.name}, ensure_ascii=False) + "\n", encoding="utf-8")
+        publish_prepared_directory(study, destination, manifest)
+    return name
+
+
+def render_new_study(source: str, token: str, return_url: str, values: dict[str, str], error: str = "") -> str:
+    alert = f'<p class="form-error" role="alert">{escape(error)}</p>' if error else ""
+    angles = escape(values.get("angles", "0, 45, 90, 135, 180, 225, 270, 315"))
+    return f'''
+      <nav class="case-nav" aria-label="케이스 탐색"><a href="{escape(return_url)}">← 원본 케이스</a></nav>
+      <div class="intro detail-intro"><div><h1>풍향 연구 만들기</h1><p class="path">원본 케이스 {escape(source)}</p></div></div>
+      <form class="setup panel" method="post" action="/new-study">
+        <input type="hidden" name="token" value="{escape(token)}">
+        <input type="hidden" name="source" value="{escape(source)}">
+        {alert}
+        <div class="setup-fields">
+          <label>연구 이름<input name="name" required maxlength="64" value="{escape(values.get('name', ''))}"></label>
+          <label>불어오는 풍향 목록 (°)<input name="angles" required value="{angles}" aria-describedby="study-angle-help"></label>
+        </div>
+        <p class="path" id="study-angle-help">쉼표나 공백으로 구분하세요. 형상과 해석 조건은 원본 케이스와 같습니다.</p>
+        <button type="submit" class="primary geometry-submit">풍향 연구 만들기</button>
+      </form>'''

@@ -21,7 +21,7 @@ from .workspace_history import HISTORY_FILE, render_residual_history, residual_h
 from .workspace_runs import STL_MESH_REPORT, LocalRuns, record_workspace_box
 from .workspace_setup import STL_SETUP_FIELDS, prepare_workspace_stl, setup_form, setup_job
 from .workspace_story import STORY_LIMIT, StoryExports, render_story_form
-from .workspace_studies import DirectionStudy, named_study, study_library
+from .workspace_studies import DirectionStudy, named_study, prepare_workspace_study, render_new_study, study_library
 from .workspace_view import PRESSURE_FILENAME, pressure_preview, preview_surface, render_shape_preview, shape_preview
 
 
@@ -397,6 +397,10 @@ def render_case(root: Path, name: str, runs: LocalRuns | None = None, token: str
     if study is None and report.get("kind") == "stl_steady_rans":
         url = case_url(name).replace("/case?", "/story?", 1)
         transfer = f'<p><a class="secondary" href="{url}">층별 구조 하중</a></p>'
+    create_study = ""
+    if study is None and entry.geometry in ("직육면체", "STL 건물"):
+        url = case_url(name).replace("/case?", "/new-study?", 1)
+        create_study = f'<p><a class="secondary" href="{url}">이 케이스로 풍향 연구 만들기</a></p>'
     error_note = f'<p class="form-error" role="alert">{escape(error)}</p>' if error else ""
     return_label = "풍향 연구" if study is not None else "해석 케이스"
     case_context = f"{escape(study)} · {entry.geometry}" if study is not None else entry.geometry
@@ -409,6 +413,7 @@ def render_case(root: Path, name: str, runs: LocalRuns | None = None, token: str
     {body}
     {preview}
     {transfer}
+    {create_study}
     {render_case_inputs(folder, entry.status in ('prepared', 'meshed'))}
     {render_numerical_checks(report)}
     {history}
@@ -467,7 +472,7 @@ class WorkspaceHandler(BaseHTTPRequestHandler):
         elif route.path == "/geometry":
             self.send_page(render_page("STL 형상 검사", render_geometry_form(self.token)))
         elif route.path in ("/", "/case", "/solve-status", "/shape", "/history", "/story", "/study-story",
-                            "/story-export", "/studies", "/study"):
+                            "/story-export", "/studies", "/study", "/new-study"):
             try:
                 query = parse_qs(route.query, errors="surrogatepass", max_num_fields=16)
                 if route.path == "/":
@@ -476,6 +481,9 @@ class WorkspaceHandler(BaseHTTPRequestHandler):
                     page = render_studies(self.root)
                 else:
                     names = query.get("name", [])
+                    if route.path == "/new-study":
+                        self.show_new_study(names[0] if len(names) == 1 else "", {})
+                        return
                     if route.path == "/study":
                         study = named_study(self.root, names[0]) if len(names) == 1 else None
                         if study is None:
@@ -529,7 +537,7 @@ class WorkspaceHandler(BaseHTTPRequestHandler):
             self.transfer_story(study=self.path == "/study-story")
             return
         run_routes = ("/solve", "/mesh", "/solve-stl")
-        if self.path not in ("/new", *run_routes):
+        if self.path not in ("/new", "/new-study", *run_routes):
             self.send_error(404)
             return
         if self.headers.get_content_type() != "application/x-www-form-urlencoded":
@@ -555,6 +563,9 @@ class WorkspaceHandler(BaseHTTPRequestHandler):
             return
         if self.path in run_routes:
             self.start_run(values.get("name", ""), self.path.removeprefix("/"))
+            return
+        if self.path == "/new-study":
+            self.create_study(values)
             return
         try:
             name, job = setup_job(values)
@@ -642,10 +653,36 @@ class WorkspaceHandler(BaseHTTPRequestHandler):
         self.redirect_case(name)
 
     def redirect_case(self, name: str) -> None:
+        self.redirect_page(case_url(name))
+
+    def redirect_page(self, url: str) -> None:
         self.send_response(303)
-        self.send_header("Location", case_url(name))
+        self.send_header("Location", url)
         self.send_header("Content-Length", "0")
         self.end_headers()
+
+    def show_new_study(self, name: str, values: dict[str, str], error: str = "", status: int = 200) -> None:
+        if named_case_folder(self.root, name) is None:
+            self.send_error(404)
+            return
+        form = render_new_study(name, self.token, case_url(name), values, error)
+        self.send_page(render_page("풍향 연구 만들기", form), status)
+
+    def create_study(self, values: dict[str, str]) -> None:
+        source_name = values.get("source", "")
+        source = named_case_folder(self.root, source_name)
+        if source is None:
+            self.send_error(404)
+            return
+        try:
+            name = prepare_workspace_study(self.root, source, values)
+        except FileExistsError:
+            self.show_new_study(source_name, values, "같은 이름의 연구나 폴더가 있습니다.", 409)
+            return
+        except (ValueError, OverflowError, OSError) as error:
+            self.show_new_study(source_name, values, str(error), 422)
+            return
+        self.redirect_page(case_url(name).replace("/case?", "/study?", 1))
 
     def story_target(self, name: str, study: bool) -> Path | None:
         if study:
