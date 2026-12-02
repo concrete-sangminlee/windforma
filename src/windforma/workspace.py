@@ -27,7 +27,7 @@ from .workspace_runs import STL_MESH_REPORT, LocalRuns, record_workspace_box
 from .workspace_setup import STL_SETUP_FIELDS, prepare_workspace_stl, setup_form, setup_job
 from .workspace_story import STORY_LIMIT, StoryExports, render_story_form
 from .workspace_studies import DirectionStudy, named_study, prepare_workspace_study, render_new_study, study_library
-from .workspace_transient import model_time_form
+from .workspace_transient import model_time_form, requested_window
 from .workspace_view import PRESSURE_FILENAME, pressure_preview, preview_surface, render_shape_preview, shape_preview
 
 
@@ -719,6 +719,18 @@ class WorkspaceHandler(BaseHTTPRequestHandler):
         case = self.scoped_case(name, query)
         if case is None or not is_case_file(case / TRANSIENT_SUMMARY):
             self.send_error(404)
+            return
+        if "format" in query:
+            if query["format"] != ["json"]:
+                self.send_error(400)
+                return
+            try:
+                report = requested_window(case, query)
+                data = (json.dumps(report, indent=2, allow_nan=False) + "\n").encode("utf-8")
+            except (ValueError, OSError, OverflowError, RuntimeError):
+                self.send_error(422, "Choose an available model time range and check the load files")
+                return
+            self.send_content(data, "application/json; charset=utf-8", 200, attachment="transient-load-window.json")
             return
         details, valid = model_time_form(case, query)
         back = escape(case_url(name))

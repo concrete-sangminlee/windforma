@@ -770,7 +770,7 @@ Select a model-time window explicitly to inspect resolved total loads. JSON reco
 windforma transient-load-window runs/transient-box --start-s 0.32 --end-s 0.64 > modeled-load-window.json
 ```
 
-In the workspace, open the completed case, choose **시간 구간 하중**, and enter the start and end in model seconds. The table shows the actual first and last samples and the timestamps of the signed extrema.
+In the workspace, open the completed case, choose **시간 구간 하중**, and enter the start and end in model seconds. The table shows the actual first and last samples and the timestamps of the signed extrema. **구간 하중 요약 JSON** downloads the same report as the CLI, including the simultaneous load vectors and native source fingerprints.
 
 `windforma audit-transient-courant runs/transient-box --maximum-courant 0.25` checks that the solver logged exactly one pre-step Courant observation for each planned physical step. Each observation is paired with the end time of the step it precedes. Supply a project-specific maximum to flag steps exceeding that threshold. The example threshold is a diagnostic setting for the demonstration case.
 

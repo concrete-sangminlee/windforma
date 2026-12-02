@@ -2,9 +2,19 @@
 
 from html import escape
 from pathlib import Path
+from urllib.parse import urlencode
 
 from .transient import LOADS_FOLDER, read_transient_execution
 from .transient_loads import load_window
+
+
+def requested_window(case: Path, query: dict) -> dict:
+    if any(len(query.get(name, [])) != 1 for name in ("start_s", "end_s")):
+        raise ValueError("시작과 종료 시간을 한 번씩 입력하세요.")
+    if any(not (case / LOADS_FOLDER / name).resolve().is_relative_to(case.resolve())
+           for name in ("force.dat", "moment.dat")):
+        raise ValueError("하중 파일의 위치를 확인하세요.")
+    return load_window(case, float(query["start_s"][0]), float(query["end_s"][0]))
 
 
 def model_time_form(case: Path, query: dict) -> tuple[str, bool]:
@@ -15,13 +25,9 @@ def model_time_form(case: Path, query: dict) -> tuple[str, bool]:
     result, error = "", ""
     if selected:
         try:
-            if any(len(query.get(name, [])) != 1 for name in ("start_s", "end_s")):
-                raise ValueError("시작과 종료 시간을 한 번씩 입력하세요.")
-            if any(not (case / LOADS_FOLDER / name).resolve().is_relative_to(case.resolve())
-                   for name in ("force.dat", "moment.dat")):
-                raise ValueError("하중 파일의 위치를 확인하세요.")
-            metrics = load_window(case, float(start), float(end))
-            result = model_time_table(metrics)
+            metrics = requested_window(case, query)
+            url = "/transient-loads?" + urlencode({"name": case.name, "start_s": start, "end_s": end, "format": "json"})
+            result = model_time_table(metrics, url)
         except (ValueError, OSError, OverflowError, RuntimeError) as problem:
             error = f'<p class="form-error" role="alert">모형 시간 또는 하중 파일을 확인하세요. {escape(str(problem))}</p>'
     return f'''
@@ -40,7 +46,7 @@ def model_time_form(case: Path, query: dict) -> tuple[str, bool]:
     {result}''', not error
 
 
-def model_time_table(report: dict) -> str:
+def model_time_table(report: dict, export_url: str) -> str:
     rows = []
     for key, label, unit in (("force_n", "힘", "N"), ("base_moment_nm", "기초 모멘트", "N·m")):
         for axis, sample in report[key].items():
@@ -58,4 +64,5 @@ def model_time_table(report: dict) -> str:
           <th scope="col">최소 (시간)</th><th scope="col">최대 (시간)</th></tr></thead>
           <tbody>{"".join(rows)}</tbody></table>
       </div>
+      <p><a class="secondary" href="{escape(export_url)}">구간 하중 요약 JSON</a></p>
     </section>'''
