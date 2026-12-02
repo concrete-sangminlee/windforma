@@ -8,9 +8,26 @@ from windforma.workspace import (
     render_workspace, scan_cases,
 )
 from windforma.workspace_setup import setup_job
+from windforma.workspace_view import pressure_preview
 
 
 class WorkspaceTests(unittest.TestCase):
+    def test_pressure_preview_preserves_spaced_samples_and_first_extrema(self):
+        with TemporaryDirectory() as temporary:
+            path = Path(temporary) / "pressure.csv"
+            cp = [0, -8, 2, -8, 4, 5, 6, 9]
+            raw = "x_m,y_m,z_m,area_x_m2,area_y_m2,area_z_m2,cp\n"
+            raw += "\n".join(f"{x},0,0,0,2,0,{value}" for x, value in enumerate(cp))
+            path.write_text(raw, encoding="utf-8")
+            with patch("windforma.workspace_view.PREVIEW_TRIANGLES", 3):
+                preview = pressure_preview(path, (0, 0, 0), 1)
+                self.assertEqual(preview["sample_count"], 8)
+                self.assertEqual(preview["cp_range"], (-8, 9))
+                self.assertEqual([row[0] for row in preview["samples"]], [0, 1, 2, 5, 7])
+                path.write_text(raw.replace("4,0,0,0,2,0,4", "4,0,0,0,0,0,4"), encoding="utf-8")
+                with self.assertRaisesRegex(ValueError, "Invalid face data in pressure row 6"):
+                    pressure_preview(path, (0, 0, 0), 1)
+
     def test_wall_layer_checks_use_actual_face_and_cell_coverage(self):
         coverage = {"requested_layer_cells": 615, "retained_layer_cells": 149,
                     "cell_coverage_percent": 24.2276, "last_reported_face_coverage_percent": 45.8537}

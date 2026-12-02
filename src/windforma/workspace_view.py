@@ -3,6 +3,7 @@
 import csv
 from html import escape
 from math import hypot, isfinite
+from os import fstat
 from pathlib import Path
 
 from .stl import decode_stl, vertex_bounds
@@ -49,15 +50,29 @@ def shape_preview(surface: Path, *, frame: tuple[tuple, float] | None = None) ->
 
 
 def pressure_preview(path: Path, center: tuple, scale: float) -> dict:
-    if path.stat().st_size > 16 * 1024 * 1024:
-        raise ValueError("The pressure file exceeds the 16 MiB preview limit. Use the original CSV.")
-    rows = []
     with path.open(encoding="utf-8-sig", newline="") as stream:
-        reader = csv.DictReader(stream)
+        initial = fstat(stream.fileno())
+        if initial.st_size > 16 * 1024 * 1024:
+            raise ValueError("The pressure file exceeds the 16 MiB preview limit. Use the original CSV.")
         columns = ("x_m", "y_m", "z_m", "area_x_m2", "area_y_m2", "area_z_m2", "cp")
-        if not set(columns).issubset(reader.fieldnames or ()):
+        records = csv.reader(stream)
+        header = next(records, ())
+        if not set(columns).issubset(header):
             raise ValueError("Unable to read face centres and Cp from the pressure file.")
-        for row in reader:
+        total = sum(bool(record) for record in records)
+        if not total:
+            raise ValueError("The pressure file contains no samples to display.")
+        count = min(total, PREVIEW_TRIANGLES)
+        indices = {index * total // count for index in range(count)}
+        stream.seek(0)
+        reader = csv.DictReader(stream)
+        if reader.fieldnames != header:
+            raise ValueError("The pressure file changed while reading. Reload the preview.")
+        samples = {}
+        low = high = None
+        seen = 0
+        for index, row in enumerate(reader):
+            seen += 1
             try:
                 x, y, z, nx, ny, nz, cp = (float(row[key]) for key in columns)
             except (TypeError, ValueError) as error:
@@ -66,18 +81,24 @@ def pressure_preview(path: Path, center: tuple, scale: float) -> dict:
             point = tuple((value - origin) / scale for value, origin in zip((x, y, z), center, strict=True))
             if not all(map(isfinite, (*point, cp, normal))) or normal <= 0:
                 raise ValueError(f"Invalid face data in pressure row {reader.line_num}.")
-            coordinates = (*point, nx / normal, ny / normal, nz / normal)
-            rows.append((*(round(value, 5) for value in coordinates), cp))
-    if not rows:
-        raise ValueError("The pressure file contains no samples to display.")
-    low = min(rows, key=lambda row: row[-1])
-    high = max(rows, key=lambda row: row[-1])
-    count = min(len(rows), PREVIEW_TRIANGLES)
-    indices = {index * len(rows) // count for index in range(count)}
-    if count < len(rows):
-        indices.update((rows.index(low), rows.index(high)))
-    return {"sample_count": len(rows), "cp_range": (low[-1], high[-1]),
-            "samples": [rows[index] for index in sorted(indices)]}
+            is_low = low is None or cp < low[1][-1]
+            is_high = high is None or cp > high[1][-1]
+            keep = index in indices
+            if keep or is_low or is_high:
+                coordinates = (*point, nx / normal, ny / normal, nz / normal)
+                sample = (*(round(value, 5) for value in coordinates), cp)
+                if keep:
+                    samples[index] = sample
+                if is_low:
+                    low = (index, sample)
+                if is_high:
+                    high = (index, sample)
+        final = fstat(stream.fileno())
+        if seen != total or (initial.st_size, initial.st_mtime_ns) != (final.st_size, final.st_mtime_ns):
+            raise ValueError("The pressure file changed while reading. Reload the preview.")
+    samples.update((low, high))
+    return {"sample_count": total, "cp_range": (low[1][-1], high[1][-1]),
+            "samples": [samples[index] for index in sorted(samples)]}
 
 
 def render_shape_preview(url: str) -> str:
