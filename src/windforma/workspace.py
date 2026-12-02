@@ -21,6 +21,7 @@ from .workspace_history import HISTORY_FILE, render_residual_history, residual_h
 from .workspace_runs import STL_MESH_REPORT, LocalRuns, record_workspace_box
 from .workspace_setup import STL_SETUP_FIELDS, prepare_workspace_stl, setup_form, setup_job
 from .workspace_story import STORY_LIMIT, StoryExports, render_story_form
+from .workspace_studies import DirectionStudy, named_study, study_library
 from .workspace_view import PRESSURE_FILENAME, pressure_preview, preview_surface, render_shape_preview, shape_preview
 
 
@@ -205,12 +206,53 @@ def render_workspace(root: Path, search: str = "", status: str = "", page: int =
                  f'{page:,} / {page_count:,} 페이지</span>{following}</nav>')
     return render_page("해석 케이스", f'''
     <div class="intro"><div><h1>해석 케이스</h1><p class="path">{escape(str(root))}</p></div>
-      <div class="intro-actions"><a class="secondary" href="/geometry">STL 검사</a>
+      <div class="intro-actions"><a class="secondary" href="/studies">풍향 연구</a>
+        <a class="secondary" href="/geometry">STL 검사</a>
         <a class="primary" href="/new">케이스 만들기</a></div></div>
     {filters}
     <p class="count">{total}개 케이스</p>
     <section class="panel" aria-label="케이스 목록">{cases}</section>
     {pager}''')
+
+
+def render_studies(root: Path) -> str:
+    rows = []
+    for study in study_library(root):
+        name = study.directory.name
+        url = case_url(name).replace("/case?", "/study?", 1)
+        rows.append(f'<tr><th scope="row"><a href="{url}">{escape(name)}</a></th>'
+                    f'<td>{study.geometry}</td><td>{len(study.cases):,}개 풍향</td></tr>')
+    table = ('<table><thead><tr><th scope="col">연구</th><th scope="col">해석 유형</th>'
+             f'<th scope="col">설정 풍향</th></tr></thead><tbody>{"".join(rows)}</tbody></table>')
+    body = table if rows else '<p class="empty">이 폴더에 저장된 풍향 연구가 없습니다.</p>'
+    return render_page("풍향 연구", f'''
+      <nav class="case-nav" aria-label="연구 탐색"><a href="/">← 해석 케이스</a></nav>
+      <div class="intro detail-intro"><div><h1>풍향 연구</h1><p class="path">{escape(str(root))}</p></div></div>
+      <section class="panel" aria-label="풍향 연구 목록">{body}</section>''')
+
+
+def render_study(study: DirectionStudy) -> str:
+    rows = []
+    reported = passed = 0
+    for name, angle in study.cases:
+        case = load_case(study.directory / name)
+        if case is not None:
+            entry, _ = case
+            reported += entry.status in ("passed", "review")
+            passed += entry.status == "passed"
+            status = status_badge(entry)
+        else:
+            status = '<span class="status unavailable">케이스 확인 필요</span>'
+        rows.append(f'<tr><th scope="row">{angle:g}°</th><td>{name}</td><td>{status}</td></tr>')
+    title = study.directory.name
+    return render_page(title, f'''
+      <nav class="case-nav" aria-label="연구 탐색"><a href="/studies">← 풍향 연구</a></nav>
+      <div class="intro detail-intro"><div><h1>{escape(title)}</h1><p class="path">{study.geometry}</p></div></div>
+      <p class="count">결과 {reported:,} / {len(study.cases):,}개 · 수치 검사 통과 {passed:,}개</p>
+      <section class="panel" aria-label="풍향별 상태">
+        <table><thead><tr><th scope="col">불어오는 풍향</th><th scope="col">케이스</th>
+          <th scope="col">저장 상태</th></tr></thead><tbody>{"".join(rows)}</tbody></table>
+      </section>''')
 
 
 def field(report: dict, *keys: str):
@@ -409,13 +451,22 @@ class WorkspaceHandler(BaseHTTPRequestHandler):
             self.send_page(render_page(title, setup_form(self.token, imported=imported)))
         elif route.path == "/geometry":
             self.send_page(render_page("STL 형상 검사", render_geometry_form(self.token)))
-        elif route.path in ("/", "/case", "/solve-status", "/shape", "/history", "/story", "/story-export"):
+        elif route.path in ("/", "/case", "/solve-status", "/shape", "/history", "/story", "/story-export", "/studies", "/study"):
             try:
                 query = parse_qs(route.query, errors="surrogatepass", max_num_fields=16)
                 if route.path == "/":
                     page = render_workspace(self.root, *listing_options(query))
+                elif route.path == "/studies":
+                    page = render_studies(self.root)
                 else:
                     names = query.get("name", [])
+                    if route.path == "/study":
+                        study = named_study(self.root, names[0]) if len(names) == 1 else None
+                        if study is None:
+                            self.send_error(404)
+                        else:
+                            self.send_page(render_study(study))
+                        return
                     if route.path == "/solve-status":
                         self.send_solver_progress(names[0] if len(names) == 1 else "")
                         return
