@@ -236,7 +236,7 @@ def render_studies(root: Path) -> str:
       <section class="panel" aria-label="풍향 연구 목록">{body}</section>''')
 
 
-def render_study(study: DirectionStudy) -> str:
+def render_study(study: DirectionStudy, runs: LocalRuns, token: str, error: str = "") -> str:
     rows = []
     reported = passed = 0
     for name, angle in study.cases:
@@ -261,10 +261,15 @@ def render_study(study: DirectionStudy) -> str:
             url = case_url(title).replace("/case?", "/study-story?", 1)
             actions.append(f'<a class="secondary" href="{url}">풍향별 구조 하중</a>')
     links = f'<div class="intro-actions study-actions">{"".join(actions)}</div>' if actions else ""
+    study_url = case_url(title).replace("/case?", "/study?", 1)
+    controls = runs.study_controls(study.directory, token, reported, len(study.cases), study_url)
+    alert = f'<p class="form-error" role="alert">{escape(error)}</p>' if error else ""
     return render_page(title, f'''
       <nav class="case-nav" aria-label="연구 탐색"><a href="/studies">← 풍향 연구</a></nav>
       <div class="intro detail-intro"><div><h1>{escape(title)}</h1><p class="path">{study.geometry}</p></div></div>
       <p class="count">결과 {reported:,} / {len(study.cases):,}개 · 수치 검사 통과 {passed:,}개</p>
+      {alert}
+      {controls}
       {links}
       <section class="panel" aria-label="풍향별 상태">
         <table><thead><tr><th scope="col">불어오는 풍향</th><th scope="col">케이스</th>
@@ -520,7 +525,7 @@ class WorkspaceHandler(BaseHTTPRequestHandler):
         elif route.path == "/geometry":
             self.send_page(render_page("STL 형상 검사", render_geometry_form(self.token)))
         elif route.path in ("/", "/case", "/solve-status", "/shape", "/history", "/story", "/study-story",
-                            "/story-export", "/studies", "/study", "/new-study", "/study-loads"):
+                            "/story-export", "/studies", "/study", "/new-study", "/study-loads", "/study-progress"):
             try:
                 query = parse_qs(route.query, errors="surrogatepass", max_num_fields=16)
                 if route.path == "/":
@@ -532,12 +537,16 @@ class WorkspaceHandler(BaseHTTPRequestHandler):
                     if route.path == "/new-study":
                         self.show_new_study(names[0] if len(names) == 1 else "", {})
                         return
-                    if route.path in ("/study", "/study-loads"):
+                    if route.path in ("/study", "/study-loads", "/study-progress"):
                         study = named_study(self.root, names[0]) if len(names) == 1 else None
                         if study is None:
                             self.send_error(404)
+                        elif route.path == "/study-progress":
+                            self.send_study_progress(study)
                         else:
-                            self.send_page(render_study_loads(study) if route.path == "/study-loads" else render_study(study))
+                            page = (render_study_loads(study) if route.path == "/study-loads"
+                                    else render_study(study, self.runs, self.token))
+                            self.send_page(page)
                         return
                     if route.path == "/solve-status":
                         self.send_solver_progress(names[0] if len(names) == 1 else "")
@@ -585,7 +594,7 @@ class WorkspaceHandler(BaseHTTPRequestHandler):
             self.transfer_story(study=self.path == "/study-story")
             return
         run_routes = ("/solve", "/mesh", "/solve-stl")
-        if self.path not in ("/new", "/new-study", *run_routes):
+        if self.path not in ("/new", "/new-study", "/run-study", *run_routes):
             self.send_error(404)
             return
         if self.headers.get_content_type() != "application/x-www-form-urlencoded":
@@ -614,6 +623,9 @@ class WorkspaceHandler(BaseHTTPRequestHandler):
             return
         if self.path == "/new-study":
             self.create_study(values)
+            return
+        if self.path == "/run-study":
+            self.start_study(values.get("name", ""))
             return
         try:
             name, job = setup_job(values)
@@ -699,6 +711,18 @@ class WorkspaceHandler(BaseHTTPRequestHandler):
                 self.send_page(page, 409)
             return
         self.redirect_case(name)
+
+    def start_study(self, name: str) -> None:
+        study = named_study(self.root, name)
+        if study is None:
+            self.send_error(404)
+            return
+        try:
+            self.runs.start(study.directory, "study-stl" if study.imported else "study-box")
+        except (ValueError, OSError, RuntimeError) as error:
+            self.send_page(render_study(study, self.runs, self.token, str(error)), 409)
+            return
+        self.redirect_page(case_url(name).replace("/case?", "/study?", 1))
 
     def redirect_case(self, name: str) -> None:
         self.redirect_page(case_url(name))
@@ -825,6 +849,15 @@ class WorkspaceHandler(BaseHTTPRequestHandler):
             self.send_error(404)
             return
         progress = self.runs.progress(folder, case[0].status)
+        self.send_content(json.dumps(progress, ensure_ascii=False).encode("utf-8"), "application/json; charset=utf-8", 200)
+
+    def send_study_progress(self, study: DirectionStudy) -> None:
+        reported = 0
+        for name, _ in study.cases:
+            case = load_case(study.directory / name)
+            if case is not None and case[0].status in ("passed", "review"):
+                reported += 1
+        progress = self.runs.study_status(study.directory.name, reported, len(study.cases))
         self.send_content(json.dumps(progress, ensure_ascii=False).encode("utf-8"), "application/json; charset=utf-8", 200)
 
     def scoped_case(self, name: str, query: dict) -> Path | None:

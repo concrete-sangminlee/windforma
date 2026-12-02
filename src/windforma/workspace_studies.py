@@ -14,6 +14,7 @@ from .stl_context import CONTEXT_SURFACE, context_refinement_level
 from .stl_directional import STL_STUDY_FILE, prepare_stl_directions
 from .stl_mesh import NearWallRefinement, WallLayers
 from .workspace_setup import publish_prepared_directory, setup_name
+from .workspace_study_runner import record_study_preparation
 from .workspace_view import BUILDING_SURFACE, preview_surface
 
 
@@ -134,8 +135,7 @@ def prepare_workspace_study(root: Path, source: Path, values: dict[str, str]) ->
                 raise ValueError("직육면체 또는 STL 건물 케이스에서 풍향 연구를 시작하세요.")
             prepare_directions(job, study, angles)
             manifest = STUDY_FILE
-        (study / "workspace-study-source.json").write_text(
-            json.dumps({"schema_version": 1, "source_case": source.name}, ensure_ascii=False) + "\n", encoding="utf-8")
+        record_study_preparation(study, source.name, manifest == STL_STUDY_FILE)
         publish_prepared_directory(study, destination, manifest)
     return name
 
