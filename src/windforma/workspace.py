@@ -13,6 +13,7 @@ from secrets import compare_digest, token_urlsafe
 from urllib.parse import parse_qs, urlencode, urlsplit
 
 from .case import prepare_case
+from .config import Job
 from .workspace_runs import LocalBoxRuns, record_workspace_box
 from .workspace_setup import setup_form, setup_job
 
@@ -269,6 +270,27 @@ def render_numerical_checks(report: dict) -> str:
     </section>'''
 
 
+def render_case_inputs(folder: Path, expanded: bool) -> str:
+    try:
+        job = Job.read_case(folder)
+        building, wind, solver = job.building, job.wind, job.solver
+        fields = (
+            ("동–서 폭", building.width_m, "m"), ("남–북 깊이", building.depth_m, "m"),
+            ("건물 높이", building.height_m, "m"), ("불어오는 풍향", wind.from_deg, "°"),
+            ("기준 평균 풍속", wind.reference_speed_m_s, "m/s"), ("풍속 기준 높이", wind.reference_height_m, "m"),
+            ("유입 거칠기 길이", wind.roughness_length_m, "m"),
+            ("지면 거칠기 길이", wind.effective_ground_roughness_length_m, "m"),
+            ("높이 기준 셀 수", solver.cells_per_height, ""), ("반복 횟수", solver.iterations, ""),
+            ("MPI 프로세스", solver.ranks, ""),
+        )
+        rows = "".join(f'<div><dt>{label}</dt><dd>{value:,.7g} {unit}</dd></div>' for label, value, unit in fields)
+        body = f'<dl>{rows}</dl>'
+    except (OSError, ValueError, OverflowError, RecursionError):
+        body = '<p class="empty">저장된 입력을 읽을 수 없습니다. 케이스 파일의 해석 입력 JSON을 확인하세요.</p>'
+    open_attribute = ' open' if expanded else ''
+    return f'<details class="case-inputs panel"{open_attribute}><summary>해석 입력</summary>{body}</details>'
+
+
 def render_case(root: Path, name: str, runs: LocalBoxRuns | None = None, token: str = "", error: str = "", *,
                 return_url: str = "/") -> str | None:
     folder = named_case_folder(root, name)
@@ -292,6 +314,8 @@ def render_case(root: Path, name: str, runs: LocalBoxRuns | None = None, token: 
     )
     if summaries:
         body = f'<dl class="metrics">{summaries}</dl>'
+    elif entry.status in ("prepared", "meshed"):
+        body = ""
     else:
         body = '<div class="panel"><p class="empty">이 케이스에서 표시할 계산 지표가 없습니다.</p></div>'
     exports = "".join(
@@ -309,6 +333,7 @@ def render_case(root: Path, name: str, runs: LocalBoxRuns | None = None, token: 
     {error_note}
     {controls}
     {body}
+    {render_case_inputs(folder, entry.status in ('prepared', 'meshed'))}
     {render_numerical_checks(report)}
     <section class="exports" aria-labelledby="exports-heading">
       <h2 id="exports-heading">케이스 파일</h2><ul>{exports}</ul>
