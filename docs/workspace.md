@@ -16,6 +16,10 @@ Use the geometry views and **Surface Cp samples** to inspect the target and surr
 
 The desktop capture shows the repository's trapezoid example with a surrounding building and wind from 45°. Its steady OpenFOAM v2512 run used a checked 53,349-cell mesh. The displayed forces and pressure coefficients belong to this demonstration case.
 
+## Compare the effect of surroundings
+
+Open **Compare STL cases** from the isolated case, select the case with surroundings, and choose **Effect of surroundings**. The comparison checks that target geometry and simulation settings match before reporting the changes in loads. Choose **Compare pressure taps** and upload one [tap coordinate table](../examples/geometry/trapezoid-taps.csv) for both cases. The table reports candidate-minus-baseline changes in Cp and Pa, and the wall distance in each mesh. The JSON records both case fingerprints and each matched wall location.
+
 ## Export structural loads
 
 From a solved STL case, open **Story loads** and upload a contiguous story schedule with node coordinates. The [trapezoid example schedule](../examples/geometry/trapezoid-stories.csv) defines four attachment nodes. Check the conservation status, then download **Structural loads CSV** and the **Verification record JSON**. Apply the force and moment together at each node in your structural model.

@@ -21,11 +21,12 @@ from .config import Job, Wind
 from .directional_envelope import directional_envelope
 from .stl_comparison import compare_stl_solves
 from .stl_context import CONTEXT_SURFACE
+from .stl_context_taps import compare_context_pressure_data
 from .stl_direction_envelope import stl_direction_envelope
 from .stl_story_loads import collect_story_load_cases, transfer_story_loads_data
 from .transient import PLAN_FILE as TRANSIENT_PLAN, SUMMARY_FILE as TRANSIENT_SUMMARY
 from .transient_loads import export_load_series, load_window
-from .workspace_compare import MODES, comparison_form
+from .workspace_compare import MODES, comparison_form, context_pressure_form
 from .workspace_geometry import STL_LIMIT, geometry_upload, inspect_geometry, multipart_upload, render_geometry_form
 from .workspace_history import HISTORY_FILE, render_residual_history, residual_history_preview
 from .workspace_runs import STL_MESH_REPORT, STL_PREPARATION, LocalRuns, record_workspace_box
@@ -750,7 +751,7 @@ class WorkspaceHandler(BaseHTTPRequestHandler):
             self.send_page(render_page("Check STL geometry", render_geometry_form(self.token)))
         elif route.path in ("/", "/case", "/solve-status", "/shape", "/history", "/story", "/study-story",
                             "/story-export", "/studies", "/study", "/new-study", "/study-loads", "/study-progress",
-                            "/transient-loads", "/wall-range", "/pressure-taps", "/duplicate", "/compare-cases"):
+                            "/transient-loads", "/wall-range", "/pressure-taps", "/duplicate", "/compare-cases", "/compare-pressure"):
             try:
                 query = parse_qs(route.query, errors="surrogatepass", max_num_fields=16)
                 if route.path == "/":
@@ -797,6 +798,15 @@ class WorkspaceHandler(BaseHTTPRequestHandler):
                     if route.path == "/compare-cases":
                         self.show_comparison(names[0] if len(names) == 1 else "", query)
                         return
+                    if route.path == "/compare-pressure":
+                        candidates = query.get("candidate", [])
+                        pair = self.pressure_case_pair(names[0], candidates[0]) if len(names) == len(candidates) == 1 else None
+                        if pair is None:
+                            self.send_error(404)
+                            return
+                        form = context_pressure_form(pair[0].name, pair[1].name, self.token)
+                        self.send_page(render_page("Compare pressure taps", form))
+                        return
                     if route.path in ("/story", "/study-story"):
                         self.show_story(names[0] if len(names) == 1 else "", study=route.path == "/study-story")
                         return
@@ -835,6 +845,9 @@ class WorkspaceHandler(BaseHTTPRequestHandler):
             return
         if self.path == "/pressure-taps":
             self.calculate_taps()
+            return
+        if self.path == "/compare-pressure":
+            self.compare_pressure_taps()
             return
         run_routes = ("/solve", "/mesh", "/solve-stl")
         if self.path not in ("/new", "/new-study", "/run-study", "/duplicate", *run_routes):
@@ -994,6 +1007,58 @@ class WorkspaceHandler(BaseHTTPRequestHandler):
             return
         body = comparison_form(name, choices, selected, mode, case_url(name), report, error)
         self.send_page(render_page("Compare STL cases", body), 422 if error else 200)
+
+    def pressure_case_pair(self, baseline: str, candidate: str) -> tuple[Path, Path] | None:
+        first, second = (named_case_folder(self.root, name) for name in (baseline, candidate))
+        if (first is None or second is None or first == second
+                or any(not is_case_file(case / "stl-summary.json") for case in (first, second))):
+            return None
+        return first, second
+
+    def compare_pressure_taps(self) -> None:
+        if self.headers.get_content_type() != "multipart/form-data":
+            self.send_error(415)
+            return
+        try:
+            body = self.read_post_body(TAP_LIMIT + 8192)
+            if body is None:
+                return
+            values, names = multipart_upload(self.headers["Content-Type"], body, self.token,
+                                             ("name", "candidate", "taps", "distance", "format"))
+            baseline, candidate, distance = (values.get(key, b"").decode("utf-8") for key in ("name", "candidate", "distance"))
+            output = values.get("format", b"view")
+            if output not in (b"view", b"json"):
+                raise ValueError("Unknown pressure comparison format")
+        except PermissionError:
+            self.send_error(403)
+            return
+        except TimeoutError:
+            self.send_error(408)
+            return
+        except ValueError:
+            self.send_error(400)
+            return
+        pair = self.pressure_case_pair(baseline, candidate)
+        if pair is None:
+            self.send_error(404)
+            return
+        report, error = None, ""
+        try:
+            raw = values.get("taps", b"")
+            if not (names.get("taps") or "").lower().endswith(".csv") or not 0 < len(raw) <= TAP_LIMIT:
+                raise ValueError("Choose a pressure tap coordinate CSV up to 1 MiB.")
+            if any(not path.resolve().is_relative_to(case.resolve())
+                   for case in pair for path in (case / "VTK").rglob("*.vtp")):
+                raise ValueError("Check the pressure surface file location in both cases.")
+            report = compare_context_pressure_data(*pair, raw, float(distance))
+        except (ValueError, OSError, OverflowError, RuntimeError, csv.Error, ParseError) as problem:
+            error = str(problem)
+        if output == b"json" and report is not None:
+            data = (json.dumps(report, indent=2, ensure_ascii=False, allow_nan=False) + "\n").encode("utf-8")
+            self.send_content(data, "application/json; charset=utf-8", 200, attachment="context-pressure-taps.json")
+            return
+        form = context_pressure_form(baseline, candidate, self.token, distance=distance, report=report, error=error)
+        self.send_page(render_page("Compare pressure taps", form), 422 if error else 200)
 
     def show_duplicate(self, source: str, query: dict, name: str = "", error: str = "", status: int = 200) -> None:
         target = self.duplicate_target(source, query)

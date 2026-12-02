@@ -10,8 +10,11 @@ from .stl_taps import sample_stl_coordinates
 
 
 def compare_context_pressure(baseline: Path, candidate: Path, taps_path: Path, max_distance_m: float) -> dict:
+    return compare_context_pressure_data(baseline, candidate, taps_path.read_bytes(), max_distance_m)
+
+
+def compare_context_pressure_data(baseline: Path, candidate: Path, raw: bytes, max_distance_m: float) -> dict:
     match = compare_stl_solves(baseline, candidate, context_experiment=True)
-    raw = taps_path.read_bytes()
     taps, _ = parse_taps(raw.decode("utf-8-sig"), facade_required=False)
     first, second = (sample_stl_coordinates(case, taps, max_distance_m) for case in (baseline, candidate))
     samples = []
