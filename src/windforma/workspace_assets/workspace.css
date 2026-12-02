@@ -87,7 +87,7 @@ tbody tr:hover { background: #f6fbfa; }
 .setup select:focus-visible, .setup textarea:focus-visible, .setup summary:focus-visible { outline: 2px solid #126457; outline-offset: 3px; }
 .setup summary { padding-block: .45rem; cursor: pointer; font-weight: 650; }
 .solver-setup { margin: 1.2rem 0; padding-top: .45rem; border-top: 1px solid #ccd9db; }
-.solver-setup .setup-fields { margin-top: .5rem; }
+.solver-setup .setup-fields, .air-setup .setup-fields { margin-top: .5rem; }
 .inlet-setup label { margin-top: .5rem; }
 .inlet-setup textarea { width: 100%; resize: vertical; font-family: ui-monospace, monospace; font-size: 1rem; }
 .geometry-submit { margin-top: .85rem; }

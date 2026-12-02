@@ -445,6 +445,8 @@ def render_case_inputs(folder: Path, expanded: bool, *, transient: bool = False)
             ("기준 평균 풍속", wind.reference_speed_m_s, "m/s"), ("풍속 기준 높이", wind.reference_height_m, "m"),
             ("유입 거칠기 길이", wind.roughness_length_m, "m"),
             ("지면 거칠기 길이", wind.effective_ground_roughness_length_m, "m"),
+            ("공기 밀도", wind.air_density_kg_m3, "kg/m³"),
+            ("기준 동압", wind.dynamic_pressure_pa, "Pa"),
             ("높이 기준 셀 수", solver.cells_per_height, ""),
             ("MPI 프로세스", solver.ranks, ""),
         )
