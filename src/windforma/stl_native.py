@@ -10,6 +10,13 @@ from .runner import foam_command
 from .stl_topology import check_stl_data
 
 
+def surface_check_diagnostic(path: Path, *, scene: bool) -> bool:
+    stem = "scene" if scene else "building"
+    name = path.name
+    generated = name == f"{stem}.vtp" or re.fullmatch(rf"{stem}_(?:normal_)?[0-9]+\.obj", name) is not None
+    return generated and not path.is_symlink() and path.is_file()
+
+
 def read_surface_check(log: str) -> dict:
     triangles = re.search(r"^Triangles\s+:\s+(\d+) in (\d+) region", log, re.MULTILINE)
     if triangles is None:

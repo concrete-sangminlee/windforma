@@ -10,6 +10,8 @@ import subprocess
 import sys
 
 from playwright.sync_api import sync_playwright
+from windforma.stl import decode_stl
+from windforma.stl_transform import ascii_surface
 
 
 REPOSITORY = Path(__file__).resolve().parents[1]
@@ -24,6 +26,11 @@ def check_flow(page, url: str, output: Path) -> None:
     page.get_by_role("link", name="STL 가져오기").click()
     page.get_by_role("textbox", name="케이스 이름").fill(CASE_NAME)
     page.get_by_label("STL 파일").set_input_files(GEOMETRY)
+    _, triangles = decode_stl(GEOMETRY.read_bytes())
+    surrounding = ascii_surface([tuple((x - 45, y, z) for x, y, z in face) for face in triangles])
+    page.get_by_label("주변 건물 STL (선택)").set_input_files(
+        {"name": "surrounding.stl", "mimeType": "application/octet-stream", "buffer": surrounding},
+    )
     page.get_by_role("spinbutton", name="불어오는 풍향 (°)").fill("45")
     page.get_by_role("button", name="케이스 만들기").click()
     page.get_by_role("heading", name=CASE_NAME).wait_for()
@@ -61,6 +68,7 @@ def check_flow(page, url: str, output: Path) -> None:
     assert solver["mesh"]["mesh_check_fingerprints"]["status"] == "verified"
     assert solver["execution_inputs"]["status"] == "verified"
     assert solver["pressure_integration"]["matches_openfoam_loads"]
+    assert solver["context_pressure_integration"]["matches_openfoam_loads"]
     exported = json.loads((output / "story-loads.json").read_bytes())
     assert exported["source_summary_sha256"] == sha256(summary).hexdigest()
     assert exported["schedule_sha256"] == sha256(SCHEDULE.read_bytes()).hexdigest()
