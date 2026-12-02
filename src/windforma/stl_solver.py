@@ -18,6 +18,9 @@ from .stl_provenance import record_stl_inputs, verify_stl_inputs
 from .wall_resolution import wall_resolution
 
 
+STL_SOLVE_MARKER = ".windforma-stl-solve-attempted"
+
+
 def summarize_stl(case: Path) -> dict:
     inputs = verify_stl_inputs(case)
     job = Job.read_case(case)
@@ -80,7 +83,7 @@ def solve_stl(case: Path, launcher: str | None) -> dict:
     job = Job.read_case(case)
     if job.solver.ranks > mesh["mesh_quality"]["cells"]:
         raise ValueError("solver ranks exceed the STL mesh cell count")
-    marker = case / ".windforma-stl-solve-attempted"
+    marker = case / STL_SOLVE_MARKER
     try:
         marker.touch(exist_ok=False)
     except FileExistsError as error:
