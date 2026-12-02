@@ -40,6 +40,7 @@ for kind, step_count, window_count in (('coarse', 160, 81), ('refined', 320, 161
     assert observation['limit_met'] and observation['log_matches_execution_checksum']
     assert comparison[kind]['sample_count'] == window_count
     assert comparison[kind]['sampled_time_range_s'] == [0.32, 0.64]
+    assert execution['wall_y_plus_model_time_s'] == 0.64 and 'roof' in execution['wall_y_plus']
     assert (case / 'postProcessing/wallYPlus/0/yPlus.dat').stat().st_size > 0
     assert len(list((case / 'VTK').rglob('roof.vtp'))) == 1
 print(f'OpenFOAM transient evidence at {root / "step-sensitivity.json"}')
