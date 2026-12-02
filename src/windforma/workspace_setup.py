@@ -35,10 +35,18 @@ SOLVER_FIELDS = (
     ("iterations", "최대 반복 횟수", "400"),
     ("ranks", "MPI 프로세스 수", "1"),
 )
+DOMAIN_FIELDS = (
+    ("upstream_h", "상류 여유 (H)", "5"),
+    ("downstream_h", "하류 여유 (H)", "15"),
+    ("lateral_h", "측면 여유 (H)", "5"),
+    ("above_roof_h", "지붕 위 여유 (H)", "5"),
+)
 CASE_NAME = re.compile(r"[a-zA-Z0-9\uac00-\ud7a3][a-zA-Z0-9\uac00-\ud7a3_-]{0,63}")
 INLET_CSV_LIMIT = 2400
 STL_SETUP_FIELDS = {
-    "name": 128, **{key: 128 for key, _, _ in WIND_FIELDS + AIR_FIELDS + SOLVER_FIELDS}, "inlet_csv": INLET_CSV_LIMIT,
+    "name": 128,
+    **{key: 128 for key, _, _ in WIND_FIELDS + AIR_FIELDS + SOLVER_FIELDS + DOMAIN_FIELDS},
+    "inlet_csv": INLET_CSV_LIMIT,
 }
 
 
@@ -63,13 +71,14 @@ def setup_job(values: dict[str, str], dimensions: tuple[float, ...] | None = Non
             except ValueError as error:
                 raise ValueError(f"{label}에 숫자를 입력하세요.") from error
         inputs[section] = section_values
-    for key, label, _ in AIR_FIELDS:
-        value = values.get(key, "").strip()
-        if value:
-            try:
-                inputs["wind"][key] = float(value)
-            except ValueError as error:
-                raise ValueError(f"{label}에 숫자를 입력하세요.") from error
+    for section, fields in (("wind", AIR_FIELDS), ("domain", DOMAIN_FIELDS)):
+        for key, label, _ in fields:
+            value = values.get(key, "").strip()
+            if value:
+                try:
+                    inputs.setdefault(section, {})[key] = float(value)
+                except ValueError as error:
+                    raise ValueError(f"{label}에 숫자를 입력하세요.") from error
     solver = {}
     for key, label, _ in SOLVER_FIELDS:
         value = values.get(key, "").strip()
@@ -168,6 +177,7 @@ def setup_form(token: str, values: dict[str, str] | None = None, error: str = ""
     profile_open = " open" if inlet_csv else ""
     air_open = " open" if any(values.get(key, initial) not in ("", initial) for key, _, initial in AIR_FIELDS) else ""
     solver_open = " open" if any(values.get(key, initial) not in ("", initial) for key, _, initial in SOLVER_FIELDS) else ""
+    domain_open = " open" if any(values.get(key, initial) not in ("", initial) for key, _, initial in DOMAIN_FIELDS) else ""
     return f'''
     <nav class="case-nav" aria-label="케이스 탐색"><a href="/">← 해석 케이스</a></nav>
     <div class="intro detail-intro"><div><h1>{heading}</h1><p class="path">{setup_hint}</p></div></div>
@@ -202,6 +212,11 @@ def setup_form(token: str, values: dict[str, str] | None = None, error: str = ""
         <summary>격자와 계산 설정</summary>
         <div class="setup-fields">{fields(SOLVER_FIELDS, constraints='step="1" min="1"')}</div>
         <p class="path">높이 기준 셀 수를 늘리면 기본 격자가 촘촘해집니다. MPI 프로세스 수는 실행 환경에 맞춰 지정하세요.</p>
+      </details>
+      <details class="solver-setup"{domain_open}>
+        <summary>계산 영역 설정</summary>
+        <div class="setup-fields">{fields(DOMAIN_FIELDS, constraints='step="any" min="0"')}</div>
+        <p class="path">H는 대상 건물 높이입니다. 지붕에서 계산 영역 상단까지의 간격을 지정할 수 있습니다.</p>
       </details>
       <button class="primary" type="submit">케이스 만들기</button>
     </form>'''

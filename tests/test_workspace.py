@@ -125,6 +125,9 @@ class WorkspaceTests(unittest.TestCase):
         self.assertEqual(field_conditions.wind.dynamic_pressure_pa, 318.75)
         self.assertEqual(field_conditions.wind.effective_ground_roughness_length_m, 0.25)
         self.assertEqual(field_conditions.wind.roughness_length_m, 0.1)
+        _, domain = setup_job({**values, "upstream_h": "3.5", "lateral_h": "4", "above_roof_h": "2.5"})
+        self.assertEqual((domain.domain.upstream_h, domain.domain.downstream_h, domain.domain.lateral_h,
+                          domain.domain.above_roof_h), (3.5, 15, 4, 2.5))
         _, tuned = setup_job({**values, "cells_per_height": "5", "iterations": "125", "ranks": "2"})
         self.assertEqual((tuned.solver.cells_per_height, tuned.solver.iterations, tuned.solver.ranks), (5, 125, 2))
         with self.assertRaisesRegex(ValueError, "MPI 프로세스 수"):
