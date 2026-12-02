@@ -34,11 +34,11 @@ triangles = [tuple(vertices[index] for index in triangle)
              for a, b, c, d in faces for triangle in ((a, b, c), (a, c, d))]
 (output / 'prism.stl').write_bytes(ascii_surface(triangles))
 
-source_columns = ('No.', 'x(m)', 'y(m)', 'z(m)', 'U(m/s)', 'V(m/s)', 'W(m/s)')
+source_columns = ('No.', 'x(m)', 'y(m)', 'z(m)', 'U(m/s)', 'V(m/s)', 'W(m/s)', 'k(m2/s2)')
 reader = csv.DictReader(StringIO(raw.decode('utf-8-sig'), newline=''))
 with (output / 'observations.csv').open('w', encoding='utf-8', newline='') as destination:
     writer = csv.writer(destination)
-    writer.writerow(('id', 'x_m', 'y_m', 'z_m', 'u_m_s', 'v_m_s', 'w_m_s'))
+    writer.writerow(('id', 'x_m', 'y_m', 'z_m', 'u_m_s', 'v_m_s', 'w_m_s', 'k_m2_s2'))
     writer.writerows(tuple(row[column] for column in source_columns) for row in reader)
 PY
 
@@ -79,4 +79,5 @@ if report['point_count'] != 186:
 print('AIJ Case A mean-velocity RMSE (m/s)')
 for axis, metrics in report['metrics_by_axis'].items():
     print(f"  {axis}: {metrics['rmse_m_s']:.4f}")
+print(f"AIJ Case A turbulent kinetic energy RMSE (m²/s²) {report['turbulent_kinetic_energy']['rmse_m2_s2']:.4f}")
 PY
