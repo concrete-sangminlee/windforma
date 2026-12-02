@@ -313,7 +313,7 @@ class WorkspaceHandler(BaseHTTPRequestHandler):
             return
         if route.path == "/new":
             self.send_page(render_page("직육면체 케이스 만들기", setup_form(self.token)))
-        elif route.path in ("/", "/case"):
+        elif route.path in ("/", "/case", "/solve-status"):
             try:
                 query = parse_qs(route.query, errors="surrogatepass", max_num_fields=16)
                 if route.path == "/":
@@ -324,6 +324,9 @@ class WorkspaceHandler(BaseHTTPRequestHandler):
                     page = render_workspace(self.root, search, status)
                 else:
                     names = query.get("name", [])
+                    if route.path == "/solve-status":
+                        self.send_solver_progress(names[0] if len(names) == 1 else "")
+                        return
                     page = render_case(self.root, names[0], self.runs, self.token) if len(names) == 1 else None
             except OSError:
                 self.send_error(503, "The selected case directory is unavailable")
@@ -338,6 +341,9 @@ class WorkspaceHandler(BaseHTTPRequestHandler):
         elif route.path == "/workspace.css":
             content = ASSETS.joinpath("workspace.css").read_bytes()
             self.send_content(content, "text/css; charset=utf-8", 200)
+        elif route.path == "/workspace.js":
+            content = ASSETS.joinpath("workspace.js").read_bytes()
+            self.send_content(content, "text/javascript; charset=utf-8", 200)
         else:
             self.send_error(404)
 
@@ -422,11 +428,21 @@ class WorkspaceHandler(BaseHTTPRequestHandler):
         self.send_response(status)
         self.send_header("Content-Type", content_type)
         self.send_header("Content-Length", str(len(content)))
-        self.send_header("Content-Security-Policy", "default-src 'none'; style-src 'self'; frame-ancestors 'none'; form-action 'self'")
+        self.send_header("Content-Security-Policy", "default-src 'none'; style-src 'self'; script-src 'self'; "
+                         "connect-src 'self'; frame-ancestors 'none'; form-action 'self'")
         self.send_header("Cache-Control", "no-store")
         self.send_header("X-Content-Type-Options", "nosniff")
         self.end_headers()
         self.wfile.write(content)
+
+    def send_solver_progress(self, name: str) -> None:
+        folder = named_case_folder(self.root, name)
+        case = load_case(folder) if folder is not None else None
+        if case is None:
+            self.send_error(404)
+            return
+        progress = self.runs.progress(folder, case[0].status)
+        self.send_content(json.dumps(progress, ensure_ascii=False).encode("utf-8"), "application/json; charset=utf-8", 200)
 
     def download(self, query_string: str) -> None:
         try:
