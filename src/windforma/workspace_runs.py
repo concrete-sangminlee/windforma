@@ -17,6 +17,7 @@ from .stl_mesh import run_stl_mesh
 from .stl_mesh_report import stl_mesh_report
 from .stl_provenance import CHECKED_MESH_FILES, MESH_SNAPSHOT, record_snapshot, verify_checked_mesh, verify_snapshot
 from .stl_solver import STL_SOLVE_MARKER, solve_stl
+from .workspace_study_runner import STUDY_SOURCE, run_workspace_study, verify_study_preparation
 
 
 BOX_SNAPSHOT = ".windforma-workspace-box.json"
@@ -132,6 +133,8 @@ class LocalRuns:
                 verify_workspace_stl_mesh(case)
             elif operation == "solve-stl":
                 verify_workspace_stl_solve(case)
+            elif operation in ("study-stl", "study-box"):
+                verify_study_preparation(case, imported=operation == "study-stl")
             else:
                 verify_workspace_box(case)
             self.active = case.name, operation
@@ -153,6 +156,8 @@ class LocalRuns:
                     output.write("\n")
             elif operation == "solve-stl":
                 solve_stl(case, self.launcher)
+            elif operation in ("study-stl", "study-box"):
+                run_workspace_study(case, self.launcher, imported=operation == "study-stl")
             else:
                 solve_prepared_box(case, self.launcher)
         except CalledProcessError as error:
@@ -182,6 +187,46 @@ class LocalRuns:
         target = Job.read_case(case).solver.iterations
         iteration = latest_solver_iteration(case / "log.simpleFoam")
         return {"state": "running", "iteration": iteration, "target": target}
+
+    def study_status(self, name: str, reported: int, total: int) -> dict:
+        with self.lock:
+            active, _ = self.active or (None, None)
+            error = self.errors.get(name)
+        if active == name:
+            return {"state": "running", "iteration": reported, "target": total, "unit": "개",
+                    "message": "OpenFOAM 풍향 연구 실행 중"}
+        if error is not None:
+            return {"state": "failed", "message": error}
+        if reported == total:
+            return {"state": "finished", "message": "모든 풍향의 결과가 준비됐습니다."}
+        return {"state": "idle"}
+
+    def study_controls(self, directory: Path, token: str, reported: int, total: int, url: str) -> str:
+        name = directory.name
+        status = self.study_status(name, reported, total)
+        if status["state"] == "running":
+            progress = url.replace("/study?", "/study-progress?", 1)
+            return f'''
+            <div class="run-feedback" data-progress-url="{escape(progress)}">
+              <div><span role="status" data-run-message>OpenFOAM 풍향 연구 실행 중</span>
+                <a href="{escape(url)}">상태 새로고침</a></div>
+              <progress aria-label="풍향 연구 진행률" max="{total}" value="{reported}"></progress>
+              <span class="iteration-count" data-run-count></span>
+            </div>
+            <script src="/workspace.js" defer></script>'''
+        if status["state"] == "failed":
+            return f'<p class="form-error" role="alert">{escape(status["message"])}</p>'
+        if status["state"] == "finished" or not (directory / STUDY_SOURCE).is_file():
+            return ""
+        with self.lock:
+            if self.active is not None:
+                return '<p class="run-feedback" role="status">다른 계산이 끝나면 풍향 연구를 시작할 수 있습니다.</p>'
+        return f'''
+        <form action="/run-study" method="post" class="run-actions">
+          <input type="hidden" name="token" value="{escape(token)}">
+          <input type="hidden" name="name" value="{escape(name)}">
+          <button class="primary" type="submit">전체 풍향 해석 실행</button>
+        </form>'''
 
     def controls(self, case: Path, token: str, case_url: str, status: str) -> str:
         with self.lock:

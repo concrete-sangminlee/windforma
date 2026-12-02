@@ -26,7 +26,7 @@ if (runPanel) {
         meter.hidden = false;
         meter.max = run.target;
         meter.value = Math.min(run.target, Math.max(meter.value, run.iteration));
-        count.textContent = `${meter.value.toLocaleString("ko-KR")} / ${meter.max.toLocaleString("ko-KR")}회`;
+        count.textContent = `${meter.value.toLocaleString("ko-KR")} / ${meter.max.toLocaleString("ko-KR")}${run.unit || "회"}`;
       }
     } catch {
       // Keep the last visible value and retry. Refresh also works without JavaScript.
