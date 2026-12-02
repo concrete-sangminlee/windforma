@@ -763,3 +763,9 @@ windforma run-transient examples/transient-box.toml --case runs/transient-box \
 ```
 
 This model starts from uniform interior fields, applies the configured inlet and wall conditions, and advances the incompressible k–ε URANS equations with OpenFOAM `pimpleFoam` and first-order Euler time integration. The two correctors in each of two outer loops apply to every physical time step. OpenFOAM writes total, pressure, and viscous loads at every step and exports the wall pressure at the final time. `transient-summary.json` records expected and observed samples, checked mesh information, the solver build, and checksums of the exact inputs and raw load files. The 0.64 s example exercises start-up and file generation. Engineering peak use requires a justified sampling interval and analysis duration, flow development, time-step and grid sensitivity, and comparison with suitable measurements.
+
+Select a model-time window explicitly to inspect resolved total loads. JSON records the actual sampled range, signed extrema, mean, standard deviation and the simultaneous force and moment vectors at each extremum. Sampled extremes are discrete values from the simulated interval. The command verifies the raw native files against their execution checksums.
+
+```bash
+windforma transient-load-window runs/transient-box --start-s 0.32 --end-s 0.64 > modeled-load-window.json
+```

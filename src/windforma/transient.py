@@ -22,8 +22,8 @@ def write_json(path: Path, values: dict) -> None:
     path.write_text(json.dumps(values, indent=2, allow_nan=False) + "\n", encoding="utf-8")
 
 
-def read_transient_loads(path: Path, plan: TransientPlan) -> list[tuple[float, ...]]:
-    rows = load_rows(path)
+def read_transient_loads(path: Path, plan: TransientPlan, raw: bytes | None = None) -> list[tuple[float, ...]]:
+    rows = load_rows(path, raw)
     if len(rows) != plan.steps or any(
         not isclose(row[0], step * plan.time_step_s, rel_tol=1e-9)
         for step, row in enumerate(rows, 1)
