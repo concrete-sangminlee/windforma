@@ -24,6 +24,7 @@ REPORTS = (
     ("summary.json", "직육면체"),
 )
 REPORT_LIMIT = 1024 * 1024
+PAGE_SIZE = 40
 STATUS_LABELS = {
     "passed": "수치 검사 통과", "review": "수치 검사 검토", "unavailable": "보고서 확인 필요",
     "meshed": "격자 검사 완료", "prepared": "입력 준비",
@@ -117,15 +118,44 @@ def case_url(name: str) -> str:
     return "/case?" + urlencode({"name": name}, errors="surrogatepass")
 
 
-def render_workspace(root: Path, search: str = "", status: str = "") -> str:
+def listing_query(search: str, status: str, page: int) -> str:
+    values = (("q", search), ("status", status), ("page", str(page) if page != 1 else ""))
+    return urlencode([(key, value) for key, value in values if value], errors="surrogatepass")
+
+
+def listing_url(search: str, status: str, page: int) -> str:
+    query = listing_query(search, status, page)
+    return f"/?{query}" if query else "/"
+
+
+def listing_options(query: dict) -> tuple[str, str, int]:
+    search = query.get("q", [""])[0]
+    status = query.get("status", [""])[0]
+    page = query.get("page", ["1"])[0]
+    if len(search) > 160 or status not in ("", *STATUS_LABELS) or not page.isascii() or not page.isdecimal():
+        raise ValueError("invalid case filter or page")
+    index = int(page)
+    if index < 1:
+        raise ValueError("case page must be positive")
+    return search, status, index
+
+
+def render_workspace(root: Path, search: str = "", status: str = "", page: int = 1) -> str:
     all_entries = scan_cases(root)
     keyword = search.strip().casefold()
     entries = [entry for entry in all_entries if keyword in entry.name.casefold() and status in ("", entry.status)]
-    if entries:
+    page_count = max(1, (len(entries) + PAGE_SIZE - 1) // PAGE_SIZE)
+    page = min(page, page_count)
+    start = (page - 1) * PAGE_SIZE
+    visible = entries[start:start + PAGE_SIZE]
+    context = listing_query(search, status, page)
+    context_suffix = f"&amp;{escape(context)}" if context else ""
+    if visible:
         rows = "".join(
-            f'<tr><th scope="row"><a href="{case_url(entry.name)}">{escape(entry.name)}</a></th>'
+            f'<tr><th scope="row"><a href="{case_url(entry.name)}{context_suffix}">'
+            f'{escape(entry.name)}</a></th>'
             f'<td>{entry.geometry}</td><td>{status_badge(entry)}</td></tr>'
-            for entry in entries
+            for entry in visible
         )
         cases = (
             '<table><caption class="visually-hidden">해석 케이스</caption><thead><tr>'
@@ -149,12 +179,20 @@ def render_workspace(root: Path, search: str = "", status: str = "") -> str:
           <button type="submit">찾기</button>
         </form>'''
     total = f"{len(entries):,} / {len(all_entries):,}" if keyword or status else f"{len(entries):,}"
+    pager = ""
+    if page_count > 1:
+        previous = f'<a href="{escape(listing_url(search, status, page - 1))}" rel="prev">← 이전</a>' if page > 1 else ""
+        following = (f'<a href="{escape(listing_url(search, status, page + 1))}" rel="next">다음 →</a>'
+                     if page < page_count else "")
+        pager = (f'<nav class="pager" aria-label="케이스 페이지">{previous}<span aria-current="page">'
+                 f'{page:,} / {page_count:,} 페이지</span>{following}</nav>')
     return render_page("해석 케이스", f'''
     <div class="intro"><div><h1>해석 케이스</h1><p class="path">{escape(str(root))}</p></div>
       <a class="primary" href="/new">케이스 만들기</a></div>
     {filters}
     <p class="count">{total}개 케이스</p>
-    <section class="panel" aria-label="케이스 목록">{cases}</section>''')
+    <section class="panel" aria-label="케이스 목록">{cases}</section>
+    {pager}''')
 
 
 def field(report: dict, *keys: str):
@@ -224,7 +262,8 @@ def render_numerical_checks(report: dict) -> str:
     </section>'''
 
 
-def render_case(root: Path, name: str, runs: LocalBoxRuns | None = None, token: str = "", error: str = "") -> str | None:
+def render_case(root: Path, name: str, runs: LocalBoxRuns | None = None, token: str = "", error: str = "", *,
+                return_url: str = "/") -> str | None:
     folder = named_case_folder(root, name)
     case = load_case(folder) if folder is not None else None
     if case is None:
@@ -257,7 +296,7 @@ def render_case(root: Path, name: str, runs: LocalBoxRuns | None = None, token: 
     controls = runs.controls(folder, token, case_url(name), entry.status) if runs is not None else ""
     error_note = f'<p class="form-error" role="alert">{escape(error)}</p>' if error else ""
     return render_page(f'{entry.name} · 해석 케이스', f'''
-    <nav class="case-nav" aria-label="케이스 탐색"><a href="/">← 해석 케이스</a></nav>
+    <nav class="case-nav" aria-label="케이스 탐색"><a href="{escape(return_url)}">← 해석 케이스</a></nav>
     <div class="intro detail-intro"><div><h1>{escape(entry.name)}</h1><p class="path">{entry.geometry}</p></div>
       <div>{status_badge(entry)}</div></div>
     {error_note}
@@ -317,17 +356,14 @@ class WorkspaceHandler(BaseHTTPRequestHandler):
             try:
                 query = parse_qs(route.query, errors="surrogatepass", max_num_fields=16)
                 if route.path == "/":
-                    search = query.get("q", [""])[0]
-                    status = query.get("status", [""])[0]
-                    if len(search) > 160 or status not in ("", *STATUS_LABELS):
-                        raise ValueError("invalid case filter")
-                    page = render_workspace(self.root, search, status)
+                    page = render_workspace(self.root, *listing_options(query))
                 else:
                     names = query.get("name", [])
                     if route.path == "/solve-status":
                         self.send_solver_progress(names[0] if len(names) == 1 else "")
                         return
-                    page = render_case(self.root, names[0], self.runs, self.token) if len(names) == 1 else None
+                    page = (render_case(self.root, names[0], self.runs, self.token,
+                                        return_url=listing_url(*listing_options(query))) if len(names) == 1 else None)
             except OSError:
                 self.send_error(503, "The selected case directory is unavailable")
                 return

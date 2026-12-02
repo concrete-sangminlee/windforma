@@ -77,6 +77,9 @@ tbody tr:hover { background: #f6fbfa; }
 .run-feedback a { margin-left: .5rem; }
 .run-feedback progress { width: min(100%, 22rem); height: .85rem; accent-color: #126457; }
 .iteration-count { display: inline-block; margin-inline: .4rem; font-size: .84rem; font-variant-numeric: tabular-nums; }
+.pager { display: flex; gap: .8rem; flex-wrap: wrap; align-items: center; margin-top: .7rem; font-size: .875rem; }
+.pager a { display: inline-flex; align-items: center; min-height: 2.75rem; padding-inline: .55rem; }
+.pager span { color: #495d64; font-variant-numeric: tabular-nums; }
 
 @media (max-width: 35rem) {
   .intro { margin-top: 1.7rem; flex-wrap: wrap; gap: .5rem; }
