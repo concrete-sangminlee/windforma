@@ -665,7 +665,7 @@ class WorkspaceHandler(BaseHTTPRequestHandler):
             body = self.read_post_body(STL_LIMIT * (2 if imported else 1) + 8192)
             if body is None:
                 return
-            fields = STL_SETUP_FIELDS if imported else ()
+            fields = STL_SETUP_FIELDS if imported else {}
             filename, unit, data, values, surroundings = geometry_upload(
                 self.headers["Content-Type"], body, self.token, fields, context=imported,
             )

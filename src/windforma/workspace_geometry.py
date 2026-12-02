@@ -46,7 +46,7 @@ def multipart_upload(content_type: str, body: bytes, token: str,
 
 
 def geometry_upload(content_type: str, body: bytes, token: str,
-                    fields: tuple[str, ...] = (), *, context: bool = False) -> tuple:
+                    fields: dict[str, int], *, context: bool = False) -> tuple:
     controls = ("unit", "geometry", *fields, "surroundings") if context else ("unit", "geometry", *fields)
     values, filenames = multipart_upload(content_type, body, token, controls)
     unit = values.get("unit", b"").decode("ascii")
@@ -55,7 +55,7 @@ def geometry_upload(content_type: str, body: bytes, token: str,
     if unit not in UNIT_SCALES or not filename.lower().endswith(".stl") or not data or len(data) > STL_LIMIT:
         raise ValueError("12 MiB 이하의 STL 파일 한 개와 모델 단위를 선택하세요.")
     form = {name: values.get(name, b"").decode("utf-8") for name in fields}
-    if any(len(value) > 128 for value in form.values()):
+    if any(len(value) > fields[name] for name, value in form.items()):
         raise ValueError("입력 항목의 길이를 확인하세요.")
     surrounds = None
     context_name = filenames.get("surroundings") or ""

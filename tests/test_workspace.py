@@ -97,6 +97,11 @@ class WorkspaceTests(unittest.TestCase):
         self.assertEqual(name, "검증-01")
         self.assertEqual(job.wind.direction, (0, -1))
         self.assertEqual(job.wind.reference_speed_m_s, 25)
+        _, tabulated = setup_job({**values, "inlet_csv": "height_m,mean_speed_m_s,k_m2_s2\r\n20,30,2\r\n5,15,1"})
+        self.assertEqual(tabulated.wind.inlet_velocity_profile, ((5, 15), (20, 30)))
+        self.assertEqual(tabulated.wind.inlet_tke_profile, ((5, 1), (20, 2)))
+        with self.assertRaisesRegex(ValueError, "실측 접근류 CSV"):
+            setup_job({**values, "inlet_csv": "height,wind\n5,25\n10,30"})
         with self.assertRaisesRegex(ValueError, "wind.from_deg"):
             setup_job({**values, "from_deg": "360"})
         with self.assertRaisesRegex(ValueError, "케이스 이름"):

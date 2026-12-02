@@ -71,7 +71,7 @@ tbody tr:hover { background: #f6fbfa; }
   background: #126457; font: inherit; font-weight: 700; text-decoration: none; cursor: pointer; white-space: nowrap; }
 .primary:focus-visible, .setup input:focus-visible { outline: 2px solid #126457; outline-offset: 3px; }
 .setup { padding: clamp(1rem, 3vw, 1.6rem); max-width: 49rem; }
-.setup input, .setup select { border: 1px solid #869da1; border-radius: 7px; min-height: 2.75rem;
+.setup input, .setup select, .setup textarea { border: 1px solid #869da1; border-radius: 7px; min-height: 2.75rem;
   min-width: 0; width: 100%; padding: .45rem .65rem; color: inherit; font: inherit; }
 .setup label { display: grid; gap: .3rem; font-size: .9rem; font-weight: 650; }
 .setup .case-name { max-width: 24rem; }
@@ -81,7 +81,10 @@ tbody tr:hover { background: #f6fbfa; }
 .intro-actions { display: flex; gap: .55rem; flex-wrap: wrap; }
 .secondary { display: inline-flex; align-items: center; min-height: 2.75rem; padding: .45rem .8rem;
   border: 1px solid #869da1; border-radius: 7px; background: #fff; font-weight: 650; }
-.setup select:focus-visible { outline: 2px solid #126457; outline-offset: 3px; }
+.setup select:focus-visible, .setup textarea:focus-visible, .inlet-setup summary:focus-visible { outline: 2px solid #126457; outline-offset: 3px; }
+.inlet-setup summary { padding-block: .45rem; cursor: pointer; font-weight: 650; }
+.inlet-setup label { margin-top: .5rem; }
+.inlet-setup textarea { width: 100%; resize: vertical; font-family: ui-monospace, monospace; font-size: 1rem; }
 .geometry-submit { margin-top: .85rem; }
 .context-upload { margin-top: .95rem; }
 .setup-types { display: flex; gap: .45rem; flex-wrap: wrap; margin-bottom: .75rem; }
