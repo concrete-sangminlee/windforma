@@ -636,24 +636,38 @@ def render_case(root: Path, name: str, runs: LocalRuns | None = None, token: str
     preview = render_shape_preview(f"/shape?{query_base}") if preview_surface(folder) else ""
     history = (render_residual_history(f"/history?{query_base}")
                if is_case_file(folder / HISTORY_FILE) else "")
-    time_loads = (f'<p><a class="secondary" href="/transient-loads?{escape(query_base)}">Loads by time window</a></p>'
+    time_loads = (f'<a class="secondary" href="/transient-loads?{escape(query_base)}">Loads by time window</a>'
                   if entry.status == "transient_complete" else "")
     wall_range = (f'<p><a class="secondary" href="/wall-range?{escape(query_base)}">Wall area by y⁺</a></p>'
                   if report.get("kind") == "stl_steady_rans" and (folder / "VTK").is_dir() else "")
-    taps = (f'<p><a class="secondary" href="/pressure-taps?{escape(query_base)}">Pressure taps</a></p>'
+    taps = (f'<a class="secondary" href="/pressure-taps?{escape(query_base)}">Pressure taps</a>'
             if tap_geometry(report) is not None and (folder / "VTK").is_dir() else "")
     transfer = ""
     if study is None and report.get("kind") == "stl_steady_rans":
         url = case_url(name).replace("/case?", "/story?", 1)
-        transfer = f'<p><a class="secondary" href="{url}">Story loads</a></p>'
+        transfer = f'<a class="secondary" href="{url}">Story loads</a>'
     create_study = ""
     if study is None and entry.geometry in ("Rectangular", "STL building"):
         url = case_url(name).replace("/case?", "/new-study?", 1)
-        create_study = f'<p><a class="secondary" href="{url}">Create a wind direction study from this case</a></p>'
-    duplicate = (f'<p><a class="secondary" href="/duplicate?{escape(query_base)}">Duplicate case</a></p>'
+        create_study = f'<a class="secondary" href="{url}">Create wind direction study</a>'
+    duplicate = (f'<a class="secondary" href="/duplicate?{escape(query_base)}">Duplicate case</a>'
                  if duplicate_mode(folder, entry.geometry) is not None else "")
-    compare = (f'<p><a class="secondary" href="/compare-cases?{escape(query_base)}">Compare STL cases</a></p>'
+    compare = (f'<a class="secondary" href="/compare-cases?{escape(query_base)}">Compare STL cases</a>'
                if study is None and report.get("kind") == "stl_steady_rans" else "")
+    tools = taps + time_loads + transfer + compare + create_study + duplicate
+    diagnostics = "".join((render_mesh_checks(report), render_wall_layer_checks(report), render_wall_y_plus(report),
+                           wall_range, render_numerical_checks(report), history))
+    jump_links = "".join(f'<a href="#{anchor}">{label}</a>' for content, anchor, label in (
+        (preview, "case-geometry", "Geometry"), (tools, "case-tools", "Case tools"),
+        (diagnostics, "case-diagnostics", "Diagnostics"), (exports, "case-files", "Case files"),
+    ) if content)
+    navigation = f'<nav class="case-jumps" aria-label="On this page">{jump_links}</nav>' if jump_links else ""
+    tools_section = f'''<section class="diagnostics" aria-labelledby="tools-heading" tabindex="-1" id="case-tools">
+      <h2 id="tools-heading">Case tools</h2><div class="intro-actions">{tools}</div></section>''' if tools else ""
+    diagnostic_section = (f'<div id="case-diagnostics" role="group" aria-label="Case diagnostics" tabindex="-1">'
+                          f'{diagnostics}</div>' if diagnostics else "")
+    files_section = f'''<section class="exports" aria-labelledby="exports-heading" tabindex="-1" id="case-files">
+      <h2 id="exports-heading">Case files</h2><ul>{exports}</ul></section>''' if exports else ""
     error_note = f'<p class="form-error" role="alert">{escape(error)}</p>' if error else ""
     return_label = "Wind direction studies" if study is not None else "Cases"
     case_context = f"{escape(study)} · {entry.geometry}" if study is not None else entry.geometry
@@ -664,24 +678,13 @@ def render_case(root: Path, name: str, runs: LocalRuns | None = None, token: str
     {error_note}
     {controls}
     {body}
+    {navigation}
     {preview}
     {render_facade_pressures(report)}
-    {taps}
-    {time_loads}
-    {transfer}
-    {create_study}
-    {duplicate}
-    {compare}
+    {tools_section}
     {render_case_inputs(folder, entry.status in ('prepared', 'meshed', 'transient_pending'), transient=transient)}
-    {render_mesh_checks(report)}
-    {render_wall_layer_checks(report)}
-    {render_wall_y_plus(report)}
-    {wall_range}
-    {render_numerical_checks(report)}
-    {history}
-    <section class="exports" aria-labelledby="exports-heading">
-      <h2 id="exports-heading">Case files</h2><ul>{exports}</ul>
-    </section>''')
+    {diagnostic_section}
+    {files_section}''')
 
 
 def render_page(title: str, content: str) -> str:

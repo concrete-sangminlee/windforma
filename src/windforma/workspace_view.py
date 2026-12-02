@@ -103,7 +103,7 @@ def pressure_preview(path: Path, center: tuple, scale: float) -> dict:
 
 def render_shape_preview(url: str) -> str:
     return f'''
-    <section class="shape-preview panel" aria-labelledby="shape-heading" data-shape-url="{escape(url)}">
+    <section class="shape-preview panel" aria-labelledby="shape-heading" id="case-geometry" tabindex="-1" data-shape-url="{escape(url)}">
       <div class="shape-bar"><h2 id="shape-heading">Building geometry</h2>
         <div class="shape-views" role="group" aria-label="Geometry view">
           <button type="button" data-view="iso" aria-pressed="true">Isometric</button>
