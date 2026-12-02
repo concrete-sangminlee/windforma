@@ -30,6 +30,11 @@ class WorkspaceTests(unittest.TestCase):
             self.assertNotIn("not-a-case", page)
             self.assertIsNone(render_case(root, "../escape"))
             self.assertIsNone(render_case(root, "not-a-case"))
+            filtered = render_workspace(root, "  ABL ", "review")
+            self.assertIn("1 / 6개 케이스", filtered)
+            self.assertIn('href="/case?name=abl"', filtered)
+            self.assertNotIn('href="/case?name=mesh"', filtered)
+            self.assertIn("조건에 맞는 케이스가 없습니다", render_workspace(root, "<other>"))
 
     def test_case_details_use_mesh_and_load_units(self):
         with TemporaryDirectory() as temporary:
