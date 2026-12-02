@@ -1,8 +1,8 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
-if [[ $# != 2 ]]; then
-    echo 'Usage: check-aij-case-a AIJ_RS_CASE_A_CSV OUTPUT_DIRECTORY' >&2
+if (( $# < 2 || $# > 3 )); then
+    echo 'Usage: check-aij-case-a AIJ_RS_CASE_A_CSV OUTPUT_DIRECTORY [AIJ_AF_CASE_A_CSV]' >&2
     exit 2
 fi
 
@@ -12,7 +12,7 @@ output=$2
 case_directory="$output/case"
 citation='AIJ UWE Case A (112), Ishihara et al., https://doi.org/10.5281/zenodo.15050147'
 
-python3 - "$1" "$output" <<'PY'
+python3 - "$@" <<'PY'
 import csv
 from hashlib import sha256
 from io import StringIO
@@ -21,10 +21,22 @@ import sys
 
 from windforma.stl_transform import ascii_surface
 
-source, output = map(Path, sys.argv[1:])
+source, output, *approach_file = map(Path, sys.argv[1:])
 raw = source.read_bytes()
 if sha256(raw).hexdigest() != 'f7e3c2479ef4edb07731ee41c47b12b68e3e10f021c429ec9c9dddda3e8781ad':
     raise SystemExit('AIJ Case A observation checksum differs from the pinned source')
+wind_tables = ''
+approach = []
+if approach_file:
+    raw_approach = approach_file[0].read_bytes()
+    if sha256(raw_approach).hexdigest() != 'f626460853d87954215edffc36df79a4525fdd9488943b35a4b9d8ef9b3ae972':
+        raise SystemExit('AIJ Case A approach-flow checksum differs from the pinned source')
+    reader = csv.DictReader(StringIO(raw_approach.decode('utf-8-sig'), newline=''))
+    approach = [tuple(float(row[column]) for column in ('z(m)', 'U(m/s)', 'k(m2/s2)')) for row in reader]
+    approach.sort()
+    velocity = [[height, speed] for height, speed, _ in approach]
+    energy = [[height, k] for height, _, k in approach]
+    wind_tables = f'inlet_velocity_profile = {velocity}\ninlet_tke_profile = {energy}\n'
 output.mkdir(parents=True)
 
 vertices = [(-.04, -.04, 0), (.04, -.04, 0), (.04, .04, 0), (-.04, .04, 0),
@@ -40,10 +52,14 @@ with (output / 'observations.csv').open('w', encoding='utf-8', newline='') as de
     writer = csv.writer(destination)
     writer.writerow(('id', 'x_m', 'y_m', 'z_m', 'u_m_s', 'v_m_s', 'w_m_s', 'k_m2_s2'))
     writer.writerows(tuple(row[column] for column in source_columns) for row in reader)
-PY
 
-cat > "$output/inputs.toml" <<'EOF'
-[building]
+if approach:
+    with (output / 'approach.csv').open('w', encoding='utf-8', newline='') as destination:
+        writer = csv.writer(destination)
+        writer.writerow(('height_m', 'mean_speed_m_s', 'k_m2_s2'))
+        writer.writerows(approach)
+
+(output / 'inputs.toml').write_text(f'''[building]
 width_m = 0.08
 depth_m = 0.08
 height_m = 0.16
@@ -53,13 +69,14 @@ from_deg = 270.0
 reference_speed_m_s = 4.491
 reference_height_m = 0.16
 roughness_length_m = 0.000668
-
+{wind_tables}
 [solver]
 cells_per_height = 10
 iterations = 600
 ranks = 2
 kinematic_viscosity_m2_s = 0.00002994
-EOF
+''', encoding='utf-8')
+PY
 
 windforma() { python3 -m windforma "$@"; }
 windforma mesh-stl "$output/inputs.toml" "$output/prism.stl" --case "$case_directory" --foam-launcher "$launcher"
@@ -68,6 +85,11 @@ windforma sample-stl-flow "$case_directory" "$output/observations.csv" --foam-la
 windforma benchmark-stl-flow "$case_directory" "$output/probes.json" "$output/observations.csv" \
     --source "$citation" --dataset-kind wind_tunnel > "$output/benchmark.json"
 windforma audit-stl-yplus "$case_directory" --minimum-y-plus 30 --maximum-y-plus 300 > "$output/yplus.json"
+if (( $# == 3 )); then
+    windforma benchmark-inlet "$output/inputs.toml" "$output/approach.csv" \
+        --source "$citation" --dataset-kind wind_tunnel > "$output/prescribed-inlet.json"
+    windforma audit-inlet-flux "$case_directory" > "$output/inlet-flux.json"
+fi
 python3 - "$output/benchmark.json" <<'PY'
 import json
 from pathlib import Path
