@@ -1,8 +1,10 @@
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 import json
 from math import cos, isfinite, log1p, radians, sin
 from pathlib import Path
 import tomllib
+
+from .inlet_table import HeightTable, interpolate, read_height_table
 
 
 VON_KARMAN = 0.41
@@ -30,6 +32,7 @@ class Wind:
     roughness_length_m: float
     air_density_kg_m3: float = 1.225
     ground_roughness_length_m: float | None = None
+    inlet_velocity_profile: HeightTable | None = None
 
     @property
     def direction(self) -> tuple[float, float]:
@@ -49,6 +52,10 @@ class Wind:
     def effective_ground_roughness_length_m(self) -> float:
         value = self.ground_roughness_length_m
         return self.roughness_length_m if value is None else value
+
+    @property
+    def velocity_profile_scale(self) -> float:
+        return self.reference_speed_m_s / interpolate(self.inlet_velocity_profile, self.reference_height_m)
 
 
 @dataclass(frozen=True)
@@ -136,6 +143,8 @@ def read_section(model, values, name):
         raise ValueError(f"[{name}]: {error}") from error
 
     for key, value in vars(section).items():
+        if model is Wind and key == "inlet_velocity_profile":
+            continue
         optional = ((model is Solver and (key.endswith("_first_cell_m") or key == "non_orthogonal_correctors"))
                     or (model is Wind and key == "ground_roughness_length_m"))
         if optional and value is None:
@@ -156,4 +165,13 @@ def read_section(model, values, name):
             expected = "a finite number" if key == "from_deg" else "a positive finite number"
         if not valid:
             raise ValueError(f"{name}.{key} must be {expected}")
+    if model is Wind and section.inlet_velocity_profile is not None:
+        field = "wind.inlet_velocity_profile"
+        table = read_height_table(section.inlet_velocity_profile, field)
+        section = replace(section, inlet_velocity_profile=table)
+        if interpolate(table, section.reference_height_m) <= 0:
+            raise ValueError(f"{field} speed must be positive at wind.reference_height_m")
+        scale = section.velocity_profile_scale
+        if scale <= 0 or not isfinite(scale * max(speed for _, speed in table)):
+            raise ValueError(f"{field} cannot be scaled to wind.reference_speed_m_s")
     return section

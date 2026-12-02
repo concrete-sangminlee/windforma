@@ -9,6 +9,27 @@ from windforma.config import Job, Wind
 
 
 class InletProfileTest(unittest.TestCase):
+    def test_tabulated_velocity_clamps_and_matches_reference(self):
+        example = Path(__file__).resolve().parents[1] / "examples/box.toml"
+        data = asdict(Job.read(example))
+        wind_data = data["wind"]
+        wind_data["inlet_velocity_profile"] = [[5, 2], [25, 4], [55, 6]]
+        wind = Job.from_mapping(data).wind
+        self.assertEqual(wind.inlet_velocity_profile, ((5, 2), (25, 4), (55, 6)))
+        profile = inlet_profile(wind, [0, 15, 40, 80])
+        self.assertEqual(profile["model"], "tabulated_velocity")
+        self.assertEqual(profile["velocity_profile_scale"], 4)
+        self.assertEqual([sample["mean_speed_m_s"] for sample in profile["samples"]], [8, 12, 20, 24])
+        inlet = field_conditions(wind)["U"][1]
+        self.assertIn("type fixedProfile; direction (0 0 1); origin 0", inlet)
+        self.assertIn("values ((5 (8 0 0)) (25 (16 0 0)) (55 (24 0 0)))", inlet)
+
+        for invalid in ([[4, 1]], [[4, 2], [4, 3]], [[4, 0], [45, 0]], [[4, 1], [45, -2]], [[4, 1], [45, True]]):
+            with self.subTest(invalid=invalid):
+                wind_data["inlet_velocity_profile"] = invalid
+                with self.assertRaisesRegex(ValueError, "wind.inlet_velocity_profile"):
+                    Job.from_mapping(data)
+
     def test_ground_roughness_changes_the_wall_condition_only(self):
         example = Path(__file__).resolve().parents[1] / "examples/box.toml"
         original = Job.read(example)

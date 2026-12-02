@@ -1,4 +1,4 @@
-"""Compare a prescribed neutral inlet with observed mean flow over height."""
+"""Compare a prescribed inlet with observed mean flow over height."""
 
 import csv
 from dataclasses import replace
@@ -69,6 +69,8 @@ def benchmark_inlet(wind: Wind, observations: Path, source: str, kind: str) -> d
 
 def fit_inlet_roughness(wind: Wind, observations: Path, bounds: tuple[float, float],
                         heights: tuple[float, float] | None) -> dict:
+    if wind.inlet_velocity_profile is not None:
+        raise ValueError("roughness fitting requires a neutral log-law inlet velocity profile")
     lower, upper = bounds
     if not all(map(isfinite, bounds)) or not 0 < lower < upper:
         raise ValueError("roughness bounds must be finite, positive, and increasing")

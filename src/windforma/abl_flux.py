@@ -1,10 +1,10 @@
-"""Integrate exported inlet velocity and the prescribed neutral wind profile."""
+"""Integrate exported inlet velocity and the prescribed wind profile."""
 
 from hashlib import sha256
 from math import fsum, log1p
 from pathlib import Path
 
-from .abl_profile import inlet_sample
+from .abl_profile import inlet_sample, inlet_speed
 from .config import Job, VON_KARMAN, Wind
 from .stl_mesh_report import read_boundary_inventory
 from .stl_pressure import polygon_area_center
@@ -12,6 +12,18 @@ from .surface import polydata, surface_field
 
 
 def mean_profile_speed(wind: Wind, bottom: float, top: float, bottom_width: float, top_width: float) -> float:
+    if wind.inlet_velocity_profile is not None:
+        def width(height):
+            return bottom_width + (top_width - bottom_width) * (height - bottom) / (top - bottom)
+
+        def integrand(height):
+            return width(height) * inlet_speed(wind, height)
+
+        # The product of the two linear profiles is quadratic between knots.
+        knots = [bottom, *(height for height, _ in wind.inlet_velocity_profile if bottom < height < top), top]
+        volume_flux = fsum((end - start) / 6 * (integrand(start) + 4 * integrand((start + end) / 2) + integrand(end))
+                           for start, end in zip(knots, knots[1:]))
+        return volume_flux / ((top - bottom) * (bottom_width + top_width) / 2)
     roughness = wind.roughness_length_m
     relative_height = (top - bottom) / (bottom + roughness)
     if relative_height < 1e-3:
@@ -82,6 +94,8 @@ def audit_inlet_flux(case: Path, surface: Path | None = None) -> dict:
         continuous.append(projected_area * mean_profile_speed(job.wind, *band))
 
     actual, discrete, exact = map(fsum, (measured, prescribed, continuous))
+    if min(discrete, exact) <= 0:
+        raise ValueError("the prescribed velocity profile gives no positive inlet flux")
     return {
         "schema_version": 1, "kind": "inlet_volume_flux", "wind_from_deg": job.wind.from_deg,
         "iteration": job.solver.iterations, "inlet_face_count": len(faces),

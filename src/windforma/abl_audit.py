@@ -1,4 +1,4 @@
-"""Compare exported inlet face fields with the prescribed neutral ABL."""
+"""Compare exported inlet face fields with the prescribed ABL."""
 
 from math import dist, fsum, sqrt
 from pathlib import Path
