@@ -725,6 +725,8 @@ Compare the analytic inlet directly with the approach-flow measurements using `w
 
 Across all 24 measured heights, the prescribed mean speed had RMSE 0.586 m/s and the modeled inlet k had RMSE 0.210 m²/s². Mean speed matches the specified 4.491 m/s at roof height by construction. At 5 mm, the prescribed and measured mean speeds are 1.751 and 2.745 m/s, respectively.
 
+`windforma fit-inlet-roughness runs/aij-case-a/inputs.toml approach.csv --roughness-bounds-m 0.000001 0.02 --fit-heights-m 0.02 0.3` adjusts one parameter while holding the reference height and speed fixed. With the 16 points from 0.02 to 0.30 m, the fit changed roughness from 0.668 to 0.626 mm. Speed RMSE within that height range changed from 0.17817 to 0.17805 m/s. The eight remaining points worsened from 0.983 to 0.986 m/s. The JSON records both groups and leaves the case inputs untouched.
+
 ### Grid sensitivity for the measured mean-flow comparison
 
 Make two additional runs from the Case A prism and inputs with `cells_per_height = 8` and `14`, changing only that setting. Use `mesh-stl` and `run-stl` for each directory. Sample all three runs with `sample-stl-flow` and the same `observations.csv`. Supply each case with its own probe report.

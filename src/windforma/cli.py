@@ -11,7 +11,7 @@ from .abl_audit import audit_inlet
 from .abl_comparison import compare_profiles
 from .abl_drift import audit_profile_drift
 from .abl_flux import audit_inlet_flux
-from .abl_observations import benchmark_inlet
+from .abl_observations import benchmark_inlet, fit_inlet_roughness
 from .abl_probes import sample_empty_abl
 from .abl_profile import inlet_profile
 from .boundary_flux import audit_open_boundary_flux
@@ -176,6 +176,11 @@ def main(argv=None) -> int:
     inlet_benchmark.add_argument("observations", type=Path, help="CSV with height_m,mean_speed_m_s and optional k_m2_s2")
     inlet_benchmark.add_argument("--source", required=True, help="citation for the observations")
     inlet_benchmark.add_argument("--dataset-kind", required=True, choices=DATASET_KINDS)
+    inlet_fit = commands.add_parser("fit-inlet-roughness", help="fit neutral inlet roughness at a fixed reference speed")
+    inlet_fit.add_argument("config", type=Path, help="case TOML")
+    inlet_fit.add_argument("observations", type=Path, help="measured inlet height and speed CSV")
+    inlet_fit.add_argument("--roughness-bounds-m", nargs=2, type=float, metavar=("MIN", "MAX"), required=True)
+    inlet_fit.add_argument("--fit-heights-m", nargs=2, type=float, metavar=("MIN", "MAX"))
     audit = commands.add_parser("audit-inlet", help="check exported inlet fields against the input profile")
     inlet_flux = commands.add_parser("audit-inlet-flux", help="integrate the inlet velocity and reference profiles")
     inlet_flux.add_argument("case", type=Path)
@@ -454,6 +459,11 @@ def main(argv=None) -> int:
         if args.action == "benchmark-inlet":
             profile = benchmark_inlet(Job.read(args.config).wind, args.observations, args.source, args.dataset_kind)
             print(json.dumps(profile, indent=2, allow_nan=False))
+            return 0
+        if args.action == "fit-inlet-roughness":
+            report = fit_inlet_roughness(Job.read(args.config).wind, args.observations,
+                                         tuple(args.roughness_bounds_m), tuple(args.fit_heights_m) if args.fit_heights_m else None)
+            print(json.dumps(report, indent=2, allow_nan=False))
             return 0
         if args.action == "audit-inlet":
             result = audit_inlet(args.case.resolve(), args.surface)
