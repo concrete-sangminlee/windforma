@@ -454,6 +454,14 @@ def render_case_inputs(folder: Path, expanded: bool, *, transient: bool = False)
         )
         if not transient:
             fields += (("반복 횟수", solver.iterations, ""),)
+        mesh_path = folder / "stl-mesh.json"
+        if is_case_file(mesh_path):
+            mesh = read_report(mesh_path)
+            for key, label in (("refinement_level", "대상 표면 세분화 레벨"),
+                               ("context_refinement_level", "주변 표면 세분화 레벨")):
+                value = mesh.get(key)
+                if type(value) is int and value >= 0:
+                    fields += ((label, value, ""),)
         rows = "".join(f'<div><dt>{label}</dt><dd>{value:,.7g} {unit}</dd></div>' for label, value, unit in fields)
         body = f'<dl>{rows}</dl>{render_inlet_preview(wind)}'
     except (OSError, ValueError, OverflowError, RecursionError):
