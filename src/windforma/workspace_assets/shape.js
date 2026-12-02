@@ -11,10 +11,10 @@ const pressureSurfaceControl = panel.querySelector("[data-pressure-surface-contr
 const contextPanel = panel.querySelector("[data-shape-surroundings]");
 const contextToggle = panel.querySelector("[data-context-layer]");
 const views = {
-  iso: [-0.6, 0.48, "입체"],
-  top: [0, Math.PI / 2, "평면"],
-  south: [0, 0, "남측"],
-  east: [-Math.PI / 2, 0, "동측"],
+  iso: [-0.6, 0.48, "Isometric"],
+  top: [0, Math.PI / 2, "Plan"],
+  south: [0, 0, "South"],
+  east: [-Math.PI / 2, 0, "East"],
 };
 let triangles;
 let wind;
@@ -30,10 +30,10 @@ function updatePressureLegend() {
   const active = selectedPressure();
   if (!active) return;
   const [minimum, maximum] = active.cp_range.map(value => value.toFixed(3));
-  const count = active.sample_count.toLocaleString("ko-KR");
-  const kept = active.samples.length < active.sample_count ? ` 중 ${active.samples.length.toLocaleString("ko-KR")}개 사용` : "";
-  const scale = pressure && contextPressure ? ` · 공통 색 범위 ±${pressureBound.toFixed(3)}` : "";
-  pressureLegend.textContent = `Cp ${minimum} ~ ${maximum} · 면 중심 ${count}개${kept}${scale} · 파란색 흡입, 붉은색 양압`;
+  const count = active.sample_count.toLocaleString("en-US");
+  const kept = active.samples.length < active.sample_count ? ` (${active.samples.length.toLocaleString("en-US")} shown)` : "";
+  const scale = pressure && contextPressure ? ` · Shared colour range ±${pressureBound.toFixed(3)}` : "";
+  pressureLegend.textContent = `Cp ${minimum} to ${maximum} · ${count} face centres${kept}${scale} · blue suction, red positive pressure`;
 }
 
 function drawArrow(origin, vector, length, text, color, ratio) {
@@ -148,7 +148,7 @@ for (const button of panel.querySelectorAll("[data-view]")) {
     panel.querySelector('[aria-pressed="true"]').setAttribute("aria-pressed", "false");
     selected = button.dataset.view;
     button.setAttribute("aria-pressed", "true");
-    canvas.setAttribute("aria-label", `STL 건물의 ${views[selected][2]} 보기`);
+    canvas.setAttribute("aria-label", `${views[selected][2]} view of the STL building`);
     drawShape();
   });
 }
@@ -174,7 +174,7 @@ if (context) {
   });
   fetch(panel.dataset.shapeUrl).then(async response => {
     const data = await response.json();
-    if (!response.ok) throw new Error(data.error || "형상을 읽을 수 없습니다.");
+    if (!response.ok) throw new Error(data.error || "Unable to load geometry.");
     triangles = data.triangles;
     surroundings = data.surroundings;
     if (surroundings) contextPanel.hidden = false;
@@ -189,16 +189,16 @@ if (context) {
       pressurePanel.hidden = false;
     }
     if (wind) {
-      const heading = data.wind_from_deg.toLocaleString("ko-KR", { maximumFractionDigits: 2 });
-      windCaption.textContent = `불어오는 방향 ${heading}° · 주황색 화살표는 바람의 이동 방향`;
+      const heading = data.wind_from_deg.toLocaleString("en-US", { maximumFractionDigits: 2 });
+      windCaption.textContent = `Wind from ${heading}° · Orange arrow shows the flow direction`;
       windCaption.hidden = false;
     }
-    const current = triangles.length.toLocaleString("ko-KR");
-    const total = data.model_triangles.toLocaleString("ko-KR");
-    const shapeText = triangles.length === data.model_triangles ? `삼각형 ${total}개` : `${total}개 중 ${current}개 표시`;
+    const current = triangles.length.toLocaleString("en-US");
+    const total = data.model_triangles.toLocaleString("en-US");
+    const shapeText = triangles.length === data.model_triangles ? `${total} triangles` : `${current} of ${total} triangles shown`;
     status.textContent = [shapeText, data.context_error, data.pressure_error, data.context_pressure_error].filter(Boolean).join(" · ");
     drawShape();
-  }).catch(error => { status.textContent = `미리 보기를 표시할 수 없습니다. ${error.message}`; });
+  }).catch(error => { status.textContent = `Unable to display the preview. ${error.message}`; });
 } else {
-  status.textContent = "브라우저에서 형상을 그릴 수 없습니다.";
+  status.textContent = "The browser cannot draw the geometry preview.";
 }
