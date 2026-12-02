@@ -3,11 +3,25 @@ from tempfile import TemporaryDirectory
 import unittest
 from unittest.mock import patch
 
-from windforma.workspace import PAGE_SIZE, case_folders, read_report, render_case, render_numerical_checks, render_workspace, scan_cases
+from windforma.workspace import (
+    PAGE_SIZE, case_folders, read_report, render_case, render_numerical_checks, render_wall_layer_checks,
+    render_workspace, scan_cases,
+)
 from windforma.workspace_setup import setup_job
 
 
 class WorkspaceTests(unittest.TestCase):
+    def test_wall_layer_checks_use_actual_face_and_cell_coverage(self):
+        coverage = {"requested_layer_cells": 615, "retained_layer_cells": 149,
+                    "cell_coverage_percent": 24.2276, "last_reported_face_coverage_percent": 45.8537}
+        mesh = {"wall_layer_coverage": coverage}
+        page = render_wall_layer_checks(mesh)
+        self.assertEqual(page, render_wall_layer_checks({"mesh": mesh}))
+        self.assertIn("149", page)
+        self.assertIn("24.2<small>%</small>", page)
+        self.assertIn("45.9<small>%</small>", page)
+        self.assertEqual(render_wall_layer_checks({}), "")
+
     def test_transient_cases_have_their_own_state_and_model_time(self):
         with TemporaryDirectory() as temporary:
             root = Path(temporary)
