@@ -16,6 +16,7 @@ def main() -> None:
     parser.add_argument("case", help="name of the solved STL case")
     parser.add_argument("output", type=Path, help="new screenshot directory")
     parser.add_argument("--story-schedule", type=Path, help="CSV schedule for a structural export screenshot")
+    parser.add_argument("--isolated-case", help="matched case without surroundings for a comparison screenshot")
     parser.add_argument("--chromium", help="optional system Chromium executable")
     args = parser.parse_args()
     args.output.mkdir(parents=True)
@@ -29,7 +30,7 @@ def main() -> None:
             with sync_playwright() as playwright:
                 browser = playwright.chromium.launch(executable_path=args.chromium, headless=True)
                 try:
-                    page = browser.new_page(viewport={"width": 1440, "height": 1050})
+                    page = browser.new_page(viewport={"width": 1440, "height": 1100})
                     page.goto(f"{url}/case?{urlencode({'name': args.case})}")
                     page.get_by_role("heading", name=args.case, exact=True).wait_for()
                     page.get_by_text(re.compile(r"^Wind from \d+(?:\.\d+)?° · Orange arrow")).wait_for()
@@ -44,6 +45,13 @@ def main() -> None:
                         page.get_by_role("button", name="Calculate story loads").click()
                         page.get_by_text("Force and moment conservation verified", exact=True).wait_for()
                         page.screenshot(path=args.output / "workspace-story-loads.jpg", quality=94, animations="disabled", full_page=True)
+
+                    if args.isolated_case:
+                        comparison = urlencode({"name": args.isolated_case, "candidate": args.case, "mode": "context"})
+                        page.goto(f"{url}/compare-cases?{comparison}")
+                        page.get_by_role("heading", name="Effect of surroundings", exact=True).wait_for()
+                        page.screenshot(path=args.output / "workspace-context-comparison.jpg", quality=94,
+                                        animations="disabled", full_page=True)
 
                     page.set_viewport_size({"width": 390, "height": 860})
                     page.goto(f"{url}/new-stl")
