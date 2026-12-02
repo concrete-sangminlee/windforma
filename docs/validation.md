@@ -731,6 +731,15 @@ To prescribe a measured velocity profile, add `inlet_velocity_profile = [[0.005,
 
 Use `inlet_tke_profile = [[0.005, 0.372], [0.04, 0.492], [0.10, 0.585]]` to prescribe turbulent kinetic energy independently. Supply positive values in m²/s² and heights in metres. These values use the same height interpolation and endpoint extension and keep their original magnitude. Dissipation ε and wall roughness continue to use the roughness-based models. `audit-inlet` checks both turbulence fields as well as velocity against the chosen boundary profiles.
 
+Repeat the Case A workflow with the 24 measured approach-flow heights by supplying the pinned approach-flow CSV.
+
+```bash
+curl -fL -o AF_caseA.csv 'https://raw.githubusercontent.com/Eddy3D-Dev/AIJ-Data-Validation/c5f33b5bdb7da5000f20af3c481603b5149224b5/raw/cases/case-a/AF_caseA.csv'
+./scripts/check-aij-case-a RS-caseA.csv runs/aij-case-a-tabulated AF_caseA.csv
+```
+
+On the same 57,917-cell mesh and 186 measurement points, the measured-profile replay reduced streamwise speed RMSE from 1.073 to 1.016 m/s. Cross-stream and vertical RMSEs were 0.214 and 0.242 m/s. Turbulent kinetic energy RMSE changed from 0.896 to 0.885 m²/s². All target wall area was within the illustrative y+ range 30–300. Over the 780 exported inlet faces, the absolute prescribed versus native volume flux difference was 0.0000074%. The comparison measures the combined effect of prescribing measured speed and k. The native run uses open-domain boundaries and modeled dissipation. The prescribed speed and k reproduce the approach-flow points used as inputs, while the 186 measurements around the prism provide the downstream check.
+
 ### Grid sensitivity for the measured mean-flow comparison
 
 Make two additional runs from the Case A prism and inputs with `cells_per_height = 8` and `14`, changing only that setting. Use `mesh-stl` and `run-stl` for each directory. Sample all three runs with `sample-stl-flow` and the same `observations.csv`. Supply each case with its own probe report.
