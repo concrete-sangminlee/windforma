@@ -1,4 +1,4 @@
-"""Verify STL setup, OpenFOAM, and structural export through the installed browser app."""
+"""Verify OpenFOAM setup, structural exports, and matched scenes in the installed browser app."""
 
 import argparse
 import csv
@@ -18,7 +18,9 @@ from windforma.stl_transform import ascii_surface
 REPOSITORY = Path(__file__).resolve().parents[1]
 GEOMETRY = REPOSITORY / "examples/geometry/trapezoid.stl"
 SCHEDULE = REPOSITORY / "examples/geometry/trapezoid-stories.csv"
+TAPS = REPOSITORY / "examples/geometry/trapezoid-taps.csv"
 CASE_NAME = "browser-stl-45"
+ISOLATED_NAME = "browser-isolated-45"
 
 
 def audit_accessibility(page, output: Path, stage: str) -> None:
@@ -52,26 +54,22 @@ def check_inlet_form(page, url: str, output: Path) -> None:
     page.get_by_text("Reference speed scale 2×", exact=False).wait_for()
 
 
-def check_flow(page, url: str, output: Path, *, accessibility: bool) -> None:
-    page.goto(url)
-    if accessibility:
-        audit_accessibility(page, output, "case-list")
-    page.get_by_role("link", name="Create case").click()
-    page.get_by_role("link", name="Import STL").click()
-    page.get_by_role("textbox", name="Case name").fill(CASE_NAME)
+def fill_stl_inputs(page, name: str, *, surroundings: bool) -> None:
+    page.get_by_role("textbox", name="Case name").fill(name)
     page.get_by_label("STL file").set_input_files(GEOMETRY)
-    _, triangles = decode_stl(GEOMETRY.read_bytes())
-    surrounding = ascii_surface([tuple((x - 45, y, z) for x, y, z in face) for face in triangles])
-    page.get_by_label("Surroundings STL (optional)").set_input_files(
-        {"name": "surrounding.stl", "mimeType": "application/octet-stream", "buffer": surrounding},
-    )
+    if surroundings:
+        _, triangles = decode_stl(GEOMETRY.read_bytes())
+        surrounding = ascii_surface([tuple((x - 45, y, z) for x, y, z in face) for face in triangles])
+        page.get_by_label("Surroundings STL (optional)").set_input_files(
+            {"name": "surrounding.stl", "mimeType": "application/octet-stream", "buffer": surrounding},
+        )
     page.get_by_role("spinbutton", name="Wind from (°)").fill("45")
-    if accessibility:
-        audit_accessibility(page, output, "stl-setup")
-    page.get_by_role("button", name="Create case").click()
-    page.get_by_role("heading", name=CASE_NAME).wait_for()
-    page.get_by_text("Wind from 45°", exact=False).wait_for()
 
+
+def solve_stl_case(page, name: str) -> None:
+    page.get_by_role("button", name="Create case").click()
+    page.get_by_role("heading", name=name, exact=True).wait_for()
+    page.get_by_text("Wind from 45°", exact=False).wait_for()
     page.get_by_role("button", name="Build OpenFOAM mesh").click()
     page.get_by_text("Mesh generation and checks are complete.", exact=True).wait_for(timeout=180_000)
     page.get_by_role("link", name="Refresh status").click()
@@ -79,6 +77,18 @@ def check_flow(page, url: str, output: Path, *, accessibility: bool) -> None:
     page.get_by_role("button", name="Run OpenFOAM").click()
     page.get_by_role("progressbar").wait_for(timeout=120_000)
     page.get_by_text("Results are ready.", exact=True).wait_for(timeout=240_000)
+
+
+def check_flow(page, url: str, output: Path, *, accessibility: bool) -> None:
+    page.goto(url)
+    if accessibility:
+        audit_accessibility(page, output, "case-list")
+    page.get_by_role("link", name="Create case").click()
+    page.get_by_role("link", name="Import STL").click()
+    fill_stl_inputs(page, CASE_NAME, surroundings=True)
+    if accessibility:
+        audit_accessibility(page, output, "stl-setup")
+    solve_stl_case(page, CASE_NAME)
     pressure_requests = []
     page.on("request", lambda request: pressure_requests.append(request.url) if "layer=pressure" in request.url else None)
     page.get_by_role("link", name="Refresh status").click()
@@ -132,6 +142,7 @@ def check_flow(page, url: str, output: Path, *, accessibility: bool) -> None:
     page.keyboard.press("Enter")
     assert schedule.is_visible()
     page.keyboard.press("Enter")
+    assert not schedule.is_visible()
 
     summary = (output / "cases" / CASE_NAME / "stl-summary.json").read_bytes()
     solver = json.loads(summary)
@@ -155,6 +166,56 @@ def check_flow(page, url: str, output: Path, *, accessibility: bool) -> None:
                 "solver_summary_sha256": exported["source_summary_sha256"]}
     (output / "evidence.json").write_text(json.dumps(evidence, indent=2) + "\n", encoding="utf-8")
     print(json.dumps(evidence))
+
+
+def check_scene_comparison(page, url: str, output: Path, *, accessibility: bool) -> None:
+    page.set_viewport_size({"width": 390, "height": 840})
+    page.goto(f"{url}/new-stl")
+    fill_stl_inputs(page, ISOLATED_NAME, surroundings=False)
+    solve_stl_case(page, ISOLATED_NAME)
+    page.get_by_role("link", name="Refresh status").click()
+    page.get_by_text("Numerical checks passed", exact=True).wait_for()
+    page.get_by_role("link", name="Compare STL cases").click()
+    page.get_by_label("Candidate case").select_option(CASE_NAME)
+    page.get_by_label("Comparison type").select_option("context")
+    page.get_by_role("button", name="Compare results").click()
+    page.get_by_role("heading", name="Effect of surroundings", exact=True).wait_for()
+    with page.expect_download() as receipt:
+        page.get_by_role("link", name="Comparison JSON").click()
+    comparison_file = output / "scene-comparison.json"
+    receipt.value.save_as(comparison_file)
+    comparison = json.loads(comparison_file.read_bytes())
+    assert comparison["both_screening_passed"]
+    assert comparison["changes"]["mesh_cells"]["candidate"] > comparison["changes"]["mesh_cells"]["baseline"]
+
+    page.get_by_role("link", name="Compare pressure taps").click()
+    upload = page.get_by_label("Pressure taps CSV")
+    upload.set_input_files({"name": "out-of-range.csv", "mimeType": "text/csv",
+                            "buffer": b"id,x_m,y_m,z_m\nfar,1000,1000,1000\n"})
+    page.get_by_role("spinbutton", name="Maximum distance to wall (m)").fill("1")
+    page.get_by_role("button", name="Compare tap pressures").click()
+    assert "exceeding" in page.get_by_role("alert").inner_text()
+    upload.set_input_files(TAPS)
+    page.get_by_role("button", name="Compare tap pressures").click()
+    page.get_by_role("heading", name="Matched tap pressures").wait_for()
+    assert page.get_by_role("rowheader").all_text_contents() == ["west", "sloped_east", "roof"]
+    assert page.evaluate("document.documentElement.scrollWidth === innerWidth")
+    if accessibility:
+        audit_accessibility(page, output, "scene-taps")
+    page.screenshot(path=output / "scene-taps-mobile.png", full_page=True)
+
+    upload.set_input_files(TAPS)
+    with page.expect_download() as receipt:
+        page.get_by_role("button", name="Download tap comparison JSON").click()
+    tap_file = output / "scene-taps.json"
+    receipt.value.save_as(tap_file)
+    native_cli = subprocess.check_output([sys.executable, "-m", "windforma", "compare-stl-context-pressure",
+                                          output / "cases" / ISOLATED_NAME, output / "cases" / CASE_NAME, TAPS,
+                                          "--max-distance-m", "1", "--require-converged"])
+    report = json.loads(tap_file.read_bytes())
+    assert report == json.loads(native_cli)
+    assert report["taps_sha256"] == sha256(TAPS.read_bytes()).hexdigest()
+    assert report["summary_sha256"] == comparison["summary_sha256"]
 
 
 def main() -> None:
@@ -183,6 +244,7 @@ def main() -> None:
                         page.add_init_script(path=args.axe)
                     check_inlet_form(page, url, output)
                     check_flow(page, url, output, accessibility=args.axe is not None)
+                    check_scene_comparison(page, url, output, accessibility=args.axe is not None)
                 finally:
                     browser.close()
         finally:

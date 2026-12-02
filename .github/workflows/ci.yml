@@ -288,7 +288,7 @@ jobs:
           python -m pip install . 'playwright==1.62.0'
           python -m playwright install --with-deps chromium
           npm install --prefix "$RUNNER_TEMP/windforma-axe" --ignore-scripts --no-audit --no-fund axe-core@4.14.1
-      - name: Import, mesh, solve, and export structural loads through the browser
+      - name: Solve matched scenes, compare pressures, and export structural loads through the browser
         run: |
           python scripts/check-workspace-browser.py runs/ci-workspace \
             --axe "$RUNNER_TEMP/windforma-axe/node_modules/axe-core/axe.min.js"
@@ -304,4 +304,6 @@ jobs:
             runs/ci-workspace/workspace.log
             runs/ci-workspace/cases/browser-stl-45/stl-summary.json
             runs/ci-workspace/cases/browser-stl-45/log.*
+            runs/ci-workspace/cases/browser-isolated-45/stl-summary.json
+            runs/ci-workspace/cases/browser-isolated-45/log.*
           retention-days: 14

@@ -32,16 +32,14 @@ From a solved STL case, open **Story loads** and upload a contiguous story sched
 
 ## Reproduce the captures
 
-The browser acceptance script runs the example in OpenFOAM. The capture script opens its saved result and takes the desktop, mobile and structural export screenshots in a new directory.
+The browser acceptance script solves the example with and without surroundings in OpenFOAM. The capture script opens the saved results and takes the desktop, mobile, comparison and structural export screenshots in a new directory.
 
 ```bash
 python -m pip install 'playwright==1.62.0'
 python -m playwright install chromium
 python scripts/check-workspace-browser.py runs/browser-acceptance
 python scripts/capture-workspace.py runs/browser-acceptance/cases browser-stl-45 runs/workspace-images \
-  --story-schedule examples/geometry/trapezoid-stories.csv
+  --story-schedule examples/geometry/trapezoid-stories.csv --isolated-case browser-isolated-45
 ```
-
-To reproduce the comparison capture, pass `--isolated-case NAME` along with a solved candidate that has surroundings. Both cases must be stored in the workspace root and share the same target geometry, wind, domain, and solver settings.
 
 To run the mobile accessibility checks used in CI, install `axe-core@4.14.1` into a development directory and pass the path to its `axe.min.js` with `--axe` to the browser acceptance script. The script saves a JSON audit for each checked screen and verifies that the case section links move focus when activated with the keyboard.
