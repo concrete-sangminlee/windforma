@@ -71,14 +71,17 @@ def triangle_area(triangle: Triangle) -> float:
     return hypot(*triangle_normal(triangle)) / 2
 
 
+def vertex_bounds(triangles: list[Triangle]) -> tuple[Point, Point]:
+    axes = tuple(zip(*(point for triangle in triangles for point in triangle), strict=True))
+    return tuple(map(min, axes)), tuple(map(max, axes))
+
+
 def inspect_stl(path: Path, scale_to_metres: float) -> dict:
     if not isfinite(scale_to_metres) or scale_to_metres <= 0:
         raise ValueError("STL unit scale must be finite and positive")
     data = path.read_bytes()
     encoding, triangles = decode_stl(data)
-    bounds = list(zip(*(point for triangle in triangles for point in triangle), strict=True))
-    lower = tuple(min(axis) * scale_to_metres for axis in bounds)
-    upper = tuple(max(axis) * scale_to_metres for axis in bounds)
+    lower, upper = (tuple(value * scale_to_metres for value in point) for point in vertex_bounds(triangles))
     areas = [triangle_area(triangle) for triangle in triangles]
     area = fsum(areas) * scale_to_metres**2
     if not all(map(isfinite, (*lower, *upper, area))):
