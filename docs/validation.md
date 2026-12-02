@@ -73,6 +73,17 @@ windforma benchmark-pressure runs/box-reference measured-taps.csv > benchmark.js
 
 The comparison weights all taps equally and records the SHA-256 of the supplied CSV. Confirm the measurement basis and coordinate alignment before interpreting these metrics.
 
+## Compare observed facade-area mean pressures
+
+Supply a CSV with `facade` and `observed_area_mean_cp` columns when the source reports area-averaged coefficients for whole facades. Use `east`, `west`, `north`, `south` or `roof` in the Windforma building frame. Match the observation wind direction and reference dynamic pressure before comparing.
+
+```bash
+windforma benchmark-facade-means runs/box-reference facade-observations.csv \
+  --source 'Published measurement citation' --dataset-kind wind_tunnel > facade-comparison.json
+```
+
+The report compares each observed value with the native area-weighted mean of that facade. Bias, MAE, and RMSE give equal weight to the supplied facades. The report records numerical screening and fingerprints the CFD summary, case inputs and observation CSV. Use pressure-tap benchmarking when the source supplies individual tap observations.
+
 ## Integrate facade pressure by height
 
 ```bash

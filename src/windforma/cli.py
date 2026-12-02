@@ -22,6 +22,7 @@ from .config import Job, TransientPlan
 from .directional import STUDY_FILE, prepare_directions, run_directions
 from .directional_envelope import directional_envelope, pressure_envelope
 from .empty_abl import solve_empty_abl
+from .facade_benchmark import benchmark_facades
 from .grid_study import analyze_grid_study
 from .observation_stats import DATASET_KINDS
 from .pressure_bands import pressure_bands
@@ -179,6 +180,11 @@ def main(argv=None) -> int:
     benchmark = commands.add_parser("benchmark-pressure", help="compare CFD pressure coefficients with observations")
     benchmark.add_argument("case", type=Path, help="existing solved Windforma case")
     benchmark.add_argument("observations", type=Path, help="tap CSV with an observed_cp column")
+    facade_benchmark = commands.add_parser("benchmark-facade-means", help="compare facade-area mean Cp with observations")
+    facade_benchmark.add_argument("case", type=Path, help="solved rectangular building case")
+    facade_benchmark.add_argument("observations", type=Path, help="CSV with facade and observed_area_mean_cp")
+    facade_benchmark.add_argument("--source", required=True, help="citation and source identifier")
+    facade_benchmark.add_argument("--dataset-kind", choices=DATASET_KINDS, required=True)
     bands = commands.add_parser("pressure-bands", help="integrate facade pressure into height bands")
     bands.add_argument("case", type=Path, help="existing solved Windforma case")
     bands.add_argument("--edges", nargs="+", type=float, required=True, help="band edges in metres")
@@ -483,6 +489,10 @@ def main(argv=None) -> int:
             return 0
         if args.action == "benchmark-pressure":
             result = benchmark_taps(args.case.resolve(), args.observations)
+            print(json.dumps(result, indent=2, allow_nan=False))
+            return 0
+        if args.action == "benchmark-facade-means":
+            result = benchmark_facades(args.case.resolve(), args.observations, args.source, args.dataset_kind)
             print(json.dumps(result, indent=2, allow_nan=False))
             return 0
         if args.action == "pressure-bands":
