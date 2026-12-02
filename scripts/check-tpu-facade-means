@@ -1,0 +1,46 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+if (( $# < 1 || $# > 2 )); then
+    echo 'Usage: check-tpu-facade-means OUTPUT_DIRECTORY [SOLVED_CASE]' >&2
+    exit 2
+fi
+
+root=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/.." && pwd -P)
+fixture="$root/examples/benchmarks"
+launcher=${WINDFORMA_FOAM_LAUNCHER:-"$root/scripts/openfoam-docker"}
+output=$1
+case_directory=${2:-"$output/case"}
+reference='TPU T114_4 at 30°, four wind-tunnel facade means reported by Olajide Badejo, https://github.com/Olajide-Badejo/openfoam-cfd-validation/blob/ff8ac14bb1edc1d38ccdc204ddfa89523561daf2/data/Numerical%20values.txt'
+
+if (( $# == 2 )); then
+    python3 - "$fixture/tpu-t114-4.toml" "$case_directory" <<'PY'
+from pathlib import Path
+import sys
+
+from windforma.config import Job
+
+if Job.read(Path(sys.argv[1])) != Job.read_case(Path(sys.argv[2])):
+    raise SystemExit('existing case inputs differ from the TPU T114_4 replay')
+PY
+fi
+
+mkdir -p -- "$(dirname -- "$output")"
+mkdir -- "$output"
+windforma() { python3 -m windforma "$@"; }
+if (( $# == 1 )); then
+    windforma run "$fixture/tpu-t114-4.toml" --case "$case_directory" --foam-launcher "$launcher"
+fi
+windforma benchmark-facade-means "$case_directory" "$fixture/tpu-t114-4-facade-means.csv" \
+    --source "$reference" --dataset-kind wind_tunnel > "$output/facade-comparison.json"
+
+python3 - "$output/facade-comparison.json" <<'PY'
+import json
+from pathlib import Path
+import sys
+
+report = json.loads(Path(sys.argv[1]).read_bytes())
+metrics = report['metrics_equal_facade_weight']
+assert metrics['facade_count'] == 4
+print(f"TPU T114_4 facade-mean Cp RMSE {metrics['rmse_cp']:.4f}, {report['screening_status']}")
+PY
