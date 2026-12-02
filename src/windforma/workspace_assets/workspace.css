@@ -102,6 +102,13 @@ tbody tr:hover { background: #f6fbfa; }
   background-image: linear-gradient(#d8e7e5 1px, transparent 1px), linear-gradient(90deg, #d8e7e5 1px, transparent 1px); }
 .shape-caption { margin: 0; padding: .5rem 1rem; color: #495d64; font-size: .85rem; }
 .wind-caption { padding-bottom: 0; color: #704612; }
+.history { margin-block: 1rem; }
+.history canvas { display: block; width: 100%; height: clamp(13.5rem, 37vw, 20rem); }
+.history-legend { display: flex; flex-wrap: wrap; gap: .35rem .75rem; font-size: .85rem; }
+.history-legend label { display: flex; align-items: center; gap: .2rem; min-height: 2.75rem; }
+.history-legend input { width: 1rem; height: 1rem; accent-color: #146455; }
+.history-legend label:nth-child(2) input { accent-color: #954617; }
+.history-legend label:nth-child(3) input { accent-color: #37558d; }
 .form-error { margin: 0 0 1rem; padding: .65rem; background: #fff1d9; color: #704612; border-radius: 6px; }
 .run-actions { margin-block: 0 1rem; }
 .run-feedback { margin: 0 0 1rem; padding: .7rem; background: #e4f6ef; color: #165746; border-radius: 6px; }

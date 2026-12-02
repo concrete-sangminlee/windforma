@@ -1,5 +1,6 @@
 """Local browser workspace for Windforma case folders."""
 
+import csv
 from dataclasses import dataclass
 from functools import partial
 from html import escape
@@ -15,6 +16,7 @@ from urllib.parse import parse_qs, urlencode, urlsplit
 from .case import prepare_case
 from .config import Job
 from .workspace_geometry import STL_LIMIT, geometry_upload, inspect_geometry, render_geometry_form
+from .workspace_history import HISTORY_FILE, render_residual_history, residual_history_preview
 from .workspace_runs import STL_MESH_REPORT, LocalRuns, record_workspace_box
 from .workspace_setup import STL_SETUP_FIELDS, prepare_workspace_stl, setup_form, setup_job
 from .workspace_view import preview_surface, render_shape_preview, shape_preview
@@ -332,6 +334,8 @@ def render_case(root: Path, name: str, runs: LocalRuns | None = None, token: str
     )
     controls = runs.controls(folder, token, case_url(name), entry.status) if runs is not None else ""
     preview = render_shape_preview(case_url(name).replace("/case?", "/shape?", 1)) if preview_surface(folder) else ""
+    history = (render_residual_history(case_url(name).replace("/case?", "/history?", 1))
+               if is_case_file(folder / HISTORY_FILE) else "")
     error_note = f'<p class="form-error" role="alert">{escape(error)}</p>' if error else ""
     return render_page(f'{entry.name} · 해석 케이스', f'''
     <nav class="case-nav" aria-label="케이스 탐색"><a href="{escape(return_url)}">← 해석 케이스</a></nav>
@@ -343,6 +347,7 @@ def render_case(root: Path, name: str, runs: LocalRuns | None = None, token: str
     {preview}
     {render_case_inputs(folder, entry.status in ('prepared', 'meshed'))}
     {render_numerical_checks(report)}
+    {history}
     <section class="exports" aria-labelledby="exports-heading">
       <h2 id="exports-heading">케이스 파일</h2><ul>{exports}</ul>
     </section>''')
@@ -396,7 +401,7 @@ class WorkspaceHandler(BaseHTTPRequestHandler):
             self.send_page(render_page(title, setup_form(self.token, imported=imported)))
         elif route.path == "/geometry":
             self.send_page(render_page("STL 형상 검사", render_geometry_form(self.token)))
-        elif route.path in ("/", "/case", "/solve-status", "/shape"):
+        elif route.path in ("/", "/case", "/solve-status", "/shape", "/history"):
             try:
                 query = parse_qs(route.query, errors="surrogatepass", max_num_fields=16)
                 if route.path == "/":
@@ -408,6 +413,9 @@ class WorkspaceHandler(BaseHTTPRequestHandler):
                         return
                     if route.path == "/shape":
                         self.send_shape(names[0] if len(names) == 1 else "")
+                        return
+                    if route.path == "/history":
+                        self.send_history(names[0] if len(names) == 1 else "")
                         return
                     page = (render_case(self.root, names[0], self.runs, self.token,
                                         return_url=listing_url(*listing_options(query))) if len(names) == 1 else None)
@@ -424,7 +432,7 @@ class WorkspaceHandler(BaseHTTPRequestHandler):
         elif route.path == "/workspace.css":
             content = ASSETS.joinpath("workspace.css").read_bytes()
             self.send_content(content, "text/css; charset=utf-8", 200)
-        elif route.path in ("/workspace.js", "/shape.js"):
+        elif route.path in ("/workspace.js", "/shape.js", "/history.js"):
             content = ASSETS.joinpath(route.path.removeprefix("/")).read_bytes()
             self.send_content(content, "text/javascript; charset=utf-8", 200)
         else:
@@ -601,6 +609,20 @@ class WorkspaceHandler(BaseHTTPRequestHandler):
         else:
             data["wind_from_deg"] = wind.from_deg
             data["wind_towards_xy"] = wind.direction
+        body = json.dumps(data, separators=(",", ":"), allow_nan=False).encode("utf-8")
+        self.send_content(body, "application/json; charset=utf-8", 200)
+
+    def send_history(self, name: str) -> None:
+        folder = named_case_folder(self.root, name)
+        if folder is None or not is_case_file(folder / HISTORY_FILE):
+            self.send_error(404)
+            return
+        try:
+            data = residual_history_preview(folder / HISTORY_FILE)
+        except (ValueError, csv.Error) as error:
+            body = json.dumps({"error": str(error)}, ensure_ascii=False).encode("utf-8")
+            self.send_content(body, "application/json; charset=utf-8", 422)
+            return
         body = json.dumps(data, separators=(",", ":"), allow_nan=False).encode("utf-8")
         self.send_content(body, "application/json; charset=utf-8", 200)
 
