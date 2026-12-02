@@ -53,8 +53,8 @@ tbody tr:hover { background: #f6fbfa; }
 .metrics dt { color: #495d64; font-size: .85rem; }
 .metrics dd { margin: .35rem 0 0; font-size: 1.55rem; font-weight: 700; overflow-wrap: anywhere; }
 .metrics small { margin-left: .3rem; font-size: .75rem; color: #495d64; font-weight: 500; }
-.exports { margin: 1.65rem 0; }
-.exports h2 { margin: 0 0 .55rem; font-size: 1.15rem; }
+.diagnostics, .exports { margin: 1.65rem 0; }
+.diagnostics h2, .exports h2 { margin: 0 0 .55rem; font-size: 1.15rem; }
 .exports ul { display: flex; list-style: none; flex-wrap: wrap; gap: .5rem; margin: 0; padding: 0; }
 .exports a { display: flex; align-items: center; gap: .55rem; min-height: 2.75rem; padding: .5rem .7rem;
   border: 1px solid #ccd9db; border-radius: 8px; background: #fff; }
