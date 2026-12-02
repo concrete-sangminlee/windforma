@@ -7,11 +7,19 @@ from windforma.workspace import (
     PAGE_SIZE, case_folders, read_report, render_case, render_numerical_checks, render_wall_layer_checks,
     render_workspace, scan_cases,
 )
-from windforma.workspace_setup import setup_job
+from windforma.workspace_setup import setup_job, setup_name
 from windforma.workspace_view import pressure_preview
 
 
 class WorkspaceTests(unittest.TestCase):
+    def test_case_names_support_international_letters_and_normalize_composed_forms(self):
+        for name, expected in (("  Cafe\u0301-東京  ", "Café-東京"), ("दिल्ली-45", "दिल्ली-45"),
+                               ("서울_270", "서울_270"), ("𠀀" * 63, "𠀀" * 63)):
+            self.assertEqual(setup_name({"name": name}), expected)
+        for name in ("東京/北京", "Tower\\building", "a\u202eb", "-a", "𠀀" * 64):
+            with self.assertRaisesRegex(ValueError, "Case name"):
+                setup_name({"name": name})
+
     def test_pressure_preview_preserves_spaced_samples_and_first_extrema(self):
         with TemporaryDirectory() as temporary:
             path = Path(temporary) / "pressure.csv"

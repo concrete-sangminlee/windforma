@@ -151,7 +151,7 @@ def render_new_study(source: str, token: str, return_url: str, values: dict[str,
         <input type="hidden" name="source" value="{escape(source)}">
         {alert}
         <div class="setup-fields">
-          <label>Study name<input name="name" required maxlength="64" value="{escape(values.get('name', ''))}"></label>
+          <label>Study name<input name="name" required maxlength="128" value="{escape(values.get('name', ''))}"></label>
           <label>Incoming wind bearings (°)<input name="angles" required value="{angles}" aria-describedby="study-angle-help"></label>
         </div>
         <p class="path" id="study-angle-help">Use commas or spaces. The study uses the geometry and analysis settings of the source case.</p>

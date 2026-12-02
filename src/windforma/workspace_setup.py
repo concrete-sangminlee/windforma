@@ -4,8 +4,8 @@ from hashlib import sha256
 from html import escape
 import json
 from pathlib import Path
-import re
 from tempfile import TemporaryDirectory
+from unicodedata import category, normalize
 
 from .abl_observations import read_inlet_observations
 from .case import prepare_case
@@ -60,7 +60,6 @@ LAYER_FIELDS = (
     ("layer_expansion", "Layer expansion ratio", ""),
 )
 STL_GRID_FIELDS = SURFACE_FIELDS + WAKE_LENGTH + WAKE_LEVEL + WALL_DISTANCE + WALL_LEVEL + LAYER_COUNT + LAYER_FIELDS
-CASE_NAME = re.compile(r"[a-zA-Z0-9\uac00-\ud7a3][a-zA-Z0-9\uac00-\ud7a3_-]{0,63}")
 INLET_CSV_LIMIT = 2400
 STL_SETUP_FIELDS = {
     "name": 128,
@@ -70,9 +69,12 @@ STL_SETUP_FIELDS = {
 
 
 def setup_name(values: dict[str, str]) -> str:
-    name = values.get("name", "").strip()
-    if not CASE_NAME.fullmatch(name):
-        raise ValueError("Case names must contain 1–64 characters and start with a Latin letter, a Korean letter, or a digit. Hyphens and underscores are allowed.")
+    name = normalize("NFC", values.get("name", "").strip())
+    if (not 1 <= len(name) <= 64 or not name[0].isalnum()
+            or any(not (part.isalnum() or part in "-_" or category(part).startswith("M")) for part in name)):
+        raise ValueError("Case names must contain 1–64 characters and start with a letter or number. Hyphens, underscores and combining marks are allowed.")
+    if len(name.encode("utf-8")) > 255:
+        raise ValueError("Case name is too long for a folder name in UTF-8. Enter a shorter name.")
     return name
 
 
@@ -198,7 +200,7 @@ def duplicate_case_form(source: str, back: str, token: str, study: str | None,
       <input type="hidden" name="token" value="{escape(token)}">
       <input type="hidden" name="source" value="{escape(source)}">{scope}
       {alert}
-      <label class="case-name">New case name<input name="name" maxlength="64" required value="{escape(name)}"></label>
+      <label class="case-name">New case name<input name="name" maxlength="128" required value="{escape(name)}"></label>
       <p class="path">{description}</p>
       <button class="primary" type="submit">Create new case</button>
     </form>'''
@@ -321,7 +323,7 @@ def setup_form(token: str, values: dict[str, str] | None = None, error: str = ""
     <form action="{action}" method="post"{enctype} class="setup panel">
       <input type="hidden" name="token" value="{escape(token)}">
       {error_note}
-      <label class="case-name">Case name<input name="name" required maxlength="64"
+      <label class="case-name">Case name<input name="name" required maxlength="128"
         value="{escape(values.get('name', ''))}"></label>
       {geometry}
       <fieldset><legend>Inlet conditions</legend><div class="setup-fields">{fields(WIND_FIELDS)}</div>
