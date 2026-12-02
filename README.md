@@ -35,6 +35,8 @@ windforma compare runs/box-reference runs/box-refined
 
 `windforma workspace --root runs`를 실행하고 표시된 로컬 주소를 열면 케이스 목록이 나타납니다. 화면에서 직육면체의 치수와 풍향·풍속을 입력해 OpenFOAM 케이스를 준비하거나, 기존 케이스의 하중·수치 검사 결과와 원본 파일을 확인할 수 있습니다.
 
+OpenFOAM 런처를 사용하는 경우 `windforma workspace --root runs --foam-launcher ./scripts/openfoam-docker`로 시작합니다. 작업 공간에서 만든 직육면체 케이스의 상세 화면에서 **OpenFOAM 실행**을 선택하고, 완료 후 **상태 새로고침**으로 결과를 확인합니다.
+
 [예제 설정](examples/box.toml)의 폭은 동–서 방향, 깊이는 남–북 방향입니다. 풍향은 북쪽에서 시계방향으로 증가하며 바람이 불어오는 방향을 뜻합니다. 예를 들어 270°는 서풍입니다. 풍속은 지정한 기준 높이에서의 평균 풍속입니다. 유입 경계는 중립 로그 풍속 프로파일을 사용합니다. 거칠기 길이와 공기 밀도를 입력할 수 있습니다. `[solver]`의 `ground_first_cell_m`과 `roof_first_cell_m`으로 지면·지붕 위 첫 셀 높이를 각각 지정할 수 있습니다. `facade_first_cell_m`은 네 수직 외벽에 접한 첫 수평 셀의 폭을 지정합니다.
 
 | 파일 | 내용 |

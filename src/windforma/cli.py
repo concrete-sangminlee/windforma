@@ -109,6 +109,7 @@ def main(argv=None) -> int:
     workspace = commands.add_parser("workspace", help="open the local case browser")
     workspace.add_argument("--root", type=Path, default=Path("runs"), help="directory containing case folders")
     workspace.add_argument("--port", type=int, default=8765, help="local HTTP port")
+    workspace.add_argument("--foam-launcher", default=os.environ.get("WINDFORMA_FOAM_LAUNCHER"))
     for action, help_text in (
         ("prepare", "write an OpenFOAM case"),
         ("run", "generate, solve and summarize an OpenFOAM case"),
@@ -397,7 +398,7 @@ def main(argv=None) -> int:
     directory = getattr(args, "case", getattr(args, "study", getattr(args, "output", None)))
     try:
         if args.action == "workspace":
-            serve_workspace(args.root, args.port)
+            serve_workspace(args.root, args.port, args.foam_launcher)
             return 0
         if args.action == "compare":
             comparison = compare_cases(args.baseline.resolve(), args.candidate.resolve())

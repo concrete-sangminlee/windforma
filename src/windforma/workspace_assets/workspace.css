@@ -72,6 +72,9 @@ tbody tr:hover { background: #f6fbfa; }
 .setup legend { font-size: 1.1rem; font-weight: 750; padding-right: .75rem; }
 .setup-fields { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 10rem), 1fr)); gap: .65rem; }
 .form-error { margin: 0 0 1rem; padding: .65rem; background: #fff1d9; color: #704612; border-radius: 6px; }
+.run-actions { margin-block: 0 1rem; }
+.run-feedback { margin: 0 0 1rem; padding: .7rem; background: #e4f6ef; color: #165746; border-radius: 6px; }
+.run-feedback a { margin-left: .5rem; }
 
 @media (max-width: 35rem) {
   .intro { margin-top: 1.7rem; flex-wrap: wrap; gap: .5rem; }
