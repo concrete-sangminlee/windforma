@@ -38,3 +38,14 @@ The viewer streams the pressure CSV and keeps the evenly spaced samples and firs
 | Stream and retain the 3,002 selected rows | 1.15 MB | 0.441 s |
 
 Peak allocation was measured with Python's `tracemalloc`. The streaming reader trades a second CSV pass for lower allocation as the source grows.
+
+## Finding the bounds of a large STL
+
+Import and preview workflows calculate the minimum and maximum coordinates from decoded triangles. The bounds calculation now scans the vertices once and keeps six extrema. In a 300,001-triangle fixture generated from the trapezoid example with a final triangle that extends the bounds, both implementations returned exactly the same coordinates.
+
+| Bounds calculation | Peak extra Python allocation | Median of five local runs |
+| --- | ---: | ---: |
+| Transpose all vertices by axis | 79.20 MB | 165 ms |
+| Track extrema while scanning | Under 1 KB | 58 ms |
+
+These measurements start with decoded triangles already in memory. STL reading, decoding and downstream topology checks are outside the timed section.
