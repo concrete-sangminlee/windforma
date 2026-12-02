@@ -1,8 +1,9 @@
 from pathlib import Path
 from tempfile import TemporaryDirectory
 import unittest
+from unittest.mock import patch
 
-from windforma.workspace import PAGE_SIZE, render_case, render_numerical_checks, render_workspace, scan_cases
+from windforma.workspace import PAGE_SIZE, case_folders, read_report, render_case, render_numerical_checks, render_workspace, scan_cases
 from windforma.workspace_setup import setup_job
 
 
@@ -23,7 +24,7 @@ class WorkspaceTests(unittest.TestCase):
                 (folder / "inputs.json").write_text("{}", encoding="utf-8")
                 (folder / report).write_text(content, encoding="utf-8")
             (root / "not-a-case").mkdir()
-            self.assertEqual([entry.status for entry in scan_cases(root)],
+            self.assertEqual([entry.status for entry in scan_cases(case_folders(root))],
                              ["passed", "review", "unavailable", "meshed", "prepared", "prepared"])
             page = render_workspace(root)
             self.assertIn("&lt;checked&gt;", page)
@@ -44,7 +45,13 @@ class WorkspaceTests(unittest.TestCase):
                 folder = root / f"case-{index:03d}"
                 folder.mkdir()
                 (folder / "inputs.json").touch()
-            first = render_workspace(root, "case-")
+                (folder / "summary.json").write_text('{"schema_version":1,"screening_status":"screening_checks_passed"}')
+            with patch("windforma.workspace.read_report", wraps=read_report) as read:
+                first = render_workspace(root, "case-")
+                self.assertEqual(read.call_count, PAGE_SIZE)
+            with patch("windforma.workspace.read_report", wraps=read_report) as read:
+                render_workspace(root, "case-040", status="passed")
+                self.assertEqual(read.call_count, 1)
             self.assertEqual(first.count('<th scope="row">'), PAGE_SIZE)
             self.assertIn('href="/?q=case-&amp;page=2" rel="next"', first)
             last = render_workspace(root, "case-", page=99)

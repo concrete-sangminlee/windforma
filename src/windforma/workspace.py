@@ -105,8 +105,12 @@ def load_case(folder: Path) -> tuple[CaseEntry, dict] | None:
     return CaseEntry(folder.name, "유형 미확인", "prepared"), {}
 
 
-def scan_cases(root: Path) -> list[CaseEntry]:
-    folders = sorted(root.iterdir(), key=lambda path: (path.name.casefold(), path.name))
+def case_folders(root: Path) -> list[Path]:
+    return sorted((folder for folder in root.iterdir() if is_case_folder(folder)),
+                  key=lambda path: (path.name.casefold(), path.name))
+
+
+def scan_cases(folders: list[Path]) -> list[CaseEntry]:
     return [case[0] for folder in folders if (case := load_case(folder)) is not None]
 
 
@@ -141,13 +145,16 @@ def listing_options(query: dict) -> tuple[str, str, int]:
 
 
 def render_workspace(root: Path, search: str = "", status: str = "", page: int = 1) -> str:
-    all_entries = scan_cases(root)
+    folders = case_folders(root)
     keyword = search.strip().casefold()
-    entries = [entry for entry in all_entries if keyword in entry.name.casefold() and status in ("", entry.status)]
-    page_count = max(1, (len(entries) + PAGE_SIZE - 1) // PAGE_SIZE)
+    matches = [folder for folder in folders if keyword in folder.name.casefold()] if keyword else folders
+    filtered = [entry for entry in scan_cases(matches) if entry.status == status] if status else None
+    total_matches = len(matches) if filtered is None else len(filtered)
+    page_count = max(1, (total_matches + PAGE_SIZE - 1) // PAGE_SIZE)
     page = min(page, page_count)
     start = (page - 1) * PAGE_SIZE
-    visible = entries[start:start + PAGE_SIZE]
+    window = slice(start, start + PAGE_SIZE)
+    visible = scan_cases(matches[window]) if filtered is None else filtered[window]
     context = listing_query(search, status, page)
     context_suffix = f"&amp;{escape(context)}" if context else ""
     if visible:
@@ -162,12 +169,12 @@ def render_workspace(root: Path, search: str = "", status: str = "", page: int =
             '<th scope="col">케이스</th><th scope="col">해석 유형</th><th scope="col">상태</th>'
             f'</tr></thead><tbody>{rows}</tbody></table>'
         )
-    elif all_entries:
+    elif folders:
         cases = '<p class="empty">조건에 맞는 케이스가 없습니다. <a href="/">검색 조건 지우기</a></p>'
     else:
         cases = '<p class="empty">이 폴더에 해석 케이스가 없습니다. 기존 케이스의 상위 폴더를 지정해 실행하세요.</p>'
     filters = ""
-    if all_entries:
+    if folders:
         options = ['<option value="">모든 상태</option>']
         for value, label in STATUS_LABELS.items():
             selected = " selected" if value == status else ""
@@ -178,7 +185,7 @@ def render_workspace(root: Path, search: str = "", status: str = "", page: int =
           <label>상태 <select name="status">{"".join(options)}</select></label>
           <button type="submit">찾기</button>
         </form>'''
-    total = f"{len(entries):,} / {len(all_entries):,}" if keyword or status else f"{len(entries):,}"
+    total = f"{total_matches:,} / {len(folders):,}" if keyword or status else f"{total_matches:,}"
     pager = ""
     if page_count > 1:
         previous = f'<a href="{escape(listing_url(search, status, page - 1))}" rel="prev">← 이전</a>' if page > 1 else ""
