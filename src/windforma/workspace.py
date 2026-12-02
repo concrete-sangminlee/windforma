@@ -469,6 +469,11 @@ def render_case_inputs(folder: Path, expanded: bool, *, transient: bool = False)
             wall_level = field(mesh, "near_wall_refinement", "level")
             if is_finite_number(wall_distance) and type(wall_level) is int:
                 fields += (("대상 벽면 세분화 거리", wall_distance, "m"), ("벽면 근접 세분화 레벨", wall_level, ""))
+            for key, label, unit in (("count", "요청한 벽면 층 수", ""), ("first_layer_m", "첫 층 두께", "m"),
+                                     ("expansion_ratio", "층 팽창비", "")):
+                value = field(mesh, "wall_layers", key)
+                if is_finite_number(value):
+                    fields += ((label, value, unit),)
         rows = "".join(f'<div><dt>{label}</dt><dd>{value:,.7g} {unit}</dd></div>' for label, value, unit in fields)
         body = f'<dl>{rows}</dl>{render_inlet_preview(wind)}'
     except (OSError, ValueError, OverflowError, RecursionError):

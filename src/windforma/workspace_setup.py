@@ -9,7 +9,7 @@ from tempfile import TemporaryDirectory
 from .abl_observations import read_inlet_observations
 from .config import Job
 from .stl import decode_stl, vertex_bounds
-from .stl_mesh import NearWallRefinement, prepare_stl_mesh
+from .stl_mesh import NearWallRefinement, WallLayers, prepare_stl_mesh
 from .stl_transform import normalize_stl, normalize_stl_context
 from .workspace_geometry import UNIT_SCALES, geometry_fields
 from .workspace_runs import record_workspace_stl
@@ -49,7 +49,12 @@ WAKE_LENGTH = (("wake_length_h", "후류 길이 (H)", ""),)
 WAKE_LEVEL = (("wake_level", "후류 세분화 레벨", ""),)
 WALL_DISTANCE = (("wall_refine_distance_m", "대상 벽면 세분화 거리 (m)", ""),)
 WALL_LEVEL = (("wall_refine_level", "벽면 근접 세분화 레벨", ""),)
-STL_GRID_FIELDS = SURFACE_FIELDS + WAKE_LENGTH + WAKE_LEVEL + WALL_DISTANCE + WALL_LEVEL
+LAYER_COUNT = (("wall_layers", "벽면 층 수", ""),)
+LAYER_FIELDS = (
+    ("first_layer_m", "첫 층 두께 (m)", ""),
+    ("layer_expansion", "층 팽창비", ""),
+)
+STL_GRID_FIELDS = SURFACE_FIELDS + WAKE_LENGTH + WAKE_LEVEL + WALL_DISTANCE + WALL_LEVEL + LAYER_COUNT + LAYER_FIELDS
 CASE_NAME = re.compile(r"[a-zA-Z0-9\uac00-\ud7a3][a-zA-Z0-9\uac00-\ud7a3_-]{0,63}")
 INLET_CSV_LIMIT = 2400
 STL_SETUP_FIELDS = {
@@ -157,6 +162,14 @@ def prepare_workspace_stl(root: Path, filename: str, unit: str, data: bytes, val
         raise ValueError("벽면 근접 세분화 레벨을 지정하려면 대상 벽면 세분화 거리를 입력하세요.")
     near_wall = (NearWallRefinement(wall_distance, target_level if wall_level is None else wall_level)
                  if wall_distance is not None else None)
+    layer_count = integer_settings(values, LAYER_COUNT, 1).get("wall_layers")
+    layer_settings = float_settings(values, LAYER_FIELDS)
+    if layer_count is None and layer_settings:
+        raise ValueError("층 두께나 팽창비를 지정하려면 벽면 층 수를 입력하세요.")
+    if layer_count is not None and "first_layer_m" not in layer_settings:
+        raise ValueError("벽면 층을 만들려면 첫 층 두께를 입력하세요.")
+    layers = (WallLayers(layer_count, layer_settings["first_layer_m"], layer_settings.get("layer_expansion", 1.25))
+              if layer_count is not None else None)
     with TemporaryDirectory(prefix=".windforma-import-", dir=root) as directory:
         staging = Path(directory)
         source, normalized = staging / "source.stl", staging / "normalized.stl"
@@ -178,7 +191,8 @@ def prepare_workspace_stl(root: Path, filename: str, unit: str, data: bytes, val
         lower, upper = vertex_bounds(triangles)
         _, job = setup_job(values, tuple(high - low for low, high in zip(lower, upper, strict=True)))
         case = staging / "case"
-        mesh = prepare_stl_mesh(job, normalized, case, target_level, wake_length, wake_level, near_wall=near_wall,
+        mesh = prepare_stl_mesh(job, normalized, case, target_level, wake_length, wake_level,
+                                layers=layers, near_wall=near_wall,
                                 context=context, context_level=context_level)
         if mesh["canonical_sha256"] != transform["output_sha256"]:
             raise ValueError("정규화한 STL과 격자 입력의 체크섬이 다릅니다.")
@@ -226,6 +240,14 @@ def setup_form(token: str, values: dict[str, str] | None = None, error: str = ""
       <div class="setup-fields">{fields(WALL_DISTANCE, constraints='step="any" min="0"')}
         {fields(WALL_LEVEL, constraints='step="1" min="0"')}</div>
       <p class="path">지정한 거리 안에서 대상 벽면 근처의 격자를 세분화합니다. 레벨을 비우면 대상 표면 레벨을 사용합니다.</p>''' if imported else ""
+    layer_open = " open" if any(values.get(key, "").strip() for key, _, _ in LAYER_COUNT + LAYER_FIELDS) else ""
+    layers = f'''
+      <details{layer_open}>
+        <summary>벽면 층 격자</summary>
+        <div class="setup-fields">{fields(LAYER_COUNT, constraints='step="1" min="1"')}
+          {fields(LAYER_FIELDS, constraints='step="any" min="0"')}</div>
+        <p class="path">대상 건물 벽면에 격자 층을 추가합니다. 팽창비를 비우면 1.25를 사용합니다.</p>
+      </details>''' if imported else ""
     return f'''
     <nav class="case-nav" aria-label="케이스 탐색"><a href="/">← 해석 케이스</a></nav>
     <div class="intro detail-intro"><div><h1>{heading}</h1><p class="path">{setup_hint}</p></div></div>
@@ -262,6 +284,7 @@ def setup_form(token: str, values: dict[str, str] | None = None, error: str = ""
         {surfaces}
         {wake}
         {wall}
+        {layers}
         <p class="path">높이 기준 셀 수를 늘리면 기본 격자가 촘촘해집니다. MPI 프로세스 수는 실행 환경에 맞춰 지정하세요.</p>
       </details>
       <details class="solver-setup"{domain_open}>
