@@ -33,18 +33,18 @@ class WorkspaceTests(unittest.TestCase):
                 '{"schema_version":1,"kind":"transient_urans_plan","time_step_s":0.002,'
                 '"duration_s":0.64,"steps":320}'
             )
-            self.assertIn("비정상 결과 대기", render_workspace(root, status="transient_pending"))
+            self.assertIn("Awaiting transient results", render_workspace(root, status="transient_pending"))
             page = render_case(root, case.name)
             self.assertIn("0.002<small>s</small>", page)
-            self.assertNotIn("수치 검사 통과", page)
+            self.assertNotIn("Numerical checks passed", page)
             (case / "transient-summary.json").write_text(
                 '{"schema_version":1,"kind":"transient_urans_execution","sample_count":320,'
                 '"plan":{"time_step_s":0.002,"duration_s":0.64,"steps":320}}'
             )
             page = render_case(root, case.name)
-            self.assertIn("비정상 실행 완료", page)
-            self.assertIn("저장 하중 표본", page)
-            self.assertIn("비정상 해석 요약", page)
+            self.assertIn("Transient run complete", page)
+            self.assertIn("Saved load samples", page)
+            self.assertIn("Transient run summary", page)
 
     def test_case_states_and_escaping(self):
         with TemporaryDirectory() as temporary:
@@ -71,10 +71,10 @@ class WorkspaceTests(unittest.TestCase):
             self.assertIsNone(render_case(root, "../escape"))
             self.assertIsNone(render_case(root, "not-a-case"))
             filtered = render_workspace(root, "  ABL ", "review")
-            self.assertIn("1 / 6개 케이스", filtered)
+            self.assertIn("1 / 6 cases", filtered)
             self.assertIn('href="/case?name=abl&amp;q=', filtered)
             self.assertNotIn('href="/case?name=mesh"', filtered)
-            self.assertIn("조건에 맞는 케이스가 없습니다", render_workspace(root, "<other>"))
+            self.assertIn("No cases match the filters", render_workspace(root, "<other>"))
 
     def test_pagination_keeps_the_filter_and_clamps_a_missing_page(self):
         with TemporaryDirectory() as temporary:
@@ -123,8 +123,8 @@ class WorkspaceTests(unittest.TestCase):
                               "required_load_window_samples": 20}}
         checks = render_numerical_checks(report)
         self.assertIn("≤ 0.0001", checks)
-        self.assertIn('<span class="status review">검토</span>', checks)
-        self.assertIn('<span class="status passed">통과</span>', checks)
+        self.assertIn('<span class="status review">Review</span>', checks)
+        self.assertIn('<span class="status passed">Pass</span>', checks)
         self.assertEqual(render_numerical_checks({"quality": {"status": "review_required"}}), "")
 
     def test_setup_uses_the_existing_job_validation(self):

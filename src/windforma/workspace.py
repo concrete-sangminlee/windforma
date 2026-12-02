@@ -42,37 +42,37 @@ from .workspace_yplus import wall_range_form
 
 ASSETS = files("windforma").joinpath("workspace_assets")
 REPORTS = (
-    ("stl-summary.json", "STL 건물"),
-    ("abl-summary.json", "빈 대기경계층"),
-    ("summary.json", "직육면체"),
+    ("stl-summary.json", "STL building"),
+    ("abl-summary.json", "Empty atmospheric boundary layer"),
+    ("summary.json", "Rectangular"),
 )
-TRANSIENT_GEOMETRY = "직육면체 · 비정상"
-TRANSIENT_STL_GEOMETRY = "STL 건물 · 비정상"
+TRANSIENT_GEOMETRY = "Rectangular · transient"
+TRANSIENT_STL_GEOMETRY = "STL building · transient"
 REPORT_LIMIT = 1024 * 1024
 PAGE_SIZE = 40
 STATUS_LABELS = {
-    "passed": "수치 검사 통과", "review": "수치 검사 검토", "unavailable": "보고서 확인 필요",
-    "meshed": "격자 검사 완료", "prepared": "입력 준비",
-    "transient_complete": "비정상 실행 완료", "transient_pending": "비정상 결과 대기",
+    "passed": "Numerical checks passed", "review": "Review numerical checks", "unavailable": "Review report",
+    "meshed": "Mesh checked", "prepared": "Inputs ready",
+    "transient_complete": "Transient run complete", "transient_pending": "Awaiting transient results",
 }
 PATCH_LABELS = {
-    "ground": "지면", "building": "대상 건물", "context": "주변 건물", "roof": "지붕",
-    "east": "동쪽 외벽", "west": "서쪽 외벽", "north": "북쪽 외벽", "south": "남쪽 외벽",
+    "ground": "Ground", "building": "Target building", "context": "Surroundings", "roof": "Roof",
+    "east": "East facade", "west": "West facade", "north": "North facade", "south": "South facade",
 }
 EXPORTS = {
-    "facade_pressure.csv": "외벽 압력",
-    "building_pressure.csv": "대상 건물 압력",
-    "context_pressure.csv": "주변 건물 압력",
-    "convergence.csv": "수렴 이력",
-    "summary.json": "계산 요약",
-    "stl-summary.json": "계산 요약",
-    "abl-summary.json": "대기경계층 요약",
-    TRANSIENT_SUMMARY: "비정상 해석 요약",
-    TRANSIENT_PLAN: "모형 시간 계획",
-    "inputs.json": "해석 입력",
-    "geometry-import.json": "STL 원본과 좌표 변환 기록",
-    "target-transform.json": "대상 건물 좌표 변환",
-    STL_MESH_REPORT: "격자 검사 결과",
+    "facade_pressure.csv": "Facade pressure",
+    "building_pressure.csv": "Target building pressure",
+    "context_pressure.csv": "Surroundings pressure",
+    "convergence.csv": "Convergence history",
+    "summary.json": "Run summary",
+    "stl-summary.json": "Run summary",
+    "abl-summary.json": "Atmospheric boundary layer summary",
+    TRANSIENT_SUMMARY: "Transient run summary",
+    TRANSIENT_PLAN: "Model-time plan",
+    "inputs.json": "Case inputs",
+    "geometry-import.json": "Original STL and coordinate transform",
+    "target-transform.json": "Target building transform",
+    STL_MESH_REPORT: "Mesh check report",
 }
 
 
@@ -141,14 +141,14 @@ def load_case(folder: Path) -> tuple[CaseEntry, dict] | None:
             return CaseEntry(folder.name, geometry, case_status(report)), report
     if is_case_file(folder / "stl-checked-mesh.json"):
         mesh = folder / STL_MESH_REPORT
-        return CaseEntry(folder.name, "STL 건물", "meshed"), read_report(mesh) if is_case_file(mesh) else {}
+        return CaseEntry(folder.name, "STL building", "meshed"), read_report(mesh) if is_case_file(mesh) else {}
     if is_case_file(folder / "stl-mesh.json"):
-        return CaseEntry(folder.name, "STL 건물", "prepared"), {}
+        return CaseEntry(folder.name, "STL building", "prepared"), {}
     if is_case_file(folder / ".windforma-empty-abl"):
-        return CaseEntry(folder.name, "빈 대기경계층", "prepared"), {}
+        return CaseEntry(folder.name, "Empty atmospheric boundary layer", "prepared"), {}
     if is_case_file(folder / "run-openfoam.sh"):
-        return CaseEntry(folder.name, "직육면체", "prepared"), {}
-    return CaseEntry(folder.name, "유형 미확인", "prepared"), {}
+        return CaseEntry(folder.name, "Rectangular", "prepared"), {}
+    return CaseEntry(folder.name, "Unknown type", "prepared"), {}
 
 
 def case_folders(root: Path) -> list[Path]:
@@ -214,42 +214,42 @@ def render_workspace(root: Path, search: str = "", status: str = "", page: int =
             for entry in visible
         )
         cases = (
-            '<table><caption class="visually-hidden">해석 케이스</caption><thead><tr>'
-            '<th scope="col">케이스</th><th scope="col">해석 유형</th><th scope="col">상태</th>'
+            '<table><caption class="visually-hidden">Cases</caption><thead><tr>'
+            '<th scope="col">Case</th><th scope="col">Case type</th><th scope="col">Status</th>'
             f'</tr></thead><tbody>{rows}</tbody></table>'
         )
     elif folders:
-        cases = '<p class="empty">조건에 맞는 케이스가 없습니다. <a href="/">검색 조건 지우기</a></p>'
+        cases = '<p class="empty">No cases match the filters. <a href="/">Clear filters</a></p>'
     else:
-        cases = '<p class="empty">이 폴더에 해석 케이스가 없습니다. 기존 케이스의 상위 폴더를 지정해 실행하세요.</p>'
+        cases = '<p class="empty">This folder has no cases. Choose a parent directory with saved cases.</p>'
     filters = ""
     if folders:
-        options = ['<option value="">모든 상태</option>']
+        options = ['<option value="">All statuses</option>']
         for value, label in STATUS_LABELS.items():
             selected = " selected" if value == status else ""
             options.append(f'<option value="{value}"{selected}>{label}</option>')
         filters = f'''
-        <form action="/" role="search" aria-label="케이스 검색" class="filters">
-          <label>케이스 이름 <input type="search" name="q" maxlength="160" value="{escape(search)}"></label>
-          <label>상태 <select name="status">{"".join(options)}</select></label>
-          <button type="submit">찾기</button>
+        <form action="/" role="search" aria-label="Search cases" class="filters">
+          <label>Case name <input type="search" name="q" maxlength="160" value="{escape(search)}"></label>
+          <label>Status <select name="status">{"".join(options)}</select></label>
+          <button type="submit">Search</button>
         </form>'''
     total = f"{total_matches:,} / {len(folders):,}" if keyword or status else f"{total_matches:,}"
     pager = ""
     if page_count > 1:
-        previous = f'<a href="{escape(listing_url(search, status, page - 1))}" rel="prev">← 이전</a>' if page > 1 else ""
-        following = (f'<a href="{escape(listing_url(search, status, page + 1))}" rel="next">다음 →</a>'
+        previous = f'<a href="{escape(listing_url(search, status, page - 1))}" rel="prev">← Previous</a>' if page > 1 else ""
+        following = (f'<a href="{escape(listing_url(search, status, page + 1))}" rel="next">Next →</a>'
                      if page < page_count else "")
-        pager = (f'<nav class="pager" aria-label="케이스 페이지">{previous}<span aria-current="page">'
-                 f'{page:,} / {page_count:,} 페이지</span>{following}</nav>')
-    return render_page("해석 케이스", f'''
-    <div class="intro"><div><h1>해석 케이스</h1><p class="path">{escape(str(root))}</p></div>
-      <div class="intro-actions"><a class="secondary" href="/studies">풍향 연구</a>
-        <a class="secondary" href="/geometry">STL 검사</a>
-        <a class="primary" href="/new">케이스 만들기</a></div></div>
+        pager = (f'<nav class="pager" aria-label="Case pages">{previous}<span aria-current="page">'
+                 f'{page:,} / {page_count:,} pages</span>{following}</nav>')
+    return render_page("Cases", f'''
+    <div class="intro"><div><h1>Cases</h1><p class="path">{escape(str(root))}</p></div>
+      <div class="intro-actions"><a class="secondary" href="/studies">Wind direction studies</a>
+        <a class="secondary" href="/geometry">Check STL</a>
+        <a class="primary" href="/new">Create case</a></div></div>
     {filters}
-    <p class="count">{total}개 케이스</p>
-    <section class="panel" aria-label="케이스 목록">{cases}</section>
+    <p class="count">{total} cases</p>
+    <section class="panel" aria-label="Case list">{cases}</section>
     {pager}''')
 
 
@@ -259,14 +259,14 @@ def render_studies(root: Path) -> str:
         name = study.directory.name
         url = case_url(name).replace("/case?", "/study?", 1)
         rows.append(f'<tr><th scope="row"><a href="{url}">{escape(name)}</a></th>'
-                    f'<td>{study.geometry}</td><td>{len(study.cases):,}개 풍향</td></tr>')
-    table = ('<table><thead><tr><th scope="col">연구</th><th scope="col">해석 유형</th>'
-             f'<th scope="col">설정 풍향</th></tr></thead><tbody>{"".join(rows)}</tbody></table>')
-    body = table if rows else '<p class="empty">이 폴더에 저장된 풍향 연구가 없습니다.</p>'
-    return render_page("풍향 연구", f'''
-      <nav class="case-nav" aria-label="연구 탐색"><a href="/">← 해석 케이스</a></nav>
-      <div class="intro detail-intro"><div><h1>풍향 연구</h1><p class="path">{escape(str(root))}</p></div></div>
-      <section class="panel" aria-label="풍향 연구 목록">{body}</section>''')
+                    f'<td>{study.geometry}</td><td>{len(study.cases):,} directions</td></tr>')
+    table = ('<table><thead><tr><th scope="col">Study</th><th scope="col">Case type</th>'
+             f'<th scope="col">Directions</th></tr></thead><tbody>{"".join(rows)}</tbody></table>')
+    body = table if rows else '<p class="empty">This folder has no wind direction studies.</p>'
+    return render_page("Wind direction studies", f'''
+      <nav class="case-nav" aria-label="Study navigation"><a href="/">← Cases</a></nav>
+      <div class="intro detail-intro"><div><h1>Wind direction studies</h1><p class="path">{escape(str(root))}</p></div></div>
+      <section class="panel" aria-label="Wind direction studies">{body}</section>''')
 
 
 def render_study(study: DirectionStudy, runs: LocalRuns, token: str, error: str = "") -> str:
@@ -282,31 +282,31 @@ def render_study(study: DirectionStudy, runs: LocalRuns, token: str, error: str 
             case_link = escape(case_url(name, study.directory.name))
             label = f'<a href="{case_link}">{name}</a>'
         else:
-            status = '<span class="status unavailable">케이스 확인 필요</span>'
+            status = '<span class="status unavailable">Review case</span>'
             label = name
         rows.append(f'<tr><th scope="row">{angle:g}°</th><td>{label}</td><td>{status}</td></tr>')
     title = study.directory.name
     actions = []
     if reported == len(study.cases):
         url = case_url(title).replace("/case?", "/study-loads?", 1)
-        actions.append(f'<a class="secondary" href="{url}">풍향별 하중 비교</a>')
+        actions.append(f'<a class="secondary" href="{url}">Compare loads by direction</a>')
         if study.imported:
             url = case_url(title).replace("/case?", "/study-story?", 1)
-            actions.append(f'<a class="secondary" href="{url}">풍향별 구조 하중</a>')
+            actions.append(f'<a class="secondary" href="{url}">Structural loads by direction</a>')
     links = f'<div class="intro-actions study-actions">{"".join(actions)}</div>' if actions else ""
     study_url = case_url(title).replace("/case?", "/study?", 1)
     controls = runs.study_controls(study.directory, token, reported, len(study.cases), study_url)
     alert = f'<p class="form-error" role="alert">{escape(error)}</p>' if error else ""
     return render_page(title, f'''
-      <nav class="case-nav" aria-label="연구 탐색"><a href="/studies">← 풍향 연구</a></nav>
+      <nav class="case-nav" aria-label="Study navigation"><a href="/studies">← Wind direction studies</a></nav>
       <div class="intro detail-intro"><div><h1>{escape(title)}</h1><p class="path">{study.geometry}</p></div></div>
-      <p class="count">결과 {reported:,} / {len(study.cases):,}개 · 수치 검사 통과 {passed:,}개</p>
+      <p class="count">{reported:,} / {len(study.cases):,} directions solved · {passed:,} passed numerical checks</p>
       {alert}
       {controls}
       {links}
-      <section class="panel" aria-label="풍향별 상태">
-        <table><thead><tr><th scope="col">불어오는 풍향</th><th scope="col">케이스</th>
-          <th scope="col">저장 상태</th></tr></thead><tbody>{"".join(rows)}</tbody></table>
+      <section class="panel" aria-label="Status by direction">
+        <table><thead><tr><th scope="col">Wind from</th><th scope="col">Case</th>
+          <th scope="col">Status</th></tr></thead><tbody>{"".join(rows)}</tbody></table>
       </section>''')
 
 
@@ -317,8 +317,8 @@ def render_study_loads(study: DirectionStudy) -> str:
         report = (stl_direction_envelope(study.directory, saved_only=True) if study.imported
                   else directional_envelope(study.directory))
         gap = report["angular_coverage"]["widest_gap"]["gap_deg"]
-        quantities = (("순풍 하중", "along_wind_force_n", "kN"), ("횡풍 하중", "cross_wind_force_n", "kN"),
-                      ("전도 모멘트", "overturning_moment_nm", "kN·m"), ("비틀림", "base_torsion_nm", "kN·m"))
+        quantities = (("Along-wind force", "along_wind_force_n", "kN"), ("Crosswind force", "cross_wind_force_n", "kN"),
+                      ("Overturning moment", "overturning_moment_nm", "kN·m"), ("Torsion", "base_torsion_nm", "kN·m"))
         extremes = []
         for label, key, unit in quantities:
             limits = report["envelope"][key]
@@ -329,26 +329,26 @@ def render_study_loads(study: DirectionStudy) -> str:
         for sample in report["samples"]:
             case = sample["case"]
             url = escape(case_url(case, name))
-            status = "통과" if sample["screening_status"] == "screening_checks_passed" else "검토"
+            status = "Pass" if sample["screening_status"] == "screening_checks_passed" else "Review"
             values = "".join(f'<td>{sample["loads"][key] / 1000:,.3f}</td>' for _, key, _ in quantities)
             angles.append(f'<tr><th scope="row"><a href="{url}">{sample["wind_from_deg"]:g}°</a></th>{values}<td>{status}</td></tr>')
         body = f'''
-          <p class="count">해석한 풍향 {len(angles)}개 · 수치 검사 통과 {report['screening_pass_count']}개 · 최대 풍향 간격 {gap:g}°</p>
-          <section class="panel geometry-bounds" aria-label="하중 범위">
-            <table><caption>계산한 풍향의 최소·최대</caption><thead><tr><th scope="col">항목</th>
-              <th scope="col">최소 (풍향)</th><th scope="col">최대 (풍향)</th></tr></thead>
+          <p class="count">{len(angles)} directions solved · {report['screening_pass_count']} passed numerical checks · largest gap {gap:g}°</p>
+          <section class="panel geometry-bounds" aria-label="Load ranges">
+            <table><caption>Extrema across simulated directions</caption><thead><tr><th scope="col">Metric</th>
+              <th scope="col">Minimum (direction)</th><th scope="col">Maximum (direction)</th></tr></thead>
               <tbody>{"".join(extremes)}</tbody></table>
           </section>
-          <div class="panel table-scroll" role="region" aria-label="풍향별 하중" tabindex="0">
-            <table><thead><tr><th scope="col">풍향</th><th scope="col">순풍 (kN)</th><th scope="col">횡풍 (kN)</th>
-              <th scope="col">전도 (kN·m)</th><th scope="col">비틀림 (kN·m)</th><th scope="col">수치 검사</th></tr></thead>
+          <div class="panel table-scroll" role="region" aria-label="Loads by direction" tabindex="0">
+            <table><thead><tr><th scope="col">Direction</th><th scope="col">Along-wind (kN)</th><th scope="col">Crosswind (kN)</th>
+              <th scope="col">Overturning (kN·m)</th><th scope="col">Torsion (kN·m)</th><th scope="col">Numerical check</th></tr></thead>
               <tbody>{"".join(angles)}</tbody></table>
           </div>'''
     except (KeyError, OSError, TypeError, ValueError) as error:
-        body = f'<p class="form-error" role="alert">풍향별 하중을 읽을 수 없습니다. {escape(str(error))}</p>'
-    return render_page("풍향별 하중 비교", f'''
-      <nav class="case-nav" aria-label="연구 탐색"><a href="{back}">← 풍향 연구</a></nav>
-      <div class="intro detail-intro"><div><h1>풍향별 하중 비교</h1><p class="path">{escape(name)}</p></div></div>
+        body = f'<p class="form-error" role="alert">Unable to read directional loads. {escape(str(error))}</p>'
+    return render_page("Compare loads by direction", f'''
+      <nav class="case-nav" aria-label="Study navigation"><a href="{back}">← Wind direction studies</a></nav>
+      <div class="intro detail-intro"><div><h1>Compare loads by direction</h1><p class="path">{escape(name)}</p></div></div>
       {body}''')
 
 
@@ -391,10 +391,10 @@ def render_numerical_checks(report: dict) -> str:
     forces = numeric_values(quality.get("force_coefficient_ranges_xyz"), 3)
     moments = numeric_values(quality.get("moment_coefficient_ranges_xyz"), 3)
     checks = (
-        ("최대 초기 잔차", max(residual_values, default=None), quality.get("residual_limit"), ".3g", False),
-        ("힘 계수 최대 변동폭", max(forces, default=None), quality.get("relative_load_variation_limit"), ".3g", False),
-        ("모멘트 계수 최대 변동폭", max(moments, default=None), quality.get("relative_load_variation_limit"), ".3g", False),
-        ("하중 검사에 사용한 반복 수", quality.get("load_window_samples"),
+        ("Maximum initial residual", max(residual_values, default=None), quality.get("residual_limit"), ".3g", False),
+        ("Maximum force coefficient range", max(forces, default=None), quality.get("relative_load_variation_limit"), ".3g", False),
+        ("Maximum moment coefficient range", max(moments, default=None), quality.get("relative_load_variation_limit"), ".3g", False),
+        ("Iterations in load check", quality.get("load_window_samples"),
          quality.get("required_load_window_samples"), ".0f", True),
     )
     rows = []
@@ -403,17 +403,17 @@ def render_numerical_checks(report: dict) -> str:
             continue
         comparison = "=" if exact_match else "≤"
         passed = actual == limit if exact_match else actual <= limit
-        state, badge = ("passed", "통과") if passed else ("review", "검토")
+        state, badge = ("passed", "Pass") if passed else ("review", "Review")
         rows.append(f'<tr><th scope="row">{label}</th><td>{actual:{precision}}</td>'
                     f'<td>{comparison} {limit:{precision}}</td><td><span class="status {state}">{badge}</span></td></tr>')
     if not rows:
         return ""
     return f'''
     <section class="diagnostics" aria-labelledby="diagnostics-heading">
-      <h2 id="diagnostics-heading">수치 검사 상세</h2>
+      <h2 id="diagnostics-heading">Numerical checks</h2>
       <div class="panel"><table>
-        <thead><tr><th scope="col">항목</th><th scope="col">계산값</th>
-          <th scope="col">기준</th><th scope="col">결과</th></tr></thead>
+        <thead><tr><th scope="col">Metric</th><th scope="col">Computed value</th>
+          <th scope="col">Criterion</th><th scope="col">Result</th></tr></thead>
         <tbody>{"".join(rows)}</tbody>
       </table></div>
     </section>'''
@@ -431,7 +431,7 @@ def render_mesh_metric_table(title: str, anchor: str, source: dict, values: tupl
     <section class="diagnostics" aria-labelledby="{anchor}">
       <h2 id="{anchor}">{title}</h2>
       <div class="panel">
-        <table><thead><tr><th scope="col">검사 항목</th><th scope="col">계산값</th></tr></thead>
+        <table><thead><tr><th scope="col">Metric</th><th scope="col">Computed value</th></tr></thead>
           <tbody>{rows}</tbody>
         </table>
       </div>
@@ -444,11 +444,11 @@ def render_wall_layer_checks(report: dict) -> str:
         coverage = field(report, "mesh", "wall_layer_coverage")
     if not isinstance(coverage, dict):
         return ""
-    return render_mesh_metric_table("벽면 층 생성 결과", "wall-layer-checks", coverage, (
-        ("요청한 층 셀", "requested_layer_cells", "", 0),
-        ("유지된 층 셀", "retained_layer_cells", "", 0),
-        ("층 셀 유지율", "cell_coverage_percent", "%", 1),
-        ("마지막 압출 벽면 비율", "last_reported_face_coverage_percent", "%", 1),
+    return render_mesh_metric_table("Wall-layer retention", "wall-layer-checks", coverage, (
+        ("Requested layer cells", "requested_layer_cells", "", 0),
+        ("Retained layer cells", "retained_layer_cells", "", 0),
+        ("Layer cell retention", "cell_coverage_percent", "%", 1),
+        ("Wall faces extruded in final pass", "last_reported_face_coverage_percent", "%", 1),
     ))
 
 
@@ -459,14 +459,14 @@ def render_mesh_checks(report: dict) -> str:
     if not isinstance(quality, dict):
         return ""
     measured = {**quality, "removed_volume_error_percent": mesh.get("removed_volume_error_percent")}
-    return render_mesh_metric_table("OpenFOAM 격자 진단", "mesh-checks", measured, (
-        ("최대 비직교 각도", "max_non_orthogonality_deg", "°", 2),
-        ("평균 비직교 각도", "mean_non_orthogonality_deg", "°", 2),
-        ("최대 종횡비", "max_aspect_ratio", "", 2),
-        ("최대 비대칭도 (skewness)", "max_skewness", "", 3),
-        ("최소 셀 체적", "min_cell_volume_m3", "m³", None),
-        ("등가 평균 셀 길이", "equivalent_cell_size_m", "m", None),
-        ("제외된 고체 체적의 상대 오차", "removed_volume_error_percent", "%", 2),
+    return render_mesh_metric_table("OpenFOAM mesh diagnostics", "mesh-checks", measured, (
+        ("Maximum non-orthogonality", "max_non_orthogonality_deg", "°", 2),
+        ("Mean non-orthogonality", "mean_non_orthogonality_deg", "°", 2),
+        ("Maximum aspect ratio", "max_aspect_ratio", "", 2),
+        ("Maximum skewness", "max_skewness", "", 3),
+        ("Minimum cell volume", "min_cell_volume_m3", "m³", None),
+        ("Equivalent mean cell length", "equivalent_cell_size_m", "m", None),
+        ("Relative error in excluded solid volume", "removed_volume_error_percent", "%", 2),
     ))
 
 
@@ -484,10 +484,10 @@ def render_wall_y_plus(report: dict) -> str:
         return ""
     return f'''
     <section class="diagnostics" aria-labelledby="wall-yplus-checks">
-      <h2 id="wall-yplus-checks">벽면 y⁺</h2>
-      <div class="panel table-scroll" role="region" aria-label="벽면별 최종 y⁺" tabindex="0">
-        <table><thead><tr><th scope="col">벽면</th><th scope="col">최소</th>
-          <th scope="col">평균</th><th scope="col">최대</th></tr></thead><tbody>{"".join(rows)}</tbody></table>
+      <h2 id="wall-yplus-checks">Wall y⁺</h2>
+      <div class="panel table-scroll" role="region" aria-label="Final y⁺ by wall patch" tabindex="0">
+        <table><thead><tr><th scope="col">Wall patch</th><th scope="col">Minimum</th>
+          <th scope="col">Mean</th><th scope="col">Maximum</th></tr></thead><tbody>{"".join(rows)}</tbody></table>
       </div>
     </section>'''
 
@@ -506,10 +506,10 @@ def render_facade_pressures(report: dict) -> str:
         return ""
     return f'''
     <section class="diagnostics" aria-labelledby="facade-pressures">
-      <h2 id="facade-pressures">외벽과 지붕의 압력 계수</h2>
-      <div class="panel table-scroll" role="region" aria-label="표면별 평균류 압력 계수" tabindex="0">
-        <table><thead><tr><th scope="col">표면</th><th scope="col">면적 (m²)</th><th scope="col">최소 Cp</th>
-          <th scope="col">면적 가중 평균 Cp</th><th scope="col">최대 Cp</th></tr></thead><tbody>{"".join(rows)}</tbody></table>
+      <h2 id="facade-pressures">Facade and roof pressure coefficients</h2>
+      <div class="panel table-scroll" role="region" aria-label="Steady pressure coefficients by surface" tabindex="0">
+        <table><thead><tr><th scope="col">Surface</th><th scope="col">Area (m²)</th><th scope="col">Minimum Cp</th>
+          <th scope="col">Area-weighted mean Cp</th><th scope="col">Maximum Cp</th></tr></thead><tbody>{"".join(rows)}</tbody></table>
       </div>
     </section>'''
 
@@ -523,20 +523,20 @@ def render_inlet_preview(wind: Wind) -> str:
     if len(heights) > 12:
         heights = sorted({wind.reference_height_m, *(heights[index * (len(heights) - 1) // 11] for index in range(12))})
     profile = inlet_profile(wind, heights)
-    velocity_note = (f'풍속표 {len(velocity):,}점 · {velocity[0][0]:.6g}–{velocity[-1][0]:.6g} m · '
-                     f'기준 풍속 환산 배율 {profile["velocity_profile_scale"]:.6g}×'
-                     if velocity else '풍속 로그 법칙')
-    energy_note = (f'난류에너지표 {len(energy):,}점 · {energy[0][0]:.6g}–{energy[-1][0]:.6g} m'
-                   if energy else '난류에너지 중립 대기경계층 모델')
+    velocity_note = (f'Velocity profile ({len(velocity):,} points) · {velocity[0][0]:.6g}–{velocity[-1][0]:.6g} m · '
+                     f'Reference speed scale {profile["velocity_profile_scale"]:.6g}×'
+                     if velocity else 'Log-law velocity profile')
+    energy_note = (f'Turbulent kinetic energy profile ({len(energy):,} points) · {energy[0][0]:.6g}–{energy[-1][0]:.6g} m'
+                   if energy else 'Neutral atmospheric boundary layer turbulence')
     rows = "".join(f'<tr><th scope="row">{row["height_m"]:.6g}</th><td>{row["mean_speed_m_s"]:.6g}</td>'
                    f'<td>{row["k_m2_s2"]:.6g}</td></tr>' for row in profile["samples"])
     return f'''
     <div class="inlet-preview">
-      <p class="path">{velocity_note} · {energy_note}. 표 높이 범위 밖에서는 가장 가까운 끝값을 적용합니다.</p>
+      <p class="path">{velocity_note} · {energy_note}. Outside the table height range, the nearest endpoint value applies.</p>
       <div class="table-scroll" tabindex="0" role="region" aria-labelledby="inlet-preview-caption"><table>
-        <caption id="inlet-preview-caption">설정된 유입 경계의 대표 높이별 값</caption>
-        <thead><tr><th scope="col">높이 (m)</th><th scope="col">적용 평균 풍속 (m/s)</th>
-          <th scope="col">적용 난류에너지 (m²/s²)</th></tr></thead><tbody>{rows}</tbody>
+        <caption id="inlet-preview-caption">Inlet conditions at selected heights</caption>
+        <thead><tr><th scope="col">Height (m)</th><th scope="col">Applied mean speed (m/s)</th>
+          <th scope="col">Applied turbulent kinetic energy (m²/s²)</th></tr></thead><tbody>{rows}</tbody>
       </table></div>
     </div>'''
 
@@ -546,46 +546,46 @@ def render_case_inputs(folder: Path, expanded: bool, *, transient: bool = False)
         job = Job.read_case(folder)
         building, wind, solver = job.building, job.wind, job.solver
         fields = (
-            ("동–서 폭", building.width_m, "m"), ("남–북 깊이", building.depth_m, "m"),
-            ("건물 높이", building.height_m, "m"), ("불어오는 풍향", wind.from_deg, "°"),
-            ("기준 평균 풍속", wind.reference_speed_m_s, "m/s"), ("풍속 기준 높이", wind.reference_height_m, "m"),
-            ("유입 거칠기 길이", wind.roughness_length_m, "m"),
-            ("지면 거칠기 길이", wind.effective_ground_roughness_length_m, "m"),
-            ("공기 밀도", wind.air_density_kg_m3, "kg/m³"),
-            ("기준 동압", wind.dynamic_pressure_pa, "Pa"),
-            ("상류 여유", job.domain.upstream_h, "H"), ("하류 여유", job.domain.downstream_h, "H"),
-            ("측면 여유", job.domain.lateral_h, "H"), ("지붕 위 여유", job.domain.above_roof_h, "H"),
-            ("높이 기준 셀 수", solver.cells_per_height, ""),
-            ("MPI 프로세스", solver.ranks, ""),
+            ("East–west width", building.width_m, "m"), ("North–south depth", building.depth_m, "m"),
+            ("Building height", building.height_m, "m"), ("Wind from", wind.from_deg, "°"),
+            ("Reference mean speed", wind.reference_speed_m_s, "m/s"), ("Reference height", wind.reference_height_m, "m"),
+            ("Inlet roughness length", wind.roughness_length_m, "m"),
+            ("Ground roughness length", wind.effective_ground_roughness_length_m, "m"),
+            ("Air density", wind.air_density_kg_m3, "kg/m³"),
+            ("Reference dynamic pressure", wind.dynamic_pressure_pa, "Pa"),
+            ("Upstream clearance", job.domain.upstream_h, "H"), ("Downstream clearance", job.domain.downstream_h, "H"),
+            ("Lateral clearance", job.domain.lateral_h, "H"), ("Clearance above roof", job.domain.above_roof_h, "H"),
+            ("Cells per building height", solver.cells_per_height, ""),
+            ("MPI ranks", solver.ranks, ""),
         )
         if not transient:
-            fields += (("반복 횟수", solver.iterations, ""),)
+            fields += (("Iterations", solver.iterations, ""),)
         mesh_path = folder / "stl-mesh.json"
         if is_case_file(mesh_path):
             mesh = read_report(mesh_path)
-            for key, label in (("refinement_level", "대상 표면 세분화 레벨"),
-                               ("context_refinement_level", "주변 표면 세분화 레벨")):
+            for key, label in (("refinement_level", "Target surface refinement level"),
+                               ("context_refinement_level", "Surroundings surface refinement level")):
                 value = mesh.get(key)
                 if type(value) is int and value >= 0:
                     fields += ((label, value, ""),)
             wake = field(mesh, "wake_refinement", "refinement_level")
             if type(wake) is int and wake >= 0:
-                fields += (("후류 세분화 레벨", wake, ""),)
+                fields += (("Wake refinement level", wake, ""),)
             wall_distance = field(mesh, "near_wall_refinement", "distance_m")
             wall_level = field(mesh, "near_wall_refinement", "level")
             if is_finite_number(wall_distance) and type(wall_level) is int:
-                fields += (("대상 벽면 세분화 거리", wall_distance, "m"), ("벽면 근접 세분화 레벨", wall_level, ""))
-            for key, label, unit in (("count", "요청한 벽면 층 수", ""), ("first_layer_m", "첫 층 두께", "m"),
-                                     ("expansion_ratio", "층 팽창비", "")):
+                fields += (("Target wall refinement distance", wall_distance, "m"), ("Near-wall refinement level", wall_level, ""))
+            for key, label, unit in (("count", "Requested wall layers", ""), ("first_layer_m", "First-layer thickness", "m"),
+                                     ("expansion_ratio", "Layer expansion ratio", "")):
                 value = field(mesh, "wall_layers", key)
                 if is_finite_number(value):
                     fields += ((label, value, unit),)
         rows = "".join(f'<div><dt>{label}</dt><dd>{value:,.7g} {unit}</dd></div>' for label, value, unit in fields)
         body = f'<dl>{rows}</dl>{render_inlet_preview(wind)}'
     except (OSError, ValueError, OverflowError, RecursionError):
-        body = '<p class="empty">저장된 입력을 읽을 수 없습니다. 케이스 파일의 해석 입력 JSON을 확인하세요.</p>'
+        body = '<p class="empty">Unable to read the case inputs. Check the case input JSON.</p>'
     open_attribute = ' open' if expanded else ''
-    return f'<details class="case-inputs panel"{open_attribute}><summary>해석 입력</summary>{body}</details>'
+    return f'<details class="case-inputs panel"{open_attribute}><summary>Case inputs</summary>{body}</details>'
 
 
 def render_case(root: Path, name: str, runs: LocalRuns | None = None, token: str = "", error: str = "", *,
@@ -600,17 +600,17 @@ def render_case(root: Path, name: str, runs: LocalRuns | None = None, token: str
     if cells is None:
         cells = field(report, "mesh", "mesh_quality", "cells")
     metrics = (
-        ("불어오는 풍향", report.get("wind_from_deg"), "°", 1, 1),
-        ("격자 셀", cells, "", 1, 0),
-        ("순풍 하중", field(report, "force_n", "along_wind"), "kN", 1000, 2),
-        ("전도 모멘트", field(report, "base_moment_nm", "overturning_resultant"), "kN·m", 1000, 2),
+        ("Wind from", report.get("wind_from_deg"), "°", 1, 1),
+        ("Mesh cells", cells, "", 1, 0),
+        ("Along-wind force", field(report, "force_n", "along_wind"), "kN", 1000, 2),
+        ("Overturning moment", field(report, "base_moment_nm", "overturning_resultant"), "kN·m", 1000, 2),
     )
     if transient:
         metrics += (
-            ("모형 시간 간격", field(report, "plan", "time_step_s"), "s", 1, None),
-            ("모형 시간 길이", field(report, "plan", "duration_s"), "s", 1, None),
-            ("계획 시간 스텝", field(report, "plan", "steps"), "", 1, 0),
-            ("저장 하중 표본", report.get("sample_count"), "", 1, 0),
+            ("Model time step", field(report, "plan", "time_step_s"), "s", 1, None),
+            ("Model duration", field(report, "plan", "duration_s"), "s", 1, None),
+            ("Planned time steps", field(report, "plan", "steps"), "", 1, 0),
+            ("Saved load samples", report.get("sample_count"), "", 1, 0),
         )
     summaries = "".join(
         f'<div><dt>{label}</dt><dd>{formatted}</dd></div>'
@@ -622,7 +622,7 @@ def render_case(root: Path, name: str, runs: LocalRuns | None = None, token: str
     elif entry.status in ("prepared", "meshed"):
         body = ""
     else:
-        body = '<div class="panel"><p class="empty">이 케이스에서 표시할 계산 지표가 없습니다.</p></div>'
+        body = '<div class="panel"><p class="empty">This case has no displayable metrics.</p></div>'
     relative_url = case_url(name, study)
     query_base = relative_url.removeprefix("/case?")
     exports = "".join(
@@ -635,29 +635,29 @@ def render_case(root: Path, name: str, runs: LocalRuns | None = None, token: str
     preview = render_shape_preview(f"/shape?{query_base}") if preview_surface(folder) else ""
     history = (render_residual_history(f"/history?{query_base}")
                if is_case_file(folder / HISTORY_FILE) else "")
-    time_loads = (f'<p><a class="secondary" href="/transient-loads?{escape(query_base)}">시간 구간 하중</a></p>'
+    time_loads = (f'<p><a class="secondary" href="/transient-loads?{escape(query_base)}">Loads by time window</a></p>'
                   if entry.status == "transient_complete" else "")
-    wall_range = (f'<p><a class="secondary" href="/wall-range?{escape(query_base)}">y⁺ 면적 분포</a></p>'
+    wall_range = (f'<p><a class="secondary" href="/wall-range?{escape(query_base)}">Wall area by y⁺</a></p>'
                   if report.get("kind") == "stl_steady_rans" and (folder / "VTK").is_dir() else "")
-    taps = (f'<p><a class="secondary" href="/pressure-taps?{escape(query_base)}">압력 탭 검사</a></p>'
+    taps = (f'<p><a class="secondary" href="/pressure-taps?{escape(query_base)}">Pressure taps</a></p>'
             if tap_geometry(report) is not None and (folder / "VTK").is_dir() else "")
     transfer = ""
     if study is None and report.get("kind") == "stl_steady_rans":
         url = case_url(name).replace("/case?", "/story?", 1)
-        transfer = f'<p><a class="secondary" href="{url}">층별 구조 하중</a></p>'
+        transfer = f'<p><a class="secondary" href="{url}">Story loads</a></p>'
     create_study = ""
-    if study is None and entry.geometry in ("직육면체", "STL 건물"):
+    if study is None and entry.geometry in ("Rectangular", "STL building"):
         url = case_url(name).replace("/case?", "/new-study?", 1)
-        create_study = f'<p><a class="secondary" href="{url}">이 케이스로 풍향 연구 만들기</a></p>'
-    duplicate = (f'<p><a class="secondary" href="/duplicate?{escape(query_base)}">케이스 복제</a></p>'
+        create_study = f'<p><a class="secondary" href="{url}">Create a wind direction study from this case</a></p>'
+    duplicate = (f'<p><a class="secondary" href="/duplicate?{escape(query_base)}">Duplicate case</a></p>'
                  if duplicate_mode(folder, entry.geometry) is not None else "")
-    compare = (f'<p><a class="secondary" href="/compare-cases?{escape(query_base)}">STL 케이스 비교</a></p>'
+    compare = (f'<p><a class="secondary" href="/compare-cases?{escape(query_base)}">Compare STL cases</a></p>'
                if study is None and report.get("kind") == "stl_steady_rans" else "")
     error_note = f'<p class="form-error" role="alert">{escape(error)}</p>' if error else ""
-    return_label = "풍향 연구" if study is not None else "해석 케이스"
+    return_label = "Wind direction studies" if study is not None else "Cases"
     case_context = f"{escape(study)} · {entry.geometry}" if study is not None else entry.geometry
-    return render_page(f'{entry.name} · 해석 케이스', f'''
-    <nav class="case-nav" aria-label="케이스 탐색"><a href="{escape(return_url)}">← {return_label}</a></nav>
+    return render_page(f'{entry.name} · Cases', f'''
+    <nav class="case-nav" aria-label="Case navigation"><a href="{escape(return_url)}">← {return_label}</a></nav>
     <div class="intro detail-intro"><div><h1>{escape(entry.name)}</h1><p class="path">{case_context}</p></div>
       <div>{status_badge(entry)}</div></div>
     {error_note}
@@ -679,13 +679,13 @@ def render_case(root: Path, name: str, runs: LocalRuns | None = None, token: str
     {render_numerical_checks(report)}
     {history}
     <section class="exports" aria-labelledby="exports-heading">
-      <h2 id="exports-heading">케이스 파일</h2><ul>{exports}</ul>
+      <h2 id="exports-heading">Case files</h2><ul>{exports}</ul>
     </section>''')
 
 
 def render_page(title: str, content: str) -> str:
     return f'''<!doctype html>
-<html lang="ko">
+<html lang="en">
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
@@ -696,7 +696,7 @@ def render_page(title: str, content: str) -> str:
   <header class="masthead"><div class="frame brand"><span aria-hidden="true"></span>Windforma</div></header>
   <main class="frame">
     {content}
-    <p class="scope">수치 검사는 계산 결과의 상태를 나타냅니다. 설계에 적용하려면 별도의 물리 검증이 필요합니다.</p>
+    <p class="scope">Numerical checks describe solver behavior. Engineering design requires physical validation.</p>
   </main>
 </body>
 </html>'''
@@ -711,9 +711,9 @@ def tap_geometry(report: dict) -> bool | None:
 
 
 def duplicate_mode(case: Path, geometry: str) -> bool | None:
-    if geometry == "직육면체":
+    if geometry == "Rectangular":
         return False
-    if geometry == "STL 건물" and all(is_case_file(case / file) for file in (STL_PREPARATION, "stl-checked-mesh.json")):
+    if geometry == "STL building" and all(is_case_file(case / file) for file in (STL_PREPARATION, "stl-checked-mesh.json")):
         return True
     return None
 
@@ -744,10 +744,10 @@ class WorkspaceHandler(BaseHTTPRequestHandler):
             return
         if route.path in ("/new", "/new-stl"):
             imported = route.path == "/new-stl"
-            title = "STL 케이스 만들기" if imported else "직육면체 케이스 만들기"
+            title = "Create STL case" if imported else "Create rectangular case"
             self.send_page(render_page(title, setup_form(self.token, imported=imported)))
         elif route.path == "/geometry":
-            self.send_page(render_page("STL 형상 검사", render_geometry_form(self.token)))
+            self.send_page(render_page("Check STL geometry", render_geometry_form(self.token)))
         elif route.path in ("/", "/case", "/solve-status", "/shape", "/history", "/story", "/study-story",
                             "/story-export", "/studies", "/study", "/new-study", "/study-loads", "/study-progress",
                             "/transient-loads", "/wall-range", "/pressure-taps", "/duplicate", "/compare-cases"):
@@ -879,13 +879,13 @@ class WorkspaceHandler(BaseHTTPRequestHandler):
             prepare_case(job, folder)
             record_workspace_box(folder)
         except FileExistsError:
-            self.send_setup_error(values, "같은 이름의 케이스나 폴더가 있습니다. 다른 이름을 입력하세요.", 409)
+            self.send_setup_error(values, "A case or folder already has that name. Enter a different name.", 409)
             return
         except (OverflowError, ValueError) as error:
             self.send_setup_error(values, str(error), 422)
             return
         except OSError:
-            self.send_setup_error(values, "케이스 파일을 저장할 수 없습니다. 폴더 쓰기 권한을 확인하세요.", 503)
+            self.send_setup_error(values, "Unable to save the case. Check write permissions for the folder.", 503)
             return
         self.redirect_case(name)
 
@@ -927,9 +927,9 @@ class WorkspaceHandler(BaseHTTPRequestHandler):
             return
         details, valid = model_time_form(case, query)
         back = escape(case_url(name))
-        title = "시간 구간 하중"
+        title = "Loads by time window"
         self.send_page(render_page(title, f'''
-        <nav class="case-nav" aria-label="케이스 탐색"><a href="{back}">← 해석 케이스</a></nav>
+        <nav class="case-nav" aria-label="Case navigation"><a href="{back}">← Cases</a></nav>
         <div class="intro detail-intro"><div><h1>{title}</h1><p class="path">{escape(name)}</p></div></div>
         {details}'''), 200 if valid else 422)
 
@@ -942,9 +942,9 @@ class WorkspaceHandler(BaseHTTPRequestHandler):
         study = query.get("study", [None])[0]
         details, valid = wall_range_form(case, query, study)
         back = escape(case_url(name, study))
-        title = "y⁺ 면적 분포"
+        title = "Wall area by y⁺"
         self.send_page(render_page(title, f'''
-        <nav class="case-nav" aria-label="케이스 탐색"><a href="{back}">← 해석 케이스</a></nav>
+        <nav class="case-nav" aria-label="Case navigation"><a href="{back}">← Cases</a></nav>
         <div class="intro detail-intro"><div><h1>{title}</h1><p class="path">{escape(name)}</p></div></div>
         {details}'''), 200 if valid else 422)
 
@@ -981,7 +981,7 @@ class WorkspaceHandler(BaseHTTPRequestHandler):
         if selected or "format" in query:
             try:
                 if selected not in choices:
-                    raise ValueError("다른 STL 해석 케이스를 선택하세요.")
+                    raise ValueError("Select a different STL case.")
                 report = compare_stl_solves(baseline, self.root / selected, context_experiment=mode == "context")
             except (ValueError, OSError, OverflowError) as problem:
                 error = str(problem)
@@ -993,7 +993,7 @@ class WorkspaceHandler(BaseHTTPRequestHandler):
             self.send_content(data, "application/json; charset=utf-8", 200, attachment="stl-case-comparison.json")
             return
         body = comparison_form(name, choices, selected, mode, case_url(name), report, error)
-        self.send_page(render_page("STL 케이스 비교", body), 422 if error else 200)
+        self.send_page(render_page("Compare STL cases", body), 422 if error else 200)
 
     def show_duplicate(self, source: str, query: dict, name: str = "", error: str = "", status: int = 200) -> None:
         target = self.duplicate_target(source, query)
@@ -1002,7 +1002,7 @@ class WorkspaceHandler(BaseHTTPRequestHandler):
             return
         study = query.get("study", [None])[0]
         body = duplicate_case_form(source, case_url(source, study), self.token, study, name, error, imported=target[1])
-        self.send_page(render_page("케이스 복제", body), status)
+        self.send_page(render_page("Duplicate case", body), status)
 
     def duplicate_case(self, values: dict[str, str]) -> None:
         source = values.get("source", "")
@@ -1014,7 +1014,7 @@ class WorkspaceHandler(BaseHTTPRequestHandler):
         try:
             name = duplicate_workspace_case(self.root, target[0], values, imported=target[1])
         except FileExistsError:
-            self.show_duplicate(source, query, values.get("name", ""), "같은 이름의 케이스나 폴더가 있습니다.", 409)
+            self.show_duplicate(source, query, values.get("name", ""), "A case or folder already has that name.", 409)
             return
         except (ValueError, OSError, OverflowError) as problem:
             self.show_duplicate(source, query, values.get("name", ""), str(problem), 422)
@@ -1031,7 +1031,7 @@ class WorkspaceHandler(BaseHTTPRequestHandler):
         study = query.get("study", [None])[0]
         form = render_tap_form(name, case_url(name, study), self.token, imported, study,
                                distance=distance, source=source, kind=kind, error=error, report=report)
-        self.send_page(render_page("압력 탭 검사", form), 422 if error else 200)
+        self.send_page(render_page("Pressure taps", form), 422 if error else 200)
 
     def calculate_taps(self) -> None:
         if self.headers.get_content_type() != "multipart/form-data":
@@ -1062,9 +1062,9 @@ class WorkspaceHandler(BaseHTTPRequestHandler):
         folder, imported = target
         try:
             if not (names.get("taps") or "").lower().endswith(".csv"):
-                raise ValueError("압력 탭 좌표 CSV를 선택하세요.")
+                raise ValueError("Choose a pressure tap coordinate CSV.")
             if any(not path.resolve().is_relative_to(folder.resolve()) for path in (folder / "VTK").rglob("*.vtp")):
-                raise ValueError("압력 표면 파일의 위치를 확인하세요.")
+                raise ValueError("Check the pressure surface file location.")
             report = tap_report(folder, values.get("taps", b""), imported, distance, source=source, kind=kind)
         except (ValueError, OSError, OverflowError, RuntimeError, csv.Error, ParseError) as problem:
             self.show_taps(name, query, distance=distance, source=source, kind=kind, error=str(problem))
@@ -1103,21 +1103,21 @@ class WorkspaceHandler(BaseHTTPRequestHandler):
                 self.redirect_case(name)
             else:
                 form = render_geometry_form(self.token, unit, result=inspect_geometry(filename, unit, data))
-                self.send_page(render_page("STL 형상 검사", form))
+                self.send_page(render_page("Check STL geometry", form))
         except FileExistsError:
-            self.send_geometry_error(imported, unit, values, "같은 이름의 케이스나 폴더가 있습니다.", 409)
+            self.send_geometry_error(imported, unit, values, "A case or folder already has that name.", 409)
         except (ValueError, OverflowError) as error:
             self.send_geometry_error(imported, unit, values, str(error), 422)
         except OSError:
-            self.send_geometry_error(imported, unit, values, "케이스 폴더를 쓸 수 없습니다.", 503)
+            self.send_geometry_error(imported, unit, values, "Unable to write the case folder.", 503)
 
     def send_geometry_error(self, imported: bool, unit: str, values: dict[str, str], message: str, status: int) -> None:
         if imported:
             form = setup_form(self.token, {**values, "unit": unit}, error=message, imported=True)
-            self.send_page(render_page("STL 케이스 만들기", form), status)
+            self.send_page(render_page("Create STL case", form), status)
         else:
             form = render_geometry_form(self.token, unit, error=message)
-            self.send_page(render_page("STL 형상 검사", form), status)
+            self.send_page(render_page("Check STL geometry", form), status)
 
     def start_run(self, name: str, operation: str) -> None:
         folder = named_case_folder(self.root, name)
@@ -1161,7 +1161,7 @@ class WorkspaceHandler(BaseHTTPRequestHandler):
             self.send_error(404)
             return
         form = render_new_study(name, self.token, case_url(name), values, error)
-        self.send_page(render_page("풍향 연구 만들기", form), status)
+        self.send_page(render_page("Create wind direction study", form), status)
 
     def create_study(self, values: dict[str, str]) -> None:
         source_name = values.get("source", "")
@@ -1172,7 +1172,7 @@ class WorkspaceHandler(BaseHTTPRequestHandler):
         try:
             name = prepare_workspace_study(self.root, source, values)
         except FileExistsError:
-            self.show_new_study(source_name, values, "같은 이름의 연구나 폴더가 있습니다.", 409)
+            self.show_new_study(source_name, values, "A study or folder already has that name.", 409)
             return
         except (ValueError, OverflowError, OSError) as error:
             self.show_new_study(source_name, values, str(error), 422)
@@ -1195,7 +1195,7 @@ class WorkspaceHandler(BaseHTTPRequestHandler):
         if study:
             return_url = return_url.replace("/case?", "/study?", 1)
         form = render_story_form(name, return_url, self.token, report=report, exports=exports, error=error, study=study)
-        self.send_page(render_page("풍향별 구조 하중" if study else "층별 구조 하중", form), status)
+        self.send_page(render_page("Structural loads by direction" if study else "Story loads", form), status)
 
     def transfer_story(self, *, study: bool) -> None:
         if self.headers.get_content_type() != "multipart/form-data":
@@ -1222,7 +1222,7 @@ class WorkspaceHandler(BaseHTTPRequestHandler):
             return
         schedule = values.get("schedule", b"")
         if not (names.get("schedule") or "").lower().endswith(".csv") or not 0 < len(schedule) <= STORY_LIMIT:
-            self.show_story(name, error="1 MiB 이하의 층 및 절점 CSV를 선택하세요.", status=422, study=study)
+            self.show_story(name, error="Choose a story and node CSV up to 1 MiB.", status=422, study=study)
             return
         try:
             if study:
@@ -1247,7 +1247,7 @@ class WorkspaceHandler(BaseHTTPRequestHandler):
         self.send_content(data, content_types[extension], 200, attachment=f"story-loads.{extension}")
 
     def send_setup_error(self, values: dict[str, str], error: str, status: int) -> None:
-        self.send_page(render_page("직육면체 케이스 만들기", setup_form(self.token, values, error)), status)
+        self.send_page(render_page("Create rectangular case", setup_form(self.token, values, error)), status)
 
     def send_page(self, page: str, status: int = 200) -> None:
         self.send_content(page.encode("utf-8", errors="replace"), "text/html; charset=utf-8", status)
