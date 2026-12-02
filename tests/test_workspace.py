@@ -2,7 +2,7 @@ from pathlib import Path
 from tempfile import TemporaryDirectory
 import unittest
 
-from windforma.workspace import render_case, render_numerical_checks, render_workspace, scan_cases
+from windforma.workspace import PAGE_SIZE, render_case, render_numerical_checks, render_workspace, scan_cases
 from windforma.workspace_setup import setup_job
 
 
@@ -33,9 +33,24 @@ class WorkspaceTests(unittest.TestCase):
             self.assertIsNone(render_case(root, "not-a-case"))
             filtered = render_workspace(root, "  ABL ", "review")
             self.assertIn("1 / 6개 케이스", filtered)
-            self.assertIn('href="/case?name=abl"', filtered)
+            self.assertIn('href="/case?name=abl&amp;q=', filtered)
             self.assertNotIn('href="/case?name=mesh"', filtered)
             self.assertIn("조건에 맞는 케이스가 없습니다", render_workspace(root, "<other>"))
+
+    def test_pagination_keeps_the_filter_and_clamps_a_missing_page(self):
+        with TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            for index in range(PAGE_SIZE + 1):
+                folder = root / f"case-{index:03d}"
+                folder.mkdir()
+                (folder / "inputs.json").touch()
+            first = render_workspace(root, "case-")
+            self.assertEqual(first.count('<th scope="row">'), PAGE_SIZE)
+            self.assertIn('href="/?q=case-&amp;page=2" rel="next"', first)
+            last = render_workspace(root, "case-", page=99)
+            self.assertEqual(last.count('<th scope="row">'), 1)
+            self.assertIn('href="/case?name=case-040&amp;q=case-&amp;page=2"', last)
+            self.assertNotIn('rel="next"', last)
 
     def test_case_details_use_mesh_and_load_units(self):
         with TemporaryDirectory() as temporary:
