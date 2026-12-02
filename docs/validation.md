@@ -75,6 +75,8 @@ The comparison weights all taps equally and records the SHA-256 of the supplied 
 
 In the browser, open a solved case and choose **압력 탭 검사**. Upload metre-scale tap coordinates in the building frame. For STL cases provide the maximum accepted distance from a tap to the checked wall. The form displays signed pressures and coefficients and can download the full JSON with the upload fingerprint.
 
+For a tap-by-tap comparison, include `observed_cp` and select the observation dataset type and citation. The browser shows modeled and observed coefficients, signed errors and aggregate bias, MAE and RMSE. The JSON records the selected dataset type, native CFD screening status and solver summary fingerprint.
+
 ## Compare observed facade-area mean pressures
 
 Supply a CSV with `facade` and `observed_area_mean_cp` columns when the source reports area-averaged coefficients for whole facades. Use `east`, `west`, `north`, `south` or `roof` in the Windforma building frame. Match the observation wind direction and reference dynamic pressure before comparing.
