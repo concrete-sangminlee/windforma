@@ -20,9 +20,13 @@ class StoryExports:
         self.items: OrderedDict[str, tuple[str, dict[str, bytes]]] = OrderedDict()
 
     def save(self, name: str, report: dict) -> dict[str, str]:
+        csv_data = story_load_csv([(name, report)]) if report["conservation"]["matches_pressure_audit"] else None
+        return self.save_files(name, report, csv_data)
+
+    def save_files(self, name: str, report: dict, csv_data: bytes | None) -> dict[str, str]:
         files = {"json": (json.dumps(report, indent=2, ensure_ascii=False, allow_nan=False) + "\n").encode("utf-8")}
-        if report["conservation"]["matches_pressure_audit"]:
-            files["csv"] = story_load_csv([(name, report)])
+        if csv_data is not None:
+            files["csv"] = csv_data
         size = sum(map(len, files.values()))
         if size > EXPORT_CACHE_BYTES:
             return {}
@@ -45,13 +49,19 @@ class StoryExports:
 
 
 def render_story_form(name: str, return_url: str, token: str, *, report: dict | None = None,
-                      exports: dict[str, str] | None = None, error: str = "") -> str:
+                      exports: dict[str, str] | None = None, error: str = "", study: bool = False) -> str:
     error_note = f'<p class="form-error" role="alert">{escape(error)}</p>' if error else ""
-    result = render_story_result(report, exports or {}) if report is not None else ""
+    result = ""
+    if report is not None:
+        renderer = render_study_story_result if study else render_story_result
+        result = renderer(report, exports or {})
+    heading = "풍향별 구조 하중" if study else "층별 구조 하중"
+    label = "풍향 연구" if study else "케이스 결과"
+    action = "/study-story" if study else "/story"
     return f'''
-      <nav class="case-nav" aria-label="케이스 탐색"><a href="{escape(return_url)}">← 케이스 결과</a></nav>
-      <div class="intro detail-intro"><div><h1>층별 구조 하중</h1><p class="path">{escape(name)}</p></div></div>
-      <form class="setup panel" action="/story" method="post" enctype="multipart/form-data">
+      <nav class="case-nav" aria-label="케이스 탐색"><a href="{escape(return_url)}">← {label}</a></nav>
+      <div class="intro detail-intro"><div><h1>{heading}</h1><p class="path">{escape(name)}</p></div></div>
+      <form class="setup panel" action="{action}" method="post" enctype="multipart/form-data">
         <input type="hidden" name="token" value="{escape(token)}">
         <input type="hidden" name="name" value="{escape(name)}">
         {error_note}
@@ -63,17 +73,20 @@ def render_story_form(name: str, return_url: str, token: str, *, report: dict | 
       {result}'''
 
 
+def story_downloads(exports: dict[str, str]) -> str:
+    if not exports:
+        return ""
+    labels = {"csv": "구조 하중 CSV", "json": "검증 기록 JSON"}
+    links = "".join(f'<a class="secondary" href="{escape(exports[extension])}">{label}</a>'
+                    for extension, label in labels.items() if extension in exports)
+    return f'<div class="intro-actions">{links}</div>'
+
+
 def render_story_result(report: dict, exports: dict[str, str]) -> str:
     conservation = report["conservation"]
     passed = conservation["matches_pressure_audit"]
     state, badge = ("passed", "힘과 모멘트 보존 확인") if passed else ("review", "힘과 모멘트 보존 검토")
     numerical = "수치 검사 통과" if report["screening_status"] == "screening_checks_passed" else "수치 검사 검토"
-    download = ""
-    if exports:
-        labels = {"csv": "구조 하중 CSV", "json": "검증 기록 JSON"}
-        links = "".join(f'<a class="secondary" href="{escape(exports[extension])}">{label}</a>'
-                        for extension, label in labels.items() if extension in exports)
-        download = f'<div class="intro-actions">{links}</div>'
     rows = []
     for row in report["stories"]:
         positions = ", ".join(f"{value:g}" for value in row["node_xyz_m"])
@@ -83,7 +96,7 @@ def render_story_result(report: dict, exports: dict[str, str]) -> str:
     <section class="diagnostics" aria-labelledby="transfer-result">
       <h2 id="transfer-result">압력 하중 전달 결과</h2>
       <p><span class="status {state}">{badge}</span> · {numerical} · 불어오는 풍향 {report['wind_from_deg']:g}°</p>
-      {download}
+      {story_downloads(exports)}
       <div class="panel table-scroll" role="region" aria-label="층별 절점 힘과 모멘트 표" tabindex="0">
         <table><thead><tr><th scope="col">층</th><th scope="col">절점 X, Y, Z (m)</th>
           <th scope="col">F<sub>x</sub> (kN)</th><th scope="col">F<sub>y</sub> (kN)</th><th scope="col">F<sub>z</sub> (kN)</th>
@@ -91,4 +104,21 @@ def render_story_result(report: dict, exports: dict[str, str]) -> str:
           <tbody>{"".join(rows)}</tbody></table>
       </div>
       <p class="path">힘과 모멘트를 같은 절점에 함께 적용해야 원래 외벽 압력의 합력이 보존됩니다.</p>
+    </section>'''
+
+
+def render_study_story_result(report: dict, exports: dict[str, str]) -> str:
+    rows = []
+    for entry in report["load_cases"]:
+        status = "수치 검사 통과" if entry["screening_status"] == "screening_checks_passed" else "수치 검사 검토"
+        rows.append(f'<tr><th scope="row">{entry["wind_from_deg"]:g}°</th><td>{escape(entry["id"])}</td>'
+                    f'<td>{entry["story_count"]}</td><td>{status}</td></tr>')
+    return f'''
+    <section class="diagnostics" aria-labelledby="transfer-result">
+      <h2 id="transfer-result">풍향별 구조 하중 결과</h2>
+      <p><span class="status passed">모든 풍향에서 힘과 모멘트 보존 확인</span></p>
+      {story_downloads(exports)}
+      <div class="panel"><table><thead><tr><th scope="col">불어오는 풍향</th><th scope="col">하중 케이스</th>
+        <th scope="col">층 수</th><th scope="col">수치 상태</th></tr></thead><tbody>{"".join(rows)}</tbody></table></div>
+      <p class="path">같은 풍향에서 계산된 힘과 모멘트를 하나의 하중 케이스로 내보냅니다.</p>
     </section>'''

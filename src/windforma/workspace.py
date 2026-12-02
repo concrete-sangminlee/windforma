@@ -15,7 +15,7 @@ from urllib.parse import parse_qs, urlencode, urlsplit
 
 from .case import prepare_case
 from .config import Job
-from .stl_story_loads import transfer_story_loads_data
+from .stl_story_loads import collect_story_load_cases, transfer_story_loads_data
 from .workspace_geometry import STL_LIMIT, geometry_upload, inspect_geometry, multipart_upload, render_geometry_form
 from .workspace_history import HISTORY_FILE, render_residual_history, residual_history_preview
 from .workspace_runs import STL_MESH_REPORT, LocalRuns, record_workspace_box
@@ -251,10 +251,15 @@ def render_study(study: DirectionStudy) -> str:
             label = name
         rows.append(f'<tr><th scope="row">{angle:g}°</th><td>{label}</td><td>{status}</td></tr>')
     title = study.directory.name
+    download = ""
+    if study.imported and reported == len(study.cases):
+        url = case_url(title).replace("/case?", "/study-story?", 1)
+        download = f'<p><a class="secondary" href="{url}">풍향별 구조 하중</a></p>'
     return render_page(title, f'''
       <nav class="case-nav" aria-label="연구 탐색"><a href="/studies">← 풍향 연구</a></nav>
       <div class="intro detail-intro"><div><h1>{escape(title)}</h1><p class="path">{study.geometry}</p></div></div>
       <p class="count">결과 {reported:,} / {len(study.cases):,}개 · 수치 검사 통과 {passed:,}개</p>
+      {download}
       <section class="panel" aria-label="풍향별 상태">
         <table><thead><tr><th scope="col">불어오는 풍향</th><th scope="col">케이스</th>
           <th scope="col">저장 상태</th></tr></thead><tbody>{"".join(rows)}</tbody></table>
@@ -461,7 +466,8 @@ class WorkspaceHandler(BaseHTTPRequestHandler):
             self.send_page(render_page(title, setup_form(self.token, imported=imported)))
         elif route.path == "/geometry":
             self.send_page(render_page("STL 형상 검사", render_geometry_form(self.token)))
-        elif route.path in ("/", "/case", "/solve-status", "/shape", "/history", "/story", "/story-export", "/studies", "/study"):
+        elif route.path in ("/", "/case", "/solve-status", "/shape", "/history", "/story", "/study-story",
+                            "/story-export", "/studies", "/study"):
             try:
                 query = parse_qs(route.query, errors="surrogatepass", max_num_fields=16)
                 if route.path == "/":
@@ -486,8 +492,8 @@ class WorkspaceHandler(BaseHTTPRequestHandler):
                     if route.path == "/history":
                         self.send_history(names[0] if len(names) == 1 else "", query)
                         return
-                    if route.path == "/story":
-                        self.show_story(names[0] if len(names) == 1 else "")
+                    if route.path in ("/story", "/study-story"):
+                        self.show_story(names[0] if len(names) == 1 else "", study=route.path == "/study-story")
                         return
                     if route.path == "/story-export":
                         self.send_story_export(names[0] if len(names) == 1 else "", query)
@@ -519,8 +525,8 @@ class WorkspaceHandler(BaseHTTPRequestHandler):
         if self.path in ("/geometry", "/new-stl"):
             self.check_geometry(self.path == "/new-stl")
             return
-        if self.path == "/story":
-            self.transfer_story()
+        if self.path in ("/story", "/study-story"):
+            self.transfer_story(study=self.path == "/study-story")
             return
         run_routes = ("/solve", "/mesh", "/solve-stl")
         if self.path not in ("/new", *run_routes):
@@ -641,16 +647,25 @@ class WorkspaceHandler(BaseHTTPRequestHandler):
         self.send_header("Content-Length", "0")
         self.end_headers()
 
-    def show_story(self, name: str, *, report: dict | None = None, exports: dict[str, str] | None = None,
-                   error: str = "", status: int = 200) -> None:
+    def story_target(self, name: str, study: bool) -> Path | None:
+        if study:
+            found = named_study(self.root, name)
+            return found.directory if found is not None and found.imported else None
         folder = named_case_folder(self.root, name)
-        if folder is None or not is_case_file(folder / "stl-summary.json"):
+        return folder if folder is not None and is_case_file(folder / "stl-summary.json") else None
+
+    def show_story(self, name: str, *, report: dict | None = None, exports: dict[str, str] | None = None,
+                   error: str = "", status: int = 200, study: bool = False) -> None:
+        if self.story_target(name, study) is None:
             self.send_error(404)
             return
-        form = render_story_form(name, case_url(name), self.token, report=report, exports=exports, error=error)
-        self.send_page(render_page("층별 구조 하중", form), status)
+        return_url = case_url(name)
+        if study:
+            return_url = return_url.replace("/case?", "/study?", 1)
+        form = render_story_form(name, return_url, self.token, report=report, exports=exports, error=error, study=study)
+        self.send_page(render_page("풍향별 구조 하중" if study else "층별 구조 하중", form), status)
 
-    def transfer_story(self) -> None:
+    def transfer_story(self, *, study: bool) -> None:
         if self.headers.get_content_type() != "multipart/form-data":
             self.send_error(415)
             return
@@ -669,21 +684,25 @@ class WorkspaceHandler(BaseHTTPRequestHandler):
         except ValueError:
             self.send_error(400)
             return
-        folder = named_case_folder(self.root, name)
-        if folder is None or not is_case_file(folder / "stl-summary.json"):
+        folder = self.story_target(name, study)
+        if folder is None:
             self.send_error(404)
             return
         schedule = values.get("schedule", b"")
         if not (names.get("schedule") or "").lower().endswith(".csv") or not 0 < len(schedule) <= STORY_LIMIT:
-            self.show_story(name, error="1 MiB 이하의 층 및 절점 CSV를 선택하세요.", status=422)
+            self.show_story(name, error="1 MiB 이하의 층 및 절점 CSV를 선택하세요.", status=422, study=study)
             return
         try:
-            report = transfer_story_loads_data(folder, schedule)
-            exports = self.story_exports.save(name, report)
+            if study:
+                data, report = collect_story_load_cases(folder, schedule)
+                exports = self.story_exports.save_files(name, report, data)
+            else:
+                report = transfer_story_loads_data(folder, schedule)
+                exports = self.story_exports.save(name, report)
         except (OSError, ValueError, OverflowError, csv.Error) as error:
-            self.show_story(name, error=str(error), status=422)
+            self.show_story(name, error=str(error), status=422, study=study)
             return
-        self.show_story(name, report=report, exports=exports)
+        self.show_story(name, report=report, exports=exports, study=study)
 
     def send_story_export(self, name: str, query: dict) -> None:
         extension = query.get("format", [""])[0]
