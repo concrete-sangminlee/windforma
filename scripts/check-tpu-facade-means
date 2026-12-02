@@ -2,12 +2,17 @@
 set -euo pipefail
 
 inputs=tpu-t114-4.toml
-if [[ ${1:-} == --fine ]]; then
-    inputs=tpu-t114-4-fine.toml
-    shift
-fi
+mode=box
+level=3
+wake_level=1
+case ${1:-} in
+    --fine) inputs=tpu-t114-4-fine.toml; shift ;;
+    --aligned) inputs=tpu-t114-4-aligned.toml; mode=aligned; shift ;;
+    --aligned-fine)
+        inputs=tpu-t114-4-aligned-fine.toml; mode=aligned; level=4; wake_level=2; shift ;;
+esac
 if (( $# < 1 || $# > 2 )); then
-    echo 'Usage: check-tpu-facade-means [--fine] OUTPUT_DIRECTORY [SOLVED_CASE]' >&2
+    echo 'Usage: check-tpu-facade-means [--fine|--aligned|--aligned-fine] OUTPUT_DIRECTORY [SOLVED_CASE]' >&2
     exit 2
 fi
 
@@ -19,13 +24,22 @@ case_directory=${2:-"$output/case"}
 reference='TPU T114_4 at 30°, four wind-tunnel facade means reported by Olajide Badejo, https://github.com/Olajide-Badejo/openfoam-cfd-validation/blob/ff8ac14bb1edc1d38ccdc204ddfa89523561daf2/data/Numerical%20values.txt'
 
 if (( $# == 2 )); then
-    python3 - "$fixture/$inputs" "$case_directory" <<'PY'
+    python3 - "$fixture/$inputs" "$case_directory" "$mode" <<'PY'
+from dataclasses import replace
+from math import cos, radians, sin
 from pathlib import Path
 import sys
 
-from windforma.config import Job
+from windforma.config import Building, Job
 
-if Job.read(Path(sys.argv[1])) != Job.read_case(Path(sys.argv[2])):
+expected = Job.read(Path(sys.argv[1]))
+if sys.argv[3] == "aligned":
+    angle = radians(30)
+    b = expected.building
+    x = (b.width_m * cos(angle) + b.depth_m * sin(angle)) / 2
+    y = (b.width_m * sin(angle) + b.depth_m * cos(angle)) / 2
+    expected = replace(expected, building=Building(2 * float(f"{x:.12g}"), 2 * float(f"{y:.12g}"), b.height_m))
+if expected != Job.read_case(Path(sys.argv[2])):
     raise SystemExit('existing case inputs differ from the TPU T114_4 replay')
 PY
 fi
@@ -33,11 +47,42 @@ fi
 mkdir -p -- "$(dirname -- "$output")"
 mkdir -- "$output"
 windforma() { python3 -m windforma "$@"; }
-if (( $# == 1 )); then
+benchmark_flags=()
+if [[ $mode == aligned ]]; then
+    benchmark_flags+=(--building-frame-rotation-deg 30)
+    if (( $# == 1 )); then
+        python3 - "$fixture/$inputs" "$output/tower.stl" <<'PY'
+from math import cos, radians, sin
+from pathlib import Path
+import sys
+
+from windforma.config import Job
+
+angle = radians(30)
+cosine, sine = cos(angle), sin(angle)
+building = Job.read(Path(sys.argv[1])).building
+w, d = building.width_m / 2, building.depth_m / 2
+footprint = ((-w, -d), (w, -d), (w, d), (-w, d))
+points = [(x * cosine - y * sine, x * sine + y * cosine, z)
+          for z in (0, building.height_m) for x, y in footprint]
+quads = ((3, 2, 1, 0), (4, 5, 6, 7), (0, 1, 5, 4), (1, 2, 6, 5), (2, 3, 7, 6), (3, 0, 4, 7))
+lines = ["solid tower"]
+for a, b, c, d in quads:
+    for triangle in ((a, b, c), (a, c, d)):
+        lines.extend(("facet normal 0 0 0", "outer loop"))
+        lines.extend("vertex " + " ".join(f"{axis:.12g}" for axis in points[i]) for i in triangle)
+        lines.extend(("endloop", "endfacet"))
+Path(sys.argv[2]).write_text("\n".join((*lines, "endsolid tower", "")), encoding="ascii")
+PY
+        windforma mesh-stl "$fixture/$inputs" "$output/tower.stl" --case "$case_directory" \
+            --refinement-level "$level" --wake-length-h 4 --wake-level "$wake_level" --foam-launcher "$launcher"
+        windforma run-stl "$case_directory" --foam-launcher "$launcher"
+    fi
+elif (( $# == 1 )); then
     windforma run "$fixture/$inputs" --case "$case_directory" --foam-launcher "$launcher"
 fi
 windforma benchmark-facade-means "$case_directory" "$fixture/tpu-t114-4-facade-means.csv" \
-    --source "$reference" --dataset-kind wind_tunnel > "$output/facade-comparison.json"
+    --source "$reference" --dataset-kind wind_tunnel "${benchmark_flags[@]}" > "$output/facade-comparison.json"
 
 python3 - "$output/facade-comparison.json" <<'PY'
 import json

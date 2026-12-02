@@ -166,3 +166,47 @@ tbody tr:hover { background: #f6fbfa; }
   th, td { padding: .65rem .5rem; }
   .status { padding-inline: .3rem; }
 }
+
+.validation-controls {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr)) minmax(8rem, .7fr) auto;
+  gap: .75rem;
+  align-items: end;
+  padding: 1rem;
+  margin: 1rem 0;
+}
+.validation-controls label, .validation-controls select { width: 100%; min-width: 0; }
+.validation-controls label:first-child { max-width: none; }
+.validation-sign-note { font-size: .9rem; color: #704612; margin: .65rem 0; }
+.validation-metrics dd { font-variant-numeric: tabular-nums; }
+.validation-chart + .table-scroll { margin-top: .75rem; }
+.validation-chart { padding: 1rem 1.2rem .7rem; margin: .75rem 0; }
+.validation-chart figcaption { font-weight: 700; }
+.validation-legend { display: flex; flex-wrap: wrap; gap: .4rem 1.1rem; margin: .5rem 0 1rem; color: #495d64; font-size: .87rem; }
+.validation-legend span::before, .validation-point { width: .72rem; height: .72rem; display: inline-block; }
+.validation-legend span::before { content: ""; margin-right: .36rem; }
+.validation-legend .observed::before, .validation-point.observed { background: #fff; border: 2px solid #202e38; }
+.validation-legend .baseline::before, .validation-point.baseline { background: #a74822; transform: rotate(45deg); }
+.validation-legend .candidate::before, .validation-point.candidate { background: #006b66; border-radius: 50%; }
+.validation-axis { display: flex; justify-content: space-between; color: #495d64; font-size: .8rem; margin: 0 .6rem .3rem 4.6rem; }
+.validation-plot ul { list-style: none; margin: 0; padding: 0; }
+.validation-plot li { display: grid; grid-template-columns: 4rem 1fr; align-items: center; margin: .2rem .6rem .2rem 0; gap: .6rem; }
+.validation-plot li > span { font-size: .86rem; font-weight: 650; }
+.validation-track { position: relative; height: 2.8rem; border-block: 1px solid #e8eeef;
+  background: linear-gradient(to right, #f4f7f7 50%, #edf5f4 50%); }
+.validation-track::before { content: ""; position: absolute; inset: 0 auto 0 50%; border-left: 1px solid #7b8f96; }
+.validation-point { position: absolute; margin-left: -.36rem; }
+.validation-point.observed { top: .28rem; }
+.validation-point.baseline { top: 1rem; }
+.validation-point.candidate { top: 1.72rem; }
+.validation-active { background: #edf5f4; }
+.validation-evidence-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 13.5rem), 1fr)); gap: .75rem; }
+.validation-evidence-grid article { padding: .85rem 1rem; }
+.validation-evidence-grid h3 { margin: 0; font-size: 1rem; }
+.validation-evidence-grid p { margin: .4rem 0 0; color: #495d64; font-size: .9rem; }
+.validation-citation { overflow-wrap: anywhere; }
+@media (max-width: 660px) {
+  .validation-controls { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); }
+  .validation-controls button { min-height: 2.75rem; }
+  .validation-chart { padding-inline: .65rem; }
+}

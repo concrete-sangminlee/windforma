@@ -19,6 +19,7 @@ Issues = "https://github.com/concrete-sangminlee/windforma/issues"
 
 [project.optional-dependencies]
 geometry = ["shapely>=2.0,<3"]
+tpu = ["scipy>=1.11,<2"]
 
 [project.scripts]
 windforma = "windforma.cli:main"

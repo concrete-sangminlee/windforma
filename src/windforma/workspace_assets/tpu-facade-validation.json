@@ -1,0 +1,131 @@
+{
+  "schema_version": 1,
+  "kind": "facade_mean_validation_comparison",
+  "observation": {
+    "citation": "TPU T114_4 at 30\u00b0, four wind-tunnel facade means reported by Olajide Badejo, https://github.com/Olajide-Badejo/openfoam-cfd-validation/blob/ff8ac14bb1edc1d38ccdc204ddfa89523561daf2/data/Numerical%20values.txt",
+    "dataset_kind": "wind_tunnel",
+    "sha256": "2c3a010709e1ebc60f15064202431541280d1f4da2cbb8afcbcdca3e84fe5ad9",
+    "averaging": "reported_area_mean_per_facade",
+    "cp_definition": "mean_gauge_pressure_over_reference_dynamic_pressure"
+  },
+  "conditions": {
+    "building": {
+      "width_m": 0.1,
+      "depth_m": 0.1,
+      "height_m": 0.4
+    },
+    "wind_from_deg": 300,
+    "reference_speed_m_s": 10.998,
+    "reference_height_m": 0.4
+  },
+  "observed_area_mean_cp": {
+    "east": -0.5582,
+    "west": 0.4561,
+    "north": -0.6301,
+    "south": -0.1206
+  },
+  "models": [
+    {
+      "label": "Oblique box \u00b7 fine",
+      "modeled_area_mean_cp": {
+        "east": -0.4319856664576982,
+        "west": 0.7107653291853129,
+        "north": 0.1809385002996627,
+        "south": -0.4967056451368881
+      },
+      "metrics": {
+        "bias_cp": 0.20395312947259733,
+        "mae_cp": 0.3920059520410414,
+        "rmse_cp": 0.46904781023706743,
+        "max_absolute_error_cp": 0.8110385002996627
+      },
+      "screening_status": "screening_checks_passed",
+      "model": {
+        "geometry": "rectangular_block_mesh",
+        "mesh_cells": 748732,
+        "iterations": 850
+      },
+      "report_sha256": "a44fe7c7801cc6a2013a0f9068758fb208b7a3606b2b725bf13ba77f30ae1199",
+      "solver_summary_sha256": "a8b633d44385306ef6942658b36f630b0af522e769e0ed29c819ba4cf096addc",
+      "inputs_sha256": "36b9e6656819d347a0160d1600bf10a801bc60ff7d10cb035ba9a5f1b06d3439"
+    },
+    {
+      "label": "Oblique box \u00b7 coarse",
+      "modeled_area_mean_cp": {
+        "east": -0.4785798809954073,
+        "west": 0.6656931226001812,
+        "north": 0.2045402640781685,
+        "south": -0.5059725683398073
+      },
+      "metrics": {
+        "bias_cp": 0.18462023433578378,
+        "mae_cp": 0.3773065185056874,
+        "rmse_cp": 0.47312921787839696,
+        "max_absolute_error_cp": 0.8346402640781685
+      },
+      "screening_status": "review_required",
+      "model": {
+        "geometry": "rectangular_block_mesh",
+        "mesh_cells": 92910,
+        "iterations": 650
+      },
+      "report_sha256": "04e361a07f4b3408bfc94a97acdb38c76c37ba683f8a534ac92af77dd2161c19",
+      "solver_summary_sha256": "3d86c1a7389933920ed5fe4b6c2995b3028493c0d7b9070a4045bb4f8bcead7f",
+      "inputs_sha256": "c2b0acd21e4719d3aada8d7aec7df197bd7b5116d78c058055de8d7d33fda3d6"
+    },
+    {
+      "label": "Wind-aligned STL \u00b7 pilot",
+      "modeled_area_mean_cp": {
+        "east": -0.4282514105037744,
+        "west": 0.6775496712140757,
+        "north": 0.02441757421262021,
+        "south": -0.4735155374074427
+      },
+      "metrics": {
+        "bias_cp": 0.16325007437886974,
+        "mae_cp": 0.33970784308259105,
+        "rmse_cp": 0.39334120820530544,
+        "max_absolute_error_cp": 0.6545175742126202
+      },
+      "screening_status": "screening_checks_passed",
+      "model": {
+        "geometry": "rotated_rectangular_stl",
+        "building_frame_rotation_deg": 30.0,
+        "mesh_cells": 21255,
+        "iterations": 750,
+        "unassigned_patch_area_m2": 0.0,
+        "pressure_export_sha256": "215d3edf5b08f96cb2051d06660d9bf6868f65b48427136049c4aaa42734546b"
+      },
+      "report_sha256": "46a4df05425374ca969b9863b608b2ed261bfdaffd878c00b5d65905233b18dc",
+      "solver_summary_sha256": "47c26a6b61566dcf6a8e8529638ab3c895ab8e9588f42050272a1dfc2f99001e",
+      "inputs_sha256": "b0bb9b5022a7da9ebb6c308a69290b34bc488c0269a3b48bb50efd988aa34c5f"
+    },
+    {
+      "label": "Wind-aligned STL \u00b7 refined",
+      "modeled_area_mean_cp": {
+        "east": -0.40662429676236883,
+        "west": 0.7379728751586996,
+        "north": 0.11004557854584483,
+        "south": -0.4813496684699352
+      },
+      "metrics": {
+        "bias_cp": 0.20321112211806008,
+        "mae_cp": 0.3835859563530277,
+        "rmse_cp": 0.44169653391903185,
+        "max_absolute_error_cp": 0.7401455785458448
+      },
+      "screening_status": "review_required",
+      "model": {
+        "geometry": "rotated_rectangular_stl",
+        "building_frame_rotation_deg": 30.0,
+        "mesh_cells": 117987,
+        "iterations": 750,
+        "unassigned_patch_area_m2": 0.0,
+        "pressure_export_sha256": "86104d3cb51b61364f1f0d68dac2e65a8de19a3dc659e2bad69cf6b3eb237446"
+      },
+      "report_sha256": "974b2b5f3b38e0c3a3df79cf89b28de5a49b91ac993b62528adeb4ed4218f1d2",
+      "solver_summary_sha256": "cff95f7cb4d84ca16dee2c0c5b9daa3813721f6d106ba4a0a667c3f2a4609c66",
+      "inputs_sha256": "2d33bb44f020d884819b1aa3b86cf47237e20a53b25e99789deaf14a978e80fd"
+    }
+  ]
+}

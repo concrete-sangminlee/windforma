@@ -1,6 +1,7 @@
 """Integrate pressure on the exported polygons of an imported building wall."""
 
 import csv
+from hashlib import file_digest
 from math import fsum, hypot, isfinite
 from pathlib import Path
 
@@ -93,8 +94,10 @@ def audit_stl_pressure(case: Path, patch: str = "building") -> dict:
             "moment_x_nm", "moment_y_nm", "moment_z_nm",
         ])
         writer.writerows(records)
+    with table.open("rb") as stream:
+        digest = file_digest(stream, "sha256").hexdigest()
     return {
-        "schema_version": 1, "patch": patch, "face_count": len(faces), "table": table.name,
+        "schema_version": 1, "patch": patch, "face_count": len(faces), "table": table.name, "table_sha256": digest,
         "integrated_pressure_force_xyz_n": force, "integrated_pressure_moment_xyz_nm": moment,
         "openfoam_pressure_force_xyz_n": reference_f, "openfoam_pressure_moment_xyz_nm": reference_m,
         "force_coefficient_error": force_error, "moment_coefficient_error": moment_error,

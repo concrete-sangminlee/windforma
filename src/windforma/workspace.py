@@ -20,6 +20,7 @@ from .abl_profile import inlet_profile
 from .case import prepare_case
 from .config import Job, Wind
 from .directional_envelope import directional_envelope
+from .facade_comparison import COMPARISON_FILE
 from .stl_comparison import compare_stl_solves
 from .stl_context import CONTEXT_SURFACE
 from .stl_context_taps import compare_context_pressure_data
@@ -42,6 +43,7 @@ from .workspace_story import STORY_LIMIT, StoryExports, render_story_form
 from .workspace_studies import DirectionStudy, named_study, prepare_workspace_study, render_new_study, study_library
 from .workspace_taps import TAP_LIMIT, render_tap_form, tap_report
 from .workspace_transient import model_time_form, requested_window
+from .workspace_validation import TITLE as VALIDATION_TITLE, render_validation, validation_csv
 from .workspace_view import PRESSURE_FILENAME, pressure_preview, preview_surface, render_shape_preview, shape_preview
 from .workspace_yplus import wall_range_form
 
@@ -252,6 +254,7 @@ def render_workspace(root: Path, search: str = "", status: str = "", page: int =
     return render_page("Cases", f'''
     <div class="intro"><div><h1>Cases</h1><p class="path">{escape(str(root))}</p></div>
       <div class="intro-actions"><a class="secondary" href="/studies">Wind direction studies</a>
+        <a class="secondary" href="/validation">Pressure validation</a>
         <a class="secondary" href="/geometry">Check STL</a>
         <a class="primary" href="/new">Create case</a></div></div>
     {filters}
@@ -753,6 +756,9 @@ class WorkspaceHandler(BaseHTTPRequestHandler):
         except ValueError:
             self.send_error(400)
             return
+        if route.path in ("/validation", "/validation.json", "/validation.csv"):
+            self.show_validation(route.path, route.query)
+            return
         if route.path == "/download":
             self.download(route.query)
             return
@@ -844,7 +850,7 @@ class WorkspaceHandler(BaseHTTPRequestHandler):
         elif route.path == "/workspace.css":
             content = ASSETS.joinpath("workspace.css").read_bytes()
             self.send_content(content, "text/css; charset=utf-8", 200)
-        elif route.path in ("/workspace.js", "/shape.js", "/history.js", "/force-spectrum.js"):
+        elif route.path in ("/workspace.js", "/shape.js", "/history.js", "/force-spectrum.js", "/validation.js"):
             content = ASSETS.joinpath(route.path.removeprefix("/")).read_bytes()
             self.send_content(content, "text/javascript; charset=utf-8", 200)
         else:
@@ -993,6 +999,52 @@ class WorkspaceHandler(BaseHTTPRequestHandler):
         <nav class="case-nav" aria-label="Case navigation"><a href="{escape(back)}">← Case results</a></nav>
         <div class="intro detail-intro"><div><h1>{FORCE_DIAGNOSTICS_TITLE}</h1><p class="path">{escape(name)}</p></div></div>
         {details}'''), status)
+
+    def show_validation(self, route: str, query_string: str) -> None:
+        back = '<nav class="case-nav" aria-label="Validation navigation"><a href="/">← Cases</a></nav>'
+        file = self.root / COMPARISON_FILE
+        local_available = is_case_file(file)
+        try:
+            query = parse_qs(query_string, max_num_fields=8)
+            sources = query.get("source", ["local" if local_available else "example"])
+            if sources not in (["local"], ["example"]):
+                raise ValueError("Choose workspace or TPU example data.")
+            local = sources == ["local"]
+            if local and not local_available:
+                if route != "/validation":
+                    self.send_error(404)
+                    return
+                self.send_page(render_page(VALIDATION_TITLE, back + f"""
+                  <div class="intro"><h1>{VALIDATION_TITLE}</h1></div>
+                  <div class="panel validation-chart">
+                    <p>Save the output of <code>windforma compare-facade-means</code> as
+                      <code>{COMPARISON_FILE}</code> in this workspace folder.</p>
+                    <a class="secondary" href="/validation?source=example">Open TPU example</a>
+                  </div>"""))
+                return
+            if local:
+                with file.open("rb") as stream:
+                    raw = stream.read(REPORT_LIMIT + 1)
+                if len(raw) > REPORT_LIMIT:
+                    raise ValueError("The workspace comparison exceeds one MiB.")
+            else:
+                raw = ASSETS.joinpath("tpu-facade-validation.json").read_bytes()
+            report = json.loads(raw)
+            if route == "/validation":
+                body = render_validation(report, query, local)
+                self.send_page(render_page(VALIDATION_TITLE, back + body))
+            elif route == "/validation.csv":
+                self.send_content(validation_csv(report, query), "text/csv; charset=utf-8", 200,
+                                  attachment="facade-validation.csv")
+            else:
+                if report.get("kind") != "facade_mean_validation_comparison" or report.get("schema_version") != 1:
+                    raise ValueError("Use a report from compare-facade-means.")
+                self.send_content(raw, "application/json", 200, attachment=COMPARISON_FILE)
+        except (OSError, KeyError, TypeError, ValueError, OverflowError, AttributeError, RecursionError) as error:
+            message = (str(error) if type(error) is ValueError else "The workspace comparison could not be read.")
+            self.send_page(render_page(VALIDATION_TITLE, back + f"""
+              <h1>{VALIDATION_TITLE}</h1><p class="form-error" role="alert">{escape(message)}</p>
+              <a class="secondary" href="/validation?source=example">Open TPU example</a>"""), 422)
 
     def show_wall_range(self, name: str, query: dict) -> None:
         case = self.scoped_case(name, query)
