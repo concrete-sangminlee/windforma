@@ -1,7 +1,8 @@
 """Send a bounded visual preview of the normalized STL mesh."""
 
+import csv
 from html import escape
-from math import isfinite
+from math import hypot, isfinite
 from pathlib import Path
 
 from .stl import decode_stl, vertex_bounds
@@ -10,6 +11,7 @@ from .stl import decode_stl, vertex_bounds
 PREVIEW_LIMIT = 32 * 1024 * 1024
 PREVIEW_TRIANGLES = 3000
 BUILDING_SURFACE = Path("constant/triSurface/building.stl")
+PRESSURE_FILENAME = "building_pressure.csv"
 
 
 def preview_surface(case: Path) -> Path | None:
@@ -39,7 +41,40 @@ def shape_preview(surface: Path) -> dict:
              for point in triangles[index * len(triangles) // count]]
             for index in range(count)
         ],
+        "center_m": center, "span_m": width,
     }
+
+
+def pressure_preview(path: Path, center: tuple, scale: float) -> dict:
+    if path.stat().st_size > 16 * 1024 * 1024:
+        raise ValueError("외벽 압력 파일이 16 MiB보다 큽니다. 원본 CSV를 사용하세요.")
+    rows = []
+    with path.open(encoding="utf-8-sig", newline="") as stream:
+        reader = csv.DictReader(stream)
+        columns = ("x_m", "y_m", "z_m", "area_x_m2", "area_y_m2", "area_z_m2", "cp")
+        if not set(columns).issubset(reader.fieldnames or ()):
+            raise ValueError("외벽 압력 파일에서 면 중심과 Cp를 읽을 수 없습니다.")
+        for row in reader:
+            try:
+                x, y, z, nx, ny, nz, cp = (float(row[key]) for key in columns)
+            except (TypeError, ValueError) as error:
+                raise ValueError(f"외벽 압력 {reader.line_num}행을 읽을 수 없습니다.") from error
+            normal = hypot(nx, ny, nz)
+            point = tuple((value - origin) / scale for value, origin in zip((x, y, z), center, strict=True))
+            if not all(map(isfinite, (*point, cp, normal))) or normal <= 0:
+                raise ValueError(f"외벽 압력 {reader.line_num}행에서 잘못된 면 데이터를 찾았습니다.")
+            coordinates = (*point, nx / normal, ny / normal, nz / normal)
+            rows.append((*(round(value, 5) for value in coordinates), cp))
+    if not rows:
+        raise ValueError("표시할 외벽 압력 표본이 없습니다.")
+    low = min(rows, key=lambda row: row[-1])
+    high = max(rows, key=lambda row: row[-1])
+    count = min(len(rows), PREVIEW_TRIANGLES)
+    indices = {index * len(rows) // count for index in range(count)}
+    if count < len(rows):
+        indices.update((rows.index(low), rows.index(high)))
+    return {"sample_count": len(rows), "cp_range": (low[-1], high[-1]),
+            "samples": [rows[index] for index in sorted(indices)]}
 
 
 def render_shape_preview(url: str) -> str:
@@ -54,6 +89,10 @@ def render_shape_preview(url: str) -> str:
         </div>
       </div>
       <canvas role="img" aria-label="STL 건물의 입체 보기" width="640" height="360">STL 건물의 형상</canvas>
+      <div class="shape-pressure" data-shape-pressure hidden>
+        <label><input type="checkbox" data-pressure-layer>외벽 Cp 표본</label>
+        <span data-pressure-legend></span>
+      </div>
       <p class="shape-caption wind-caption" data-wind-caption hidden></p>
       <p class="shape-caption" data-shape-status role="status">형상 읽는 중</p>
       <noscript><p class="empty">형상 미리 보기에는 JavaScript가 필요합니다.</p></noscript>

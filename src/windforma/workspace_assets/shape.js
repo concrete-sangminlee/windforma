@@ -3,6 +3,9 @@ const canvas = panel.querySelector("canvas");
 const context = canvas.getContext("2d");
 const status = panel.querySelector("[data-shape-status]");
 const windCaption = panel.querySelector("[data-wind-caption]");
+const pressurePanel = panel.querySelector("[data-shape-pressure]");
+const pressureToggle = panel.querySelector("[data-pressure-layer]");
+const pressureLegend = panel.querySelector("[data-pressure-legend]");
 const views = {
   iso: [-0.6, 0.48, "입체"],
   top: [0, Math.PI / 2, "평면"],
@@ -11,6 +14,7 @@ const views = {
 };
 let triangles;
 let wind;
+let pressure;
 let selected = "iso";
 
 function drawArrow(origin, vector, length, text, color, ratio) {
@@ -83,6 +87,24 @@ function drawShape() {
     context.fill();
     context.stroke();
   }
+  if (pressure && pressureToggle.checked) {
+    const bound = Math.max(...pressure.cp_range.map(Math.abs), 1e-8);
+    const visible = [];
+    for (const [x, y, z, nx, ny, nz, cp] of pressure.samples) {
+      if (project([nx, ny, nz])[2] < -0.05) visible.push([project([x, y, z]), cp]);
+    }
+    visible.sort((a, b) => a[0][2] - b[0][2]);
+    for (const [[x, y], cp] of visible) {
+      const shade = Math.min(Math.abs(cp) / bound, 1);
+      context.fillStyle = `hsl(${cp < 0 ? 215 : 18} ${40 + shade * 47}% ${86 - shade * 48}%)`;
+      context.strokeStyle = "#fff";
+      context.lineWidth = ratio;
+      context.beginPath();
+      context.arc(width / 2 + x * scale, height / 2 - y * scale, 3.6 * ratio, 0, Math.PI * 2);
+      context.fill();
+      context.stroke();
+    }
+  }
   drawArrow([38 * ratio, height - 36 * ratio], project([0, 1, 0]), 17 * ratio, "N", "#39545d", ratio);
   if (wind) {
     drawArrow([width - 40 * ratio, height - 36 * ratio], project([...wind, 0]),
@@ -102,11 +124,20 @@ for (const button of panel.querySelectorAll("[data-view]")) {
 
 if (context) {
   new ResizeObserver(drawShape).observe(canvas);
+  pressureToggle.addEventListener("change", drawShape);
   fetch(panel.dataset.shapeUrl).then(async response => {
     const data = await response.json();
     if (!response.ok) throw new Error(data.error || "형상을 읽을 수 없습니다.");
     triangles = data.triangles;
     wind = data.wind_towards_xy;
+    pressure = data.pressure;
+    if (pressure) {
+      const [minimum, maximum] = pressure.cp_range.map(value => value.toFixed(3));
+      const count = pressure.sample_count.toLocaleString("ko-KR");
+      const kept = pressure.samples.length < pressure.sample_count ? ` 중 ${pressure.samples.length.toLocaleString("ko-KR")}개 사용` : "";
+      pressureLegend.textContent = `Cp ${minimum} ~ ${maximum} · 면 중심 ${count}개${kept} · 파란색 흡입, 붉은색 양압`;
+      pressurePanel.hidden = false;
+    }
     if (wind) {
       const heading = data.wind_from_deg.toLocaleString("ko-KR", { maximumFractionDigits: 2 });
       windCaption.textContent = `불어오는 방향 ${heading}° · 주황색 화살표는 바람의 이동 방향`;
@@ -114,7 +145,8 @@ if (context) {
     }
     const current = triangles.length.toLocaleString("ko-KR");
     const total = data.model_triangles.toLocaleString("ko-KR");
-    status.textContent = triangles.length === data.model_triangles ? `삼각형 ${total}개` : `${total}개 중 ${current}개 표시`;
+    const shapeText = triangles.length === data.model_triangles ? `삼각형 ${total}개` : `${total}개 중 ${current}개 표시`;
+    status.textContent = data.pressure_error ? `${shapeText} · ${data.pressure_error}` : shapeText;
     drawShape();
   }).catch(error => { status.textContent = `미리 보기를 표시할 수 없습니다. ${error.message}`; });
 } else {
