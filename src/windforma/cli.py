@@ -64,7 +64,7 @@ from .stl_transform import normalize_stl, normalize_stl_context
 from .transient import SUMMARY_FILE as TRANSIENT_SUMMARY, run_transient
 from .transient_comparison import compare_time_steps
 from .transient_courant import courant_report
-from .transient_loads import load_window
+from .transient_loads import export_load_series, load_window
 from .workspace import serve_workspace
 
 
@@ -143,6 +143,10 @@ def main(argv=None) -> int:
     time_loads.add_argument("case", type=Path, help="completed transient case")
     time_loads.add_argument("--start-s", type=float, required=True, help="first model time to include")
     time_loads.add_argument("--end-s", type=float, required=True, help="last model time to include")
+    time_series = commands.add_parser("export-transient-series", help="write synchronous time and structural loads as SI CSV")
+    time_series.add_argument("case", type=Path, help="completed transient case")
+    time_series.add_argument("--start-s", type=float, required=True)
+    time_series.add_argument("--end-s", type=float, required=True)
     time_mesh = commands.add_parser("audit-transient-courant", help="verify fixed-step Courant observations")
     time_mesh.add_argument("case", type=Path, help="completed transient case")
     time_mesh.add_argument("--maximum-courant", type=float, help="return status 2 if any step exceeds this limit")
@@ -447,6 +451,9 @@ def main(argv=None) -> int:
             return 0
         if args.action == "transient-load-window":
             print(json.dumps(load_window(args.case.resolve(), args.start_s, args.end_s), indent=2, allow_nan=False))
+            return 0
+        if args.action == "export-transient-series":
+            export_load_series(args.case.resolve(), args.start_s, args.end_s, sys.stdout)
             return 0
         if args.action == "audit-transient-courant":
             report = courant_report(args.case.resolve(), args.maximum_courant)

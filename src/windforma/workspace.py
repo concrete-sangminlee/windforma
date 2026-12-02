@@ -6,6 +6,7 @@ from functools import partial
 from html import escape
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from importlib.resources import files
+from io import StringIO
 import json
 from math import isfinite
 from os import fstat
@@ -21,6 +22,7 @@ from .stl_context import CONTEXT_SURFACE
 from .stl_direction_envelope import stl_direction_envelope
 from .stl_story_loads import collect_story_load_cases, transfer_story_loads_data
 from .transient import PLAN_FILE as TRANSIENT_PLAN, SUMMARY_FILE as TRANSIENT_SUMMARY
+from .transient_loads import export_load_series, load_window
 from .workspace_geometry import STL_LIMIT, geometry_upload, inspect_geometry, multipart_upload, render_geometry_form
 from .workspace_history import HISTORY_FILE, render_residual_history, residual_history_preview
 from .workspace_runs import STL_MESH_REPORT, LocalRuns, record_workspace_box
@@ -721,16 +723,24 @@ class WorkspaceHandler(BaseHTTPRequestHandler):
             self.send_error(404)
             return
         if "format" in query:
-            if query["format"] != ["json"]:
+            if query["format"] not in (["json"], ["csv"]):
                 self.send_error(400)
                 return
             try:
-                report = requested_window(case, query)
-                data = (json.dumps(report, indent=2, allow_nan=False) + "\n").encode("utf-8")
+                start, end = requested_window(case, query)
+                if query["format"] == ["csv"]:
+                    output = StringIO(newline="")
+                    export_load_series(case, start, end, output)
+                    data = output.getvalue().encode("utf-8")
+                    mime, filename = "text/csv", "transient-load-series.csv"
+                else:
+                    report = load_window(case, start, end)
+                    data = (json.dumps(report, indent=2, allow_nan=False) + "\n").encode("utf-8")
+                    mime, filename = "application/json", "transient-load-window.json"
             except (ValueError, OSError, OverflowError, RuntimeError):
                 self.send_error(422, "Choose an available model time range and check the load files")
                 return
-            self.send_content(data, "application/json; charset=utf-8", 200, attachment="transient-load-window.json")
+            self.send_content(data, f"{mime}; charset=utf-8", 200, attachment=filename)
             return
         details, valid = model_time_form(case, query)
         back = escape(case_url(name))

@@ -8,13 +8,13 @@ from .transient import LOADS_FOLDER, read_transient_execution
 from .transient_loads import load_window
 
 
-def requested_window(case: Path, query: dict) -> dict:
+def requested_window(case: Path, query: dict) -> tuple[float, float]:
     if any(len(query.get(name, [])) != 1 for name in ("start_s", "end_s")):
         raise ValueError("시작과 종료 시간을 한 번씩 입력하세요.")
     if any(not (case / LOADS_FOLDER / name).resolve().is_relative_to(case.resolve())
            for name in ("force.dat", "moment.dat")):
         raise ValueError("하중 파일의 위치를 확인하세요.")
-    return load_window(case, float(query["start_s"][0]), float(query["end_s"][0]))
+    return float(query["start_s"][0]), float(query["end_s"][0])
 
 
 def model_time_form(case: Path, query: dict) -> tuple[str, bool]:
@@ -25,8 +25,8 @@ def model_time_form(case: Path, query: dict) -> tuple[str, bool]:
     result, error = "", ""
     if selected:
         try:
-            metrics = requested_window(case, query)
-            url = "/transient-loads?" + urlencode({"name": case.name, "start_s": start, "end_s": end, "format": "json"})
+            metrics = load_window(case, *requested_window(case, query))
+            url = "/transient-loads?" + urlencode({"name": case.name, "start_s": start, "end_s": end})
             result = model_time_table(metrics, url)
         except (ValueError, OSError, OverflowError, RuntimeError) as problem:
             error = f'<p class="form-error" role="alert">모형 시간 또는 하중 파일을 확인하세요. {escape(str(problem))}</p>'
@@ -64,5 +64,8 @@ def model_time_table(report: dict, export_url: str) -> str:
           <th scope="col">최소 (시간)</th><th scope="col">최대 (시간)</th></tr></thead>
           <tbody>{"".join(rows)}</tbody></table>
       </div>
-      <p><a class="secondary" href="{escape(export_url)}">구간 하중 요약 JSON</a></p>
+      <div class="intro-actions">
+        <a class="secondary" href="{escape(export_url)}&amp;format=json">구간 하중 요약 JSON</a>
+        <a class="secondary" href="{escape(export_url)}&amp;format=csv">시계열 하중 CSV</a>
+      </div>
     </section>'''

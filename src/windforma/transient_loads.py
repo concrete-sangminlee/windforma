@@ -1,14 +1,16 @@
-"""Describe signed modeled load extrema over a selected physical-time window."""
+"""Describe and export modeled loads over a selected physical-time window."""
 
+import csv
 from hashlib import sha256
 from math import isclose, isfinite
 from pathlib import Path
 from statistics import fmean, pstdev
+from typing import TextIO
 
 from .transient import LOADS_FOLDER, read_transient_execution, read_transient_loads
 
 
-def load_window(case: Path, start: float, end: float) -> dict:
+def load_samples(case: Path, start: float, end: float) -> tuple[list[tuple], dict]:
     raw, report, plan = read_transient_execution(case)
     if (not isfinite(start) or not isfinite(end) or not 0 <= start < end
             or (end > plan.duration_s and not isclose(end, plan.duration_s, rel_tol=1e-9))):
@@ -25,6 +27,22 @@ def load_window(case: Path, start: float, end: float) -> dict:
                and (f[0] <= end or isclose(f[0], end, rel_tol=1e-9))]
     if not samples:
         raise ValueError("the selected model-time window contains no load samples")
+    return samples, {
+        "time_basis": "model_seconds", "sample_count": len(samples), "time_step_s": plan.time_step_s,
+        "requested_window_s": (start, end), "sampled_time_range_s": (samples[0][0], samples[-1][0]),
+        "transient_summary_sha256": sha256(raw).hexdigest(), "load_files_sha256": fingerprints,
+    }
+
+
+def export_load_series(case: Path, start: float, end: float, output: TextIO) -> None:
+    samples, _ = load_samples(case, start, end)
+    table = csv.writer(output, lineterminator="\n")
+    table.writerow(("model_time_s", "fx_n", "fy_n", "fz_n", "mx_nm", "my_nm", "mz_nm"))
+    table.writerows((time, *force, *moment) for time, force, moment in samples)
+
+
+def load_window(case: Path, start: float, end: float) -> dict:
+    samples, evidence = load_samples(case, start, end)
 
     def component(group: int, axis: int) -> dict:
         values = [sample[group][axis] for sample in samples]
@@ -40,9 +58,7 @@ def load_window(case: Path, start: float, end: float) -> dict:
 
     return {
         "schema_version": 1, "kind": "transient_urans_load_window", "load_basis": "modeled_discrete_samples",
-        "time_basis": "model_seconds", "sample_count": len(samples), "time_step_s": plan.time_step_s,
-        "requested_window_s": (start, end), "sampled_time_range_s": (samples[0][0], samples[-1][0]),
+        **evidence,
         "force_n": {name: component(1, index) for index, name in enumerate("xyz")},
         "base_moment_nm": {name: component(2, index) for index, name in enumerate("xyz")},
-        "transient_summary_sha256": sha256(raw).hexdigest(), "load_files_sha256": fingerprints,
     }
