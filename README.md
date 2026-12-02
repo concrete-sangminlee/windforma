@@ -72,4 +72,4 @@ Numerical screening checks solver residuals and load stability. Engineering use 
 python -m unittest discover -s tests -v
 ```
 
-See [Contributing](CONTRIBUTING.md) for the native OpenFOAM and browser checks used in CI. Windforma is distributed under the [MIT license](LICENSE).
+See [Contributing](CONTRIBUTING.md) for the native OpenFOAM and browser checks used in CI. Use [CITATION.cff](CITATION.cff) to cite Windforma in research. Windforma is distributed under the [MIT license](LICENSE).
