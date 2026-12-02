@@ -20,7 +20,7 @@ from .workspace_geometry import STL_LIMIT, geometry_upload, inspect_geometry, mu
 from .workspace_history import HISTORY_FILE, render_residual_history, residual_history_preview
 from .workspace_runs import STL_MESH_REPORT, LocalRuns, record_workspace_box
 from .workspace_setup import STL_SETUP_FIELDS, prepare_workspace_stl, setup_form, setup_job
-from .workspace_story import STORY_LIMIT, render_story_form
+from .workspace_story import STORY_LIMIT, StoryExports, render_story_form
 from .workspace_view import preview_surface, render_shape_preview, shape_preview
 
 
@@ -380,10 +380,11 @@ def render_page(title: str, content: str) -> str:
 
 
 class WorkspaceHandler(BaseHTTPRequestHandler):
-    def __init__(self, *args, root: Path, token: str, runs: LocalRuns, **kwargs):
+    def __init__(self, *args, root: Path, token: str, runs: LocalRuns, exports: StoryExports, **kwargs):
         self.root = root
         self.token = token
         self.runs = runs
+        self.story_exports = exports
         super().__init__(*args, **kwargs)
 
     @property
@@ -408,7 +409,7 @@ class WorkspaceHandler(BaseHTTPRequestHandler):
             self.send_page(render_page(title, setup_form(self.token, imported=imported)))
         elif route.path == "/geometry":
             self.send_page(render_page("STL 형상 검사", render_geometry_form(self.token)))
-        elif route.path in ("/", "/case", "/solve-status", "/shape", "/history", "/story"):
+        elif route.path in ("/", "/case", "/solve-status", "/shape", "/history", "/story", "/story-export"):
             try:
                 query = parse_qs(route.query, errors="surrogatepass", max_num_fields=16)
                 if route.path == "/":
@@ -426,6 +427,9 @@ class WorkspaceHandler(BaseHTTPRequestHandler):
                         return
                     if route.path == "/story":
                         self.show_story(names[0] if len(names) == 1 else "")
+                        return
+                    if route.path == "/story-export":
+                        self.send_story_export(names[0] if len(names) == 1 else "", query)
                         return
                     page = (render_case(self.root, names[0], self.runs, self.token,
                                         return_url=listing_url(*listing_options(query))) if len(names) == 1 else None)
@@ -577,12 +581,13 @@ class WorkspaceHandler(BaseHTTPRequestHandler):
         self.send_header("Content-Length", "0")
         self.end_headers()
 
-    def show_story(self, name: str, *, report: dict | None = None, error: str = "", status: int = 200) -> None:
+    def show_story(self, name: str, *, report: dict | None = None, exports: dict[str, str] | None = None,
+                   error: str = "", status: int = 200) -> None:
         folder = named_case_folder(self.root, name)
         if folder is None or not is_case_file(folder / "stl-summary.json"):
             self.send_error(404)
             return
-        form = render_story_form(name, case_url(name), self.token, report=report, error=error)
+        form = render_story_form(name, case_url(name), self.token, report=report, exports=exports, error=error)
         self.send_page(render_page("층별 구조 하중", form), status)
 
     def transfer_story(self) -> None:
@@ -614,10 +619,21 @@ class WorkspaceHandler(BaseHTTPRequestHandler):
             return
         try:
             report = transfer_story_loads_data(folder, schedule)
+            exports = self.story_exports.save(name, report)
         except (OSError, ValueError, OverflowError, csv.Error) as error:
             self.show_story(name, error=str(error), status=422)
             return
-        self.show_story(name, report=report)
+        self.show_story(name, report=report, exports=exports)
+
+    def send_story_export(self, name: str, query: dict) -> None:
+        extension = query.get("format", [""])[0]
+        key = query.get("key", [""])[0]
+        content_types = {"csv": "text/csv; charset=utf-8", "json": "application/json; charset=utf-8"}
+        data = self.story_exports.get(name, key, extension) if extension in content_types else None
+        if data is None:
+            self.send_error(404)
+            return
+        self.send_content(data, content_types[extension], 200, attachment=f"story-loads.{extension}")
 
     def send_setup_error(self, values: dict[str, str], error: str, status: int) -> None:
         self.send_page(render_page("직육면체 케이스 만들기", setup_form(self.token, values, error)), status)
@@ -625,10 +641,12 @@ class WorkspaceHandler(BaseHTTPRequestHandler):
     def send_page(self, page: str, status: int = 200) -> None:
         self.send_content(page.encode("utf-8", errors="replace"), "text/html; charset=utf-8", status)
 
-    def send_content(self, content: bytes, content_type: str, status: int) -> None:
+    def send_content(self, content: bytes, content_type: str, status: int, *, attachment: str | None = None) -> None:
         self.send_response(status)
         self.send_header("Content-Type", content_type)
         self.send_header("Content-Length", str(len(content)))
+        if attachment is not None:
+            self.send_header("Content-Disposition", f'attachment; filename="{attachment}"')
         self.send_header("Content-Security-Policy", "default-src 'none'; style-src 'self'; script-src 'self'; "
                          "connect-src 'self'; frame-ancestors 'none'; form-action 'self'")
         self.send_header("Cache-Control", "no-store")
@@ -721,7 +739,7 @@ def serve_workspace(root: Path, port: int, launcher: str | None = None) -> None:
     if root.exists() and not root.is_dir():
         raise ValueError("workspace root must be a directory")
     root.mkdir(parents=True, exist_ok=True)
-    handler = partial(WorkspaceHandler, root=root, token=token_urlsafe(32), runs=LocalRuns(launcher))
+    handler = partial(WorkspaceHandler, root=root, token=token_urlsafe(32), runs=LocalRuns(launcher), exports=StoryExports())
     with ThreadingHTTPServer(("127.0.0.1", port), handler) as server:
         print(f"Windforma workspace: http://127.0.0.1:{server.server_port}", flush=True)
         try:

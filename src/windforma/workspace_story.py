@@ -1,14 +1,53 @@
 """Display tributary pressure transfer to structural nodes on the workbench."""
 
+from collections import OrderedDict
 from html import escape
+import json
+from secrets import token_urlsafe
+from threading import Lock
+from urllib.parse import urlencode
+
+from .stl_story_loads import story_load_csv
 
 
 STORY_LIMIT = 1024 * 1024
+EXPORT_CACHE_BYTES = 16 * 1024 * 1024
 
 
-def render_story_form(name: str, return_url: str, token: str, *, report: dict | None = None, error: str = "") -> str:
+class StoryExports:
+    def __init__(self):
+        self.lock = Lock()
+        self.items: OrderedDict[str, tuple[str, dict[str, bytes]]] = OrderedDict()
+
+    def save(self, name: str, report: dict) -> dict[str, str]:
+        files = {"json": (json.dumps(report, indent=2, ensure_ascii=False, allow_nan=False) + "\n").encode("utf-8")}
+        if report["conservation"]["matches_pressure_audit"]:
+            files["csv"] = story_load_csv([(name, report)])
+        size = sum(map(len, files.values()))
+        if size > EXPORT_CACHE_BYTES:
+            return {}
+        key = token_urlsafe(18)
+        with self.lock:
+            while (len(self.items) >= 8 or size + sum(len(data) for _, saved in self.items.values()
+                                                       for data in saved.values()) > EXPORT_CACHE_BYTES):
+                self.items.popitem(last=False)
+            self.items[key] = name, files
+        return {extension: "/story-export?" + urlencode({"name": name, "key": key, "format": extension})
+                for extension in files}
+
+    def get(self, name: str, key: str, extension: str) -> bytes | None:
+        with self.lock:
+            record = self.items.get(key)
+            if record is None or record[0] != name:
+                return None
+            self.items.move_to_end(key)
+            return record[1].get(extension)
+
+
+def render_story_form(name: str, return_url: str, token: str, *, report: dict | None = None,
+                      exports: dict[str, str] | None = None, error: str = "") -> str:
     error_note = f'<p class="form-error" role="alert">{escape(error)}</p>' if error else ""
-    result = render_story_result(report) if report is not None else ""
+    result = render_story_result(report, exports or {}) if report is not None else ""
     return f'''
       <nav class="case-nav" aria-label="케이스 탐색"><a href="{escape(return_url)}">← 케이스 결과</a></nav>
       <div class="intro detail-intro"><div><h1>층별 구조 하중</h1><p class="path">{escape(name)}</p></div></div>
@@ -24,11 +63,17 @@ def render_story_form(name: str, return_url: str, token: str, *, report: dict | 
       {result}'''
 
 
-def render_story_result(report: dict) -> str:
+def render_story_result(report: dict, exports: dict[str, str]) -> str:
     conservation = report["conservation"]
     passed = conservation["matches_pressure_audit"]
     state, badge = ("passed", "힘과 모멘트 보존 확인") if passed else ("review", "힘과 모멘트 보존 검토")
     numerical = "수치 검사 통과" if report["screening_status"] == "screening_checks_passed" else "수치 검사 검토"
+    download = ""
+    if exports:
+        labels = {"csv": "구조 하중 CSV", "json": "검증 기록 JSON"}
+        links = "".join(f'<a class="secondary" href="{escape(exports[extension])}">{label}</a>'
+                        for extension, label in labels.items() if extension in exports)
+        download = f'<div class="intro-actions">{links}</div>'
     rows = []
     for row in report["stories"]:
         positions = ", ".join(f"{value:g}" for value in row["node_xyz_m"])
@@ -38,6 +83,7 @@ def render_story_result(report: dict) -> str:
     <section class="diagnostics" aria-labelledby="transfer-result">
       <h2 id="transfer-result">압력 하중 전달 결과</h2>
       <p><span class="status {state}">{badge}</span> · {numerical} · 불어오는 풍향 {report['wind_from_deg']:g}°</p>
+      {download}
       <div class="panel table-scroll" role="region" aria-label="층별 절점 힘과 모멘트 표" tabindex="0">
         <table><thead><tr><th scope="col">층</th><th scope="col">절점 X, Y, Z (m)</th>
           <th scope="col">F<sub>x</sub> (kN)</th><th scope="col">F<sub>y</sub> (kN)</th><th scope="col">F<sub>z</sub> (kN)</th>
