@@ -6,6 +6,7 @@ from pathlib import Path
 import re
 from tempfile import TemporaryDirectory
 
+from .abl_observations import read_inlet_observations
 from .config import Job
 from .stl import decode_stl, vertex_bounds
 from .stl_mesh import prepare_stl_mesh
@@ -26,7 +27,10 @@ WIND_FIELDS = (
     ("roughness_length_m", "유입 거칠기 길이 (m)", "0.1"),
 )
 CASE_NAME = re.compile(r"[a-zA-Z0-9\uac00-\ud7a3][a-zA-Z0-9\uac00-\ud7a3_-]{0,63}")
-STL_SETUP_FIELDS = ("name", *(key for key, _, _ in WIND_FIELDS))
+INLET_CSV_LIMIT = 2400
+STL_SETUP_FIELDS = {
+    "name": 128, **{key: 128 for key, _, _ in WIND_FIELDS}, "inlet_csv": INLET_CSV_LIMIT,
+}
 
 
 def setup_name(values: dict[str, str]) -> str:
@@ -50,6 +54,17 @@ def setup_job(values: dict[str, str], dimensions: tuple[float, ...] | None = Non
             except ValueError as error:
                 raise ValueError(f"{label}에 숫자를 입력하세요.") from error
         inputs[section] = section_values
+    inlet_csv = values.get("inlet_csv", "").strip()
+    if inlet_csv:
+        if len(inlet_csv) > INLET_CSV_LIMIT:
+            raise ValueError(f"실측 접근류 CSV는 최대 {INLET_CSV_LIMIT:,}자까지 입력할 수 있습니다.")
+        try:
+            rows = read_inlet_observations(inlet_csv.encode("utf-8"))
+        except ValueError as error:
+            raise ValueError(f"실측 접근류 CSV의 열과 값을 확인하세요. {error}") from error
+        inputs["wind"]["inlet_velocity_profile"] = [(height, speed) for height, speed, _ in rows]
+        if rows[0][2] is not None:
+            inputs["wind"]["inlet_tke_profile"] = [(height, k) for height, _, k in rows]
     try:
         return name, Job.from_mapping(inputs)
     except ValueError as error:
@@ -121,6 +136,8 @@ def setup_form(token: str, values: dict[str, str] | None = None, error: str = ""
                   else "예제 값을 편집해 OpenFOAM 입력 파일을 준비하세요.")
     geometry = (f'<fieldset><legend>건물 STL</legend>{geometry_fields(values.get("unit", "m"), context=True)}</fieldset>' if imported
                 else f'<fieldset><legend>건물 치수</legend><div class="setup-fields">{fields(BUILDING_FIELDS)}</div></fieldset>')
+    inlet_csv = values.get("inlet_csv", "")
+    profile_open = " open" if inlet_csv else ""
     return f'''
     <nav class="case-nav" aria-label="케이스 탐색"><a href="/">← 해석 케이스</a></nav>
     <div class="intro detail-intro"><div><h1>{heading}</h1><p class="path">{setup_hint}</p></div></div>
@@ -135,6 +152,16 @@ def setup_form(token: str, values: dict[str, str] | None = None, error: str = ""
         value="{escape(values.get('name', ''))}"></label>
       {geometry}
       <fieldset><legend>접근류</legend><div class="setup-fields">{fields(WIND_FIELDS)}</div>
-        <p class="path">북쪽에서 시계방향으로 잽니다. 270°는 서쪽에서 오는 바람입니다.</p></fieldset>
+        <p class="path">북쪽에서 시계방향으로 잽니다. 270°는 서쪽에서 오는 바람입니다.</p>
+        <details class="inlet-setup"{profile_open}>
+          <summary>실측 접근류 사용 (선택)</summary>
+          <label for="inlet-csv">높이별 접근류 CSV</label>
+          <p class="path" id="inlet-csv-help">첫 줄에 <code>height_m,mean_speed_m_s</code>를 넣고
+            높이(m)와 평균 풍속(m/s)을 붙여넣으세요. 난류에너지(m²/s²)는 <code>k_m2_s2</code> 열에 입력합니다.
+            풍속은 위 기준 높이와 기준 풍속에 맞춰 조정됩니다.</p>
+          <textarea id="inlet-csv" name="inlet_csv" rows="5" maxlength="{INLET_CSV_LIMIT}"
+            spellcheck="false" aria-describedby="inlet-csv-help">{escape(inlet_csv)}</textarea>
+        </details>
+      </fieldset>
       <button class="primary" type="submit">케이스 만들기</button>
     </form>'''

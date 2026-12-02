@@ -10,6 +10,7 @@ import subprocess
 import sys
 
 from playwright.sync_api import sync_playwright
+from windforma.config import Job
 from windforma.stl import decode_stl
 from windforma.stl_transform import ascii_surface
 
@@ -18,6 +19,25 @@ REPOSITORY = Path(__file__).resolve().parents[1]
 GEOMETRY = REPOSITORY / "examples/geometry/trapezoid.stl"
 SCHEDULE = REPOSITORY / "examples/geometry/trapezoid-stories.csv"
 CASE_NAME = "browser-stl-45"
+
+
+def check_inlet_form(page, url: str, output: Path) -> None:
+    name = "browser-profile"
+    page.goto(f"{url}/new")
+    page.get_by_role("textbox", name="케이스 이름").fill(name)
+    page.get_by_text("실측 접근류 사용 (선택)", exact=True).focus()
+    page.keyboard.press("Enter")
+    profile = page.get_by_role("textbox", name="높이별 접근류 CSV")
+    profile.fill("invalid")
+    page.get_by_role("button", name="케이스 만들기").click()
+    page.get_by_role("alert").wait_for()
+    assert profile.input_value() == "invalid"
+    profile.fill("height_m,mean_speed_m_s,k_m2_s2\n0,2,0.5\n40,20,0.7\n80,25,0.6")
+    page.get_by_role("button", name="케이스 만들기").click()
+    page.get_by_role("heading", name=name).wait_for()
+    wind = Job.read_case(output / "cases" / name).wind
+    assert wind.inlet_velocity_profile[1] == (40, 20)
+    assert wind.inlet_tke_profile[1] == (40, 0.7)
 
 
 def check_flow(page, url: str, output: Path) -> None:
@@ -108,6 +128,7 @@ def main() -> None:
                 browser = playwright.chromium.launch(executable_path=args.chromium, headless=True)
                 try:
                     page = browser.new_page(viewport={"width": 390, "height": 840}, accept_downloads=True)
+                    check_inlet_form(page, url, output)
                     check_flow(page, url, output)
                 finally:
                     browser.close()
