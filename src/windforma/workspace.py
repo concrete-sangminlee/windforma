@@ -447,6 +447,8 @@ def render_case_inputs(folder: Path, expanded: bool, *, transient: bool = False)
             ("지면 거칠기 길이", wind.effective_ground_roughness_length_m, "m"),
             ("공기 밀도", wind.air_density_kg_m3, "kg/m³"),
             ("기준 동압", wind.dynamic_pressure_pa, "Pa"),
+            ("상류 여유", job.domain.upstream_h, "H"), ("하류 여유", job.domain.downstream_h, "H"),
+            ("측면 여유", job.domain.lateral_h, "H"), ("지붕 위 여유", job.domain.above_roof_h, "H"),
             ("높이 기준 셀 수", solver.cells_per_height, ""),
             ("MPI 프로세스", solver.ranks, ""),
         )
@@ -672,7 +674,7 @@ class WorkspaceHandler(BaseHTTPRequestHandler):
             body = self.read_post_body(8192)
             if body is None:
                 return
-            query = parse_qs(body.decode("utf-8"), errors="strict", max_num_fields=16,
+            query = parse_qs(body.decode("utf-8"), errors="strict", max_num_fields=24 if self.path == "/new" else 16,
                              keep_blank_values=True)
             if any(len(items) != 1 for items in query.values()):
                 raise ValueError("duplicate form field")
