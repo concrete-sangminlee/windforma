@@ -1304,6 +1304,10 @@ class WorkspaceHandler(BaseHTTPRequestHandler):
         return render_case(self.root, name, self.runs, self.token, return_url=listing_url(*listing_options(query)))
 
     def send_shape(self, name: str, query: dict) -> None:
+        layer = query.get("layer", ["geometry"])
+        if layer not in (["geometry"], ["pressure"]):
+            self.send_error(400)
+            return
         folder = self.scoped_case(name, query)
         surface = preview_surface(folder) if folder is not None else None
         if surface is None:
@@ -1315,31 +1319,37 @@ class WorkspaceHandler(BaseHTTPRequestHandler):
             body = json.dumps({"error": str(error)}, ensure_ascii=False).encode("utf-8")
             self.send_content(body, "application/json; charset=utf-8", 422)
             return
-        try:
-            wind = Job.read_case(folder).wind
-        except (OSError, ValueError, OverflowError, RecursionError):
-            pass
-        else:
-            data["wind_from_deg"] = wind.from_deg
-            data["wind_towards_xy"] = wind.direction
-        pressure = folder / PRESSURE_FILENAME
+        frame = (data["center_m"], data["span_m"])
         context_surface = preview_surface(folder, Path(CONTEXT_SURFACE))
-        if context_surface is not None:
+        pressure_files = {}
+        if is_case_file(folder / "stl-summary.json"):
+            if is_case_file(folder / PRESSURE_FILENAME):
+                pressure_files["pressure"] = folder / PRESSURE_FILENAME
+            if context_surface is not None and is_case_file(folder / "context_pressure.csv"):
+                pressure_files["context_pressure"] = folder / "context_pressure.csv"
+        if layer == ["pressure"]:
+            data = {}
+            for key, path in pressure_files.items():
+                try:
+                    data[key] = pressure_preview(path, *frame)
+                except (OSError, ValueError, OverflowError, csv.Error) as error:
+                    data[f"{key}_error"] = str(error)
+        else:
             try:
-                data["surroundings"] = shape_preview(context_surface, frame=(data["center_m"], data["span_m"]))
-            except (OSError, ValueError, OverflowError) as error:
-                data["context_error"] = str(error)
-        if is_case_file(folder / "stl-summary.json") and is_case_file(pressure):
-            try:
-                data["pressure"] = pressure_preview(pressure, data["center_m"], data["span_m"])
-            except (OSError, ValueError, OverflowError, csv.Error) as error:
-                data["pressure_error"] = str(error)
-        context_pressure = folder / "context_pressure.csv"
-        if "surroundings" in data and is_case_file(folder / "stl-summary.json") and is_case_file(context_pressure):
-            try:
-                data["context_pressure"] = pressure_preview(context_pressure, data["center_m"], data["span_m"])
-            except (OSError, ValueError, OverflowError, csv.Error) as error:
-                data["context_pressure_error"] = str(error)
+                wind = Job.read_case(folder).wind
+            except (OSError, ValueError, OverflowError, RecursionError):
+                pass
+            else:
+                data["wind_from_deg"] = wind.from_deg
+                data["wind_towards_xy"] = wind.direction
+            if context_surface is not None:
+                try:
+                    data["surroundings"] = shape_preview(context_surface, frame=frame)
+                except (OSError, ValueError, OverflowError) as error:
+                    data["context_error"] = str(error)
+            data["pressure_available"] = "pressure" in pressure_files or (
+                "surroundings" in data and "context_pressure" in pressure_files
+            )
         body = json.dumps(data, separators=(",", ":"), allow_nan=False).encode("utf-8")
         self.send_content(body, "application/json; charset=utf-8", 200)
 

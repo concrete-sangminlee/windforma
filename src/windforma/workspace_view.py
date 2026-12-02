@@ -101,7 +101,7 @@ def render_shape_preview(url: str) -> str:
         <label data-pressure-surface-control hidden>Pressure surface<select data-pressure-surface>
           <option value="target">Target building</option><option value="context">Surroundings</option>
         </select></label>
-        <span data-pressure-legend></span>
+        <span data-pressure-legend role="status" hidden></span>
       </div>
       <p class="shape-caption wind-caption" data-wind-caption hidden></p>
       <p class="shape-caption" data-shape-status role="status">Loading geometry</p>

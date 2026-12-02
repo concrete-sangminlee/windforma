@@ -67,9 +67,23 @@ def check_flow(page, url: str, output: Path) -> None:
     page.get_by_role("button", name="Run OpenFOAM").click()
     page.get_by_role("progressbar").wait_for(timeout=120_000)
     page.get_by_text("Results are ready.", exact=True).wait_for(timeout=240_000)
+    pressure_requests = []
+    page.on("request", lambda request: pressure_requests.append(request.url) if "layer=pressure" in request.url else None)
     page.get_by_role("link", name="Refresh status").click()
     page.get_by_text("Numerical checks passed", exact=True).wait_for()
     page.get_by_text("Final iteration 400", exact=False).wait_for()
+    pressure = page.get_by_role("checkbox", name="Surface Cp samples")
+    pressure.wait_for()
+    assert not pressure_requests
+    pressure.check()
+    page.get_by_text("face centres", exact=False).wait_for()
+    surface = page.get_by_label("Pressure surface")
+    surface.select_option("context")
+    assert page.get_by_role("checkbox", name="Surroundings").is_checked()
+    pressure.uncheck()
+    pressure.check()
+    page.get_by_text("face centres", exact=False).wait_for()
+    assert len(pressure_requests) == 1
     assert page.evaluate("document.documentElement.scrollWidth === innerWidth")
     page.screenshot(path=output / "case-mobile.png", full_page=True)
 

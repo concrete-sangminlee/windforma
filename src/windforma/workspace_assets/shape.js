@@ -22,18 +22,57 @@ let pressure;
 let surroundings;
 let contextPressure;
 let pressureBound = 1;
+let pressureRequest;
+let pressureNotice;
 let selected = "iso";
 
 function selectedPressure() { return pressureSurface.value === "context" ? contextPressure : pressure; }
 
 function updatePressureLegend() {
   const active = selectedPressure();
-  if (!active) return;
+  if (!active) {
+    pressureLegend.textContent = pressureNotice || "";
+    return;
+  }
   const [minimum, maximum] = active.cp_range.map(value => value.toFixed(3));
   const count = active.sample_count.toLocaleString("en-US");
   const kept = active.samples.length < active.sample_count ? ` (${active.samples.length.toLocaleString("en-US")} shown)` : "";
   const scale = pressure && contextPressure ? ` · Shared colour range ±${pressureBound.toFixed(3)}` : "";
   pressureLegend.textContent = `Cp ${minimum} to ${maximum} · ${count} face centres${kept}${scale} · blue suction, red positive pressure`;
+  if (pressureNotice) pressureLegend.textContent += ` · ${pressureNotice}`;
+}
+
+function loadPressure() {
+  if (pressureRequest) return;
+  pressureNotice = "Loading pressure samples";
+  updatePressureLegend();
+  const url = new URL(panel.dataset.shapeUrl, location.origin);
+  url.searchParams.set("layer", "pressure");
+  pressureRequest = fetch(url).then(async response => {
+    const data = await response.json();
+    if (!response.ok) throw new Error(data.error || "Unable to load pressure samples.");
+    pressure = data.pressure;
+    contextPressure = surroundings ? data.context_pressure : undefined;
+    if (!pressure && !contextPressure) {
+      throw new Error(data.pressure_error || data.context_pressure_error || "No pressure samples are available.");
+    }
+    pressureNotice = [data.pressure_error, data.context_pressure_error].filter(Boolean).join(" · ");
+    pressureBound = Math.max(...(pressure?.cp_range || []).map(Math.abs), ...(contextPressure?.cp_range || []).map(Math.abs), 1e-8);
+    pressureSurface.value = pressure ? "target" : "context";
+    refreshPressure();
+  }).catch(error => {
+    pressureRequest = undefined;
+    pressureNotice = `${error.message} Toggle Surface Cp samples to retry.`;
+    updatePressureLegend();
+  });
+}
+
+function refreshPressure() {
+  pressureSurfaceControl.hidden = !(pressureToggle.checked && pressure && contextPressure);
+  pressureLegend.hidden = !pressureToggle.checked;
+  if (pressureToggle.checked && pressureSurface.value === "context") contextToggle.checked = true;
+  updatePressureLegend();
+  drawShape();
 }
 
 function drawArrow(origin, vector, length, text, color, ratio) {
@@ -156,8 +195,8 @@ for (const button of panel.querySelectorAll("[data-view]")) {
 if (context) {
   new ResizeObserver(drawShape).observe(canvas);
   pressureToggle.addEventListener("change", () => {
-    if (pressureToggle.checked && pressureSurface.value === "context") contextToggle.checked = true;
-    drawShape();
+    if (pressureToggle.checked) loadPressure();
+    refreshPressure();
   });
   contextToggle.addEventListener("change", () => {
     if (!contextToggle.checked && pressureSurface.value === "context") {
@@ -179,15 +218,7 @@ if (context) {
     surroundings = data.surroundings;
     if (surroundings) contextPanel.hidden = false;
     wind = data.wind_towards_xy;
-    pressure = data.pressure;
-    contextPressure = data.context_pressure;
-    if (pressure || contextPressure) {
-      pressureBound = Math.max(...(pressure?.cp_range || []).map(Math.abs), ...(contextPressure?.cp_range || []).map(Math.abs), 1e-8);
-      pressureSurfaceControl.hidden = !(pressure && contextPressure);
-      pressureSurface.value = pressure ? "target" : "context";
-      updatePressureLegend();
-      pressurePanel.hidden = false;
-    }
+    pressurePanel.hidden = !data.pressure_available;
     if (wind) {
       const heading = data.wind_from_deg.toLocaleString("en-US", { maximumFractionDigits: 2 });
       windCaption.textContent = `Wind from ${heading}° · Orange arrow shows the flow direction`;
@@ -196,7 +227,7 @@ if (context) {
     const current = triangles.length.toLocaleString("en-US");
     const total = data.model_triangles.toLocaleString("en-US");
     const shapeText = triangles.length === data.model_triangles ? `${total} triangles` : `${current} of ${total} triangles shown`;
-    status.textContent = [shapeText, data.context_error, data.pressure_error, data.context_pressure_error].filter(Boolean).join(" · ");
+    status.textContent = [shapeText, data.context_error].filter(Boolean).join(" · ");
     drawShape();
   }).catch(error => { status.textContent = `Unable to display the preview. ${error.message}`; });
 } else {
