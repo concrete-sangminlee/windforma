@@ -13,6 +13,7 @@ from secrets import compare_digest, token_urlsafe
 from urllib.parse import parse_qs, urlencode, urlsplit
 
 from .case import prepare_case
+from .workspace_runs import LocalBoxRuns, record_workspace_box
 from .workspace_setup import setup_form, setup_job
 
 
@@ -223,7 +224,7 @@ def render_numerical_checks(report: dict) -> str:
     </section>'''
 
 
-def render_case(root: Path, name: str) -> str | None:
+def render_case(root: Path, name: str, runs: LocalBoxRuns | None = None, token: str = "", error: str = "") -> str | None:
     folder = named_case_folder(root, name)
     case = load_case(folder) if folder is not None else None
     if case is None:
@@ -253,10 +254,14 @@ def render_case(root: Path, name: str) -> str | None:
         for filename, label in EXPORTS.items()
         if is_case_file(folder / filename)
     )
+    controls = runs.controls(folder, token, case_url(name), entry.status) if runs is not None else ""
+    error_note = f'<p class="form-error" role="alert">{escape(error)}</p>' if error else ""
     return render_page(f'{entry.name} · 해석 케이스', f'''
     <nav class="case-nav" aria-label="케이스 탐색"><a href="/">← 해석 케이스</a></nav>
     <div class="intro detail-intro"><div><h1>{escape(entry.name)}</h1><p class="path">{entry.geometry}</p></div>
       <div>{status_badge(entry)}</div></div>
+    {error_note}
+    {controls}
     {body}
     {render_numerical_checks(report)}
     <section class="exports" aria-labelledby="exports-heading">
@@ -284,9 +289,10 @@ def render_page(title: str, content: str) -> str:
 
 
 class WorkspaceHandler(BaseHTTPRequestHandler):
-    def __init__(self, *args, root: Path, token: str, **kwargs):
+    def __init__(self, *args, root: Path, token: str, runs: LocalBoxRuns, **kwargs):
         self.root = root
         self.token = token
+        self.runs = runs
         super().__init__(*args, **kwargs)
 
     @property
@@ -318,7 +324,7 @@ class WorkspaceHandler(BaseHTTPRequestHandler):
                     page = render_workspace(self.root, search, status)
                 else:
                     names = query.get("name", [])
-                    page = render_case(self.root, names[0]) if len(names) == 1 else None
+                    page = render_case(self.root, names[0], self.runs, self.token) if len(names) == 1 else None
             except OSError:
                 self.send_error(503, "The selected case directory is unavailable")
                 return
@@ -339,7 +345,7 @@ class WorkspaceHandler(BaseHTTPRequestHandler):
         if self.headers.get("Host") != self.local_host or self.headers.get("Origin") != f"http://{self.local_host}":
             self.send_error(403, "Use the local Windforma form")
             return
-        if self.path != "/new":
+        if self.path not in ("/new", "/solve"):
             self.send_error(404)
             return
         if self.headers.get_content_type() != "application/x-www-form-urlencoded":
@@ -365,9 +371,14 @@ class WorkspaceHandler(BaseHTTPRequestHandler):
         if not compare_digest(values.get("token", "").encode("utf-8"), self.token.encode("ascii")):
             self.send_error(403)
             return
+        if self.path == "/solve":
+            self.start_solve(values.get("name", ""))
+            return
         try:
             name, job = setup_job(values)
-            prepare_case(job, self.root / name)
+            folder = self.root / name
+            prepare_case(job, folder)
+            record_workspace_box(folder)
         except FileExistsError:
             self.send_setup_error(values, "같은 이름의 케이스나 폴더가 있습니다. 다른 이름을 입력하세요.", 409)
             return
@@ -377,6 +388,25 @@ class WorkspaceHandler(BaseHTTPRequestHandler):
         except OSError:
             self.send_setup_error(values, "케이스 파일을 저장할 수 없습니다. 폴더 쓰기 권한을 확인하세요.", 503)
             return
+        self.redirect_case(name)
+
+    def start_solve(self, name: str) -> None:
+        folder = named_case_folder(self.root, name)
+        if folder is None:
+            self.send_error(404)
+            return
+        try:
+            self.runs.start(folder)
+        except (OSError, ValueError, RuntimeError) as error:
+            page = render_case(self.root, name, self.runs, self.token, str(error))
+            if page is None:
+                self.send_error(404)
+            else:
+                self.send_page(page, 409)
+            return
+        self.redirect_case(name)
+
+    def redirect_case(self, name: str) -> None:
         self.send_response(303)
         self.send_header("Location", case_url(name))
         self.send_header("Content-Length", "0")
@@ -431,14 +461,15 @@ class WorkspaceHandler(BaseHTTPRequestHandler):
                 remaining -= len(part)
 
 
-def serve_workspace(root: Path, port: int) -> None:
+def serve_workspace(root: Path, port: int, launcher: str | None = None) -> None:
     if not 0 <= port <= 65535:
         raise ValueError("workspace port must be between 0 and 65535")
     root = root.resolve()
     if root.exists() and not root.is_dir():
         raise ValueError("workspace root must be a directory")
     root.mkdir(parents=True, exist_ok=True)
-    with ThreadingHTTPServer(("127.0.0.1", port), partial(WorkspaceHandler, root=root, token=token_urlsafe(32))) as server:
+    handler = partial(WorkspaceHandler, root=root, token=token_urlsafe(32), runs=LocalBoxRuns(launcher))
+    with ThreadingHTTPServer(("127.0.0.1", port), handler) as server:
         print(f"Windforma workspace: http://127.0.0.1:{server.server_port}", flush=True)
         try:
             server.serve_forever()
