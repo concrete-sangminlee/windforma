@@ -21,7 +21,7 @@ from .workspace_history import HISTORY_FILE, render_residual_history, residual_h
 from .workspace_runs import STL_MESH_REPORT, LocalRuns, record_workspace_box
 from .workspace_setup import STL_SETUP_FIELDS, prepare_workspace_stl, setup_form, setup_job
 from .workspace_story import STORY_LIMIT, StoryExports, render_story_form
-from .workspace_view import preview_surface, render_shape_preview, shape_preview
+from .workspace_view import PRESSURE_FILENAME, pressure_preview, preview_surface, render_shape_preview, shape_preview
 
 
 ASSETS = files("windforma").joinpath("workspace_assets")
@@ -682,6 +682,12 @@ class WorkspaceHandler(BaseHTTPRequestHandler):
         else:
             data["wind_from_deg"] = wind.from_deg
             data["wind_towards_xy"] = wind.direction
+        pressure = folder / PRESSURE_FILENAME
+        if is_case_file(folder / "stl-summary.json") and is_case_file(pressure):
+            try:
+                data["pressure"] = pressure_preview(pressure, data["center_m"], data["span_m"])
+            except (OSError, ValueError, OverflowError, csv.Error) as error:
+                data["pressure_error"] = str(error)
         body = json.dumps(data, separators=(",", ":"), allow_nan=False).encode("utf-8")
         self.send_content(body, "application/json; charset=utf-8", 200)
 
