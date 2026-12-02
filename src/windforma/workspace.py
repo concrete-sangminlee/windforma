@@ -16,7 +16,7 @@ from .case import prepare_case
 from .config import Job
 from .workspace_geometry import STL_LIMIT, geometry_upload, inspect_geometry, render_geometry_form
 from .workspace_runs import LocalBoxRuns, record_workspace_box
-from .workspace_setup import setup_form, setup_job
+from .workspace_setup import STL_SETUP_FIELDS, prepare_workspace_stl, setup_form, setup_job
 
 
 ASSETS = files("windforma").joinpath("workspace_assets")
@@ -40,6 +40,7 @@ EXPORTS = {
     "stl-summary.json": "계산 요약",
     "abl-summary.json": "대기경계층 요약",
     "inputs.json": "해석 입력",
+    "geometry-import.json": "STL 원본과 좌표 변환 기록",
 }
 
 
@@ -384,8 +385,10 @@ class WorkspaceHandler(BaseHTTPRequestHandler):
         if route.path == "/download":
             self.download(route.query)
             return
-        if route.path == "/new":
-            self.send_page(render_page("직육면체 케이스 만들기", setup_form(self.token)))
+        if route.path in ("/new", "/new-stl"):
+            imported = route.path == "/new-stl"
+            title = "STL 케이스 만들기" if imported else "직육면체 케이스 만들기"
+            self.send_page(render_page(title, setup_form(self.token, imported=imported)))
         elif route.path == "/geometry":
             self.send_page(render_page("STL 형상 검사", render_geometry_form(self.token)))
         elif route.path in ("/", "/case", "/solve-status"):
@@ -423,8 +426,8 @@ class WorkspaceHandler(BaseHTTPRequestHandler):
         if self.headers.get("Host") != self.local_host or self.headers.get("Origin") != f"http://{self.local_host}":
             self.send_error(403, "Use the local Windforma form")
             return
-        if self.path == "/geometry":
-            self.check_geometry()
+        if self.path in ("/geometry", "/new-stl"):
+            self.check_geometry(self.path == "/new-stl")
             return
         if self.path not in ("/new", "/solve"):
             self.send_error(404)
@@ -480,7 +483,7 @@ class WorkspaceHandler(BaseHTTPRequestHandler):
             raise ValueError("incomplete request body")
         return body
 
-    def check_geometry(self) -> None:
+    def check_geometry(self, imported: bool = False) -> None:
         if self.headers.get_content_type() != "multipart/form-data":
             self.send_error(415)
             return
@@ -489,8 +492,8 @@ class WorkspaceHandler(BaseHTTPRequestHandler):
             body = self.read_post_body(STL_LIMIT + 8192)
             if body is None:
                 return
-            filename, unit, data = geometry_upload(self.headers["Content-Type"], body, self.token)
-            form = render_geometry_form(self.token, unit, result=inspect_geometry(filename, unit, data))
+            fields = STL_SETUP_FIELDS if imported else ()
+            filename, unit, data, values = geometry_upload(self.headers["Content-Type"], body, self.token, fields)
         except PermissionError:
             self.send_error(403)
             return
@@ -498,10 +501,29 @@ class WorkspaceHandler(BaseHTTPRequestHandler):
             self.send_error(408)
             return
         except (ValueError, OverflowError) as error:
-            form = render_geometry_form(self.token, unit, error=str(error))
-            self.send_page(render_page("STL 형상 검사", form), 422)
+            self.send_geometry_error(imported, unit, {}, str(error), 422)
             return
-        self.send_page(render_page("STL 형상 검사", form))
+        try:
+            if imported:
+                name = prepare_workspace_stl(self.root, filename, unit, data, values)
+                self.redirect_case(name)
+            else:
+                form = render_geometry_form(self.token, unit, result=inspect_geometry(filename, unit, data))
+                self.send_page(render_page("STL 형상 검사", form))
+        except FileExistsError:
+            self.send_geometry_error(imported, unit, values, "같은 이름의 케이스나 폴더가 있습니다.", 409)
+        except (ValueError, OverflowError) as error:
+            self.send_geometry_error(imported, unit, values, str(error), 422)
+        except OSError:
+            self.send_geometry_error(imported, unit, values, "케이스 폴더를 쓸 수 없습니다.", 503)
+
+    def send_geometry_error(self, imported: bool, unit: str, values: dict[str, str], message: str, status: int) -> None:
+        if imported:
+            form = setup_form(self.token, {**values, "unit": unit}, error=message, imported=True)
+            self.send_page(render_page("STL 케이스 만들기", form), status)
+        else:
+            form = render_geometry_form(self.token, unit, error=message)
+            self.send_page(render_page("STL 형상 검사", form), status)
 
     def start_solve(self, name: str) -> None:
         folder = named_case_folder(self.root, name)

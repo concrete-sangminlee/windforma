@@ -20,7 +20,8 @@ TOPOLOGY_FIELDS = (
 )
 
 
-def geometry_upload(content_type: str, body: bytes, token: str) -> tuple[str, str, bytes]:
+def geometry_upload(content_type: str, body: bytes, token: str,
+                    fields: tuple[str, ...] = ()) -> tuple[str, str, bytes, dict[str, str]]:
     if "\r" in content_type or "\n" in content_type:
         raise ValueError("올바른 STL 업로드 양식을 사용하세요.")
     header = f"Content-Type: {content_type}\r\n\r\n".encode("ascii")
@@ -31,7 +32,7 @@ def geometry_upload(content_type: str, body: bytes, token: str) -> tuple[str, st
     filenames = {}
     for part in message.iter_parts():
         name = part.get_param("name", header="content-disposition")
-        if (name not in ("token", "unit", "geometry") or name in values or part.is_multipart() or part.defects
+        if (name not in ("token", "unit", "geometry", *fields) or name in values or part.is_multipart() or part.defects
                 or part.get_content_disposition() != "form-data" or part.get("Content-Transfer-Encoding") is not None):
             raise ValueError("올바른 STL 업로드 양식을 사용하세요.")
         data = part.get_payload(decode=True)
@@ -46,12 +47,24 @@ def geometry_upload(content_type: str, body: bytes, token: str) -> tuple[str, st
     filename = filenames.get("geometry") or ""
     if unit not in UNIT_SCALES or not filename.lower().endswith(".stl") or not data or len(data) > STL_LIMIT:
         raise ValueError("12 MiB 이하의 STL 파일 한 개와 모델 단위를 선택하세요.")
-    return filename, unit, data
+    form = {name: values.get(name, b"").decode("utf-8") for name in fields}
+    if any(len(value) > 128 for value in form.values()):
+        raise ValueError("입력 항목의 길이를 확인하세요.")
+    return filename, unit, data, form
+
+
+def geometry_fields(unit: str) -> str:
+    options = "".join(f'<option value="{item}"{" selected" if item == unit else ""}>{item}</option>'
+                      for item in UNIT_SCALES)
+    return f'''
+      <div class="setup-fields">
+        <label>STL 파일<input type="file" name="geometry" accept=".stl" required aria-describedby="stl-size"></label>
+        <label>모델 단위<select name="unit">{options}</select></label>
+      </div>
+      <p id="stl-size" class="path">ASCII 또는 바이너리 STL, 최대 12 MiB</p>'''
 
 
 def render_geometry_form(token: str, unit: str = "m", result: str = "", error: str = "") -> str:
-    options = "".join(f'<option value="{item}"{" selected" if item == unit else ""}>{item}</option>'
-                      for item in UNIT_SCALES)
     error_note = f'<p class="form-error" role="alert">{escape(error)}</p>' if error else ""
     return f'''
     <nav class="case-nav" aria-label="케이스 탐색"><a href="/">← 해석 케이스</a></nav>
@@ -60,11 +73,7 @@ def render_geometry_form(token: str, unit: str = "m", result: str = "", error: s
     <form action="/geometry" method="post" enctype="multipart/form-data" class="setup panel">
       <input type="hidden" name="token" value="{escape(token)}">
       {error_note}
-      <div class="setup-fields">
-        <label>STL 파일<input type="file" name="geometry" accept=".stl" required aria-describedby="stl-size"></label>
-        <label>모델 단위<select name="unit">{options}</select></label>
-      </div>
-      <p id="stl-size" class="path">ASCII 또는 바이너리 STL, 최대 12 MiB</p>
+      {geometry_fields(unit)}
       <button class="primary geometry-submit" type="submit">형상 검사</button>
     </form>
     {result}'''

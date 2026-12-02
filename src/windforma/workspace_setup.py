@@ -1,9 +1,17 @@
 """Read the browser's rectangular building setup as an existing Windforma Job."""
 
 from html import escape
+import json
+from pathlib import Path
 import re
+from tempfile import TemporaryDirectory
 
 from .config import Job
+from .stl import decode_stl, vertex_bounds
+from .stl_mesh import prepare_stl_mesh
+from .stl_transform import normalize_stl
+from .workspace_geometry import UNIT_SCALES, geometry_fields
+from .workspace_runs import record_workspace_stl
 
 
 BUILDING_FIELDS = (
@@ -18,14 +26,23 @@ WIND_FIELDS = (
     ("roughness_length_m", "유입 거칠기 길이 (m)", "0.1"),
 )
 CASE_NAME = re.compile(r"[a-zA-Z0-9\uac00-\ud7a3][a-zA-Z0-9\uac00-\ud7a3_-]{0,63}")
+STL_SETUP_FIELDS = ("name", *(key for key, _, _ in WIND_FIELDS))
 
 
-def setup_job(values: dict[str, str]) -> tuple[str, Job]:
+def setup_name(values: dict[str, str]) -> str:
     name = values.get("name", "").strip()
     if not CASE_NAME.fullmatch(name):
         raise ValueError("케이스 이름은 한글, 영문, 숫자로 시작하는 1–64자여야 합니다. 하이픈과 밑줄을 사용할 수 있습니다.")
+    return name
+
+
+def setup_job(values: dict[str, str], dimensions: tuple[float, ...] | None = None) -> tuple[str, Job]:
+    name = setup_name(values)
     inputs = {}
     for section, fields in (("building", BUILDING_FIELDS), ("wind", WIND_FIELDS)):
+        if section == "building" and dimensions is not None:
+            inputs[section] = dict(zip((key for key, _, _ in fields), dimensions, strict=True))
+            continue
         section_values = {}
         for key, label, _ in fields:
             try:
@@ -39,7 +56,36 @@ def setup_job(values: dict[str, str]) -> tuple[str, Job]:
         raise ValueError(f"입력값을 확인하세요. {error}") from error
 
 
-def setup_form(token: str, values: dict[str, str] | None = None, error: str = "") -> str:
+def prepare_workspace_stl(root: Path, filename: str, unit: str, data: bytes, values: dict[str, str]) -> str:
+    name = setup_name(values)
+    destination = root / name
+    if destination.exists() or destination.is_symlink():
+        raise FileExistsError(destination)
+    with TemporaryDirectory(prefix=".windforma-import-", dir=root) as directory:
+        staging = Path(directory)
+        source, normalized = staging / "source.stl", staging / "normalized.stl"
+        source.write_bytes(data)
+        transform = normalize_stl(source, normalized, UNIT_SCALES[unit])
+        _, triangles = decode_stl(normalized.read_bytes())
+        lower, upper = vertex_bounds(triangles)
+        _, job = setup_job(values, tuple(high - low for low, high in zip(lower, upper, strict=True)))
+        case = staging / "case"
+        mesh = prepare_stl_mesh(job, normalized, case, 2)
+        if mesh["canonical_sha256"] != transform["output_sha256"]:
+            raise ValueError("정규화한 STL과 격자 입력의 체크섬이 다릅니다.")
+        source.replace(case / "geometry-source.stl")
+        metadata = {**transform, "source_name": filename, "source_unit": unit, "output": "constant/triSurface/building.stl"}
+        (case / "geometry-import.json").write_text(json.dumps(metadata, indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
+        record_workspace_stl(case)
+        destination.mkdir()
+        for item in case.iterdir():
+            if item.name != "inputs.json":
+                item.replace(destination / item.name)
+        (case / "inputs.json").replace(destination / "inputs.json")
+    return name
+
+
+def setup_form(token: str, values: dict[str, str] | None = None, error: str = "", *, imported: bool = False) -> str:
     values = {} if values is None else values
 
     def fields(items):
@@ -47,16 +93,26 @@ def setup_form(token: str, values: dict[str, str] | None = None, error: str = ""
                        f'value="{escape(values.get(key, initial))}"></label>' for key, label, initial in items)
 
     error_note = f'<p class="form-error" role="alert">{escape(error)}</p>' if error else ""
+    heading = "STL 케이스 만들기" if imported else "직육면체 케이스 만들기"
+    action = '/new-stl' if imported else '/new'
+    enctype = ' enctype="multipart/form-data"' if imported else ''
+    setup_hint = ("원본 단위를 지정하면 형상을 미터로 변환하고 건물 중심과 바닥을 정렬합니다." if imported
+                  else "예제 값을 편집해 OpenFOAM 입력 파일을 준비하세요.")
+    geometry = (f'<fieldset><legend>건물 STL</legend>{geometry_fields(values.get("unit", "m"))}</fieldset>' if imported
+                else f'<fieldset><legend>건물 치수</legend><div class="setup-fields">{fields(BUILDING_FIELDS)}</div></fieldset>')
     return f'''
     <nav class="case-nav" aria-label="케이스 탐색"><a href="/">← 해석 케이스</a></nav>
-    <div class="intro detail-intro"><div><h1>직육면체 케이스 만들기</h1>
-      <p class="path">예제 값을 편집해 OpenFOAM 입력 파일을 준비하세요.</p></div></div>
-    <form action="/new" method="post" class="setup panel">
+    <div class="intro detail-intro"><div><h1>{heading}</h1><p class="path">{setup_hint}</p></div></div>
+    <nav class="setup-types" aria-label="건물 형상">
+      <a href="/new"{' aria-current="page"' if not imported else ''}>직육면체</a>
+      <a href="/new-stl"{' aria-current="page"' if imported else ''}>STL 가져오기</a>
+    </nav>
+    <form action="{action}" method="post"{enctype} class="setup panel">
       <input type="hidden" name="token" value="{escape(token)}">
       {error_note}
       <label class="case-name">케이스 이름<input name="name" required maxlength="64"
         value="{escape(values.get('name', ''))}"></label>
-      <fieldset><legend>건물 치수</legend><div class="setup-fields">{fields(BUILDING_FIELDS)}</div></fieldset>
+      {geometry}
       <fieldset><legend>접근류</legend><div class="setup-fields">{fields(WIND_FIELDS)}</div>
         <p class="path">북쪽에서 시계방향으로 잽니다. 270°는 서쪽에서 오는 바람입니다.</p></fieldset>
       <button class="primary" type="submit">케이스 만들기</button>
