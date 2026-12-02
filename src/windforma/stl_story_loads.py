@@ -131,23 +131,28 @@ def story_load_csv(reports: list[tuple[str, dict]]) -> bytes:
     return table.getvalue().encode("utf-8")
 
 
-def export_story_load_cases(study: Path, schedule: Path, output: Path, require_converged: bool = False) -> dict:
+def collect_story_load_cases(study: Path, schedule: bytes, require_converged: bool = False) -> tuple[bytes, dict]:
     cases = stl_study_cases(study)
-    reports = [(case.name, transfer_story_loads(case, schedule)) for case, _ in cases]
+    reports = [(case.name, transfer_story_loads_data(case, schedule)) for case, _ in cases]
     identities = {(item["schedule_sha256"], item["canonical_sha256"], item["openfoam_build"]) for _, item in reports}
     if len(identities) != 1:
         raise ValueError("structural load cases require the same story schedule, STL, and OpenFOAM build")
     content = story_load_csv(reports)
     if require_converged and any(item["screening_status"] != "screening_checks_passed" for _, item in reports):
         raise ValueError("structural load export requires each direction to pass numerical screening")
-    with output.open("xb") as stream:
-        stream.write(content)
     schedule_hash, geometry_hash, build = identities.pop()
-    return {
-        "schema_version": 1, "kind": "stl_structural_load_cases", "output": str(output),
+    return content, {
+        "schema_version": 1, "kind": "stl_structural_load_cases",
         "output_sha256": sha256(content).hexdigest(), "schedule_sha256": schedule_hash,
         "canonical_sha256": geometry_hash, "openfoam_build": build,
         "load_cases": [{"id": name, "wind_from_deg": item["wind_from_deg"],
                         "screening_status": item["screening_status"], "source_summary_sha256": item["source_summary_sha256"],
                         "story_count": len(item["stories"])} for name, item in reports],
     }
+
+
+def export_story_load_cases(study: Path, schedule: Path, output: Path, require_converged: bool = False) -> dict:
+    content, manifest = collect_story_load_cases(study, schedule.read_bytes(), require_converged)
+    with output.open("xb") as stream:
+        stream.write(content)
+    return {**manifest, "output": str(output)}

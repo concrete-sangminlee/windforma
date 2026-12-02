@@ -13,6 +13,7 @@ class DirectionStudy:
     directory: Path
     geometry: str
     cases: tuple[tuple[str, float], ...]
+    imported: bool
 
 
 def read_study(directory: Path) -> DirectionStudy | None:
@@ -45,7 +46,7 @@ def read_study(directory: Path) -> DirectionStudy | None:
                 return None
             seen.add(angle)
             cases.append((case, angle))
-        return DirectionStudy(directory, geometry, tuple(cases))
+        return DirectionStudy(directory, geometry, tuple(cases), filename == STL_STUDY_FILE)
     return None
 
 
