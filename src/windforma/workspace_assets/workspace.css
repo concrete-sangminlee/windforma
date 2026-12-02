@@ -105,7 +105,10 @@ tbody tr:hover { background: #f6fbfa; }
 .wind-caption { padding-bottom: 0; color: #704612; }
 .shape-pressure { padding: .45rem 1rem 0; color: #495d64; font-size: .85rem; }
 .shape-pressure label { display: inline-flex; align-items: center; min-height: 2.75rem; gap: .3rem; font-weight: 700; }
+.shape-pressure label[hidden] { display: none; }
 .shape-pressure input { accent-color: #126457; width: 1rem; height: 1rem; }
+.shape-pressure select { padding: .35rem; border: 1px solid #869da1; border-radius: 5px;
+  min-height: 2.75rem; font: inherit; color: inherit; background: #fff; }
 .shape-pressure span { display: inline-block; margin-left: .5rem; }
 .history { margin-block: 1rem; }
 .history canvas { display: block; width: 100%; height: clamp(13.5rem, 37vw, 20rem); }

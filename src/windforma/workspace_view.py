@@ -98,6 +98,9 @@ def render_shape_preview(url: str) -> str:
       </div>
       <div class="shape-pressure" data-shape-pressure hidden>
         <label><input type="checkbox" data-pressure-layer>외벽 Cp 표본</label>
+        <label data-pressure-surface-control hidden>압력 표면<select data-pressure-surface>
+          <option value="target">대상 건물</option><option value="context">주변 건물</option>
+        </select></label>
         <span data-pressure-legend></span>
       </div>
       <p class="shape-caption wind-caption" data-wind-caption hidden></p>
