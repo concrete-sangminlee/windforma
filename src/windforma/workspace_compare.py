@@ -55,6 +55,9 @@ def comparison_results(report: dict, baseline: str, candidate: str, mode: str) -
     status = report["screening_status"]
     query = urlencode({"name": baseline, "candidate": candidate, "mode": mode, "format": "json"})
     components = component_table(report["component_changes"]) if "component_changes" in report else ""
+    taps_query = urlencode({"name": baseline, "candidate": candidate})
+    taps_link = (f'<a class="secondary" href="/compare-pressure?{escape(taps_query)}">Compare pressure taps</a>'
+                 if mode == "context" else "")
     return f'''
     <section class="diagnostics" aria-labelledby="comparison-result">
       <h2 id="comparison-result">{MODES[mode]}</h2>
@@ -65,7 +68,7 @@ def comparison_results(report: dict, baseline: str, candidate: str, mode: str) -
           <th scope="col">Candidate − baseline</th><th scope="col">Change</th></tr></thead><tbody>{"".join(rows)}</tbody></table>
       </div>
       {components}
-      <p><a class="secondary" href="/compare-cases?{escape(query)}">Comparison JSON</a></p>
+      <div class="intro-actions"><a class="secondary" href="/compare-cases?{escape(query)}">Comparison JSON</a>{taps_link}</div>
     </section>'''
 
 
@@ -89,3 +92,52 @@ def component_table(components: dict) -> str:
           <th scope="col">Candidate</th><th scope="col">Candidate − baseline</th></tr></thead><tbody>{"".join(rows)}</tbody></table>
       </div>
     </details>'''
+
+
+def context_pressure_form(baseline: str, candidate: str, token: str, *, distance: str = "",
+                          report: dict | None = None, error: str = "") -> str:
+    back = urlencode({"name": baseline, "candidate": candidate, "mode": "context"})
+    alert = f'<p class="form-error" role="alert">{escape(error)}</p>' if error else ""
+    return f'''
+    <nav class="case-nav" aria-label="Case navigation"><a href="/compare-cases?{escape(back)}">← Effect of surroundings</a></nav>
+    <div class="intro detail-intro"><div><h1>Compare pressure taps</h1>
+      <p class="path">Baseline · {escape(baseline)}<br>Candidate · {escape(candidate)}</p></div></div>
+    <form action="/compare-pressure" method="post" enctype="multipart/form-data" class="panel setup">
+      <input type="hidden" name="token" value="{escape(token)}">
+      <input type="hidden" name="name" value="{escape(baseline)}">
+      <input type="hidden" name="candidate" value="{escape(candidate)}">
+      {alert}
+      <p class="path" id="context-tap-columns">Use one coordinate CSV for both cases, with <code>id,x_m,y_m,z_m</code> in metres
+        from the centre of the target building base. Each tap must be within the distance limit in both meshes. Up to 1 MiB.</p>
+      <div class="setup-fields">
+        <label>Pressure taps CSV<input name="taps" type="file" accept=".csv,text/csv" required aria-describedby="context-tap-columns"></label>
+        <label>Maximum distance to wall (m)<input name="distance" type="number" step="any" min="0" required value="{escape(distance)}"></label>
+      </div>
+      <div class="intro-actions">
+        <button class="primary" type="submit" name="format" value="view">Compare tap pressures</button>
+        <button class="secondary" type="submit" name="format" value="json">Download tap comparison JSON</button>
+      </div>
+    </form>
+    {context_pressure_results(report) if report is not None else ""}'''
+
+
+def context_pressure_results(report: dict) -> str:
+    samples = report["samples"]
+    rows = []
+    for sample in samples[:40]:
+        distances = " / ".join(f'{sample[key]["wall_distance_m"]:.5g}' for key in ("baseline", "candidate"))
+        rows.append(f'<tr><th scope="row">{escape(sample["id"])}</th>{difference_cells(sample["cp"], 1, 5)}'
+                    f'<td>{sample["pressure_pa"]["difference"]:+.5g}</td><td>{distances}</td></tr>')
+    count = f'{len(samples):,} taps' + (" · showing the first 40" if len(samples) > 40 else "")
+    status = "Both cases passed numerical checks" if report["both_screening_passed"] else "Review numerical checks"
+    return f'''
+    <section class="diagnostics" aria-labelledby="context-tap-output">
+      <h2 id="context-tap-output">Matched tap pressures</h2>
+      <p class="path">{count} · {status} · Wind from {report["wind_from_deg"]:g}°</p>
+      <div class="panel table-scroll" tabindex="0" role="region" aria-label="Matched pressure tap comparison">
+        <table><thead><tr><th scope="col">Tap ID</th><th scope="col">Baseline Cp</th><th scope="col">Candidate Cp</th>
+          <th scope="col">ΔCp</th><th scope="col">ΔPressure (Pa)</th><th scope="col">Wall distances (m), baseline / candidate</th>
+        </tr></thead><tbody>{"".join(rows)}</tbody></table>
+      </div>
+      <p class="path">Changes are candidate minus baseline.</p>
+    </section>'''
