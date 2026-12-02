@@ -1,0 +1,111 @@
+"""Verify STL setup, OpenFOAM, and structural export through the installed browser app."""
+
+import argparse
+import csv
+from hashlib import sha256
+from io import StringIO
+import json
+from pathlib import Path
+import subprocess
+import sys
+
+from playwright.sync_api import sync_playwright
+
+
+REPOSITORY = Path(__file__).resolve().parents[1]
+GEOMETRY = REPOSITORY / "examples/geometry/trapezoid.stl"
+SCHEDULE = REPOSITORY / "examples/geometry/trapezoid-stories.csv"
+CASE_NAME = "browser-stl-45"
+
+
+def check_flow(page, url: str, output: Path) -> None:
+    page.goto(url)
+    page.get_by_role("link", name="케이스 만들기").click()
+    page.get_by_role("link", name="STL 가져오기").click()
+    page.get_by_role("textbox", name="케이스 이름").fill(CASE_NAME)
+    page.get_by_label("STL 파일").set_input_files(GEOMETRY)
+    page.get_by_role("spinbutton", name="불어오는 풍향 (°)").fill("45")
+    page.get_by_role("button", name="케이스 만들기").click()
+    page.get_by_role("heading", name=CASE_NAME).wait_for()
+    page.get_by_text("불어오는 방향 45°", exact=False).wait_for()
+
+    page.get_by_role("button", name="OpenFOAM 격자 생성").click()
+    page.get_by_text("격자 생성 및 검사가 완료됐습니다.", exact=True).wait_for(timeout=180_000)
+    page.get_by_role("link", name="상태 새로고침").click()
+    page.get_by_text("격자 검사 완료", exact=True).wait_for()
+    page.get_by_role("button", name="OpenFOAM 실행").click()
+    page.get_by_role("progressbar").wait_for(timeout=120_000)
+    page.get_by_text("계산 결과가 준비됐습니다.", exact=True).wait_for(timeout=240_000)
+    page.get_by_role("link", name="상태 새로고침").click()
+    page.get_by_text("수치 검사 통과", exact=True).wait_for()
+    page.get_by_text("마지막 400회", exact=False).wait_for()
+    assert page.evaluate("document.documentElement.scrollWidth === innerWidth")
+    page.screenshot(path=output / "case-mobile.png", full_page=True)
+
+    page.get_by_role("link", name="층별 구조 하중").click()
+    schedule = page.get_by_label("층 구간과 구조 절점 CSV")
+    schedule.set_input_files({"name": "invalid.csv", "mimeType": "text/csv", "buffer": b"id\ninvalid\n"})
+    page.get_by_role("button", name="층별 하중 계산").click()
+    page.get_by_role("alert").wait_for()
+    schedule.set_input_files(SCHEDULE)
+    page.get_by_role("button", name="층별 하중 계산").click()
+    page.get_by_text("힘과 모멘트 보존 확인", exact=True).wait_for()
+    assert page.evaluate("document.documentElement.scrollWidth === innerWidth")
+    for name, filename in (("구조 하중 CSV", "story-loads.csv"), ("검증 기록 JSON", "story-loads.json")):
+        with page.expect_download() as receipt:
+            page.get_by_role("link", name=name).click()
+        receipt.value.save_as(output / filename)
+
+    summary = (output / "cases" / CASE_NAME / "stl-summary.json").read_bytes()
+    solver = json.loads(summary)
+    assert solver["mesh"]["mesh_check_fingerprints"]["status"] == "verified"
+    assert solver["execution_inputs"]["status"] == "verified"
+    assert solver["pressure_integration"]["matches_openfoam_loads"]
+    exported = json.loads((output / "story-loads.json").read_bytes())
+    assert exported["source_summary_sha256"] == sha256(summary).hexdigest()
+    assert exported["schedule_sha256"] == sha256(SCHEDULE.read_bytes()).hexdigest()
+    assert exported["conservation"]["matches_pressure_audit"]
+    table = list(csv.DictReader(StringIO((output / "story-loads.csv").read_text(encoding="utf-8"))))
+    assert [row["story_id"] for row in table] == [row["id"] for row in exported["stories"]]
+    for row, story in zip(table, exported["stories"], strict=True):
+        assert tuple(float(row[f"force_{axis}_n"]) for axis in "xyz") == tuple(story["force_xyz_n"])
+        assert tuple(float(row[f"couple_{axis}_nm"]) for axis in "xyz") == tuple(story["couple_xyz_nm"])
+    page.set_viewport_size({"width": 1440, "height": 900})
+    page.screenshot(path=output / "structural-desktop.png", full_page=True)
+    evidence = {"wind_from_deg": exported["wind_from_deg"], "mesh_cells": solver["mesh"]["mesh_quality"]["cells"],
+                "solver_build": solver["run"]["openfoam_build"], "story_count": len(exported["stories"]),
+                "solver_summary_sha256": exported["source_summary_sha256"]}
+    (output / "evidence.json").write_text(json.dumps(evidence, indent=2) + "\n", encoding="utf-8")
+    print(json.dumps(evidence))
+
+
+def main() -> None:
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("output", type=Path)
+    parser.add_argument("--chromium", help="optional system Chromium executable")
+    args = parser.parse_args()
+    output = args.output.resolve()
+    output.mkdir(parents=True)
+    command = [sys.executable, "-m", "windforma", "workspace", "--root", str(output / "cases"),
+               "--port", "0", "--foam-launcher", str(REPOSITORY / "scripts/openfoam-docker")]
+    with (output / "workspace.log").open("w", encoding="utf-8") as log, subprocess.Popen(
+        command, stdout=subprocess.PIPE, stderr=log, text=True,
+    ) as process:
+        try:
+            line = process.stdout.readline().strip()
+            if not line.startswith("Windforma workspace: http://127.0.0.1:"):
+                raise RuntimeError("Windforma workspace did not start. See workspace.log.")
+            url = line.split()[-1]
+            with sync_playwright() as playwright:
+                browser = playwright.chromium.launch(executable_path=args.chromium, headless=True)
+                try:
+                    page = browser.new_page(viewport={"width": 390, "height": 840}, accept_downloads=True)
+                    check_flow(page, url, output)
+                finally:
+                    browser.close()
+        finally:
+            process.terminate()
+
+
+if __name__ == "__main__":
+    main()
