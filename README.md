@@ -63,7 +63,7 @@ The global frame is east (+X), north (+Y), and up (+Z). Wind direction is the be
 | Benchmark | Verified scope |
 | --- | --- |
 | AIJ Case A wind tunnel | 186 velocity and turbulence comparisons on a 57,917-cell model with measured inlet profiles. Streamwise RMSE was 1.016 m/s. Wall y+ and three-grid sensitivity are documented. |
-| TPU T114_4 pressure pilot | Four published secondary-source facade means. The 92,910-cell pilot gave Cp RMSE 0.473 and returned `review_required`. |
+| TPU T114_4 pressure pilot | Four published secondary-source facade means. Cp RMSE was 0.473 on 92,910 cells and 0.469 on 748,732 cells. A large north-face pressure discrepancy persisted. |
 | Fixed-step OpenFOAM runs | Native URANS start-up execution, Courant checks, matched time-step sensitivity, and synchronized force and moment histories. |
 
 Numerical screening checks solver residuals and load stability. Engineering use requires applicable wind-tunnel or field evidence, grid and time resolution checks, and review against the relevant loading standard. The transient examples exercise resolved model-time loads. Design pressures and peaks require separate evidence.
