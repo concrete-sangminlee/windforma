@@ -56,6 +56,14 @@ def setup_job(values: dict[str, str], dimensions: tuple[float, ...] | None = Non
         raise ValueError(f"입력값을 확인하세요. {error}") from error
 
 
+def publish_prepared_directory(case: Path, destination: Path, manifest: str) -> None:
+    destination.mkdir()
+    for item in case.iterdir():
+        if item.name != manifest:
+            item.replace(destination / item.name)
+    (case / manifest).replace(destination / manifest)
+
+
 def prepare_workspace_stl(root: Path, filename: str, unit: str, data: bytes, values: dict[str, str]) -> str:
     name = setup_name(values)
     destination = root / name
@@ -77,11 +85,7 @@ def prepare_workspace_stl(root: Path, filename: str, unit: str, data: bytes, val
         metadata = {**transform, "source_name": filename, "source_unit": unit, "output": "constant/triSurface/building.stl"}
         (case / "geometry-import.json").write_text(json.dumps(metadata, indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
         record_workspace_stl(case)
-        destination.mkdir()
-        for item in case.iterdir():
-            if item.name != "inputs.json":
-                item.replace(destination / item.name)
-        (case / "inputs.json").replace(destination / "inputs.json")
+        publish_prepared_directory(case, destination, "inputs.json")
     return name
 
 
