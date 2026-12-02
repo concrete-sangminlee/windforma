@@ -129,8 +129,11 @@ def status_badge(entry: CaseEntry) -> str:
     return f'<span class="status {entry.status}">{STATUS_LABELS[entry.status]}</span>'
 
 
-def case_url(name: str) -> str:
-    return "/case?" + urlencode({"name": name}, errors="surrogatepass")
+def case_url(name: str, study: str | None = None) -> str:
+    data = {"name": name}
+    if study is not None:
+        data["study"] = study
+    return "/case?" + urlencode(data, errors="surrogatepass")
 
 
 def listing_query(search: str, status: str, page: int) -> str:
@@ -241,9 +244,12 @@ def render_study(study: DirectionStudy) -> str:
             reported += entry.status in ("passed", "review")
             passed += entry.status == "passed"
             status = status_badge(entry)
+            case_link = escape(case_url(name, study.directory.name))
+            label = f'<a href="{case_link}">{name}</a>'
         else:
             status = '<span class="status unavailable">케이스 확인 필요</span>'
-        rows.append(f'<tr><th scope="row">{angle:g}°</th><td>{name}</td><td>{status}</td></tr>')
+            label = name
+        rows.append(f'<tr><th scope="row">{angle:g}°</th><td>{label}</td><td>{status}</td></tr>')
     title = study.directory.name
     return render_page(title, f'''
       <nav class="case-nav" aria-label="연구 탐색"><a href="/studies">← 풍향 연구</a></nav>
@@ -344,7 +350,7 @@ def render_case_inputs(folder: Path, expanded: bool) -> str:
 
 
 def render_case(root: Path, name: str, runs: LocalRuns | None = None, token: str = "", error: str = "", *,
-                return_url: str = "/") -> str | None:
+                return_url: str = "/", study: str | None = None) -> str | None:
     folder = named_case_folder(root, name)
     case = load_case(folder) if folder is not None else None
     if case is None:
@@ -370,24 +376,28 @@ def render_case(root: Path, name: str, runs: LocalRuns | None = None, token: str
         body = ""
     else:
         body = '<div class="panel"><p class="empty">이 케이스에서 표시할 계산 지표가 없습니다.</p></div>'
+    relative_url = case_url(name, study)
+    query_base = relative_url.removeprefix("/case?")
     exports = "".join(
-        f'<li><a href="/download?{escape(urlencode({"name": name, "file": filename}, errors="surrogatepass"))}">'
+        f'<li><a href="/download?{escape(query_base)}&amp;file={filename}">'
         f'{label} <span>{Path(filename).suffix.upper()[1:]}</span></a></li>'
         for filename, label in EXPORTS.items()
         if is_case_file(folder / filename)
     )
     controls = runs.controls(folder, token, case_url(name), entry.status) if runs is not None else ""
-    preview = render_shape_preview(case_url(name).replace("/case?", "/shape?", 1)) if preview_surface(folder) else ""
-    history = (render_residual_history(case_url(name).replace("/case?", "/history?", 1))
+    preview = render_shape_preview(f"/shape?{query_base}") if preview_surface(folder) else ""
+    history = (render_residual_history(f"/history?{query_base}")
                if is_case_file(folder / HISTORY_FILE) else "")
     transfer = ""
-    if report.get("kind") == "stl_steady_rans":
+    if study is None and report.get("kind") == "stl_steady_rans":
         url = case_url(name).replace("/case?", "/story?", 1)
         transfer = f'<p><a class="secondary" href="{url}">층별 구조 하중</a></p>'
     error_note = f'<p class="form-error" role="alert">{escape(error)}</p>' if error else ""
+    return_label = "풍향 연구" if study is not None else "해석 케이스"
+    case_context = f"{escape(study)} · {entry.geometry}" if study is not None else entry.geometry
     return render_page(f'{entry.name} · 해석 케이스', f'''
-    <nav class="case-nav" aria-label="케이스 탐색"><a href="{escape(return_url)}">← 해석 케이스</a></nav>
-    <div class="intro detail-intro"><div><h1>{escape(entry.name)}</h1><p class="path">{entry.geometry}</p></div>
+    <nav class="case-nav" aria-label="케이스 탐색"><a href="{escape(return_url)}">← {return_label}</a></nav>
+    <div class="intro detail-intro"><div><h1>{escape(entry.name)}</h1><p class="path">{case_context}</p></div>
       <div>{status_badge(entry)}</div></div>
     {error_note}
     {controls}
@@ -471,10 +481,10 @@ class WorkspaceHandler(BaseHTTPRequestHandler):
                         self.send_solver_progress(names[0] if len(names) == 1 else "")
                         return
                     if route.path == "/shape":
-                        self.send_shape(names[0] if len(names) == 1 else "")
+                        self.send_shape(names[0] if len(names) == 1 else "", query)
                         return
                     if route.path == "/history":
-                        self.send_history(names[0] if len(names) == 1 else "")
+                        self.send_history(names[0] if len(names) == 1 else "", query)
                         return
                     if route.path == "/story":
                         self.show_story(names[0] if len(names) == 1 else "")
@@ -482,8 +492,7 @@ class WorkspaceHandler(BaseHTTPRequestHandler):
                     if route.path == "/story-export":
                         self.send_story_export(names[0] if len(names) == 1 else "", query)
                         return
-                    page = (render_case(self.root, names[0], self.runs, self.token,
-                                        return_url=listing_url(*listing_options(query))) if len(names) == 1 else None)
+                    page = self.case_page(names[0], query) if len(names) == 1 else None
             except OSError:
                 self.send_error(503, "The selected case directory is unavailable")
                 return
@@ -714,8 +723,28 @@ class WorkspaceHandler(BaseHTTPRequestHandler):
         progress = self.runs.progress(folder, case[0].status)
         self.send_content(json.dumps(progress, ensure_ascii=False).encode("utf-8"), "application/json; charset=utf-8", 200)
 
-    def send_shape(self, name: str) -> None:
-        folder = named_case_folder(self.root, name)
+    def scoped_case(self, name: str, query: dict) -> Path | None:
+        studies = query.get("study", [])
+        if not studies:
+            return named_case_folder(self.root, name)
+        study = named_study(self.root, studies[0]) if len(studies) == 1 else None
+        if study is None or not any(case == name for case, _ in study.cases):
+            return None
+        return named_case_folder(study.directory, name)
+
+    def case_page(self, name: str, query: dict) -> str | None:
+        folder = self.scoped_case(name, query)
+        if folder is None:
+            return None
+        studies = query.get("study", [])
+        if studies:
+            study = studies[0]
+            return_url = case_url(study).replace("/case?", "/study?", 1)
+            return render_case(folder.parent, name, return_url=return_url, study=study)
+        return render_case(self.root, name, self.runs, self.token, return_url=listing_url(*listing_options(query)))
+
+    def send_shape(self, name: str, query: dict) -> None:
+        folder = self.scoped_case(name, query)
         surface = preview_surface(folder) if folder is not None else None
         if surface is None:
             self.send_error(404)
@@ -742,8 +771,8 @@ class WorkspaceHandler(BaseHTTPRequestHandler):
         body = json.dumps(data, separators=(",", ":"), allow_nan=False).encode("utf-8")
         self.send_content(body, "application/json; charset=utf-8", 200)
 
-    def send_history(self, name: str) -> None:
-        folder = named_case_folder(self.root, name)
+    def send_history(self, name: str, query: dict) -> None:
+        folder = self.scoped_case(name, query)
         if folder is None or not is_case_file(folder / HISTORY_FILE):
             self.send_error(404)
             return
@@ -763,7 +792,7 @@ class WorkspaceHandler(BaseHTTPRequestHandler):
             self.send_error(400)
             return
         names, filenames = query.get("name", []), query.get("file", [])
-        folder = named_case_folder(self.root, names[0]) if len(names) == 1 else None
+        folder = self.scoped_case(names[0], query) if len(names) == 1 else None
         filename = filenames[0] if len(filenames) == 1 else ""
         if folder is None or filename not in EXPORTS or not is_case_file(folder / filename):
             self.send_error(404)
