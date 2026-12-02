@@ -36,6 +36,14 @@ Run the [force benchmark](validation.md#diagnose-fluctuation-bands-and-peak-dura
 
 ![Windforma workspace comparing OpenFOAM and measured pressure-force spectra](images/workspace-force-diagnostics.jpg)
 
+## Compare experimental pressure results
+
+From **Cases**, open **Pressure validation**. Select the baseline, candidate and chart, then choose **Compare runs**. The workbench shows matched facade values, signed discrepancies, RMSE and numerical checks. Export the selected pair as CSV or download the complete comparison JSON with fingerprints. Put a report from `compare-facade-means` in the workspace root as `facade-validation.json` to browse your own experiments. The bundled TPU report opens with an empty workspace.
+
+![TPU T114_4 pressure validation workbench showing four measured facade means and two OpenFOAM runs](images/workspace-tpu-validation.jpg)
+
+[Review the TPU benchmark evidence and replay commands](tpu-validation.md)
+
 ## Reproduce the captures
 
 The browser acceptance script solves the example with and without surroundings in OpenFOAM. The capture script opens the saved results and takes the desktop, mobile, comparison and structural export screenshots in a new directory.

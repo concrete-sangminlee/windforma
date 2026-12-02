@@ -31,6 +31,32 @@ def audit_accessibility(page, output: Path, stage: str) -> None:
     assert not violations, f"{stage} accessibility violations: {violations}"
 
 
+def check_facade_validation(page, url: str, output: Path, *, accessibility: bool) -> None:
+    page.goto(url)
+    page.get_by_role("link", name="Pressure validation").click()
+    page.get_by_role("heading", name="TPU T114_4 · facade mean pressure").wait_for()
+    page.locator("[data-validation-plot]").wait_for(state="visible")
+    assert page.locator("[data-validation-position]").count() == 12
+    assert page.evaluate("document.documentElement.scrollWidth === innerWidth")
+    page.get_by_label("Baseline").select_option(label="Oblique box · fine")
+    page.get_by_label("Candidate").select_option(label="Wind-aligned STL · refined")
+    page.get_by_label("Chart").select_option("error")
+    page.get_by_role("button", name="Compare runs").focus()
+    page.keyboard.press("Enter")
+    page.get_by_role("heading", name="Signed error (ΔCp) by facade").wait_for()
+    table = page.get_by_role("region", name="Facade pressure values")
+    north = table.get_by_role("row").filter(has=page.get_by_role("rowheader", name="North", exact=True))
+    assert north.get_by_role("cell").all_text_contents()[:3] == ["−0.630", "+0.181", "+0.110"]
+    with page.expect_download() as export:
+        page.get_by_role("link", name="Selected runs CSV").click()
+    path = export.value.path()
+    with path.open(newline="", encoding="utf-8") as stream:
+        rows = {row["facade"]: row for row in csv.DictReader(stream)}
+    assert len(rows) == 4 and float(rows["north"]["candidate_minus_observed_cp"]) > .7
+    if accessibility:
+        audit_accessibility(page, output, "pressure-validation")
+
+
 def check_inlet_form(page, url: str, output: Path) -> None:
     name = "browser-profile"
     page.goto(f"{url}/new")
@@ -242,6 +268,7 @@ def main() -> None:
                     page = browser.new_page(viewport={"width": 390, "height": 840}, accept_downloads=True)
                     if args.axe:
                         page.add_init_script(path=args.axe)
+                    check_facade_validation(page, url, output, accessibility=args.axe is not None)
                     check_inlet_form(page, url, output)
                     check_flow(page, url, output, accessibility=args.axe is not None)
                     check_scene_comparison(page, url, output, accessibility=args.axe is not None)

@@ -106,6 +106,8 @@ OpenFOAM v2512 produced the following results on two meshes. Both runs used two 
 
 The coarse run's final pressure residual was 0.00299 against the numerical limit of 0.0001. The finer mesh still predicted north-face Cp +0.181 against the reported −0.630. The solver passed its numerical checks while leaving a large facade pressure discrepancy. The adopted domain, wall resolution and inlet require further comparison with primary experimental conditions before pressure qualification.
 
+Wind-aligned STL experiments, the published turbulence-model comparison, low-rise evidence inventory, and reproducible MAT format inspection are documented in the [TPU benchmark review](tpu-validation.md). Open **Pressure validation** in the workspace to compare the four native runs.
+
 ## Integrate facade pressure by height
 
 ```bash

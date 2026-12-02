@@ -6,7 +6,7 @@ Windforma is an open-source Python application with a local browser workspace an
 
 [![Continuous integration](https://github.com/concrete-sangminlee/windforma/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/concrete-sangminlee/windforma/actions/workflows/ci.yml)
 
-[Quick start](#quick-start) · [Workflow](#workflow) · [Validation](#validation) · [Contributing](CONTRIBUTING.md) · [MIT license](LICENSE)
+[Quick start](#quick-start) · [Workflow](#workflow) · [Validation](#validation) · [TPU benchmark](docs/tpu-validation.md) · [Contributing](CONTRIBUTING.md) · [MIT license](LICENSE)
 
 [![Windforma workspace showing a 45° OpenFOAM case and signed pressure samples](docs/images/workspace-results.jpg)](docs/workspace.md)
 

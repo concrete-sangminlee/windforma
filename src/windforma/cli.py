@@ -25,6 +25,7 @@ from .directional import STUDY_FILE, prepare_directions, run_directions
 from .directional_envelope import directional_envelope, pressure_envelope
 from .empty_abl import solve_empty_abl
 from .facade_benchmark import benchmark_facades
+from .facade_comparison import MAX_REPORT_SIZE, assemble_facade_comparison
 from .grid_study import analyze_grid_study
 from .observation_stats import DATASET_KINDS
 from .pressure_bands import pressure_bands
@@ -64,6 +65,7 @@ from .stl_wind_climate import evaluate_stl_wind_climate
 from .stl_yplus import audit_stl_yplus
 from .stl_topology import check_stl
 from .stl_transform import normalize_stl, normalize_stl_context
+from .tpu_mat import FAMILIES as TPU_FAMILIES, inspect_tpu_mat
 from .transient import SUMMARY_FILE as TRANSIENT_SUMMARY, run_stl_transient, run_transient
 from .transient_comparison import compare_time_steps
 from .transient_courant import courant_report
@@ -201,6 +203,16 @@ def main(argv=None) -> int:
     facade_benchmark.add_argument("observations", type=Path, help="CSV with facade and observed_area_mean_cp")
     facade_benchmark.add_argument("--source", required=True, help="citation and source identifier")
     facade_benchmark.add_argument("--dataset-kind", choices=DATASET_KINDS, required=True)
+    facade_benchmark.add_argument("--building-frame-rotation-deg", type=float,
+                                  help="counterclockwise STL rotation from the observation frame")
+    facade_benchmark.add_argument("--inlet-reference", action="store_true",
+                                  help="subtract the native inlet-centerline pressure at each wall face height")
+    facade_benchmark.add_argument("--foam-launcher", default=os.environ.get("WINDFORMA_FOAM_LAUNCHER"))
+    comparison = commands.add_parser("compare-facade-means", help="combine matching results for pressure validation")
+    comparison.add_argument("reports", nargs="+", metavar="LABEL=REPORT", help="named facade benchmark JSON reports")
+    tpu_mat = commands.add_parser("inspect-tpu-mat", help="summarize a local TPU wind tunnel pressure record")
+    tpu_mat.add_argument("record", type=Path)
+    tpu_mat.add_argument("--family", choices=TPU_FAMILIES, required=True)
     bands = commands.add_parser("pressure-bands", help="integrate facade pressure into height bands")
     bands.add_argument("case", type=Path, help="existing solved Windforma case")
     bands.add_argument("--edges", nargs="+", type=float, required=True, help="band edges in metres")
@@ -529,8 +541,37 @@ def main(argv=None) -> int:
             print(json.dumps(result, indent=2, allow_nan=False))
             return 0
         if args.action == "benchmark-facade-means":
-            result = benchmark_facades(args.case.resolve(), args.observations, args.source, args.dataset_kind)
+            result = benchmark_facades(
+                args.case.resolve(), args.observations, args.source, args.dataset_kind, args.building_frame_rotation_deg,
+                inlet_reference=args.inlet_reference, launcher=args.foam_launcher,
+            )
             print(json.dumps(result, indent=2, allow_nan=False))
+            return 0
+        if args.action == "compare-facade-means":
+            reports = []
+            for item in args.reports:
+                label, separator, path = item.partition("=")
+                if not separator or not path:
+                    raise ValueError("label each facade report as LABEL=REPORT")
+                with Path(path).open("rb") as stream:
+                    raw = stream.read(MAX_REPORT_SIZE + 1)
+                if len(raw) > MAX_REPORT_SIZE:
+                    raise ValueError("facade benchmark report exceeds one MiB")
+                try:
+                    report = json.loads(raw)
+                    if not isinstance(report, dict):
+                        raise ValueError("facade benchmark report must be an object")
+                    reports.append((label.strip(), report, raw))
+                except (UnicodeDecodeError, json.JSONDecodeError) as error:
+                    raise ValueError(f"{label} is not readable facade benchmark JSON") from error
+            try:
+                result = assemble_facade_comparison(reports)
+            except (KeyError, TypeError, OverflowError) as error:
+                raise ValueError("facade benchmark report is incomplete or invalid") from error
+            print(json.dumps(result, indent=2, allow_nan=False))
+            return 0
+        if args.action == "inspect-tpu-mat":
+            print(json.dumps(inspect_tpu_mat(args.record, args.family), indent=2, allow_nan=False))
             return 0
         if args.action == "pressure-bands":
             result = pressure_bands(args.case.resolve(), args.edges)

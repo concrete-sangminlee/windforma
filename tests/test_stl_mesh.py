@@ -1,9 +1,11 @@
+from math import isclose
+import re
 from pathlib import Path
 import tempfile
 import unittest
 
 from windforma.config import Job
-from windforma.stl_mesh import prepare_stl_mesh
+from windforma.stl_mesh import background_mesh, prepare_stl_mesh
 from windforma.stl_transform import ascii_surface
 
 
@@ -28,7 +30,13 @@ class STLMeshTest(unittest.TestCase):
             self.assertIn("inlet { type patch; faces ((0 4 7 3)); }", block)
             self.assertIn("ground { type wall;", block)
             snappy = (case / "system/snappyHexMeshDict").read_text()
-            self.assertIn("locationInMesh (0 0 7);", snappy)
+            point = tuple(map(float, re.search(r"locationInMesh \(([^)]+)\);", snappy)[1].split()))
+            _, (lo, hi), divisions = background_mesh(generated)
+            self.assertGreater(point[2], generated.building.height_m)
+            for coordinate, a, b, count in zip(point, lo, hi, divisions, strict=True):
+                cell_coordinate = (coordinate - a) * count / (b - a)
+                self.assertTrue(0 < cell_coordinate < count)
+                self.assertFalse(isclose(cell_coordinate, round(cell_coordinate), abs_tol=1e-8))
             self.assertIn("level (2 2);", snappy)
             self.assertTrue((case / "constant/triSurface/building.stl").is_file())
 
@@ -68,7 +76,7 @@ building
         from windforma.stl_mesh import background_mesh, snappy_settings, wake_region
 
         job = Job.read(EXAMPLE)
-        _, bounds = background_mesh(job)
+        _, bounds, _ = background_mesh(job)
         region = wake_region(job, bounds, 4, 1)
         self.assertEqual(region.minimum_xyz_m, (-10, -27.5, 0))
         self.assertEqual(region.maximum_xyz_m, (170, 27.5, 60))
@@ -105,7 +113,7 @@ building
         from windforma.stl_mesh import NearWallRefinement, background_mesh, snappy_settings, wake_region
 
         job = Job.read(EXAMPLE)
-        _, bounds = background_mesh(job)
+        _, bounds, _ = background_mesh(job)
         wake = wake_region(job, bounds, 4, 1)
         settings = snappy_settings(2, (0, 0, 140), wake, near_wall=NearWallRefinement(7, 3))
         self.assertIn("wake { mode inside; levels ((1e15 1)); }", settings)

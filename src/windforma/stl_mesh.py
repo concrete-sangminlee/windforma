@@ -21,7 +21,7 @@ from .stl_topology import check_stl_data
 from .stl_transform import ascii_surface
 
 
-def background_mesh(job: Job) -> tuple[str, tuple]:
+def background_mesh(job: Job) -> tuple[str, tuple, tuple]:
     b, s = job.building, job.solver
     dx, dy = job.wind.direction
     xs, nx, _ = horizontal_axis(b.width_m, b.height_m, dx, s.cells_per_height, domain=job.domain)
@@ -44,7 +44,8 @@ def background_mesh(job: Job) -> tuple[str, tuple]:
         for name, faces in patches.items()
     )
     coordinates = "\n".join(map(foam_vector, vertices))
-    dimensions = foam_vector((sum(nx), sum(ny), nz))
+    divisions = (sum(nx), sum(ny), nz)
+    dimensions = foam_vector(divisions)
     return f"""scale 1;
 vertices (
 {coordinates}
@@ -53,7 +54,7 @@ blocks ( hex (0 1 2 3 4 5 6 7) {dimensions} simpleGrading (1 1 1) );
 boundary (
 {boundary}
 );
-""", (lo, hi)
+""", (lo, hi), divisions
 
 
 @dataclass(frozen=True)
@@ -210,15 +211,20 @@ def prepare_stl_mesh(job: Job, geometry: Path, directory: Path, level: int,
             or not all(isclose(low[axis], -high[axis], rel_tol=1e-9) for axis in (0, 1))):
         raise ValueError("STL needs metre-scale centered and grounded geometry; use normalize-stl")
     job = replace(job, building=Building(width, depth, height))
-    block, bounds = background_mesh(job)
+    block, bounds, divisions = background_mesh(job)
     wake = None if wake_length_h is None else wake_region(
         job, bounds, wake_length_h, 1 if wake_level is None else wake_level,
     )
     upper = bounds[1]
     surroundings = None if context is None else prepare_context(context, triangles, bounds)
     scene_height = height if surroundings is None else max(height, surroundings[0]["bounds_max_xyz_m"][2])
-    # Retain the exterior connected component from a point above all STL geometry.
-    point = (0, 0, (scene_height + upper[2]) / 2)
+    # Seed the exterior above all geometry, inside a background cell and away
+    # from the dyadic splits created by surface and wake refinement.
+    lower = bounds[0]
+    cell = tuple((end - start) / count for start, end, count in zip(lower, upper, divisions, strict=True))
+    fraction = 0.38196601125
+    point = (lower[0] + fraction * cell[0], lower[1] + fraction * cell[1],
+             upper[2] - fraction * min(cell[2], upper[2] - scene_height))
     directory.mkdir(parents=True, exist_ok=False)
     (directory / "system").mkdir()
     surfaces = directory / "constant/triSurface"

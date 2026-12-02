@@ -32,7 +32,8 @@ jobs:
       - name: Build and install the wheel
         run: |
           python -m pip wheel --no-deps --wheel-dir dist .
-          python -m pip install --no-deps dist/*.whl
+          wheel=$(find dist -name '*.whl' -print -quit)
+          python -m pip install "${wheel}[tpu]"
       - name: Run tests against the installed wheel
         run: python -m unittest discover -s tests -v
       - name: Check executable entry points
@@ -79,6 +80,29 @@ jobs:
           assert abs(flux["imbalance_percent_of_inflow"]) < 0.1
           assert abs(flux["native_phi"]["imbalance_percent_of_net_inlet"]) < 0.0001
           PY
+      - name: Replay the wind-aligned TPU facade benchmark
+        run: |
+          ./scripts/check-tpu-facade-means --aligned runs/ci-tpu-aligned
+          python - <<'PY'
+          import json
+          with open("runs/ci-tpu-aligned/facade-comparison.json") as stream:
+              report = json.load(stream)
+          assert report["conditions"]["wind_from_deg"] == 300
+          assert report["metrics_equal_facade_weight"]["facade_count"] == 4
+          assert 0.35 < report["metrics_equal_facade_weight"]["rmse_cp"] < 0.44
+          assert all(0.9 <= row["surface_area_fraction_of_ideal"] <= 1.1 for row in report["facades"])
+          PY
+          windforma benchmark-facade-means runs/ci-tpu-aligned/case examples/benchmarks/tpu-t114-4-facade-means.csv \
+            --source 'TPU T114_4 at 30 degrees, published facade means' --dataset-kind wind_tunnel \
+            --building-frame-rotation-deg 30 --inlet-reference --foam-launcher ./scripts/openfoam-docker \
+            > runs/ci-tpu-aligned/inlet-reference.json
+          python - <<'PY'
+          import json
+          with open("runs/ci-tpu-aligned/inlet-reference.json") as stream:
+              report = json.load(stream)
+          assert len(report["model"]["inlet_reference_pressure"]["height_cp"]) == 13
+          assert 0.33 < report["metrics_equal_facade_weight"]["rmse_cp"] < 0.43
+          PY
       - name: Compare two physical time steps on the same mesh
         run: ./scripts/check-transient-steps runs/ci-transient
       - name: Run a DFSEM LES case and round-trip its Fluent mesh
@@ -110,6 +134,9 @@ jobs:
             runs/ci-transient/*/log.*
             runs/ci-transient/*/postProcessing/buildingLoads/0/*.dat
             runs/ci-transient/*/postProcessing/wallYPlus/0/yPlus.dat
+            runs/ci-tpu-aligned/*.json
+            runs/ci-tpu-aligned/case/stl-summary.json
+            runs/ci-tpu-aligned/case/log.*
             runs/ci-dfsem/*.json
             runs/ci-dfsem/log.pimpleFoam
             runs/ci-fluent-mesh/mesh-transfer.json
