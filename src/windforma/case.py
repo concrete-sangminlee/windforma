@@ -203,6 +203,20 @@ def initial_fields(wind: Wind, directory: Path, patches: dict[str, str],
         )
 
 
+def write_numerics(job: Job, directory: Path, *, imported: bool = False, transient: bool = False) -> None:
+    templates = files("windforma").joinpath("templates")
+    if not imported or transient:
+        schemes = templates.joinpath("fvSchemes").read_text(encoding="ascii")
+        if transient:
+            schemes = schemes.replace("default steadyState;", "default Euler;", 1)
+        write_foam(directory / "system" / "fvSchemes", schemes)
+    write_fv_solution(job, directory, imported=imported, transient=transient)
+    script = templates.joinpath("run-openfoam.sh").read_text(encoding="ascii")
+    if transient:
+        script = script.replace("simpleFoam", "pimpleFoam")
+    (directory / "run-openfoam.sh").write_text(script, encoding="ascii")
+
+
 def prepare_case(job: Job, directory: Path, *, obstacle: bool = True, transient: TransientPlan | None = None) -> int:
     mesh, patches, cell_count = block_mesh(job, obstacle=obstacle)
     if job.solver.ranks > cell_count:
@@ -211,22 +225,13 @@ def prepare_case(job: Job, directory: Path, *, obstacle: bool = True, transient:
     for child in ("constant", "system"):
         (directory / child).mkdir()
 
-    templates = files("windforma").joinpath("templates")
     write_foam(directory / "system/blockMeshDict", mesh)
     write_foam(directory / "system/controlDict", control_dict(job, obstacle=obstacle, transient=transient))
-    schemes = templates.joinpath("fvSchemes").read_text(encoding="ascii")
-    if transient is not None:
-        schemes = schemes.replace("default steadyState;", "default Euler;", 1)
-    write_foam(directory / "system" / "fvSchemes", schemes)
-    write_fv_solution(job, directory, transient=transient is not None)
+    write_numerics(job, directory, transient=transient is not None)
     write_foam(directory / "system/decomposeParDict",
                f"numberOfSubdomains {job.solver.ranks};\nmethod scotch;")
     write_model_files(job, directory)
     initial_fields(job.wind, directory, patches)
-    script = templates.joinpath("run-openfoam.sh").read_text(encoding="ascii")
-    if transient is not None:
-        script = script.replace("simpleFoam", "pimpleFoam")
-    (directory / "run-openfoam.sh").write_text(script, encoding="ascii")
     (directory / "inputs.json").write_text(json.dumps(asdict(job), indent=2) + "\n", encoding="utf-8")
     if not obstacle:
         (directory / ".windforma-empty-abl").touch()

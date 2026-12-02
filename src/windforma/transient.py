@@ -12,6 +12,8 @@ from .mesh_quality import read_mesh_quality
 from .provenance import CASE_FILES, MESH_FILES, case_checksums, observe_run
 from .results import load_rows
 from .runner import run_openfoam
+from .stl_provenance import verify_stl_inputs
+from .stl_solver import prepare_stl_solve
 
 
 PLAN_FILE = "transient-plan.json"
@@ -50,8 +52,22 @@ def read_transient_loads(path: Path, plan: TransientPlan, raw: bytes | None = No
 
 def run_transient(job: Job, directory: Path, plan: TransientPlan, launcher: str | None) -> dict:
     count = prepare_case(job, directory, transient=plan)
+    return execute_transient(job, directory, plan, launcher, count)
+
+
+def run_stl_transient(directory: Path, plan: TransientPlan, launcher: str | None) -> dict:
+    if (directory / PLAN_FILE).exists():
+        raise ValueError("a transient execution has already been prepared in this case")
+    job, mesh = prepare_stl_solve(directory, plan)
+    return execute_transient(job, directory, plan, launcher, mesh["mesh_quality"]["cells"], imported=True)
+
+
+def execute_transient(job: Job, directory: Path, plan: TransientPlan, launcher: str | None, count: int,
+                      *, imported: bool = False) -> dict:
+    geometry = "stl" if imported else "box"
     execution = {"schema_version": 1, "kind": "transient_urans_plan", **asdict(plan),
                  "duration_s": plan.duration_s, "time_basis": "model_seconds",
+                 "geometry": geometry,
                  "start_from": "uniform_fields_with_configured_boundaries"}
     write_json(directory / PLAN_FILE, execution)
     fingerprints = case_checksums(directory, EXECUTION_INPUTS)
@@ -70,6 +86,7 @@ def run_transient(job: Job, directory: Path, plan: TransientPlan, launcher: str 
         read_transient_loads(directory / file, plan)
     report = {
         "schema_version": 1, "kind": "transient_urans_execution", "solver": "pimpleFoam",
+        "geometry": geometry,
         "purpose": "fixed_step_model_time_execution", "plan": execution,
         "wind_from_deg": job.wind.from_deg, "fluid": job.reference_fluid_properties(),
         "mesh_quality": asdict(read_mesh_quality(check, count)),
@@ -80,5 +97,7 @@ def run_transient(job: Job, directory: Path, plan: TransientPlan, launcher: str 
         "input_sha256": fingerprints,
         "mesh_sha256": case_checksums(directory, EXECUTION_MESH),
     }
+    if imported:
+        report["stl_execution_inputs"] = verify_stl_inputs(directory)
     write_json(directory / SUMMARY_FILE, report)
     return report

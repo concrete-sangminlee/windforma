@@ -1,13 +1,12 @@
 """Run the steady RANS workflow on an imported-building fluid mesh."""
 
-from importlib.resources import files
 import json
 from math import hypot
 from pathlib import Path
 
 from .abl_audit import case_inlet_audit
-from .case import control_dict, initial_fields, write_foam, write_fv_solution, write_model_files
-from .config import Job
+from .case import control_dict, initial_fields, write_foam, write_model_files, write_numerics
+from .config import Job, TransientPlan
 from .history import continuity_history, iteration_sections, residual_history, write_history
 from .provenance import observe_run
 from .results import read_loads, screening
@@ -76,8 +75,8 @@ def summarize_stl(case: Path) -> dict:
     return report
 
 
-def solve_stl(case: Path, launcher: str | None) -> dict:
-    if any((case / name).exists() for name in ("0", "log.simpleFoam", "postProcessing", "VTK")):
+def prepare_stl_solve(case: Path, transient: TransientPlan | None = None) -> tuple[Job, dict]:
+    if any((case / name).exists() for name in ("0", "log.simpleFoam", "log.pimpleFoam", "postProcessing", "VTK")):
         raise ValueError("STL solve requires a freshly prepared mesh without solver outputs")
     mesh = stl_mesh_report(case)
     job = Job.read_case(case)
@@ -92,15 +91,16 @@ def solve_stl(case: Path, launcher: str | None) -> dict:
     walls = tuple(name for name, kind in patches.items() if kind == "wall" and name != "ground")
     initial_fields(job.wind, case, patches, wall_names=walls)
     write_foam(case / "system/controlDict",
-               control_dict(job, load_patches=("building",), context_loads="context" in patches))
+               control_dict(job, load_patches=("building",), context_loads="context" in patches, transient=transient))
     write_model_files(job, case)
     write_foam(case / "system/decomposeParDict",
                f"numberOfSubdomains {job.solver.ranks};\nmethod scotch;")
-    templates = files("windforma").joinpath("templates")
-    write_fv_solution(job, case, imported=True)
-    (case / "run-openfoam.sh").write_text(
-        templates.joinpath("run-openfoam.sh").read_text(encoding="ascii"), encoding="ascii",
-    )
+    write_numerics(job, case, imported=True, transient=transient is not None)
     record_stl_inputs(case)
+    return job, mesh
+
+
+def solve_stl(case: Path, launcher: str | None) -> dict:
+    job, _ = prepare_stl_solve(case)
     run_openfoam(case, job.solver.ranks, launcher)
     return summarize_stl(case)

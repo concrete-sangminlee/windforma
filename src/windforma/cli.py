@@ -61,7 +61,7 @@ from .stl_wind_climate import evaluate_stl_wind_climate
 from .stl_yplus import audit_stl_yplus
 from .stl_topology import check_stl
 from .stl_transform import normalize_stl, normalize_stl_context
-from .transient import SUMMARY_FILE as TRANSIENT_SUMMARY, run_transient
+from .transient import SUMMARY_FILE as TRANSIENT_SUMMARY, run_stl_transient, run_transient
 from .transient_comparison import compare_time_steps
 from .transient_courant import courant_report
 from .transient_loads import export_load_series, load_window
@@ -136,9 +136,12 @@ def main(argv=None) -> int:
     transient = commands.add_parser("run-transient", help="run a rectangular fixed-step URANS experiment")
     transient.add_argument("config", type=Path, help="building, wind and mesh settings (TOML)")
     transient.add_argument("--case", type=Path, required=True, help="new case directory")
-    transient.add_argument("--time-step-s", type=float, required=True, help="fixed time step in model seconds")
-    transient.add_argument("--steps", type=int, required=True, help="number of physical time steps")
-    transient.add_argument("--foam-launcher", default=os.environ.get("WINDFORMA_FOAM_LAUNCHER"))
+    stl_transient = commands.add_parser("run-stl-transient", help="run physical time on a freshly checked STL mesh")
+    stl_transient.add_argument("case", type=Path, help="checked imported mesh without solver outputs")
+    for command in (transient, stl_transient):
+        command.add_argument("--time-step-s", type=float, required=True, help="fixed time step in model seconds")
+        command.add_argument("--steps", type=int, required=True, help="number of physical time steps")
+        command.add_argument("--foam-launcher", default=os.environ.get("WINDFORMA_FOAM_LAUNCHER"))
     time_loads = commands.add_parser("transient-load-window", help="report modeled load statistics over physical time")
     time_loads.add_argument("case", type=Path, help="completed transient case")
     time_loads.add_argument("--start-s", type=float, required=True, help="first model time to include")
@@ -444,9 +447,13 @@ def main(argv=None) -> int:
         if args.action == "workspace":
             serve_workspace(args.root, args.port, args.foam_launcher)
             return 0
-        if args.action == "run-transient":
+        if args.action in ("run-transient", "run-stl-transient"):
             case = args.case.resolve()
-            run_transient(Job.read(args.config), case, TransientPlan(args.time_step_s, args.steps), args.foam_launcher)
+            plan = TransientPlan(args.time_step_s, args.steps)
+            if args.action == "run-transient":
+                run_transient(Job.read(args.config), case, plan, args.foam_launcher)
+            else:
+                run_stl_transient(case, plan, args.foam_launcher)
             print(f"Transient execution: {case / TRANSIENT_SUMMARY}")
             return 0
         if args.action == "transient-load-window":

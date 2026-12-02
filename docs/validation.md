@@ -786,3 +786,14 @@ windforma compare-transient-steps runs/transient-box runs/transient-box-fine \
 The comparison checks the same model inputs, final model time, native mesh, solver build, and first and last included sample times. With v2512 and 2,076 cells, halving the time step from 0.004 to 0.002 s lowered the maximum observed Courant number from 0.1427 to 0.0718. Over 0.32–0.64 s, the refined case raised mean streamwise force by 0.0613 N and the sampled maximum by 0.0312 N. This two-step comparison covers start-up on one grid. A flow-developed study and more refinement levels are needed for time-step and mesh independence conclusions.
 
 Run `./scripts/check-transient-steps runs/transient-check` to reproduce both executions, their Courant audits and the comparison in a new directory. The OpenFOAM integration workflow runs the same script and retains the input plans, reports, wall y+ summaries, and native force, moment, and solver logs.
+
+Use a checked STL mesh to run the same physical-time workflow on imported geometry. If a steady solve already uses that mesh, copy it into a new case to retain the original results.
+
+```bash
+windforma copy-stl-mesh runs/aij-case-a-tabulated/case --case runs/aij-transient
+windforma run-stl-transient runs/aij-transient --time-step-s 0.0002 --steps 40 \
+  --foam-launcher ./scripts/openfoam-docker
+windforma transient-load-window runs/aij-transient --start-s 0.004 --end-s 0.008
+```
+
+This short experiment checks time marching and modeled load transfer on the Case A prism mesh. OpenFOAM v2512 completed 40 steps on 57,917 cells. Maximum Courant number was 0.383 and the 0.004–0.008 s window contained 21 samples. The transient summary verifies the original imported geometry, checked mesh, and generated solver inputs. The workspace identifies the imported geometry and displays the same model-time results and exports.
