@@ -21,6 +21,14 @@ SCHEDULE = REPOSITORY / "examples/geometry/trapezoid-stories.csv"
 CASE_NAME = "browser-stl-45"
 
 
+def audit_accessibility(page, output: Path, stage: str) -> None:
+    violations = page.evaluate("""async () => (await axe.run()).violations.map(({id, impact, nodes}) => ({
+        id, impact, selectors: nodes.map(node => node.target)
+    }))""")
+    (output / f"accessibility-{stage}.json").write_text(json.dumps(violations, indent=2) + "\n", encoding="utf-8")
+    assert not violations, f"{stage} accessibility violations: {violations}"
+
+
 def check_inlet_form(page, url: str, output: Path) -> None:
     name = "browser-profile"
     page.goto(f"{url}/new")
@@ -44,8 +52,10 @@ def check_inlet_form(page, url: str, output: Path) -> None:
     page.get_by_text("Reference speed scale 2×", exact=False).wait_for()
 
 
-def check_flow(page, url: str, output: Path) -> None:
+def check_flow(page, url: str, output: Path, *, accessibility: bool) -> None:
     page.goto(url)
+    if accessibility:
+        audit_accessibility(page, output, "case-list")
     page.get_by_role("link", name="Create case").click()
     page.get_by_role("link", name="Import STL").click()
     page.get_by_role("textbox", name="Case name").fill(CASE_NAME)
@@ -56,6 +66,8 @@ def check_flow(page, url: str, output: Path) -> None:
         {"name": "surrounding.stl", "mimeType": "application/octet-stream", "buffer": surrounding},
     )
     page.get_by_role("spinbutton", name="Wind from (°)").fill("45")
+    if accessibility:
+        audit_accessibility(page, output, "stl-setup")
     page.get_by_role("button", name="Create case").click()
     page.get_by_role("heading", name=CASE_NAME).wait_for()
     page.get_by_text("Wind from 45°", exact=False).wait_for()
@@ -88,6 +100,14 @@ def check_flow(page, url: str, output: Path) -> None:
     pressure.check()
     page.get_by_text("face centres", exact=False).wait_for()
     assert len(pressure_requests) == 1
+    nav = page.get_by_role("navigation", name="On this page")
+    for label, section in (("Geometry", "case-geometry"), ("Case tools", "case-tools"),
+                           ("Diagnostics", "case-diagnostics"), ("Case files", "case-files")):
+        nav.get_by_role("link", name=label, exact=True).focus()
+        page.keyboard.press("Enter")
+        assert page.evaluate("document.activeElement.id") == section
+    if accessibility:
+        audit_accessibility(page, output, "solved-case")
     assert page.evaluate("document.documentElement.scrollWidth === innerWidth")
     page.screenshot(path=output / "case-mobile.png", full_page=True)
 
@@ -102,6 +122,8 @@ def check_flow(page, url: str, output: Path) -> None:
     page.get_by_text(f"Schedule · {SCHEDULE.name}", exact=True).wait_for()
     assert not schedule.is_visible()
     assert page.evaluate("document.documentElement.scrollWidth === innerWidth")
+    if accessibility:
+        audit_accessibility(page, output, "story-export")
     for name, filename in (("Structural loads CSV", "story-loads.csv"), ("Verification record JSON", "story-loads.json")):
         with page.expect_download() as receipt:
             page.get_by_role("link", name=name).click()
@@ -139,6 +161,7 @@ def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("output", type=Path)
     parser.add_argument("--chromium", help="optional system Chromium executable")
+    parser.add_argument("--axe", type=Path, help="optional path to axe.min.js for mobile accessibility checks")
     args = parser.parse_args()
     output = args.output.resolve()
     output.mkdir(parents=True)
@@ -156,8 +179,10 @@ def main() -> None:
                 browser = playwright.chromium.launch(executable_path=args.chromium, headless=True)
                 try:
                     page = browser.new_page(viewport={"width": 390, "height": 840}, accept_downloads=True)
+                    if args.axe:
+                        page.add_init_script(path=args.axe)
                     check_inlet_form(page, url, output)
-                    check_flow(page, url, output)
+                    check_flow(page, url, output, accessibility=args.axe is not None)
                 finally:
                     browser.close()
         finally:
