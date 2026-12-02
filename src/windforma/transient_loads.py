@@ -1,25 +1,15 @@
 """Describe signed modeled load extrema over a selected physical-time window."""
 
 from hashlib import sha256
-import json
 from math import isclose, isfinite
 from pathlib import Path
 from statistics import fmean, pstdev
 
-from .config import TransientPlan
-from .transient import LOADS_FOLDER, SUMMARY_FILE, read_transient_loads
+from .transient import LOADS_FOLDER, read_transient_execution, read_transient_loads
 
 
 def load_window(case: Path, start: float, end: float) -> dict:
-    raw = (case / SUMMARY_FILE).read_bytes()
-    report = json.loads(raw)
-    try:
-        if report["schema_version"] != 1 or report["kind"] != "transient_urans_execution":
-            raise ValueError("the case needs a completed transient URANS execution")
-        settings = report["plan"]
-        plan = TransientPlan(settings["time_step_s"], settings["steps"])
-    except (KeyError, TypeError) as error:
-        raise ValueError("the case needs a completed transient URANS execution") from error
+    raw, report, plan = read_transient_execution(case)
     if (not isfinite(start) or not isfinite(end) or not 0 <= start < end
             or (end > plan.duration_s and not isclose(end, plan.duration_s, rel_tol=1e-9))):
         raise ValueError("choose increasing finite window bounds within the executed model time")

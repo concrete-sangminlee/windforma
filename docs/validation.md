@@ -769,3 +769,5 @@ Select a model-time window explicitly to inspect resolved total loads. JSON reco
 ```bash
 windforma transient-load-window runs/transient-box --start-s 0.32 --end-s 0.64 > modeled-load-window.json
 ```
+
+`windforma audit-transient-courant runs/transient-box --maximum-courant 0.25` checks that the solver logged exactly one pre-step Courant observation for each planned physical step. Each observation is paired with the end time of the step it precedes. Supply a project-specific maximum to flag steps exceeding that threshold. The example threshold is a diagnostic setting for the demonstration case.

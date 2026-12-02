@@ -6,10 +6,22 @@ from windforma.case import prepare_case
 from windforma.config import Job, TransientPlan
 from windforma.provenance import case_checksums
 from windforma.transient import LOADS_FOLDER, SUMMARY_FILE, read_transient_loads, write_json
+from windforma.transient_courant import courant_samples
 from windforma.transient_loads import load_window
 
 
 class TransientTest(unittest.TestCase):
+    def test_courant_records_use_the_physical_loop_and_reject_missing_steps(self):
+        preamble = "Courant Number mean: 9 max: 10\nStarting time loop\n"
+        steps = "Courant Number mean: 0.1 max: 0.2\nTime = 0.1\nCourant Number mean: 0.2 max: 0.4\nTime = 0.2\n"
+        self.assertEqual(courant_samples(preamble + steps, TransientPlan(0.1, 2)), [
+            {"time_s": 0.1, "domain_mean": 0.1, "cell_maximum": 0.2},
+            {"time_s": 0.2, "domain_mean": 0.2, "cell_maximum": 0.4},
+        ])
+        with self.assertRaisesRegex(ValueError, "do not match the planned physical steps"):
+            incomplete = steps.replace("Courant Number mean: 0.1 max: 0.2\n", "")
+            courant_samples(preamble + incomplete, TransientPlan(0.1, 2))
+
     def test_load_window_preserves_signed_and_simultaneous_loads(self):
         with TemporaryDirectory() as tmp:
             case = Path(tmp)

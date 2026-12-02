@@ -62,6 +62,7 @@ from .stl_yplus import audit_stl_yplus
 from .stl_topology import check_stl
 from .stl_transform import normalize_stl, normalize_stl_context
 from .transient import SUMMARY_FILE as TRANSIENT_SUMMARY, run_transient
+from .transient_courant import courant_report
 from .transient_loads import load_window
 from .workspace import serve_workspace
 
@@ -141,6 +142,9 @@ def main(argv=None) -> int:
     time_loads.add_argument("case", type=Path, help="completed transient case")
     time_loads.add_argument("--start-s", type=float, required=True, help="first model time to include")
     time_loads.add_argument("--end-s", type=float, required=True, help="last model time to include")
+    time_mesh = commands.add_parser("audit-transient-courant", help="verify fixed-step Courant observations")
+    time_mesh.add_argument("case", type=Path, help="completed transient case")
+    time_mesh.add_argument("--maximum-courant", type=float, help="return status 2 if any step exceeds this limit")
     prepared_command = commands.add_parser("run-prepared", help="solve a prepared rectangular building case")
     prepared_command.add_argument("case", type=Path, help="case from prepare or the workspace")
     prepared_command.add_argument("--foam-launcher", default=os.environ.get("WINDFORMA_FOAM_LAUNCHER"))
@@ -438,6 +442,10 @@ def main(argv=None) -> int:
         if args.action == "transient-load-window":
             print(json.dumps(load_window(args.case.resolve(), args.start_s, args.end_s), indent=2, allow_nan=False))
             return 0
+        if args.action == "audit-transient-courant":
+            report = courant_report(args.case.resolve(), args.maximum_courant)
+            print(json.dumps(report, indent=2, allow_nan=False))
+            return 2 if report["limit_met"] is False else 0
         if args.action == "compare":
             comparison = compare_cases(args.baseline.resolve(), args.candidate.resolve())
             print(json.dumps(comparison, indent=2, allow_nan=False))
