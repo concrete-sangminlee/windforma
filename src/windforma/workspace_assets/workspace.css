@@ -109,6 +109,11 @@ tbody tr:hover { background: #f6fbfa; }
 .history-legend input { width: 1rem; height: 1rem; accent-color: #146455; }
 .history-legend label:nth-child(2) input { accent-color: #954617; }
 .history-legend label:nth-child(3) input { accent-color: #37558d; }
+.table-scroll { overflow-x: auto; }
+.table-scroll table { min-width: 42rem; }
+.table-scroll td { font-variant-numeric: tabular-nums; }
+.table-scroll:focus-visible { outline: 2px solid #126457; outline-offset: 2px; }
+.csv-columns { overflow-wrap: anywhere; }
 .form-error { margin: 0 0 1rem; padding: .65rem; background: #fff1d9; color: #704612; border-radius: 6px; }
 .run-actions { margin-block: 0 1rem; }
 .run-feedback { margin: 0 0 1rem; padding: .7rem; background: #e4f6ef; color: #165746; border-radius: 6px; }

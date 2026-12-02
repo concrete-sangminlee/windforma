@@ -20,28 +20,34 @@ TOPOLOGY_FIELDS = (
 )
 
 
-def geometry_upload(content_type: str, body: bytes, token: str,
-                    fields: tuple[str, ...] = ()) -> tuple[str, str, bytes, dict[str, str]]:
+def multipart_upload(content_type: str, body: bytes, token: str,
+                     fields: tuple[str, ...]) -> tuple[dict[str, bytes], dict[str, str | None]]:
     if "\r" in content_type or "\n" in content_type:
-        raise ValueError("올바른 STL 업로드 양식을 사용하세요.")
+        raise ValueError("올바른 업로드 양식을 사용하세요.")
     header = f"Content-Type: {content_type}\r\n\r\n".encode("ascii")
     message = BytesParser(policy=policy.default).parsebytes(header + body)
     if message.defects or not message.is_multipart():
-        raise ValueError("STL 업로드 내용을 읽을 수 없습니다.")
+        raise ValueError("업로드 내용을 읽을 수 없습니다.")
     values = {}
     filenames = {}
     for part in message.iter_parts():
         name = part.get_param("name", header="content-disposition")
-        if (name not in ("token", "unit", "geometry", *fields) or name in values or part.is_multipart() or part.defects
+        if (name not in ("token", *fields) or name in values or part.is_multipart() or part.defects
                 or part.get_content_disposition() != "form-data" or part.get("Content-Transfer-Encoding") is not None):
-            raise ValueError("올바른 STL 업로드 양식을 사용하세요.")
+            raise ValueError("올바른 업로드 양식을 사용하세요.")
         data = part.get_payload(decode=True)
         if not isinstance(data, bytes):
-            raise ValueError("STL 업로드 내용을 읽을 수 없습니다.")
+            raise ValueError("업로드 내용을 읽을 수 없습니다.")
         values[name] = data
         filenames[name] = part.get_filename()
     if not compare_digest(values.get("token", b""), token.encode("ascii")):
         raise PermissionError("Invalid workspace form token")
+    return values, filenames
+
+
+def geometry_upload(content_type: str, body: bytes, token: str,
+                    fields: tuple[str, ...] = ()) -> tuple[str, str, bytes, dict[str, str]]:
+    values, filenames = multipart_upload(content_type, body, token, ("unit", "geometry", *fields))
     unit = values.get("unit", b"").decode("ascii")
     data = values.get("geometry", b"")
     filename = filenames.get("geometry") or ""

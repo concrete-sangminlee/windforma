@@ -53,7 +53,10 @@ def match_loads(actual: tuple, expected: tuple) -> bool:
 
 
 def transfer_story_loads(case: Path, schedule: Path) -> dict:
-    raw = schedule.read_bytes()
+    return transfer_story_loads_data(case, schedule.read_bytes())
+
+
+def transfer_story_loads_data(case: Path, raw: bytes) -> dict:
     stories = read_story_schedule(raw)
     job = Job.read_case(case)
     report, digest = read_stl_summary(case, job)
