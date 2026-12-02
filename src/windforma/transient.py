@@ -9,7 +9,7 @@ from pathlib import Path
 from .case import prepare_case
 from .config import Job, TransientPlan
 from .mesh_quality import read_mesh_quality
-from .provenance import CASE_FILES, case_checksums, observe_run
+from .provenance import CASE_FILES, MESH_FILES, case_checksums, observe_run
 from .results import load_rows
 from .runner import run_openfoam
 
@@ -17,6 +17,8 @@ from .runner import run_openfoam
 PLAN_FILE = "transient-plan.json"
 SUMMARY_FILE = "transient-summary.json"
 LOADS_FOLDER = Path("postProcessing/buildingLoads/0")
+EXECUTION_INPUTS = CASE_FILES + (PLAN_FILE, "run-openfoam.sh")
+EXECUTION_MESH = tuple(f"constant/polyMesh/{file}" for file in MESH_FILES)
 
 
 def write_json(path: Path, values: dict) -> None:
@@ -52,10 +54,9 @@ def run_transient(job: Job, directory: Path, plan: TransientPlan, launcher: str 
                  "duration_s": plan.duration_s, "time_basis": "model_seconds",
                  "start_from": "uniform_fields_with_configured_boundaries"}
     write_json(directory / PLAN_FILE, execution)
-    inputs = CASE_FILES + (PLAN_FILE, "run-openfoam.sh")
-    fingerprints = case_checksums(directory, inputs)
+    fingerprints = case_checksums(directory, EXECUTION_INPUTS)
     run_openfoam(directory, job.solver.ranks, launcher)
-    if case_checksums(directory, inputs) != fingerprints:
+    if case_checksums(directory, EXECUTION_INPUTS) != fingerprints:
         raise ValueError("transient OpenFOAM inputs changed during execution")
 
     check = (directory / "log.checkMesh").read_text(encoding="utf-8")
@@ -77,6 +78,7 @@ def run_transient(job: Job, directory: Path, plan: TransientPlan, launcher: str 
         "solver_log_sha256": sha256(solver_log).hexdigest(),
         "pressure_and_viscous_load_sha256": case_checksums(directory, tuple(file.as_posix() for file in files)),
         "input_sha256": fingerprints,
+        "mesh_sha256": case_checksums(directory, EXECUTION_MESH),
     }
     write_json(directory / SUMMARY_FILE, report)
     return report

@@ -62,6 +62,7 @@ from .stl_yplus import audit_stl_yplus
 from .stl_topology import check_stl
 from .stl_transform import normalize_stl, normalize_stl_context
 from .transient import SUMMARY_FILE as TRANSIENT_SUMMARY, run_transient
+from .transient_comparison import compare_time_steps
 from .transient_courant import courant_report
 from .transient_loads import load_window
 from .workspace import serve_workspace
@@ -145,6 +146,11 @@ def main(argv=None) -> int:
     time_mesh = commands.add_parser("audit-transient-courant", help="verify fixed-step Courant observations")
     time_mesh.add_argument("case", type=Path, help="completed transient case")
     time_mesh.add_argument("--maximum-courant", type=float, help="return status 2 if any step exceeds this limit")
+    time_comparison = commands.add_parser("compare-transient-steps", help="compare model loads on a fixed mesh at two time steps")
+    time_comparison.add_argument("coarse", type=Path, help="transient case with the larger time step")
+    time_comparison.add_argument("refined", type=Path, help="matched transient case with the smaller time step")
+    time_comparison.add_argument("--start-s", type=float, required=True)
+    time_comparison.add_argument("--end-s", type=float, required=True)
     prepared_command = commands.add_parser("run-prepared", help="solve a prepared rectangular building case")
     prepared_command.add_argument("case", type=Path, help="case from prepare or the workspace")
     prepared_command.add_argument("--foam-launcher", default=os.environ.get("WINDFORMA_FOAM_LAUNCHER"))
@@ -446,6 +452,10 @@ def main(argv=None) -> int:
             report = courant_report(args.case.resolve(), args.maximum_courant)
             print(json.dumps(report, indent=2, allow_nan=False))
             return 2 if report["limit_met"] is False else 0
+        if args.action == "compare-transient-steps":
+            report = compare_time_steps(args.coarse.resolve(), args.refined.resolve(), args.start_s, args.end_s)
+            print(json.dumps(report, indent=2, allow_nan=False))
+            return 0
         if args.action == "compare":
             comparison = compare_cases(args.baseline.resolve(), args.candidate.resolve())
             print(json.dumps(comparison, indent=2, allow_nan=False))

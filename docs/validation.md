@@ -771,3 +771,12 @@ windforma transient-load-window runs/transient-box --start-s 0.32 --end-s 0.64 >
 ```
 
 `windforma audit-transient-courant runs/transient-box --maximum-courant 0.25` checks that the solver logged exactly one pre-step Courant observation for each planned physical step. Each observation is paired with the end time of the step it precedes. Supply a project-specific maximum to flag steps exceeding that threshold. The example threshold is a diagnostic setting for the demonstration case.
+
+```bash
+windforma run-transient examples/transient-box.toml --case runs/transient-box-fine \
+  --time-step-s 0.002 --steps 320 --foam-launcher ./scripts/openfoam-docker
+windforma compare-transient-steps runs/transient-box runs/transient-box-fine \
+  --start-s 0.32 --end-s 0.64 > transient-step-sensitivity.json
+```
+
+The comparison checks the same model inputs, final model time, native mesh, solver build, and first and last included sample times. With v2512 and 2,076 cells, halving the time step from 0.004 to 0.002 s lowered the maximum observed Courant number from 0.1427 to 0.0718. Over 0.32–0.64 s, the refined case raised mean streamwise force by 0.0613 N and the sampled maximum by 0.0312 N. This two-step comparison covers start-up on one grid. A flow-developed study and more refinement levels are needed for time-step and mesh independence conclusions.
