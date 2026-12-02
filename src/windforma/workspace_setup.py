@@ -21,43 +21,43 @@ from .workspace_runs import STL_MESH_REPORT, STL_PREPARATION, record_workspace_b
 
 
 BUILDING_FIELDS = (
-    ("width_m", "동–서 폭 (m)", "20"),
-    ("depth_m", "남–북 깊이 (m)", "15"),
-    ("height_m", "건물 높이 (m)", "40"),
+    ("width_m", "East–west width (m)", "20"),
+    ("depth_m", "North–south depth (m)", "15"),
+    ("height_m", "Building height (m)", "40"),
 )
 WIND_FIELDS = (
-    ("from_deg", "불어오는 풍향 (°)", "270"),
-    ("reference_speed_m_s", "기준 평균 풍속 (m/s)", "20"),
-    ("reference_height_m", "풍속 기준 높이 (m)", "40"),
-    ("roughness_length_m", "유입 거칠기 길이 (m)", "0.1"),
+    ("from_deg", "Wind from (°)", "270"),
+    ("reference_speed_m_s", "Reference mean speed (m/s)", "20"),
+    ("reference_height_m", "Reference height (m)", "40"),
+    ("roughness_length_m", "Inlet roughness length (m)", "0.1"),
 )
 AIR_FIELDS = (
-    ("ground_roughness_length_m", "지면 거칠기 길이 (m)", ""),
-    ("air_density_kg_m3", "공기 밀도 (kg/m³)", "1.225"),
+    ("ground_roughness_length_m", "Ground roughness length (m)", ""),
+    ("air_density_kg_m3", "Air density (kg/m³)", "1.225"),
 )
 SOLVER_FIELDS = (
-    ("cells_per_height", "높이 기준 셀 수", "8"),
-    ("iterations", "최대 반복 횟수", "400"),
-    ("ranks", "MPI 프로세스 수", "1"),
+    ("cells_per_height", "Cells per building height", "8"),
+    ("iterations", "Maximum iterations", "400"),
+    ("ranks", "MPI ranks", "1"),
 )
 DOMAIN_FIELDS = (
-    ("upstream_h", "상류 여유 (H)", "5"),
-    ("downstream_h", "하류 여유 (H)", "15"),
-    ("lateral_h", "측면 여유 (H)", "5"),
-    ("above_roof_h", "지붕 위 여유 (H)", "5"),
+    ("upstream_h", "Upstream clearance (H)", "5"),
+    ("downstream_h", "Downstream clearance (H)", "15"),
+    ("lateral_h", "Lateral clearance (H)", "5"),
+    ("above_roof_h", "Clearance above roof (H)", "5"),
 )
 SURFACE_FIELDS = (
-    ("refinement_level", "대상 표면 세분화 레벨", "2"),
-    ("context_refinement_level", "주변 표면 세분화 레벨", ""),
+    ("refinement_level", "Target surface refinement level", "2"),
+    ("context_refinement_level", "Surroundings surface refinement level", ""),
 )
-WAKE_LENGTH = (("wake_length_h", "후류 길이 (H)", ""),)
-WAKE_LEVEL = (("wake_level", "후류 세분화 레벨", ""),)
-WALL_DISTANCE = (("wall_refine_distance_m", "대상 벽면 세분화 거리 (m)", ""),)
-WALL_LEVEL = (("wall_refine_level", "벽면 근접 세분화 레벨", ""),)
-LAYER_COUNT = (("wall_layers", "벽면 층 수", ""),)
+WAKE_LENGTH = (("wake_length_h", "Wake length (H)", ""),)
+WAKE_LEVEL = (("wake_level", "Wake refinement level", ""),)
+WALL_DISTANCE = (("wall_refine_distance_m", "Target wall refinement distance (m)", ""),)
+WALL_LEVEL = (("wall_refine_level", "Near-wall refinement level", ""),)
+LAYER_COUNT = (("wall_layers", "Number of wall layers", ""),)
 LAYER_FIELDS = (
-    ("first_layer_m", "첫 층 두께 (m)", ""),
-    ("layer_expansion", "층 팽창비", ""),
+    ("first_layer_m", "First-layer thickness (m)", ""),
+    ("layer_expansion", "Layer expansion ratio", ""),
 )
 STL_GRID_FIELDS = SURFACE_FIELDS + WAKE_LENGTH + WAKE_LEVEL + WALL_DISTANCE + WALL_LEVEL + LAYER_COUNT + LAYER_FIELDS
 CASE_NAME = re.compile(r"[a-zA-Z0-9\uac00-\ud7a3][a-zA-Z0-9\uac00-\ud7a3_-]{0,63}")
@@ -72,7 +72,7 @@ STL_SETUP_FIELDS = {
 def setup_name(values: dict[str, str]) -> str:
     name = values.get("name", "").strip()
     if not CASE_NAME.fullmatch(name):
-        raise ValueError("케이스 이름은 한글, 영문, 숫자로 시작하는 1–64자여야 합니다. 하이픈과 밑줄을 사용할 수 있습니다.")
+        raise ValueError("Case names must contain 1–64 characters and start with a Latin letter, a Korean letter, or a digit. Hyphens and underscores are allowed.")
     return name
 
 
@@ -86,7 +86,7 @@ def integer_settings(values: dict[str, str], fields: tuple, minimum: int) -> dic
                 if settings[key] < minimum:
                     raise ValueError(value)
             except ValueError as error:
-                raise ValueError(f"{label}에 {minimum} 이상의 정수를 입력하세요.") from error
+                raise ValueError(f"Enter a whole number of at least {minimum} for {label}.") from error
     return settings
 
 
@@ -98,7 +98,7 @@ def float_settings(values: dict[str, str], fields: tuple) -> dict[str, float]:
             try:
                 settings[key] = float(value)
             except ValueError as error:
-                raise ValueError(f"{label}에 숫자를 입력하세요.") from error
+                raise ValueError(f"Enter a number for {label}.") from error
     return settings
 
 
@@ -114,7 +114,7 @@ def setup_job(values: dict[str, str], dimensions: tuple[float, ...] | None = Non
             try:
                 section_values[key] = float(values.get(key, ""))
             except ValueError as error:
-                raise ValueError(f"{label}에 숫자를 입력하세요.") from error
+                raise ValueError(f"Enter a number for {label}.") from error
         inputs[section] = section_values
     inputs["wind"].update(float_settings(values, AIR_FIELDS))
     inputs["domain"] = float_settings(values, DOMAIN_FIELDS)
@@ -124,18 +124,18 @@ def setup_job(values: dict[str, str], dimensions: tuple[float, ...] | None = Non
     inlet_csv = values.get("inlet_csv", "").strip()
     if inlet_csv:
         if len(inlet_csv) > INLET_CSV_LIMIT:
-            raise ValueError(f"실측 접근류 CSV는 최대 {INLET_CSV_LIMIT:,}자까지 입력할 수 있습니다.")
+            raise ValueError(f"The measured inlet profile CSV can contain up to {INLET_CSV_LIMIT:,} characters.")
         try:
             rows = read_inlet_observations(inlet_csv.encode("utf-8"))
         except ValueError as error:
-            raise ValueError(f"실측 접근류 CSV의 열과 값을 확인하세요. {error}") from error
+            raise ValueError(f"Check the measured inlet profile CSV columns and values. {error}") from error
         inputs["wind"]["inlet_velocity_profile"] = [(height, speed) for height, speed, _ in rows]
         if rows[0][2] is not None:
             inputs["wind"]["inlet_tke_profile"] = [(height, k) for height, _, k in rows]
     try:
         return name, Job.from_mapping(inputs)
     except ValueError as error:
-        raise ValueError(f"입력값을 확인하세요. {error}") from error
+        raise ValueError(f"Check the case inputs. {error}") from error
 
 
 def publish_prepared_directory(case: Path, destination: Path, manifest: str) -> None:
@@ -151,17 +151,17 @@ def duplicate_checked_stl(source: Path, prepared: Path) -> None:
     if (source / CONTEXT_SURFACE).is_file():
         assets += ("context-source.stl", "target-transform.json")
     if any((source / file).is_symlink() or not (source / file).is_file() for file in assets):
-        raise ValueError("원본 STL과 좌표 변환 기록을 확인하세요.")
+        raise ValueError("Check the original STL and its coordinate transform.")
     data = {file: (source / file).read_bytes() for file in assets}
     snapshot = json.loads((source / STL_PREPARATION).read_bytes())
     expected = snapshot.get("sha256") if isinstance(snapshot, dict) and snapshot.get("schema_version") == 1 else None
     if not isinstance(expected, dict):
-        raise ValueError("원본 STL 체크섬 기록을 확인하세요.")
+        raise ValueError("Check the original STL fingerprint record.")
     if any(sha256(raw).hexdigest() != expected.get(file) for file, raw in data.items()):
-        raise ValueError("원본 형상 파일 또는 좌표 변환 기록이 변경됐습니다.")
+        raise ValueError("The original geometry file or coordinate transform has changed.")
     copy_stl_mesh(source, prepared)
     if sha256((prepared / "system/fvSchemes").read_bytes()).hexdigest() != expected.get("system/fvSchemes"):
-        raise ValueError("원본 격자의 계산 설정 파일이 변경됐습니다.")
+        raise ValueError("The source mesh solver settings have changed.")
     for file, raw in data.items():
         (prepared / file).write_bytes(raw)
     record_workspace_stl(prepared)
@@ -190,17 +190,17 @@ def duplicate_case_form(source: str, back: str, token: str, study: str | None,
                         name: str = "", error: str = "", *, imported: bool) -> str:
     alert = f'<p class="form-error" role="alert">{escape(error)}</p>' if error else ""
     scope = f'<input type="hidden" name="study" value="{escape(study)}">' if study else ""
-    description = "원본 입력과 검사를 마친 STL 격자를 사용해 새 케이스를 준비합니다." if imported else "원본 입력으로 새 OpenFOAM 케이스를 준비합니다."
+    description = "Prepare a new case using the original inputs and checked STL mesh." if imported else "Prepare a new OpenFOAM case using the original inputs."
     return f'''
-    <nav class="case-nav" aria-label="케이스 탐색"><a href="{escape(back)}">← 원본 케이스</a></nav>
-    <div class="intro detail-intro"><div><h1>케이스 복제</h1><p class="path">{escape(source)}</p></div></div>
+    <nav class="case-nav" aria-label="Case navigation"><a href="{escape(back)}">← Source case</a></nav>
+    <div class="intro detail-intro"><div><h1>Duplicate case</h1><p class="path">{escape(source)}</p></div></div>
     <form action="/duplicate" method="post" class="panel setup">
       <input type="hidden" name="token" value="{escape(token)}">
       <input type="hidden" name="source" value="{escape(source)}">{scope}
       {alert}
-      <label class="case-name">새 케이스 이름<input name="name" maxlength="64" required value="{escape(name)}"></label>
+      <label class="case-name">New case name<input name="name" maxlength="64" required value="{escape(name)}"></label>
       <p class="path">{description}</p>
-      <button class="primary" type="submit">새 케이스 만들기</button>
+      <button class="primary" type="submit">Create new case</button>
     </form>'''
 
 
@@ -214,23 +214,23 @@ def prepare_workspace_stl(root: Path, filename: str, unit: str, data: bytes, val
     target_level = surfaces.get("refinement_level", 2)
     context_level = surfaces.get("context_refinement_level")
     if context_level is not None and surroundings is None:
-        raise ValueError("주변 표면 세분화 레벨을 지정하려면 주변 건물 STL을 함께 선택하세요.")
+        raise ValueError("Choose a surroundings STL to set its surface refinement level.")
     wake_length = float_settings(values, WAKE_LENGTH).get("wake_length_h")
     wake_level = integer_settings(values, WAKE_LEVEL, 0).get("wake_level")
     if wake_length is None and wake_level is not None:
-        raise ValueError("후류 세분화 레벨을 지정하려면 후류 길이를 입력하세요.")
+        raise ValueError("Enter a wake length to set the wake refinement level.")
     wall_distance = float_settings(values, WALL_DISTANCE).get("wall_refine_distance_m")
     wall_level = integer_settings(values, WALL_LEVEL, 0).get("wall_refine_level")
     if wall_distance is None and wall_level is not None:
-        raise ValueError("벽면 근접 세분화 레벨을 지정하려면 대상 벽면 세분화 거리를 입력하세요.")
+        raise ValueError("Enter a target wall refinement distance to set the near-wall level.")
     near_wall = (NearWallRefinement(wall_distance, target_level if wall_level is None else wall_level)
                  if wall_distance is not None else None)
     layer_count = integer_settings(values, LAYER_COUNT, 1).get("wall_layers")
     layer_settings = float_settings(values, LAYER_FIELDS)
     if layer_count is None and layer_settings:
-        raise ValueError("층 두께나 팽창비를 지정하려면 벽면 층 수를 입력하세요.")
+        raise ValueError("Enter the number of wall layers to specify thickness or expansion.")
     if layer_count is not None and "first_layer_m" not in layer_settings:
-        raise ValueError("벽면 층을 만들려면 첫 층 두께를 입력하세요.")
+        raise ValueError("Enter the first-layer thickness to generate wall layers.")
     layers = (WallLayers(layer_count, layer_settings["first_layer_m"], layer_settings.get("layer_expansion", 1.25))
               if layer_count is not None else None)
     with TemporaryDirectory(prefix=".windforma-import-", dir=root) as directory:
@@ -258,7 +258,7 @@ def prepare_workspace_stl(root: Path, filename: str, unit: str, data: bytes, val
                                 layers=layers, near_wall=near_wall,
                                 context=context, context_level=context_level)
         if mesh["canonical_sha256"] != transform["output_sha256"]:
-            raise ValueError("정규화한 STL과 격자 입력의 체크섬이 다릅니다.")
+            raise ValueError("The normalized STL fingerprint differs from the mesh input.")
         source.replace(case / "geometry-source.stl")
         metadata = {**transform, "source_name": filename, "source_unit": unit}
         if context_record is not None:
@@ -279,13 +279,13 @@ def setup_form(token: str, values: dict[str, str] | None = None, error: str = ""
                        f'value="{escape(values.get(key, initial))}"></label>' for key, label, initial in items)
 
     error_note = f'<p class="form-error" role="alert">{escape(error)}</p>' if error else ""
-    heading = "STL 케이스 만들기" if imported else "직육면체 케이스 만들기"
+    heading = "Create STL case" if imported else "Create rectangular case"
     action = '/new-stl' if imported else '/new'
     enctype = ' enctype="multipart/form-data"' if imported else ''
-    setup_hint = ("원본 단위를 지정하면 형상을 미터로 변환하고 건물 중심과 바닥을 정렬합니다." if imported
-                  else "예제 값을 편집해 OpenFOAM 입력 파일을 준비하세요.")
-    geometry = (f'<fieldset><legend>건물 STL</legend>{geometry_fields(values.get("unit", "m"), context=True)}</fieldset>' if imported
-                else f'<fieldset><legend>건물 치수</legend><div class="setup-fields">{fields(BUILDING_FIELDS)}</div></fieldset>')
+    setup_hint = ("Choose the source units to convert the model to metres and align the building centre and base." if imported
+                  else "Edit the example values to prepare OpenFOAM inputs.")
+    geometry = (f'<fieldset><legend>Building STL</legend>{geometry_fields(values.get("unit", "m"), context=True)}</fieldset>' if imported
+                else f'<fieldset><legend>Building dimensions</legend><div class="setup-fields">{fields(BUILDING_FIELDS)}</div></fieldset>')
     inlet_csv = values.get("inlet_csv", "")
     profile_open = " open" if inlet_csv else ""
     air_open = " open" if any(values.get(key, initial) not in ("", initial) for key, _, initial in AIR_FIELDS) else ""
@@ -294,66 +294,66 @@ def setup_form(token: str, values: dict[str, str] | None = None, error: str = ""
     domain_open = " open" if any(values.get(key, initial) not in ("", initial) for key, _, initial in DOMAIN_FIELDS) else ""
     surfaces = f'''
       <div class="setup-fields">{fields(SURFACE_FIELDS, constraints='step="1" min="0"')}</div>
-      <p class="path">주변 레벨을 비우면 대상과 같은 표면 세분화 레벨을 적용합니다.</p>''' if imported else ""
+      <p class="path">Leave the surroundings level blank to use the target surface level.</p>''' if imported else ""
     wake = f'''
       <div class="setup-fields">{fields(WAKE_LENGTH, constraints='step="any" min="0"')}
         {fields(WAKE_LEVEL, constraints='step="1" min="0"')}</div>
-      <p class="path">후류 길이를 입력하면 풍하측을 세분화합니다. 레벨을 비우면 1로 설정합니다.</p>''' if imported else ""
+      <p class="path">Set a wake length to refine downstream. The default wake level is 1.</p>''' if imported else ""
     wall = f'''
       <div class="setup-fields">{fields(WALL_DISTANCE, constraints='step="any" min="0"')}
         {fields(WALL_LEVEL, constraints='step="1" min="0"')}</div>
-      <p class="path">지정한 거리 안에서 대상 벽면 근처의 격자를 세분화합니다. 레벨을 비우면 대상 표면 레벨을 사용합니다.</p>''' if imported else ""
+      <p class="path">Refine the mesh within this distance of the target wall. The default is the target surface level.</p>''' if imported else ""
     layer_open = " open" if any(values.get(key, "").strip() for key, _, _ in LAYER_COUNT + LAYER_FIELDS) else ""
     layers = f'''
       <details{layer_open}>
-        <summary>벽면 층 격자</summary>
+        <summary>Prism wall layers</summary>
         <div class="setup-fields">{fields(LAYER_COUNT, constraints='step="1" min="1"')}
           {fields(LAYER_FIELDS, constraints='step="any" min="0"')}</div>
-        <p class="path">대상 건물 벽면에 격자 층을 추가합니다. 팽창비를 비우면 1.25를 사용합니다.</p>
+        <p class="path">Add prism layers to the target walls. The default expansion ratio is 1.25.</p>
       </details>''' if imported else ""
     return f'''
-    <nav class="case-nav" aria-label="케이스 탐색"><a href="/">← 해석 케이스</a></nav>
+    <nav class="case-nav" aria-label="Case navigation"><a href="/">← Cases</a></nav>
     <div class="intro detail-intro"><div><h1>{heading}</h1><p class="path">{setup_hint}</p></div></div>
-    <nav class="setup-types" aria-label="건물 형상">
-      <a href="/new"{' aria-current="page"' if not imported else ''}>직육면체</a>
-      <a href="/new-stl"{' aria-current="page"' if imported else ''}>STL 가져오기</a>
+    <nav class="setup-types" aria-label="Building geometry">
+      <a href="/new"{' aria-current="page"' if not imported else ''}>Rectangular</a>
+      <a href="/new-stl"{' aria-current="page"' if imported else ''}>Import STL</a>
     </nav>
     <form action="{action}" method="post"{enctype} class="setup panel">
       <input type="hidden" name="token" value="{escape(token)}">
       {error_note}
-      <label class="case-name">케이스 이름<input name="name" required maxlength="64"
+      <label class="case-name">Case name<input name="name" required maxlength="64"
         value="{escape(values.get('name', ''))}"></label>
       {geometry}
-      <fieldset><legend>접근류</legend><div class="setup-fields">{fields(WIND_FIELDS)}</div>
-        <p class="path">북쪽에서 시계방향으로 잽니다. 270°는 서쪽에서 오는 바람입니다.</p>
+      <fieldset><legend>Inlet conditions</legend><div class="setup-fields">{fields(WIND_FIELDS)}</div>
+        <p class="path">Measure the incoming wind bearing clockwise from north. A 270° wind comes from the west.</p>
         <details class="air-setup"{air_open}>
-          <summary>지면과 공기 설정</summary>
+          <summary>Ground and air properties</summary>
           <div class="setup-fields">{fields(AIR_FIELDS, constraints='step="any" min="0"')}</div>
-          <p class="path">지면 값을 비우면 유입 거칠기 길이를 사용합니다. 공기 밀도를 적용해 압력과 힘을 계산합니다.</p>
+          <p class="path">Leave the ground roughness blank to use the inlet roughness. Air density is used to calculate pressure and force.</p>
         </details>
         <details class="inlet-setup"{profile_open}>
-          <summary>실측 접근류 사용 (선택)</summary>
-          <label for="inlet-csv">높이별 접근류 CSV</label>
-          <p class="path" id="inlet-csv-help">첫 줄에 <code>height_m,mean_speed_m_s</code>를 넣고
-            높이(m)와 평균 풍속(m/s)을 붙여넣으세요. 난류에너지(m²/s²)는 <code>k_m2_s2</code> 열에 입력합니다.
-            풍속은 위 기준 높이와 기준 풍속에 맞춰 조정됩니다.</p>
+          <summary>Measured inlet profile (optional)</summary>
+          <label for="inlet-csv">Inlet profile CSV</label>
+          <p class="path" id="inlet-csv-help">Start the CSV with <code>height_m,mean_speed_m_s</code>, then enter
+            heights in metres and mean speeds in m/s. Use <code>k_m2_s2</code> for turbulent kinetic energy in m²/s².
+            Speeds are scaled to match the reference speed at the reference height above.</p>
           <textarea id="inlet-csv" name="inlet_csv" rows="5" maxlength="{INLET_CSV_LIMIT}"
             spellcheck="false" aria-describedby="inlet-csv-help">{escape(inlet_csv)}</textarea>
         </details>
       </fieldset>
       <details class="solver-setup"{solver_open}>
-        <summary>격자와 계산 설정</summary>
+        <summary>Mesh and solver settings</summary>
         <div class="setup-fields">{fields(SOLVER_FIELDS, constraints='step="1" min="1"')}</div>
         {surfaces}
         {wake}
         {wall}
         {layers}
-        <p class="path">높이 기준 셀 수를 늘리면 기본 격자가 촘촘해집니다. MPI 프로세스 수는 실행 환경에 맞춰 지정하세요.</p>
+        <p class="path">Increase cells per building height for a finer base mesh. Set the MPI rank count for your system.</p>
       </details>
       <details class="solver-setup"{domain_open}>
-        <summary>계산 영역 설정</summary>
+        <summary>Computational domain</summary>
         <div class="setup-fields">{fields(DOMAIN_FIELDS, constraints='step="any" min="0"')}</div>
-        <p class="path">H는 대상 건물 높이입니다. 지붕에서 계산 영역 상단까지의 간격을 지정할 수 있습니다.</p>
+        <p class="path">H is the target building height. Measure the top clearance from the roof.</p>
       </details>
-      <button class="primary" type="submit">케이스 만들기</button>
+      <button class="primary" type="submit">Create case</button>
     </form>'''

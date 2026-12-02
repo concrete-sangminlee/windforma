@@ -144,14 +144,14 @@ class WorkspaceTests(unittest.TestCase):
                           domain.domain.above_roof_h), (3.5, 15, 4, 2.5))
         _, tuned = setup_job({**values, "cells_per_height": "5", "iterations": "125", "ranks": "2"})
         self.assertEqual((tuned.solver.cells_per_height, tuned.solver.iterations, tuned.solver.ranks), (5, 125, 2))
-        with self.assertRaisesRegex(ValueError, "MPI 프로세스 수"):
+        with self.assertRaisesRegex(ValueError, "MPI ranks"):
             setup_job({**values, "ranks": "2.5"})
         _, tabulated = setup_job({**values, "inlet_csv": "height_m,mean_speed_m_s,k_m2_s2\r\n20,30,2\r\n5,15,1"})
         self.assertEqual(tabulated.wind.inlet_velocity_profile, ((5, 15), (20, 30)))
         self.assertEqual(tabulated.wind.inlet_tke_profile, ((5, 1), (20, 2)))
-        with self.assertRaisesRegex(ValueError, "실측 접근류 CSV"):
+        with self.assertRaisesRegex(ValueError, "measured inlet profile CSV"):
             setup_job({**values, "inlet_csv": "height,wind\n5,25\n10,30"})
         with self.assertRaisesRegex(ValueError, "wind.from_deg"):
             setup_job({**values, "from_deg": "360"})
-        with self.assertRaisesRegex(ValueError, "케이스 이름"):
+        with self.assertRaisesRegex(ValueError, "Case name"):
             setup_job({**values, "name": "../outside"})
