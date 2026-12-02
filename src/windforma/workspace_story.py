@@ -49,7 +49,8 @@ class StoryExports:
 
 
 def render_story_form(name: str, return_url: str, token: str, *, report: dict | None = None,
-                      exports: dict[str, str] | None = None, error: str = "", study: bool = False) -> str:
+                      exports: dict[str, str] | None = None, schedule_name: str = "", error: str = "",
+                      study: bool = False) -> str:
     error_note = f'<p class="form-error" role="alert">{escape(error)}</p>' if error else ""
     result = ""
     if report is not None:
@@ -58,10 +59,8 @@ def render_story_form(name: str, return_url: str, token: str, *, report: dict | 
     heading = "Structural loads by direction" if study else "Story loads"
     label = "Wind direction studies" if study else "Case results"
     action = "/study-story" if study else "/story"
-    return f'''
-      <nav class="case-nav" aria-label="Case navigation"><a href="{escape(return_url)}">← {label}</a></nav>
-      <div class="intro detail-intro"><div><h1>{heading}</h1><p class="path">{escape(name)}</p></div></div>
-      <form class="setup panel" action="{action}" method="post" enctype="multipart/form-data">
+    form = f'''
+      <form class="setup{' panel' if report is None else ''}" action="{action}" method="post" enctype="multipart/form-data">
         <input type="hidden" name="token" value="{escape(token)}">
         <input type="hidden" name="name" value="{escape(name)}">
         {error_note}
@@ -69,8 +68,15 @@ def render_story_form(name: str, return_url: str, token: str, *, report: dict | 
         <p id="story-format" class="path">Use contiguous story intervals in Windforma model coordinates. The CSV limit is 1 MiB.</p>
         <p class="path csv-columns"><code>id,z_min_m,z_max_m,node_x_m,node_y_m,node_z_m</code></p>
         <button class="primary geometry-submit" type="submit">Calculate story loads</button>
-      </form>
-      {result}'''
+      </form>'''
+    if report is not None:
+        form = f'<details class="case-inputs panel"><summary>Calculate with a different schedule</summary>{form}</details>'
+    schedule = f'<p class="path">Schedule · {escape(schedule_name)}</p>' if schedule_name else ""
+    return f'''
+      <nav class="case-nav" aria-label="Case navigation"><a href="{escape(return_url)}">← {label}</a></nav>
+      <div class="intro detail-intro"><div><h1>{heading}</h1><p class="path">{escape(name)}</p>{schedule}</div></div>
+      {result}
+      {form}'''
 
 
 def story_downloads(exports: dict[str, str]) -> str:
@@ -118,7 +124,8 @@ def render_study_story_result(report: dict, exports: dict[str, str]) -> str:
       <h2 id="transfer-result">Structural loads by direction</h2>
       <p><span class="status passed">Force and moment conservation verified for every direction</span></p>
       {story_downloads(exports)}
-      <div class="panel"><table><thead><tr><th scope="col">Wind from</th><th scope="col">Load case</th>
+      <div class="panel table-scroll" role="region" aria-label="Structural load cases by direction" tabindex="0">
+        <table><thead><tr><th scope="col">Wind from</th><th scope="col">Load case</th>
         <th scope="col">Stories</th><th scope="col">Numerical status</th></tr></thead><tbody>{"".join(rows)}</tbody></table></div>
       <p class="path">Each direction exports its forces and moments as a single load case.</p>
     </section>'''

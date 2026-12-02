@@ -99,11 +99,17 @@ def check_flow(page, url: str, output: Path) -> None:
     schedule.set_input_files(SCHEDULE)
     page.get_by_role("button", name="Calculate story loads").click()
     page.get_by_text("Force and moment conservation verified", exact=True).wait_for()
+    page.get_by_text(f"Schedule · {SCHEDULE.name}", exact=True).wait_for()
+    assert not schedule.is_visible()
     assert page.evaluate("document.documentElement.scrollWidth === innerWidth")
     for name, filename in (("Structural loads CSV", "story-loads.csv"), ("Verification record JSON", "story-loads.json")):
         with page.expect_download() as receipt:
             page.get_by_role("link", name=name).click()
         receipt.value.save_as(output / filename)
+    page.get_by_text("Calculate with a different schedule", exact=True).focus()
+    page.keyboard.press("Enter")
+    assert schedule.is_visible()
+    page.keyboard.press("Enter")
 
     summary = (output / "cases" / CASE_NAME / "stl-summary.json").read_bytes()
     solver = json.loads(summary)

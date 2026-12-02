@@ -1252,14 +1252,15 @@ class WorkspaceHandler(BaseHTTPRequestHandler):
         return folder if folder is not None and is_case_file(folder / "stl-summary.json") else None
 
     def show_story(self, name: str, *, report: dict | None = None, exports: dict[str, str] | None = None,
-                   error: str = "", status: int = 200, study: bool = False) -> None:
+                   schedule_name: str = "", error: str = "", status: int = 200, study: bool = False) -> None:
         if self.story_target(name, study) is None:
             self.send_error(404)
             return
         return_url = case_url(name)
         if study:
             return_url = return_url.replace("/case?", "/study?", 1)
-        form = render_story_form(name, return_url, self.token, report=report, exports=exports, error=error, study=study)
+        form = render_story_form(name, return_url, self.token, report=report, exports=exports, schedule_name=schedule_name,
+                                 error=error, study=study)
         self.send_page(render_page("Structural loads by direction" if study else "Story loads", form), status)
 
     def transfer_story(self, *, study: bool) -> None:
@@ -1286,7 +1287,8 @@ class WorkspaceHandler(BaseHTTPRequestHandler):
             self.send_error(404)
             return
         schedule = values.get("schedule", b"")
-        if not (names.get("schedule") or "").lower().endswith(".csv") or not 0 < len(schedule) <= STORY_LIMIT:
+        schedule_name = names.get("schedule") or ""
+        if not schedule_name.lower().endswith(".csv") or not 0 < len(schedule) <= STORY_LIMIT:
             self.show_story(name, error="Choose a story and node CSV up to 1 MiB.", status=422, study=study)
             return
         try:
@@ -1299,7 +1301,7 @@ class WorkspaceHandler(BaseHTTPRequestHandler):
         except (OSError, ValueError, OverflowError, csv.Error) as error:
             self.show_story(name, error=str(error), status=422, study=study)
             return
-        self.show_story(name, report=report, exports=exports, study=study)
+        self.show_story(name, report=report, exports=exports, schedule_name=schedule_name, study=study)
 
     def send_story_export(self, name: str, query: dict) -> None:
         extension = query.get("format", [""])[0]
