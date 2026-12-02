@@ -780,3 +780,5 @@ windforma compare-transient-steps runs/transient-box runs/transient-box-fine \
 ```
 
 The comparison checks the same model inputs, final model time, native mesh, solver build, and first and last included sample times. With v2512 and 2,076 cells, halving the time step from 0.004 to 0.002 s lowered the maximum observed Courant number from 0.1427 to 0.0718. Over 0.32–0.64 s, the refined case raised mean streamwise force by 0.0613 N and the sampled maximum by 0.0312 N. This two-step comparison covers start-up on one grid. A flow-developed study and more refinement levels are needed for time-step and mesh independence conclusions.
+
+Run `./scripts/check-transient-steps runs/transient-check` to reproduce both executions, their Courant audits and the comparison in a new directory. The OpenFOAM integration workflow runs the same script and retains the input plans, reports, wall y+ summaries, and native force, moment, and solver logs.
