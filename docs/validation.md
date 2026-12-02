@@ -84,6 +84,16 @@ windforma benchmark-facade-means runs/box-reference facade-observations.csv \
 
 The report compares each observed value with the native area-weighted mean of that facade. Bias, MAE, and RMSE give equal weight to the supplied facades. The report records numerical screening and fingerprints the CFD summary, case inputs and observation CSV. Use pressure-tap benchmarking when the source supplies individual tap observations.
 
+### TPU T114_4 high-rise pilot
+
+```bash
+./scripts/check-tpu-facade-means runs/tpu-t114-4
+```
+
+The example uses four wind-tunnel area means reported in a secondary comparison for the 0.10 × 0.10 × 0.40 m T114_4 tower. The published tap coordinates place the rotated model at 30° to the tunnel axis. For the unrotated Windforma case this corresponds to wind from 300°, with the source windward, right-sideward, leeward and left-sideward faces mapped to west, south, east and north. The example uses the reported 10.998 m/s roof reference speed with a neutral logarithmic inlet and wind-relative domain margins. The published study uses a rotated model in its own domain. The benchmark scope is four secondary-reported mean values. [Pinned facade means](https://github.com/Olajide-Badejo/openfoam-cfd-validation/blob/ff8ac14bb1edc1d38ccdc204ddfa89523561daf2/data/Numerical%20values.txt) · [Geometry, reference wind and computational conditions](https://github.com/Olajide-Badejo/openfoam-cfd-validation/blob/ff8ac14bb1edc1d38ccdc204ddfa89523561daf2/cases/tpu_case_realiz_mesh1/report/main.tex)
+
+OpenFOAM v2512 produced Cp RMSE 0.473 on 92,910 cells at 650 iterations. The run reported `review_required`. The final pressure residual was 0.00299 against the numerical screening limit of 0.0001, and windward-wall y+ ranged from 949 to 1,901. The adopted domain, wall resolution and inlet require further comparison with primary experimental conditions before this case supports pressure qualification.
+
 ## Integrate facade pressure by height
 
 ```bash
