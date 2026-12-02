@@ -1,18 +1,22 @@
 """Dispatch one local workspace solver at a time."""
 
 from html import escape
+from os import SEEK_END
 from pathlib import Path
+import re
 from subprocess import CalledProcessError
 from threading import Lock, Thread
 from xml.etree.ElementTree import ParseError
 
 from .box_solver import BOX_SOLVE_MARKER, solve_prepared_box
+from .config import Job
 from .provenance import CASE_FILES
 from .stl_provenance import record_snapshot, verify_snapshot
 
 
 BOX_SNAPSHOT = ".windforma-workspace-box.json"
 BOX_FILES = (*CASE_FILES, "run-openfoam.sh")
+ITERATION_LINE = re.compile(rb"Time\s*=\s*(\d+)\s*")
 
 
 def record_workspace_box(case: Path) -> None:
@@ -34,6 +38,23 @@ def verify_workspace_box(case: Path) -> None:
             raise ValueError("작업 공간에서 준비한 직육면체 케이스만 실행할 수 있습니다.")
     if verify_snapshot(case, BOX_SNAPSHOT, BOX_FILES, "preparation", "box inputs")["status"] != "verified":
         raise ValueError("격자 입력 파일의 체크섬을 확인할 수 없습니다.")
+
+
+def latest_solver_iteration(log: Path) -> int | None:
+    if log.is_symlink():
+        return None
+    try:
+        with log.open("rb") as stream:
+            size = stream.seek(0, SEEK_END)
+            stream.seek(max(0, size - 65536))
+            lines = stream.read(65536).split(b"\n")[:-1]
+    except OSError:
+        return None
+    for line in reversed(lines):
+        match = ITERATION_LINE.fullmatch(line)
+        if match is not None and len(match[1]) <= 12:
+            return int(match[1])
+    return None
 
 
 class LocalBoxRuns:
@@ -70,12 +91,30 @@ class LocalBoxRuns:
             with self.lock:
                 self.active = None
 
+    def progress(self, case: Path, status: str) -> dict:
+        with self.lock:
+            active, error = self.active, self.errors.get(case.name)
+        if active != case.name:
+            if error is not None:
+                return {"state": "failed", "message": error}
+            return {"state": "finished" if status in ("passed", "review") else "idle"}
+        target = Job.read_case(case).solver.iterations
+        iteration = latest_solver_iteration(case / "log.simpleFoam")
+        return {"state": "running", "iteration": iteration, "target": target}
+
     def controls(self, case: Path, token: str, case_url: str, status: str) -> str:
         with self.lock:
             active, error = self.active, self.errors.get(case.name)
         if active == case.name:
-            return (f'<p class="run-feedback" role="status">OpenFOAM 계산 실행 중 '
-                    f'<a href="{case_url}">상태 새로고침</a></p>')
+            progress_url = "/solve-status" + case_url.removeprefix("/case")
+            return f'''
+            <div class="run-feedback" data-progress-url="{progress_url}">
+              <div><span role="status" data-run-message>OpenFOAM 계산 실행 중</span>
+                <a href="{case_url}">상태 새로고침</a></div>
+              <progress aria-label="OpenFOAM 반복 진행률" max="1" hidden></progress>
+              <span class="iteration-count" data-run-count></span>
+            </div>
+            <script src="/workspace.js" defer></script>'''
         if error:
             return f'<p class="form-error" role="alert">{escape(error)}</p>'
         if status != "prepared" or not (case / BOX_SNAPSHOT).is_file() or (case / BOX_SOLVE_MARKER).exists():

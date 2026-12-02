@@ -75,6 +75,8 @@ tbody tr:hover { background: #f6fbfa; }
 .run-actions { margin-block: 0 1rem; }
 .run-feedback { margin: 0 0 1rem; padding: .7rem; background: #e4f6ef; color: #165746; border-radius: 6px; }
 .run-feedback a { margin-left: .5rem; }
+.run-feedback progress { width: min(100%, 22rem); height: .85rem; accent-color: #126457; }
+.iteration-count { display: inline-block; margin-inline: .4rem; font-size: .84rem; font-variant-numeric: tabular-nums; }
 
 @media (max-width: 35rem) {
   .intro { margin-top: 1.7rem; flex-wrap: wrap; gap: .5rem; }
