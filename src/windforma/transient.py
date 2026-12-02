@@ -12,8 +12,10 @@ from .mesh_quality import read_mesh_quality
 from .provenance import CASE_FILES, MESH_FILES, case_checksums, observe_run
 from .results import load_rows
 from .runner import run_openfoam
+from .stl_mesh_report import read_boundary_inventory
 from .stl_provenance import verify_stl_inputs
 from .stl_solver import prepare_stl_solve
+from .wall_resolution import WALLS, WALL_Y_PLUS_PATH, wall_resolution
 
 
 PLAN_FILE = "transient-plan.json"
@@ -84,6 +86,11 @@ def execute_transient(job: Job, directory: Path, plan: TransientPlan, launcher: 
     files = (LOADS_FOLDER / "force.dat", LOADS_FOLDER / "moment.dat")
     for file in files:
         read_transient_loads(directory / file, plan)
+    wall_patches = WALLS
+    if imported:
+        boundary = read_boundary_inventory(directory / "constant/polyMesh/boundary")
+        wall_patches = {name for name, patch in boundary.items() if patch["type"] == "wall"}
+    wall_y_plus = wall_resolution(directory, plan.duration_s, wall_patches)
     report = {
         "schema_version": 1, "kind": "transient_urans_execution", "solver": "pimpleFoam",
         "geometry": geometry,
@@ -96,6 +103,8 @@ def execute_transient(job: Job, directory: Path, plan: TransientPlan, launcher: 
         "pressure_and_viscous_load_sha256": case_checksums(directory, tuple(file.as_posix() for file in files)),
         "input_sha256": fingerprints,
         "mesh_sha256": case_checksums(directory, EXECUTION_MESH),
+        "wall_y_plus": wall_y_plus, "wall_y_plus_model_time_s": plan.duration_s,
+        "wall_y_plus_sha256": case_checksums(directory, (WALL_Y_PLUS_PATH,))[WALL_Y_PLUS_PATH],
     }
     if imported:
         report["stl_execution_inputs"] = verify_stl_inputs(directory)

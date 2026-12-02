@@ -8,9 +8,17 @@ from windforma.provenance import case_checksums
 from windforma.transient import LOADS_FOLDER, SUMMARY_FILE, read_transient_loads, write_json
 from windforma.transient_courant import courant_samples
 from windforma.transient_loads import load_window
+from windforma.wall_resolution import read_wall_y_plus
 
 
 class TransientTest(unittest.TestCase):
+    def test_wall_yplus_matches_native_fractional_end_time(self):
+        with TemporaryDirectory() as tmp:
+            path = Path(tmp) / "yPlus.dat"
+            path.write_text("0.1 building 31 180 55\n0.3 building 35 210 66\n")
+            self.assertEqual(read_wall_y_plus(path, 3 * 0.1, {"building"}),
+                             {"building": {"min": 35, "mean": 66, "max": 210}})
+
     def test_courant_records_use_the_physical_loop_and_reject_missing_steps(self):
         preamble = "Courant Number mean: 9 max: 10\nStarting time loop\n"
         steps = "Courant Number mean: 0.1 max: 0.2\nTime = 0.1\nCourant Number mean: 0.2 max: 0.4\nTime = 0.2\n"

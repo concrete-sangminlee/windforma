@@ -796,4 +796,4 @@ windforma run-stl-transient runs/aij-transient --time-step-s 0.0002 --steps 40 \
 windforma transient-load-window runs/aij-transient --start-s 0.004 --end-s 0.008
 ```
 
-This short experiment checks time marching and modeled load transfer on the Case A prism mesh. OpenFOAM v2512 completed 40 steps on 57,917 cells. Maximum Courant number was 0.383 and the 0.004–0.008 s window contained 21 samples. The transient summary verifies the original imported geometry, checked mesh, and generated solver inputs. The workspace identifies the imported geometry and displays the same model-time results and exports.
+This short experiment checks time marching and modeled load transfer on the Case A prism mesh. OpenFOAM v2512 completed 40 steps on 57,917 cells. Maximum Courant number was 0.383 and the 0.004–0.008 s window contained 21 samples. The transient summary verifies the original imported geometry, checked mesh, and generated solver inputs. It records per-patch y+ with the final model time and raw-file checksum. The workspace identifies the imported geometry and displays the same model-time results and exports.
