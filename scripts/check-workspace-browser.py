@@ -74,15 +74,15 @@ def check_flow(page, url: str, output: Path) -> None:
     page.screenshot(path=output / "case-mobile.png", full_page=True)
 
     page.get_by_role("link", name="Story loads").click()
-    schedule = page.get_by_label("층 구간과 구조 절점 CSV")
+    schedule = page.get_by_label("Story intervals and structural nodes CSV")
     schedule.set_input_files({"name": "invalid.csv", "mimeType": "text/csv", "buffer": b"id\ninvalid\n"})
-    page.get_by_role("button", name="층별 하중 계산").click()
+    page.get_by_role("button", name="Calculate story loads").click()
     page.get_by_role("alert").wait_for()
     schedule.set_input_files(SCHEDULE)
-    page.get_by_role("button", name="층별 하중 계산").click()
-    page.get_by_text("힘과 모멘트 보존 확인", exact=True).wait_for()
+    page.get_by_role("button", name="Calculate story loads").click()
+    page.get_by_text("Force and moment conservation verified", exact=True).wait_for()
     assert page.evaluate("document.documentElement.scrollWidth === innerWidth")
-    for name, filename in (("구조 하중 CSV", "story-loads.csv"), ("검증 기록 JSON", "story-loads.json")):
+    for name, filename in (("Structural loads CSV", "story-loads.csv"), ("Verification record JSON", "story-loads.json")):
         with page.expect_download() as receipt:
             page.get_by_role("link", name=name).click()
         receipt.value.save_as(output / filename)

@@ -55,20 +55,20 @@ def render_story_form(name: str, return_url: str, token: str, *, report: dict | 
     if report is not None:
         renderer = render_study_story_result if study else render_story_result
         result = renderer(report, exports or {})
-    heading = "풍향별 구조 하중" if study else "층별 구조 하중"
-    label = "풍향 연구" if study else "케이스 결과"
+    heading = "Structural loads by direction" if study else "Story loads"
+    label = "Wind direction studies" if study else "Case results"
     action = "/study-story" if study else "/story"
     return f'''
-      <nav class="case-nav" aria-label="케이스 탐색"><a href="{escape(return_url)}">← {label}</a></nav>
+      <nav class="case-nav" aria-label="Case navigation"><a href="{escape(return_url)}">← {label}</a></nav>
       <div class="intro detail-intro"><div><h1>{heading}</h1><p class="path">{escape(name)}</p></div></div>
       <form class="setup panel" action="{action}" method="post" enctype="multipart/form-data">
         <input type="hidden" name="token" value="{escape(token)}">
         <input type="hidden" name="name" value="{escape(name)}">
         {error_note}
-        <label>층 구간과 구조 절점 CSV<input name="schedule" type="file" accept=".csv" required aria-describedby="story-format"></label>
-        <p id="story-format" class="path">Windforma 모델 좌표계에서 층 구간이 연속되도록 지정합니다. CSV는 1 MiB 이하입니다.</p>
+        <label>Story intervals and structural nodes CSV<input name="schedule" type="file" accept=".csv" required aria-describedby="story-format"></label>
+        <p id="story-format" class="path">Use contiguous story intervals in Windforma model coordinates. The CSV limit is 1 MiB.</p>
         <p class="path csv-columns"><code>id,z_min_m,z_max_m,node_x_m,node_y_m,node_z_m</code></p>
-        <button class="primary geometry-submit" type="submit">층별 하중 계산</button>
+        <button class="primary geometry-submit" type="submit">Calculate story loads</button>
       </form>
       {result}'''
 
@@ -76,7 +76,7 @@ def render_story_form(name: str, return_url: str, token: str, *, report: dict | 
 def story_downloads(exports: dict[str, str]) -> str:
     if not exports:
         return ""
-    labels = {"csv": "구조 하중 CSV", "json": "검증 기록 JSON"}
+    labels = {"csv": "Structural loads CSV", "json": "Verification record JSON"}
     links = "".join(f'<a class="secondary" href="{escape(exports[extension])}">{label}</a>'
                     for extension, label in labels.items() if extension in exports)
     return f'<div class="intro-actions">{links}</div>'
@@ -85,8 +85,8 @@ def story_downloads(exports: dict[str, str]) -> str:
 def render_story_result(report: dict, exports: dict[str, str]) -> str:
     conservation = report["conservation"]
     passed = conservation["matches_pressure_audit"]
-    state, badge = ("passed", "힘과 모멘트 보존 확인") if passed else ("review", "힘과 모멘트 보존 검토")
-    numerical = "수치 검사 통과" if report["screening_status"] == "screening_checks_passed" else "수치 검사 검토"
+    state, badge = ("passed", "Force and moment conservation verified") if passed else ("review", "Review force and moment conservation")
+    numerical = "Numerical checks passed" if report["screening_status"] == "screening_checks_passed" else "Review numerical checks"
     rows = []
     for row in report["stories"]:
         positions = ", ".join(f"{value:g}" for value in row["node_xyz_m"])
@@ -94,31 +94,31 @@ def render_story_result(report: dict, exports: dict[str, str]) -> str:
         rows.append(f'<tr><th scope="row">{escape(row["id"])}</th><td>{positions}</td>{loads}</tr>')
     return f'''
     <section class="diagnostics" aria-labelledby="transfer-result">
-      <h2 id="transfer-result">압력 하중 전달 결과</h2>
-      <p><span class="status {state}">{badge}</span> · {numerical} · 불어오는 풍향 {report['wind_from_deg']:g}°</p>
+      <h2 id="transfer-result">Pressure load transfer</h2>
+      <p><span class="status {state}">{badge}</span> · {numerical} · Wind from {report['wind_from_deg']:g}°</p>
       {story_downloads(exports)}
-      <div class="panel table-scroll" role="region" aria-label="층별 절점 힘과 모멘트 표" tabindex="0">
-        <table><thead><tr><th scope="col">층</th><th scope="col">절점 X, Y, Z (m)</th>
+      <div class="panel table-scroll" role="region" aria-label="Story node forces and moments" tabindex="0">
+        <table><thead><tr><th scope="col">Story</th><th scope="col">Node X, Y, Z (m)</th>
           <th scope="col">F<sub>x</sub> (kN)</th><th scope="col">F<sub>y</sub> (kN)</th><th scope="col">F<sub>z</sub> (kN)</th>
           <th scope="col">M<sub>x</sub> (kN·m)</th><th scope="col">M<sub>y</sub> (kN·m)</th><th scope="col">M<sub>z</sub> (kN·m)</th></tr></thead>
           <tbody>{"".join(rows)}</tbody></table>
       </div>
-      <p class="path">힘과 모멘트를 같은 절점에 함께 적용해야 원래 외벽 압력의 합력이 보존됩니다.</p>
+      <p class="path">Apply the force and moment together at the same node to preserve the facade pressure resultant.</p>
     </section>'''
 
 
 def render_study_story_result(report: dict, exports: dict[str, str]) -> str:
     rows = []
     for entry in report["load_cases"]:
-        status = "수치 검사 통과" if entry["screening_status"] == "screening_checks_passed" else "수치 검사 검토"
+        status = "Numerical checks passed" if entry["screening_status"] == "screening_checks_passed" else "Review numerical checks"
         rows.append(f'<tr><th scope="row">{entry["wind_from_deg"]:g}°</th><td>{escape(entry["id"])}</td>'
                     f'<td>{entry["story_count"]}</td><td>{status}</td></tr>')
     return f'''
     <section class="diagnostics" aria-labelledby="transfer-result">
-      <h2 id="transfer-result">풍향별 구조 하중 결과</h2>
-      <p><span class="status passed">모든 풍향에서 힘과 모멘트 보존 확인</span></p>
+      <h2 id="transfer-result">Structural loads by direction</h2>
+      <p><span class="status passed">Force and moment conservation verified for every direction</span></p>
       {story_downloads(exports)}
-      <div class="panel"><table><thead><tr><th scope="col">불어오는 풍향</th><th scope="col">하중 케이스</th>
-        <th scope="col">층 수</th><th scope="col">수치 상태</th></tr></thead><tbody>{"".join(rows)}</tbody></table></div>
-      <p class="path">같은 풍향에서 계산된 힘과 모멘트를 하나의 하중 케이스로 내보냅니다.</p>
+      <div class="panel"><table><thead><tr><th scope="col">Wind from</th><th scope="col">Load case</th>
+        <th scope="col">Stories</th><th scope="col">Numerical status</th></tr></thead><tbody>{"".join(rows)}</tbody></table></div>
+      <p class="path">Each direction exports its forces and moments as a single load case.</p>
     </section>'''
