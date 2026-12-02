@@ -16,11 +16,21 @@ from .stl_provenance import record_snapshot, verify_snapshot
 
 BOX_SNAPSHOT = ".windforma-workspace-box.json"
 BOX_FILES = (*CASE_FILES, "run-openfoam.sh")
+STL_PREPARATION = ".windforma-workspace-stl.json"
+STL_PREPARATION_FILES = (
+    "inputs.json", "geometry-source.stl", "geometry-import.json", "stl-mesh.json", "mesh-stl.sh",
+    "system/blockMeshDict", "system/controlDict", "system/snappyHexMeshDict", "system/fvSchemes", "system/fvSolution",
+    "constant/triSurface/building.stl",
+)
 ITERATION_LINE = re.compile(rb"Time\s*=\s*(\d+)\s*")
 
 
 def record_workspace_box(case: Path) -> None:
     record_snapshot(case, BOX_SNAPSHOT, BOX_FILES)
+
+
+def record_workspace_stl(case: Path) -> None:
+    record_snapshot(case, STL_PREPARATION, STL_PREPARATION_FILES)
 
 
 def verify_workspace_box(case: Path) -> None:

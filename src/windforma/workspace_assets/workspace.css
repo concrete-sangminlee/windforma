@@ -83,6 +83,9 @@ tbody tr:hover { background: #f6fbfa; }
   border: 1px solid #869da1; border-radius: 7px; background: #fff; font-weight: 650; }
 .setup select:focus-visible { outline: 2px solid #126457; outline-offset: 3px; }
 .geometry-submit { margin-top: .85rem; }
+.setup-types { display: flex; gap: .45rem; flex-wrap: wrap; margin-bottom: .75rem; }
+.setup-types a { display: inline-flex; align-items: center; min-height: 2.75rem; padding-inline: .7rem; }
+.setup-types a[aria-current="page"] { font-weight: 750; background: #e4f6ef; border-radius: 7px; }
 .geometry-bounds { margin-block: .9rem; }
 .geometry-bounds caption { font-weight: 700; text-align: left; padding: .7rem 1rem; }
 .geometry-bounds td { font-variant-numeric: tabular-nums; }
