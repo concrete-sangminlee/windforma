@@ -703,3 +703,16 @@ windforma benchmark-stl-flow runs/model flow-probes.json observations.csv \
 ```
 
 The result records signed bias, mean absolute error, and root mean square error for each axis alongside the probe and observation fingerprints. It reports the numerical screening outcome separately. Set evaluation limits and compare inlet, geometry, and experimental conditions for the intended application.
+
+### AIJ Case A model-scale replay
+
+Use the measured velocity field around the AIJ 1:1:2 prism. `RS-caseA.csv` contains 186 measurements. Ishihara et al. provide the original data under CC BY 4.0. The script renames the coordinate and mean velocity columns and preserves their values and axes. [AIJ Case A dataset](https://doi.org/10.5281/zenodo.15050147) · [Data licence](https://creativecommons.org/licenses/by/4.0/)
+
+```bash
+curl -fL -o RS-caseA.csv 'https://raw.githubusercontent.com/Eddy3D-Dev/AIJ-Data-Validation/c5f33b5bdb7da5000f20af3c481603b5149224b5/raw/cases/case-a/RS-caseA.csv'
+./scripts/check-aij-case-a RS-caseA.csv runs/aij-case-a
+```
+
+The prism is 0.08 × 0.08 × 0.16 m. Tunnel direction 0° blows toward +X and corresponds to Windforma direction 270°. The model uses 4.491 m/s at roof height, a 0.668 mm approach roughness length and an effective kinematic viscosity of 2.994 × 10⁻⁵ m²/s to match the reported Reynolds number of 24,000. This first solve uses open-domain boundaries and a neutral log-law inlet. Matching the experimental tunnel boundaries and measured turbulence profiles remains future calibration. [Geometry, coordinate frame and measured approach flow](https://github.com/Eddy3D-Dev/AIJ-Data-Validation/blob/c5f33b5bdb7da5000f20af3c481603b5149224b5/docs/cases/case-a/data.md)
+
+OpenFOAM v2512 at 600 iterations on 57,917 cells passed the numerical checks. Reference-speed-normalized RMSE was 23.9% along X, 5.2% along Y and 5.4% along Z. Mean streamwise bias was −0.66 m/s. The y+ audit measured 99.1% of the wall area in the illustrative range 30–300. The mean-velocity comparison applies to this configuration and resolution. Pressure, peak loads, and the sensitivity of these errors to the grid require separate validation.
