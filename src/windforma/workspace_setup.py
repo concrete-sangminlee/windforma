@@ -1,5 +1,6 @@
 """Read the browser's rectangular building setup as an existing Windforma Job."""
 
+from hashlib import sha256
 from html import escape
 import json
 from pathlib import Path
@@ -10,10 +11,13 @@ from .abl_observations import read_inlet_observations
 from .case import prepare_case
 from .config import Job
 from .stl import decode_stl, vertex_bounds
+from .stl_context import CONTEXT_SURFACE
+from .stl_copy import copy_stl_mesh
 from .stl_mesh import NearWallRefinement, WallLayers, prepare_stl_mesh
+from .stl_mesh_report import stl_mesh_report
 from .stl_transform import normalize_stl, normalize_stl_context
 from .workspace_geometry import UNIT_SCALES, geometry_fields
-from .workspace_runs import record_workspace_box, record_workspace_stl
+from .workspace_runs import STL_MESH_REPORT, STL_PREPARATION, record_workspace_box, record_workspace_stl, verify_workspace_stl_solve
 
 
 BUILDING_FIELDS = (
@@ -142,24 +146,51 @@ def publish_prepared_directory(case: Path, destination: Path, manifest: str) -> 
     (case / manifest).replace(destination / manifest)
 
 
-def duplicate_workspace_box(root: Path, source: Path, values: dict[str, str]) -> str:
+def duplicate_checked_stl(source: Path, prepared: Path) -> None:
+    assets = ("geometry-source.stl", "geometry-import.json")
+    if (source / CONTEXT_SURFACE).is_file():
+        assets += ("context-source.stl", "target-transform.json")
+    if any((source / file).is_symlink() or not (source / file).is_file() for file in assets):
+        raise ValueError("원본 STL과 좌표 변환 기록을 확인하세요.")
+    data = {file: (source / file).read_bytes() for file in assets}
+    snapshot = json.loads((source / STL_PREPARATION).read_bytes())
+    expected = snapshot.get("sha256") if isinstance(snapshot, dict) and snapshot.get("schema_version") == 1 else None
+    if not isinstance(expected, dict):
+        raise ValueError("원본 STL 체크섬 기록을 확인하세요.")
+    if any(sha256(raw).hexdigest() != expected.get(file) for file, raw in data.items()):
+        raise ValueError("원본 형상 파일 또는 좌표 변환 기록이 변경됐습니다.")
+    copy_stl_mesh(source, prepared)
+    if sha256((prepared / "system/fvSchemes").read_bytes()).hexdigest() != expected.get("system/fvSchemes"):
+        raise ValueError("원본 격자의 계산 설정 파일이 변경됐습니다.")
+    for file, raw in data.items():
+        (prepared / file).write_bytes(raw)
+    record_workspace_stl(prepared)
+    verify_workspace_stl_solve(prepared)
+    report = stl_mesh_report(prepared)
+    (prepared / STL_MESH_REPORT).write_text(json.dumps(report, indent=2) + "\n", encoding="utf-8")
+
+
+def duplicate_workspace_case(root: Path, source: Path, values: dict[str, str], *, imported: bool) -> str:
     name = setup_name(values)
     destination = root / name
     if destination.exists() or destination.is_symlink():
         raise FileExistsError(destination)
-    job = Job.read_case(source)
     with TemporaryDirectory(prefix=".windforma-copy-", dir=root) as folder:
         prepared = Path(folder) / "case"
-        prepare_case(job, prepared)
-        record_workspace_box(prepared)
+        if imported:
+            duplicate_checked_stl(source, prepared)
+        else:
+            prepare_case(Job.read_case(source), prepared)
+            record_workspace_box(prepared)
         publish_prepared_directory(prepared, destination, "inputs.json")
     return name
 
 
-def duplicate_box_form(source: str, back: str, token: str, study: str | None,
-                       name: str = "", error: str = "") -> str:
+def duplicate_case_form(source: str, back: str, token: str, study: str | None,
+                        name: str = "", error: str = "", *, imported: bool) -> str:
     alert = f'<p class="form-error" role="alert">{escape(error)}</p>' if error else ""
     scope = f'<input type="hidden" name="study" value="{escape(study)}">' if study else ""
+    description = "원본 입력과 검사를 마친 STL 격자를 사용해 새 케이스를 준비합니다." if imported else "원본 입력으로 새 OpenFOAM 케이스를 준비합니다."
     return f'''
     <nav class="case-nav" aria-label="케이스 탐색"><a href="{escape(back)}">← 원본 케이스</a></nav>
     <div class="intro detail-intro"><div><h1>케이스 복제</h1><p class="path">{escape(source)}</p></div></div>
@@ -168,7 +199,7 @@ def duplicate_box_form(source: str, back: str, token: str, study: str | None,
       <input type="hidden" name="source" value="{escape(source)}">{scope}
       {alert}
       <label class="case-name">새 케이스 이름<input name="name" maxlength="64" required value="{escape(name)}"></label>
-      <p class="path">원본 입력으로 새 OpenFOAM 케이스를 준비합니다.</p>
+      <p class="path">{description}</p>
       <button class="primary" type="submit">새 케이스 만들기</button>
     </form>'''
 

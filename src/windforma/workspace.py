@@ -26,9 +26,9 @@ from .transient import PLAN_FILE as TRANSIENT_PLAN, SUMMARY_FILE as TRANSIENT_SU
 from .transient_loads import export_load_series, load_window
 from .workspace_geometry import STL_LIMIT, geometry_upload, inspect_geometry, multipart_upload, render_geometry_form
 from .workspace_history import HISTORY_FILE, render_residual_history, residual_history_preview
-from .workspace_runs import STL_MESH_REPORT, LocalRuns, record_workspace_box
+from .workspace_runs import STL_MESH_REPORT, STL_PREPARATION, LocalRuns, record_workspace_box
 from .workspace_setup import (
-    STL_SETUP_FIELDS, duplicate_box_form, duplicate_workspace_box, prepare_workspace_stl, setup_form, setup_job,
+    STL_SETUP_FIELDS, duplicate_case_form, duplicate_workspace_case, prepare_workspace_stl, setup_form, setup_job,
 )
 from .workspace_story import STORY_LIMIT, StoryExports, render_story_form
 from .workspace_studies import DirectionStudy, named_study, prepare_workspace_study, render_new_study, study_library
@@ -648,7 +648,7 @@ def render_case(root: Path, name: str, runs: LocalRuns | None = None, token: str
         url = case_url(name).replace("/case?", "/new-study?", 1)
         create_study = f'<p><a class="secondary" href="{url}">이 케이스로 풍향 연구 만들기</a></p>'
     duplicate = (f'<p><a class="secondary" href="/duplicate?{escape(query_base)}">케이스 복제</a></p>'
-                 if entry.geometry == "직육면체" else "")
+                 if duplicate_mode(folder, entry.geometry) is not None else "")
     error_note = f'<p class="form-error" role="alert">{escape(error)}</p>' if error else ""
     return_label = "풍향 연구" if study is not None else "해석 케이스"
     case_context = f"{escape(study)} · {entry.geometry}" if study is not None else entry.geometry
@@ -702,6 +702,14 @@ def tap_geometry(report: dict) -> bool | None:
         return True
     if report.get("analysis") == "steady_incompressible_rans_k_epsilon":
         return False
+    return None
+
+
+def duplicate_mode(case: Path, geometry: str) -> bool | None:
+    if geometry == "직육면체":
+        return False
+    if geometry == "STL 건물" and all(is_case_file(case / file) for file in (STL_PREPARATION, "stl-checked-mesh.json")):
+        return True
     return None
 
 
@@ -855,7 +863,7 @@ class WorkspaceHandler(BaseHTTPRequestHandler):
             self.start_study(values.get("name", ""))
             return
         if self.path == "/duplicate":
-            self.duplicate_box(values)
+            self.duplicate_case(values)
             return
         try:
             name, job = setup_job(values)
@@ -943,20 +951,22 @@ class WorkspaceHandler(BaseHTTPRequestHandler):
             return None
         return folder, imported
 
-    def duplicate_target(self, name: str, query: dict) -> Path | None:
+    def duplicate_target(self, name: str, query: dict) -> tuple[Path, bool] | None:
         folder = self.scoped_case(name, query)
         case = load_case(folder) if folder is not None else None
-        return folder if case is not None and case[0].geometry == "직육면체" else None
+        imported = duplicate_mode(folder, case[0].geometry) if case is not None else None
+        return (folder, imported) if imported is not None else None
 
     def show_duplicate(self, source: str, query: dict, name: str = "", error: str = "", status: int = 200) -> None:
-        if self.duplicate_target(source, query) is None:
+        target = self.duplicate_target(source, query)
+        if target is None:
             self.send_error(404)
             return
         study = query.get("study", [None])[0]
-        body = duplicate_box_form(source, case_url(source, study), self.token, study, name, error)
+        body = duplicate_case_form(source, case_url(source, study), self.token, study, name, error, imported=target[1])
         self.send_page(render_page("케이스 복제", body), status)
 
-    def duplicate_box(self, values: dict[str, str]) -> None:
+    def duplicate_case(self, values: dict[str, str]) -> None:
         source = values.get("source", "")
         query = {"study": [values["study"]]} if values.get("study") else {}
         target = self.duplicate_target(source, query)
@@ -964,7 +974,7 @@ class WorkspaceHandler(BaseHTTPRequestHandler):
             self.send_error(404)
             return
         try:
-            name = duplicate_workspace_box(self.root, target, values)
+            name = duplicate_workspace_case(self.root, target[0], values, imported=target[1])
         except FileExistsError:
             self.show_duplicate(source, query, values.get("name", ""), "같은 이름의 케이스나 폴더가 있습니다.", 409)
             return
