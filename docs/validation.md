@@ -692,3 +692,14 @@ windforma mesh-stl examples/box.toml examples/geometry/trapezoid.stl --case runs
 ```
 
 The distance is measured from the STL. Distance and wake refinement can be combined. After remeshing, inspect wall-layer coverage, mesh quality and y+ to assess whether the change improved the local result.
+
+## Measured mean flow near a building
+
+`benchmark-stl-flow` compares a `sample-stl-flow` report with observed mean velocity components. Use a CSV with `id,x_m,y_m,z_m,u_m_s,v_m_s,w_m_s` and express both the coordinates and velocities in the case axes. Every ID and location must match a simulated probe. Cite the source and classify it as `wind_tunnel`, `field`, or `synthetic`.
+
+```bash
+windforma benchmark-stl-flow runs/model flow-probes.json observations.csv \
+  --source 'Dataset citation and persistent identifier' --dataset-kind wind_tunnel
+```
+
+The result records signed bias, mean absolute error, and root mean square error for each axis alongside the probe and observation fingerprints. It reports the numerical screening outcome separately. Set evaluation limits and compare inlet, geometry, and experimental conditions for the intended application.

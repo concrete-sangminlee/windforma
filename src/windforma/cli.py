@@ -37,6 +37,7 @@ from .stl_context_taps import compare_context_pressure
 from .stl_copy import copy_stl_mesh
 from .stl_direction_envelope import stl_direction_envelope, stl_pressure_envelope
 from .stl_directional import STL_STUDY_FILE, prepare_stl_directions, run_stl_directions, stl_direction_status
+from .stl_flow_benchmark import DATASET_KINDS, benchmark_stl_flow
 from .stl_flow_envelope import stl_flow_envelope
 from .stl_flow_probes import sample_stl_flow
 from .stl_grid_study import stl_grid_study
@@ -250,6 +251,12 @@ def main(argv=None) -> int:
     stl_cladding.add_argument("--max-distance-m", type=float, required=True)
     add_envelope_limits(stl_cladding)
     flow_envelope = commands.add_parser("stl-flow-envelope", help="compare velocity near the building across directions")
+    flow_benchmark = commands.add_parser("benchmark-stl-flow", help="compare flow probes with observed mean velocity")
+    flow_benchmark.add_argument("case", type=Path)
+    flow_benchmark.add_argument("probes", type=Path, help="JSON from sample-stl-flow")
+    flow_benchmark.add_argument("observations", type=Path, help="CSV with id,x_m,y_m,z_m,u_m_s,v_m_s,w_m_s")
+    flow_benchmark.add_argument("--source", required=True, help="citation for the observational dataset")
+    flow_benchmark.add_argument("--dataset-kind", required=True, choices=DATASET_KINDS)
     flow_envelope.add_argument("study", type=Path)
     flow_envelope.add_argument("points", type=Path, help="CSV with id, x_m, y_m, z_m")
     flow_envelope.add_argument("--foam-launcher", default=os.environ.get("WINDFORMA_FOAM_LAUNCHER"))
@@ -572,6 +579,10 @@ def main(argv=None) -> int:
             return 0
         if args.action == "sample-stl-flow":
             result = sample_stl_flow(args.case.resolve(), args.points, args.foam_launcher)
+            print(json.dumps(result, indent=2, allow_nan=False))
+            return 0
+        if args.action == "benchmark-stl-flow":
+            result = benchmark_stl_flow(args.case.resolve(), args.probes, args.observations, args.source, args.dataset_kind)
             print(json.dumps(result, indent=2, allow_nan=False))
             return 0
         if args.action == "benchmark-stl-pressure":
