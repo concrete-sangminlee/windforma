@@ -2,6 +2,7 @@ const panel = document.querySelector("[data-shape-url]");
 const canvas = panel.querySelector("canvas");
 const context = canvas.getContext("2d");
 const status = panel.querySelector("[data-shape-status]");
+const windCaption = panel.querySelector("[data-wind-caption]");
 const views = {
   iso: [-0.6, 0.48, "입체"],
   top: [0, Math.PI / 2, "평면"],
@@ -9,7 +10,31 @@ const views = {
   east: [-Math.PI / 2, 0, "동측"],
 };
 let triangles;
+let wind;
 let selected = "iso";
+
+function drawArrow(origin, vector, length, text, color, ratio) {
+  const magnitude = Math.hypot(vector[0], vector[1]);
+  if (magnitude < 0.04) return;
+  const dx = vector[0] / magnitude;
+  const dy = -vector[1] / magnitude;
+  const head = [origin[0] + dx * length, origin[1] + dy * length];
+  const tip = 6 * ratio;
+  context.strokeStyle = color;
+  context.fillStyle = color;
+  context.lineWidth = 2 * ratio;
+  context.beginPath();
+  context.moveTo(...origin);
+  context.lineTo(...head);
+  context.lineTo(head[0] - (dx - dy) * tip, head[1] - (dy + dx) * tip);
+  context.moveTo(...head);
+  context.lineTo(head[0] - (dx + dy) * tip, head[1] - (dy - dx) * tip);
+  context.stroke();
+  context.font = `700 ${11 * ratio}px system-ui`;
+  context.textAlign = "center";
+  context.textBaseline = "middle";
+  context.fillText(text, head[0] + dx * 9 * ratio, head[1] + dy * 9 * ratio);
+}
 
 function drawShape() {
   if (!context || !triangles) return;
@@ -58,6 +83,11 @@ function drawShape() {
     context.fill();
     context.stroke();
   }
+  drawArrow([38 * ratio, height - 36 * ratio], project([0, 1, 0]), 17 * ratio, "N", "#39545d", ratio);
+  if (wind) {
+    drawArrow([width - 40 * ratio, height - 36 * ratio], project([...wind, 0]),
+      21 * ratio, "", "#9b4718", ratio);
+  }
 }
 
 for (const button of panel.querySelectorAll("[data-view]")) {
@@ -76,6 +106,12 @@ if (context) {
     const data = await response.json();
     if (!response.ok) throw new Error(data.error || "형상을 읽을 수 없습니다.");
     triangles = data.triangles;
+    wind = data.wind_towards_xy;
+    if (wind) {
+      const heading = data.wind_from_deg.toLocaleString("ko-KR", { maximumFractionDigits: 2 });
+      windCaption.textContent = `불어오는 방향 ${heading}° · 주황색 화살표는 바람의 이동 방향`;
+      windCaption.hidden = false;
+    }
     const current = triangles.length.toLocaleString("ko-KR");
     const total = data.model_triangles.toLocaleString("ko-KR");
     status.textContent = triangles.length === data.model_triangles ? `삼각형 ${total}개` : `${total}개 중 ${current}개 표시`;
