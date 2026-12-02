@@ -594,6 +594,13 @@ class WorkspaceHandler(BaseHTTPRequestHandler):
             body = json.dumps({"error": str(error)}, ensure_ascii=False).encode("utf-8")
             self.send_content(body, "application/json; charset=utf-8", 422)
             return
+        try:
+            wind = Job.read_case(folder).wind
+        except (OSError, ValueError, OverflowError, RecursionError):
+            pass
+        else:
+            data["wind_from_deg"] = wind.from_deg
+            data["wind_towards_xy"] = wind.direction
         body = json.dumps(data, separators=(",", ":"), allow_nan=False).encode("utf-8")
         self.send_content(body, "application/json; charset=utf-8", 200)
 

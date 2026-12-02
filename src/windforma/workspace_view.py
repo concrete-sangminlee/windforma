@@ -54,6 +54,7 @@ def render_shape_preview(url: str) -> str:
         </div>
       </div>
       <canvas role="img" aria-label="STL 건물의 입체 보기" width="640" height="360">STL 건물의 형상</canvas>
+      <p class="shape-caption wind-caption" data-wind-caption hidden></p>
       <p class="shape-caption" data-shape-status role="status">형상 읽는 중</p>
       <noscript><p class="empty">형상 미리 보기에는 JavaScript가 필요합니다.</p></noscript>
     </section>
