@@ -465,6 +465,10 @@ def render_case_inputs(folder: Path, expanded: bool, *, transient: bool = False)
             wake = field(mesh, "wake_refinement", "refinement_level")
             if type(wake) is int and wake >= 0:
                 fields += (("후류 세분화 레벨", wake, ""),)
+            wall_distance = field(mesh, "near_wall_refinement", "distance_m")
+            wall_level = field(mesh, "near_wall_refinement", "level")
+            if is_finite_number(wall_distance) and type(wall_level) is int:
+                fields += (("대상 벽면 세분화 거리", wall_distance, "m"), ("벽면 근접 세분화 레벨", wall_level, ""))
         rows = "".join(f'<div><dt>{label}</dt><dd>{value:,.7g} {unit}</dd></div>' for label, value, unit in fields)
         body = f'<dl>{rows}</dl>{render_inlet_preview(wind)}'
     except (OSError, ValueError, OverflowError, RecursionError):
