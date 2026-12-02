@@ -1,8 +1,13 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
+inputs=tpu-t114-4.toml
+if [[ ${1:-} == --fine ]]; then
+    inputs=tpu-t114-4-fine.toml
+    shift
+fi
 if (( $# < 1 || $# > 2 )); then
-    echo 'Usage: check-tpu-facade-means OUTPUT_DIRECTORY [SOLVED_CASE]' >&2
+    echo 'Usage: check-tpu-facade-means [--fine] OUTPUT_DIRECTORY [SOLVED_CASE]' >&2
     exit 2
 fi
 
@@ -14,7 +19,7 @@ case_directory=${2:-"$output/case"}
 reference='TPU T114_4 at 30°, four wind-tunnel facade means reported by Olajide Badejo, https://github.com/Olajide-Badejo/openfoam-cfd-validation/blob/ff8ac14bb1edc1d38ccdc204ddfa89523561daf2/data/Numerical%20values.txt'
 
 if (( $# == 2 )); then
-    python3 - "$fixture/tpu-t114-4.toml" "$case_directory" <<'PY'
+    python3 - "$fixture/$inputs" "$case_directory" <<'PY'
 from pathlib import Path
 import sys
 
@@ -29,7 +34,7 @@ mkdir -p -- "$(dirname -- "$output")"
 mkdir -- "$output"
 windforma() { python3 -m windforma "$@"; }
 if (( $# == 1 )); then
-    windforma run "$fixture/tpu-t114-4.toml" --case "$case_directory" --foam-launcher "$launcher"
+    windforma run "$fixture/$inputs" --case "$case_directory" --foam-launcher "$launcher"
 fi
 windforma benchmark-facade-means "$case_directory" "$fixture/tpu-t114-4-facade-means.csv" \
     --source "$reference" --dataset-kind wind_tunnel > "$output/facade-comparison.json"
