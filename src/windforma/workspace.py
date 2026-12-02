@@ -31,6 +31,7 @@ from .workspace_story import STORY_LIMIT, StoryExports, render_story_form
 from .workspace_studies import DirectionStudy, named_study, prepare_workspace_study, render_new_study, study_library
 from .workspace_transient import model_time_form, requested_window
 from .workspace_view import PRESSURE_FILENAME, pressure_preview, preview_surface, render_shape_preview, shape_preview
+from .workspace_yplus import wall_range_form
 
 
 ASSETS = files("windforma").joinpath("workspace_assets")
@@ -606,6 +607,8 @@ def render_case(root: Path, name: str, runs: LocalRuns | None = None, token: str
                if is_case_file(folder / HISTORY_FILE) else "")
     time_loads = (f'<p><a class="secondary" href="/transient-loads?{escape(query_base)}">시간 구간 하중</a></p>'
                   if entry.status == "transient_complete" else "")
+    wall_range = (f'<p><a class="secondary" href="/wall-range?{escape(query_base)}">y⁺ 면적 분포</a></p>'
+                  if report.get("kind") == "stl_steady_rans" and (folder / "VTK").is_dir() else "")
     transfer = ""
     if study is None and report.get("kind") == "stl_steady_rans":
         url = case_url(name).replace("/case?", "/story?", 1)
@@ -632,6 +635,7 @@ def render_case(root: Path, name: str, runs: LocalRuns | None = None, token: str
     {render_mesh_checks(report)}
     {render_wall_layer_checks(report)}
     {render_wall_y_plus(report)}
+    {wall_range}
     {render_numerical_checks(report)}
     {history}
     <section class="exports" aria-labelledby="exports-heading">
@@ -690,7 +694,7 @@ class WorkspaceHandler(BaseHTTPRequestHandler):
             self.send_page(render_page("STL 형상 검사", render_geometry_form(self.token)))
         elif route.path in ("/", "/case", "/solve-status", "/shape", "/history", "/story", "/study-story",
                             "/story-export", "/studies", "/study", "/new-study", "/study-loads", "/study-progress",
-                            "/transient-loads"):
+                            "/transient-loads", "/wall-range"):
             try:
                 query = parse_qs(route.query, errors="surrogatepass", max_num_fields=16)
                 if route.path == "/":
@@ -724,6 +728,9 @@ class WorkspaceHandler(BaseHTTPRequestHandler):
                         return
                     if route.path == "/transient-loads":
                         self.show_time_loads(names[0] if len(names) == 1 else "", query)
+                        return
+                    if route.path == "/wall-range":
+                        self.show_wall_range(names[0] if len(names) == 1 else "", query)
                         return
                     if route.path in ("/story", "/study-story"):
                         self.show_story(names[0] if len(names) == 1 else "", study=route.path == "/study-story")
@@ -850,6 +857,21 @@ class WorkspaceHandler(BaseHTTPRequestHandler):
         details, valid = model_time_form(case, query)
         back = escape(case_url(name))
         title = "시간 구간 하중"
+        self.send_page(render_page(title, f'''
+        <nav class="case-nav" aria-label="케이스 탐색"><a href="{back}">← 해석 케이스</a></nav>
+        <div class="intro detail-intro"><div><h1>{title}</h1><p class="path">{escape(name)}</p></div></div>
+        {details}'''), 200 if valid else 422)
+
+    def show_wall_range(self, name: str, query: dict) -> None:
+        case = self.scoped_case(name, query)
+        summary = case / "stl-summary.json" if case is not None else None
+        if summary is None or not is_case_file(summary) or read_report(summary).get("kind") != "stl_steady_rans":
+            self.send_error(404)
+            return
+        study = query.get("study", [None])[0]
+        details, valid = wall_range_form(case, query, study)
+        back = escape(case_url(name, study))
+        title = "y⁺ 면적 분포"
         self.send_page(render_page(title, f'''
         <nav class="case-nav" aria-label="케이스 탐색"><a href="{back}">← 해석 케이스</a></nav>
         <div class="intro detail-intro"><div><h1>{title}</h1><p class="path">{escape(name)}</p></div></div>
