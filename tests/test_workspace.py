@@ -121,6 +121,10 @@ class WorkspaceTests(unittest.TestCase):
         self.assertEqual(name, "검증-01")
         self.assertEqual(job.wind.direction, (0, -1))
         self.assertEqual(job.wind.reference_speed_m_s, 25)
+        _, tuned = setup_job({**values, "cells_per_height": "5", "iterations": "125", "ranks": "2"})
+        self.assertEqual((tuned.solver.cells_per_height, tuned.solver.iterations, tuned.solver.ranks), (5, 125, 2))
+        with self.assertRaisesRegex(ValueError, "MPI 프로세스 수"):
+            setup_job({**values, "ranks": "2.5"})
         _, tabulated = setup_job({**values, "inlet_csv": "height_m,mean_speed_m_s,k_m2_s2\r\n20,30,2\r\n5,15,1"})
         self.assertEqual(tabulated.wind.inlet_velocity_profile, ((5, 15), (20, 30)))
         self.assertEqual(tabulated.wind.inlet_tke_profile, ((5, 1), (20, 2)))

@@ -26,10 +26,15 @@ WIND_FIELDS = (
     ("reference_height_m", "풍속 기준 높이 (m)", "40"),
     ("roughness_length_m", "유입 거칠기 길이 (m)", "0.1"),
 )
+SOLVER_FIELDS = (
+    ("cells_per_height", "높이 기준 셀 수", "8"),
+    ("iterations", "최대 반복 횟수", "400"),
+    ("ranks", "MPI 프로세스 수", "1"),
+)
 CASE_NAME = re.compile(r"[a-zA-Z0-9\uac00-\ud7a3][a-zA-Z0-9\uac00-\ud7a3_-]{0,63}")
 INLET_CSV_LIMIT = 2400
 STL_SETUP_FIELDS = {
-    "name": 128, **{key: 128 for key, _, _ in WIND_FIELDS}, "inlet_csv": INLET_CSV_LIMIT,
+    "name": 128, **{key: 128 for key, _, _ in WIND_FIELDS + SOLVER_FIELDS}, "inlet_csv": INLET_CSV_LIMIT,
 }
 
 
@@ -54,6 +59,18 @@ def setup_job(values: dict[str, str], dimensions: tuple[float, ...] | None = Non
             except ValueError as error:
                 raise ValueError(f"{label}에 숫자를 입력하세요.") from error
         inputs[section] = section_values
+    solver = {}
+    for key, label, _ in SOLVER_FIELDS:
+        value = values.get(key, "").strip()
+        if value:
+            try:
+                solver[key] = int(value)
+                if solver[key] < 1:
+                    raise ValueError(value)
+            except ValueError as error:
+                raise ValueError(f"{label}에 1 이상의 정수를 입력하세요.") from error
+    if solver:
+        inputs["solver"] = solver
     inlet_csv = values.get("inlet_csv", "").strip()
     if inlet_csv:
         if len(inlet_csv) > INLET_CSV_LIMIT:
@@ -124,8 +141,9 @@ def prepare_workspace_stl(root: Path, filename: str, unit: str, data: bytes, val
 def setup_form(token: str, values: dict[str, str] | None = None, error: str = "", *, imported: bool = False) -> str:
     values = {} if values is None else values
 
-    def fields(items):
-        return "".join(f'<label>{label}<input required type="number" step="any" name="{key}" '
+    def fields(items, *, integer: bool = False):
+        constraints = 'step="1" min="1"' if integer else 'required step="any"'
+        return "".join(f'<label>{label}<input type="number" {constraints} name="{key}" '
                        f'value="{escape(values.get(key, initial))}"></label>' for key, label, initial in items)
 
     error_note = f'<p class="form-error" role="alert">{escape(error)}</p>' if error else ""
@@ -138,6 +156,7 @@ def setup_form(token: str, values: dict[str, str] | None = None, error: str = ""
                 else f'<fieldset><legend>건물 치수</legend><div class="setup-fields">{fields(BUILDING_FIELDS)}</div></fieldset>')
     inlet_csv = values.get("inlet_csv", "")
     profile_open = " open" if inlet_csv else ""
+    solver_open = " open" if any(values.get(key, initial) not in ("", initial) for key, _, initial in SOLVER_FIELDS) else ""
     return f'''
     <nav class="case-nav" aria-label="케이스 탐색"><a href="/">← 해석 케이스</a></nav>
     <div class="intro detail-intro"><div><h1>{heading}</h1><p class="path">{setup_hint}</p></div></div>
@@ -163,5 +182,10 @@ def setup_form(token: str, values: dict[str, str] | None = None, error: str = ""
             spellcheck="false" aria-describedby="inlet-csv-help">{escape(inlet_csv)}</textarea>
         </details>
       </fieldset>
+      <details class="solver-setup"{solver_open}>
+        <summary>격자와 계산 설정</summary>
+        <div class="setup-fields">{fields(SOLVER_FIELDS, integer=True)}</div>
+        <p class="path">높이 기준 셀 수를 늘리면 기본 격자가 촘촘해집니다. MPI 프로세스 수는 실행 환경에 맞춰 지정하세요.</p>
+      </details>
       <button class="primary" type="submit">케이스 만들기</button>
     </form>'''

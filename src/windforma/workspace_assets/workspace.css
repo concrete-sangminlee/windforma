@@ -84,8 +84,10 @@ tbody tr:hover { background: #f6fbfa; }
 .intro-actions { display: flex; gap: .55rem; flex-wrap: wrap; }
 .secondary { display: inline-flex; align-items: center; min-height: 2.75rem; padding: .45rem .8rem;
   border: 1px solid #869da1; border-radius: 7px; background: #fff; font-weight: 650; }
-.setup select:focus-visible, .setup textarea:focus-visible, .inlet-setup summary:focus-visible { outline: 2px solid #126457; outline-offset: 3px; }
-.inlet-setup summary { padding-block: .45rem; cursor: pointer; font-weight: 650; }
+.setup select:focus-visible, .setup textarea:focus-visible, .setup summary:focus-visible { outline: 2px solid #126457; outline-offset: 3px; }
+.setup summary { padding-block: .45rem; cursor: pointer; font-weight: 650; }
+.solver-setup { margin: 1.2rem 0; padding-top: .45rem; border-top: 1px solid #ccd9db; }
+.solver-setup .setup-fields { margin-top: .5rem; }
 .inlet-setup label { margin-top: .5rem; }
 .inlet-setup textarea { width: 100%; resize: vertical; font-family: ui-monospace, monospace; font-size: 1rem; }
 .geometry-submit { margin-top: .85rem; }
