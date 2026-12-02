@@ -1,0 +1,13 @@
+cff-version: 1.2.0
+message: Cite the Windforma repository and record the exact Git commit used in your analysis.
+title: Windforma
+type: software
+authors:
+  - name: Windforma contributors
+license: MIT
+repository-code: https://github.com/concrete-sangminlee/windforma
+keywords:
+  - OpenFOAM
+  - computational fluid dynamics
+  - wind engineering
+  - structural loads

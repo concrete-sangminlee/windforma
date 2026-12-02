@@ -1,7 +1,8 @@
 # Roadmap
 
-- **Reproducible baseline.** The CLI handles a single rectangular building, a neutral logarithmic inlet, serial or MPI execution, and SI loads and surface pressures.
-- **Physical validation.** Reproduce a published wind-tunnel case, quantify the sensitivity to grid refinement and domain size, and document the supported inflow and roughness ranges.
-- **General building geometry.** Add CAD-derived surface import, geometry quality checks, and meshing for roof shapes, façade details, and neighboring structures.
-- **Design studies.** Evaluate multiple wind directions and site assumptions, report load envelopes, and produce traceable inputs for structural analysis.
-- **Unsteady wind loading.** Validate the transient workflow and compare peak and fluctuating loads with suitable reference datasets before using them in design.
+Windforma supports rectangular and STL geometry, optional surrounding structures, directional wind studies, mesh and solver diagnostics, and equilibrium-checked structural exports. The repository records the current numerical and experimental evidence. [Validation guide](validation.md)
+
+- **Pressure validation.** Add primary wind-tunnel pressure tap and time-series datasets with traceable reference pressures, geometry, and scale.
+- **Mesh and inlet qualification.** Evaluate domain blockage, wall resolution, turbulence treatment, and sensitivity across more building types and terrain conditions.
+- **Unsteady wind loading.** Extend model-time experiments to developed flow and evaluate pressure spectra, peak sensitivity, and structural load transfer against appropriate measurements.
+- **Workflow coverage.** Keep improving browser accessibility and performance on large case inventories and validate exports with independent structural-analysis workflows.
