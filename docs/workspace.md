@@ -43,3 +43,5 @@ python scripts/capture-workspace.py runs/browser-acceptance/cases browser-stl-45
 ```
 
 To reproduce the comparison capture, pass `--isolated-case NAME` along with a solved candidate that has surroundings. Both cases must be stored in the workspace root and share the same target geometry, wind, domain, and solver settings.
+
+To run the mobile accessibility checks used in CI, install `axe-core@4.14.1` into a development directory and pass the path to its `axe.min.js` with `--axe` to the browser acceptance script. The script saves a JSON audit for each checked screen and verifies that the case section links move focus when activated with the keyboard.
