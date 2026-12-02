@@ -86,8 +86,10 @@ def case_url(name: str) -> str:
     return "/case?" + urlencode({"name": name}, errors="surrogatepass")
 
 
-def render_workspace(root: Path) -> str:
-    entries = scan_cases(root)
+def render_workspace(root: Path, search: str = "", status: str = "") -> str:
+    all_entries = scan_cases(root)
+    keyword = search.strip().casefold()
+    entries = [entry for entry in all_entries if keyword in entry.name.casefold() and status in ("", entry.status)]
     if entries:
         rows = "".join(
             f'<tr><th scope="row"><a href="{case_url(entry.name)}">{escape(entry.name)}</a></th>'
@@ -99,11 +101,27 @@ def render_workspace(root: Path) -> str:
             '<th scope="col">케이스</th><th scope="col">해석 유형</th><th scope="col">상태</th>'
             f'</tr></thead><tbody>{rows}</tbody></table>'
         )
+    elif all_entries:
+        cases = '<p class="empty">조건에 맞는 케이스가 없습니다. <a href="/">검색 조건 지우기</a></p>'
     else:
         cases = '<p class="empty">이 폴더에 해석 케이스가 없습니다. 기존 케이스의 상위 폴더를 지정해 실행하세요.</p>'
+    filters = ""
+    if all_entries:
+        options = ['<option value="">모든 상태</option>']
+        for value, label in STATUS_LABELS.items():
+            selected = " selected" if value == status else ""
+            options.append(f'<option value="{value}"{selected}>{label}</option>')
+        filters = f'''
+        <form action="/" role="search" aria-label="케이스 검색" class="filters">
+          <label>케이스 이름 <input type="search" name="q" maxlength="160" value="{escape(search)}"></label>
+          <label>상태 <select name="status">{"".join(options)}</select></label>
+          <button type="submit">찾기</button>
+        </form>'''
+    total = f"{len(entries):,} / {len(all_entries):,}" if keyword or status else f"{len(entries):,}"
     return render_page("해석 케이스", f'''
     <div class="intro"><div><h1>해석 케이스</h1><p class="path">{escape(str(root))}</p></div>
-      <p class="count">{len(entries):,}개 케이스</p></div>
+      <p class="count">{total}개 케이스</p></div>
+    {filters}
     <section class="panel" aria-label="케이스 목록">{cases}</section>''')
 
 
@@ -193,10 +211,14 @@ class WorkspaceHandler(BaseHTTPRequestHandler):
             return
         if route.path in ("/", "/case"):
             try:
+                query = parse_qs(route.query, errors="surrogatepass", max_num_fields=16)
                 if route.path == "/":
-                    page = render_workspace(self.root)
+                    search = query.get("q", [""])[0]
+                    status = query.get("status", [""])[0]
+                    if len(search) > 160 or status not in ("", *STATUS_LABELS):
+                        raise ValueError("invalid case filter")
+                    page = render_workspace(self.root, search, status)
                 else:
-                    query = parse_qs(route.query, errors="surrogatepass", max_num_fields=16)
                     names = query.get("name", [])
                     page = render_case(self.root, names[0]) if len(names) == 1 else None
             except OSError:
