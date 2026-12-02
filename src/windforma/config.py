@@ -85,6 +85,23 @@ class Solver:
 
 
 @dataclass(frozen=True)
+class TransientPlan:
+    time_step_s: float
+    steps: int
+
+    def __post_init__(self):
+        if type(self.steps) is not int or self.steps < 1:
+            raise ValueError("transient steps must be a positive integer")
+        if (type(self.time_step_s) not in (int, float) or not isfinite(self.time_step_s)
+                or self.time_step_s <= 0 or not isfinite(self.duration_s)):
+            raise ValueError("the transient time step and total duration must be positive and finite")
+
+    @property
+    def duration_s(self) -> float:
+        return self.time_step_s * self.steps
+
+
+@dataclass(frozen=True)
 class Domain:
     upstream_h: float = 5
     downstream_h: float = 15

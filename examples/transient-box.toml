@@ -1,0 +1,20 @@
+[building]
+width_m = 1.0
+depth_m = 0.7
+height_m = 1.5
+
+[wind]
+from_deg = 270.0
+reference_speed_m_s = 4.0
+reference_height_m = 1.5
+roughness_length_m = 0.001
+
+[solver]
+cells_per_height = 4
+ranks = 2
+
+[domain]
+upstream_h = 2
+downstream_h = 4
+lateral_h = 2
+above_roof_h = 2
