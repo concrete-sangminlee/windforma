@@ -4,10 +4,36 @@ import unittest
 
 from windforma.case import prepare_case
 from windforma.config import Job, TransientPlan
-from windforma.transient import read_transient_loads
+from windforma.provenance import case_checksums
+from windforma.transient import LOADS_FOLDER, SUMMARY_FILE, read_transient_loads, write_json
+from windforma.transient_loads import load_window
 
 
 class TransientTest(unittest.TestCase):
+    def test_load_window_preserves_signed_and_simultaneous_loads(self):
+        with TemporaryDirectory() as tmp:
+            case = Path(tmp)
+            (case / LOADS_FOLDER).mkdir(parents=True)
+            files = tuple((LOADS_FOLDER / name).as_posix() for name in ("force.dat", "moment.dat"))
+            (case / files[0]).write_text("0.1 9 8 7 0 0 0 0 0 0\n0.2 -1 2 3 0 0 0 0 0 0\n0.3 -5 2 1 0 0 0 0 0 0\n")
+            (case / files[1]).write_text("0.1 1 2 3 0 0 0 0 0 0\n0.2 4 6 7 0 0 0 0 0 0\n0.3 6 3 9 0 0 0 0 0 0\n")
+            write_json(case / SUMMARY_FILE, {"schema_version": 1, "kind": "transient_urans_execution",
+                     "plan": {"time_step_s": 0.1, "steps": 3},
+                     "pressure_and_viscous_load_sha256": case_checksums(case, files)})
+            report = load_window(case, 0.2, 0.3)
+            self.assertEqual(report["sample_count"], 2)
+            force = report["force_n"]["x"]
+            self.assertEqual(force["minimum"]["time_s"], 0.3)
+            self.assertEqual(force["minimum"]["value"], -5)
+            self.assertEqual(force["minimum"]["base_moment_xyz_nm"], (6, 3, 9))
+            self.assertEqual(force["mean"], -3)
+            self.assertEqual(force["sampled_standard_deviation"], 2)
+            with self.assertRaisesRegex(ValueError, "contains no load samples"):
+                load_window(case, 0.11, 0.12)
+            (case / files[0]).write_text("modified")
+            with self.assertRaisesRegex(ValueError, "differ from the recorded execution"):
+                load_window(case, 0.2, 0.3)
+
     def test_native_input_uses_physical_time_and_keeps_steady_launcher(self):
         job = Job.read(Path("examples/transient-box.toml"))
         with TemporaryDirectory() as tmp:

@@ -62,6 +62,7 @@ from .stl_yplus import audit_stl_yplus
 from .stl_topology import check_stl
 from .stl_transform import normalize_stl, normalize_stl_context
 from .transient import SUMMARY_FILE as TRANSIENT_SUMMARY, run_transient
+from .transient_loads import load_window
 from .workspace import serve_workspace
 
 
@@ -136,6 +137,10 @@ def main(argv=None) -> int:
     transient.add_argument("--time-step-s", type=float, required=True, help="fixed time step in model seconds")
     transient.add_argument("--steps", type=int, required=True, help="number of physical time steps")
     transient.add_argument("--foam-launcher", default=os.environ.get("WINDFORMA_FOAM_LAUNCHER"))
+    time_loads = commands.add_parser("transient-load-window", help="report modeled load statistics over physical time")
+    time_loads.add_argument("case", type=Path, help="completed transient case")
+    time_loads.add_argument("--start-s", type=float, required=True, help="first model time to include")
+    time_loads.add_argument("--end-s", type=float, required=True, help="last model time to include")
     prepared_command = commands.add_parser("run-prepared", help="solve a prepared rectangular building case")
     prepared_command.add_argument("case", type=Path, help="case from prepare or the workspace")
     prepared_command.add_argument("--foam-launcher", default=os.environ.get("WINDFORMA_FOAM_LAUNCHER"))
@@ -429,6 +434,9 @@ def main(argv=None) -> int:
             case = args.case.resolve()
             run_transient(Job.read(args.config), case, TransientPlan(args.time_step_s, args.steps), args.foam_launcher)
             print(f"Transient execution: {case / TRANSIENT_SUMMARY}")
+            return 0
+        if args.action == "transient-load-window":
+            print(json.dumps(load_window(args.case.resolve(), args.start_s, args.end_s), indent=2, allow_nan=False))
             return 0
         if args.action == "compare":
             comparison = compare_cases(args.baseline.resolve(), args.candidate.resolve())

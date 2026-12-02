@@ -37,9 +37,11 @@ class PressureFace(NamedTuple):
     cp: float
 
 
-def load_rows(path: Path) -> list[tuple[float, ...]]:
+def load_rows(path: Path, raw: bytes | None = None) -> list[tuple[float, ...]]:
     rows = []
-    for line in path.read_text(encoding="ascii").splitlines():
+    if raw is None:
+        raw = path.read_bytes()
+    for line in raw.decode("ascii").splitlines():
         line = line.strip()
         if line and not line.startswith("#"):
             values = tuple(map(float, line.split()))
