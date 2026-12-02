@@ -1,13 +1,21 @@
 [build-system]
-requires = ["setuptools>=68"]
+requires = ["setuptools>=77.0.3"]
 build-backend = "setuptools.build_meta"
 
 [project]
 name = "windforma"
 version = "0.1.0"
-description = "Python workflow for building wind simulations with OpenFOAM"
+description = "OpenFOAM workflows for building wind loads, pressure diagnostics, and structural load transfer"
 readme = "README.md"
 requires-python = ">=3.11"
+license = "MIT"
+license-files = ["LICENSE"]
+keywords = ["openfoam", "cfd", "wind-engineering", "wind-loads", "building-aerodynamics"]
+
+[project.urls]
+Homepage = "https://github.com/concrete-sangminlee/windforma"
+Documentation = "https://github.com/concrete-sangminlee/windforma/tree/main/docs"
+Issues = "https://github.com/concrete-sangminlee/windforma/issues"
 
 [project.optional-dependencies]
 geometry = ["shapely>=2.0,<3"]
