@@ -52,6 +52,11 @@ class TransientForceBenchmarkTests(unittest.TestCase):
             self.assertAlmostEqual(report["model"]["blocks"][1]["minimum"], -1)
             self.assertAlmostEqual(report["model_minus_reference_block_medians"]["maximum"], 2)
             self.assertEqual(report["cfd_execution"]["sampled_time_range_s"], (0.2, 0.5))
+            detailed = benchmark_transient_force(*args, **windows, spectrum_segment_samples=4,
+                                                 band_edges_hz=(0, 2.5, 5), duration_sweep_s=(0.2, 0.4))
+            self.assertNotIn("diagnostics", report)
+            self.assertEqual(detailed["diagnostics"]["spectrum"]["segment_count"], 1)
+            self.assertEqual(detailed["diagnostics"]["duration_sweep"][0]["block_count"], 2)
             with self.assertRaisesRegex(ValueError, "multiple of the common model time step"):
                 benchmark_transient_force(*args, **{**windows, "duration": 0.21})
             series.write_bytes(data.replace(b"0.3,0.5", b"0.2,0.5"))

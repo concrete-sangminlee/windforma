@@ -30,6 +30,12 @@ From a solved STL case, open **Story loads** and upload a contiguous story sched
 
 ![Structural export for four attachment nodes, with force and moment conservation verified](images/workspace-story-loads.jpg)
 
+## Review pressure-force diagnostics
+
+Run the [force benchmark](validation.md#diagnose-fluctuation-bands-and-peak-duration) with `--save-diagnostics`. Open the solved case and choose **Pressure force diagnostics**. Use **Frequency range** to focus the spectrum and compare integrated power and signed peaks. The tables show model and reference values, including the number of complete peak blocks and any omitted tail samples. Download **Diagnostics JSON** for the full frequency bins and source fingerprints.
+
+![Windforma workspace comparing OpenFOAM and measured pressure-force spectra](images/workspace-force-diagnostics.jpg)
+
 ## Reproduce the captures
 
 The browser acceptance script solves the example with and without surroundings in OpenFOAM. The capture script opens the saved results and takes the desktop, mobile, comparison and structural export screenshots in a new directory.

@@ -11,6 +11,7 @@ import re
 from statistics import fmean, median, pstdev
 
 from .config import Job
+from .force_diagnostics import duration_extrema, force_spectrum
 from .provenance import case_checksums
 from .transient import EXECUTION_MESH, read_transient_execution, transient_input_files
 from .transient_loads import load_samples
@@ -20,6 +21,7 @@ COEFFICIENT = "along_wind_pressure_force_over_reference_dynamic_pressure_and_fro
 TIME_BASIS = "model_seconds"
 SOURCES = ("wind_tunnel", "field", "commercial_cfd")
 COLUMNS = ("model_time_s", "along_wind_pressure_force_coefficient")
+FORCE_DIAGNOSTICS_FILE = "force-diagnostics.json"
 
 
 def step_index(value: float, dt: float, label: str) -> int:
@@ -82,7 +84,11 @@ def check_reference(metadata: dict, conditions: dict, reference_sha256: str) -> 
 
 
 def benchmark_transient_force(case: Path, series: Path, metadata_file: Path, *, model_start: float,
-                              reference_start: float, duration: float, blocks: int) -> dict:
+                              reference_start: float, duration: float, blocks: int,
+                              spectrum_segment_samples: int | None = None, band_edges_hz: tuple[float, ...] = (),
+                              duration_sweep_s: tuple[float, ...] = ()) -> dict:
+    if band_edges_hz and spectrum_segment_samples is None:
+        raise ValueError("frequency bands require a spectrum segment length")
     raw, execution, plan = read_transient_execution(case)
     if execution.get("geometry") != "box":
         raise ValueError("the benchmark requires a completed rectangular transient case")
@@ -128,7 +134,7 @@ def benchmark_transient_force(case: Path, series: Path, metadata_file: Path, *, 
     reference_report = history_blocks(reference, reference_offset * dt, size * dt, size)
     differences = {key: stat["median"] - reference_report["statistics_across_blocks"][key]["median"]
                    for key, stat in model_report["statistics_across_blocks"].items()}
-    return {
+    result = {
         "schema_version": 1, "kind": "transient_pressure_force_benchmark", "time_basis": TIME_BASIS,
         "coefficient_definition": COEFFICIENT, "conditions": conditions, "projected_frontal_area_m2": area,
         "time_step_s": dt, "native_samples_per_reference_interval": stride, "blocks_per_series": blocks,
@@ -139,3 +145,12 @@ def benchmark_transient_force(case: Path, series: Path, metadata_file: Path, *, 
         "cfd_execution": {**evidence, "mesh_quality": execution.get("mesh_quality"),
                           "run": execution.get("run")},
     }
+    diagnostics = {}
+    if spectrum_segment_samples is not None:
+        diagnostics["spectrum"] = force_spectrum(modeled, reference, dt, spectrum_segment_samples, band_edges_hz)
+    if duration_sweep_s:
+        steps = [step_index(value, dt, "peak duration") for value in duration_sweep_s]
+        diagnostics["duration_sweep"] = duration_extrema(modeled, reference, dt, steps)
+    if diagnostics:
+        result["diagnostics"] = diagnostics
+    return result

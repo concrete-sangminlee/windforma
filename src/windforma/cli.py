@@ -5,6 +5,7 @@ import os
 from pathlib import Path
 import subprocess
 import sys
+from tempfile import TemporaryDirectory
 from xml.etree.ElementTree import ParseError
 
 from .abl_audit import audit_inlet
@@ -66,7 +67,7 @@ from .stl_transform import normalize_stl, normalize_stl_context
 from .transient import SUMMARY_FILE as TRANSIENT_SUMMARY, run_stl_transient, run_transient
 from .transient_comparison import compare_time_steps
 from .transient_courant import courant_report
-from .transient_force_benchmark import benchmark_transient_force
+from .transient_force_benchmark import FORCE_DIAGNOSTICS_FILE, benchmark_transient_force
 from .transient_loads import export_load_series, load_window
 from .workspace import serve_workspace
 
@@ -170,6 +171,10 @@ def main(argv=None) -> int:
     force_benchmark.add_argument("--reference-start-s", type=float, required=True, help="start time in the independent reference record")
     force_benchmark.add_argument("--block-duration-s", type=float, required=True, help="same non-overlapping block duration for both records")
     force_benchmark.add_argument("--blocks", type=int, required=True, help="number of complete blocks per record")
+    force_benchmark.add_argument("--spectrum-segment-samples", type=int, help="samples per Hann-tapered Welch segment")
+    force_benchmark.add_argument("--band-edges-hz", type=float, nargs="+", default=(), help="edges for integrated spectral bands in model Hz")
+    force_benchmark.add_argument("--duration-sweep-s", type=float, nargs="+", default=(), help="block durations for a sampled peak sensitivity check")
+    force_benchmark.add_argument("--save-diagnostics", action="store_true", help="save the JSON in the case for the workspace")
     prepared_command = commands.add_parser("run-prepared", help="solve a prepared rectangular building case")
     prepared_command.add_argument("case", type=Path, help="case from prepare or the workspace")
     prepared_command.add_argument("--foam-launcher", default=os.environ.get("WINDFORMA_FOAM_LAUNCHER"))
@@ -489,10 +494,24 @@ def main(argv=None) -> int:
             print(json.dumps(report, indent=2, allow_nan=False))
             return 0
         if args.action == "benchmark-transient-force":
-            report = benchmark_transient_force(args.case.resolve(), args.reference, args.metadata,
+            case = args.case.resolve()
+            if args.save_diagnostics and args.spectrum_segment_samples is None and not args.duration_sweep_s:
+                raise ValueError("choose a spectrum or duration check before saving diagnostics")
+            report = benchmark_transient_force(case, args.reference, args.metadata,
                                                model_start=args.model_start_s, reference_start=args.reference_start_s,
-                                               duration=args.block_duration_s, blocks=args.blocks)
-            print(json.dumps(report, indent=2, allow_nan=False))
+                                               duration=args.block_duration_s, blocks=args.blocks,
+                                               spectrum_segment_samples=args.spectrum_segment_samples,
+                                               band_edges_hz=tuple(args.band_edges_hz), duration_sweep_s=tuple(args.duration_sweep_s))
+            document = json.dumps(report, indent=2, allow_nan=False)
+            if args.save_diagnostics:
+                destination = case / FORCE_DIAGNOSTICS_FILE
+                with TemporaryDirectory(dir=case, prefix=".force-diagnostics-") as directory:
+                    pending = Path(directory) / FORCE_DIAGNOSTICS_FILE
+                    pending.write_text(document + "\n", encoding="utf-8")
+                    pending.replace(destination)
+                print(f"Diagnostics report: {destination}")
+            else:
+                print(document)
             return 0
         if args.action == "compare":
             comparison = compare_cases(args.baseline.resolve(), args.candidate.resolve())
