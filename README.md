@@ -25,7 +25,7 @@ windforma workspace --root runs --foam-launcher ./scripts/openfoam-docker
 
 Open the loopback URL printed in the terminal. Create a rectangular case or import `examples/geometry/trapezoid.stl` using metres. Select a wind direction, build and check the mesh, then run OpenFOAM. The case page displays loads, pressure, convergence, mesh quality and wall y+. Saved results remain in the case directory.
 
-[Workspace walkthrough and mobile captures](docs/workspace.md)
+[Workspace walkthrough](docs/workspace.md) · [Compare surroundings](docs/workspace.md#compare-the-effect-of-surroundings) · [Structural exports](docs/workspace.md#export-structural-loads)
 
 For a first run from the command line:
 

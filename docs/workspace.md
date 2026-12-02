@@ -20,6 +20,10 @@ The desktop capture shows the repository's trapezoid example with a surrounding 
 
 Open **Compare STL cases** from the isolated case, select the case with surroundings, and choose **Effect of surroundings**. The comparison checks that target geometry and simulation settings match before reporting the changes in loads. Choose **Compare pressure taps** and upload one [tap coordinate table](../examples/geometry/trapezoid-taps.csv) for both cases. The table reports candidate-minus-baseline changes in Cp and Pa, and the wall distance in each mesh. The JSON records both case fingerprints and each matched wall location.
 
+![Side-by-side OpenFOAM results for isolated and surrounded versions of the same 45° case](images/workspace-context-comparison.jpg)
+
+In this example, the along-wind target force changed from 251.687 to 263.209 kN. The candidate included one neighbouring building, and both cases passed numerical screening. The comparison describes this geometry and wind direction.
+
 ## Export structural loads
 
 From a solved STL case, open **Story loads** and upload a contiguous story schedule with node coordinates. The [trapezoid example schedule](../examples/geometry/trapezoid-stories.csv) defines four attachment nodes. Check the conservation status, then download **Structural loads CSV** and the **Verification record JSON**. Apply the force and moment together at each node in your structural model.
@@ -37,3 +41,5 @@ python scripts/check-workspace-browser.py runs/browser-acceptance
 python scripts/capture-workspace.py runs/browser-acceptance/cases browser-stl-45 runs/workspace-images \
   --story-schedule examples/geometry/trapezoid-stories.csv
 ```
+
+To reproduce the comparison capture, pass `--isolated-case NAME` along with a solved candidate that has surroundings. Both cases must be stored in the workspace root and share the same target geometry, wind, domain, and solver settings.
