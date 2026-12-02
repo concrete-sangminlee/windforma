@@ -1,6 +1,7 @@
 """Run a fixed-step model-time URANS experiment for a rectangular building."""
 
 from dataclasses import asdict
+from hashlib import sha256
 import json
 from math import isclose
 from pathlib import Path
@@ -20,6 +21,19 @@ LOADS_FOLDER = Path("postProcessing/buildingLoads/0")
 
 def write_json(path: Path, values: dict) -> None:
     path.write_text(json.dumps(values, indent=2, allow_nan=False) + "\n", encoding="utf-8")
+
+
+def read_transient_execution(directory: Path) -> tuple[bytes, dict, TransientPlan]:
+    raw = (directory / SUMMARY_FILE).read_bytes()
+    report = json.loads(raw)
+    try:
+        if report["schema_version"] != 1 or report["kind"] != "transient_urans_execution":
+            raise ValueError("the case needs a completed transient URANS execution")
+        settings = report["plan"]
+        plan = TransientPlan(settings["time_step_s"], settings["steps"])
+    except (KeyError, TypeError) as error:
+        raise ValueError("the case needs a completed transient URANS execution") from error
+    return raw, report, plan
 
 
 def read_transient_loads(path: Path, plan: TransientPlan, raw: bytes | None = None) -> list[tuple[float, ...]]:
@@ -45,7 +59,8 @@ def run_transient(job: Job, directory: Path, plan: TransientPlan, launcher: str 
         raise ValueError("transient OpenFOAM inputs changed during execution")
 
     check = (directory / "log.checkMesh").read_text(encoding="utf-8")
-    solver = (directory / "log.pimpleFoam").read_text(encoding="utf-8")
+    solver_log = (directory / "log.pimpleFoam").read_bytes()
+    solver = solver_log.decode("utf-8")
     export = (directory / "log.foamToVTK").read_text(encoding="utf-8")
     if "End" not in solver.splitlines():
         raise ValueError("pimpleFoam did not record a normal end")
@@ -59,6 +74,7 @@ def run_transient(job: Job, directory: Path, plan: TransientPlan, launcher: str 
         "mesh_quality": asdict(read_mesh_quality(check, count)),
         "run": observe_run(solver, (check, export), job.solver.ranks),
         "sample_count": plan.steps,
+        "solver_log_sha256": sha256(solver_log).hexdigest(),
         "pressure_and_viscous_load_sha256": case_checksums(directory, tuple(file.as_posix() for file in files)),
         "input_sha256": fingerprints,
     }
