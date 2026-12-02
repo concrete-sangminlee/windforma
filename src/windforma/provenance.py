@@ -8,6 +8,7 @@ import re
 BUILD = re.compile(r"^Build[ \t]*:[ \t]*(\S+)[ \t]+OPENFOAM=(\S+)", re.MULTILINE)
 RANKS = re.compile(r"^nProcs[ \t]*:[ \t]*(\d+)[ \t]*$", re.MULTILINE)
 ARCH = re.compile(r'^Arch[ \t]*:[ \t]*"([^"]+)"', re.MULTILINE)
+MESH_FILES = ("points", "faces", "owner", "neighbour", "boundary")
 CASE_FILES = (
     "inputs.json", "system/blockMeshDict", "system/controlDict",
     "system/fvSchemes", "system/fvSolution", "system/decomposeParDict",

@@ -3,13 +3,12 @@
 import json
 from pathlib import Path
 
-from .provenance import CASE_FILES, case_checksums
+from .provenance import CASE_FILES, MESH_FILES, case_checksums
 from .stl_context import context_case_files
 
 
 SNAPSHOT = "stl-solve-inputs.json"
 MESH_SNAPSHOT = "stl-checked-mesh.json"
-MESH_FILES = ("points", "faces", "owner", "neighbour", "boundary")
 CHECKED_MESH_FILES = (
     "system/blockMeshDict", "system/snappyHexMeshDict", "constant/triSurface/building.stl",
     "log.surfaceCheck", "log.blockMesh", "log.snappyHexMesh", "log.checkMesh", "mesh-stl.sh",
