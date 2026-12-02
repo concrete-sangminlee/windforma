@@ -49,6 +49,10 @@ STATUS_LABELS = {
     "meshed": "격자 검사 완료", "prepared": "입력 준비",
     "transient_complete": "비정상 실행 완료", "transient_pending": "비정상 결과 대기",
 }
+PATCH_LABELS = {
+    "ground": "지면", "building": "대상 건물", "context": "주변 건물", "roof": "지붕",
+    "east": "동쪽 외벽", "west": "서쪽 외벽", "north": "북쪽 외벽", "south": "남쪽 외벽",
+}
 EXPORTS = {
     "facade_pressure.csv": "외벽 압력",
     "building_pressure.csv": "대상 건물 압력",
@@ -464,14 +468,12 @@ def render_wall_y_plus(report: dict) -> str:
     patches = field(report, "wall_y_plus")
     if not isinstance(patches, dict):
         return ""
-    labels = {"ground": "지면", "building": "대상 건물", "context": "주변 건물", "roof": "지붕",
-              "east": "동쪽 외벽", "west": "서쪽 외벽", "north": "북쪽 외벽", "south": "남쪽 외벽"}
     rows = []
     for patch, values in patches.items():
         readings = [field(values, name) for name in ("min", "mean", "max")]
         if all(is_finite_number(value) for value in readings):
             cells = "".join(f'<td>{format_metric(value, "", 1, None)}</td>' for value in readings)
-            rows.append(f'<tr><th scope="row">{escape(labels.get(patch, patch))}</th>{cells}</tr>')
+            rows.append(f'<tr><th scope="row">{escape(PATCH_LABELS.get(patch, patch))}</th>{cells}</tr>')
     if not rows:
         return ""
     return f'''
@@ -480,6 +482,28 @@ def render_wall_y_plus(report: dict) -> str:
       <div class="panel table-scroll" role="region" aria-label="벽면별 최종 y⁺" tabindex="0">
         <table><thead><tr><th scope="col">벽면</th><th scope="col">최소</th>
           <th scope="col">평균</th><th scope="col">최대</th></tr></thead><tbody>{"".join(rows)}</tbody></table>
+      </div>
+    </section>'''
+
+
+def render_facade_pressures(report: dict) -> str:
+    facades = field(report, "facade_pressure")
+    if not isinstance(facades, dict):
+        return ""
+    rows = []
+    for name, readings in facades.items():
+        values = [field(readings, key) for key in ("area_m2", "cp_min", "cp_area_weighted", "cp_max")]
+        if all(is_finite_number(value) for value in values):
+            cells = "".join(f'<td>{format_metric(value, "", 1, None)}</td>' for value in values)
+            rows.append(f'<tr><th scope="row">{escape(PATCH_LABELS.get(name, name))}</th>{cells}</tr>')
+    if not rows:
+        return ""
+    return f'''
+    <section class="diagnostics" aria-labelledby="facade-pressures">
+      <h2 id="facade-pressures">외벽과 지붕의 압력 계수</h2>
+      <div class="panel table-scroll" role="region" aria-label="표면별 평균류 압력 계수" tabindex="0">
+        <table><thead><tr><th scope="col">표면</th><th scope="col">면적 (m²)</th><th scope="col">최소 Cp</th>
+          <th scope="col">면적 가중 평균 Cp</th><th scope="col">최대 Cp</th></tr></thead><tbody>{"".join(rows)}</tbody></table>
       </div>
     </section>'''
 
@@ -628,6 +652,7 @@ def render_case(root: Path, name: str, runs: LocalRuns | None = None, token: str
     {controls}
     {body}
     {preview}
+    {render_facade_pressures(report)}
     {time_loads}
     {transfer}
     {create_study}
