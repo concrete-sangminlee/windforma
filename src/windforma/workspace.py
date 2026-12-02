@@ -408,6 +408,36 @@ def render_numerical_checks(report: dict) -> str:
     </section>'''
 
 
+def render_wall_layer_checks(report: dict) -> str:
+    coverage = field(report, "wall_layer_coverage")
+    if coverage is None:
+        coverage = field(report, "mesh", "wall_layer_coverage")
+    if not isinstance(coverage, dict):
+        return ""
+    values = (
+        ("요청한 층 셀", "requested_layer_cells", "", 0),
+        ("유지된 층 셀", "retained_layer_cells", "", 0),
+        ("층 셀 유지율", "cell_coverage_percent", "%", 1),
+        ("마지막 압출 벽면 비율", "last_reported_face_coverage_percent", "%", 1),
+    )
+    rows = "".join(
+        f'<tr><th scope="row">{label}</th><td>{display}</td></tr>'
+        for label, key, unit, decimals in values
+        if (display := format_metric(coverage.get(key), unit, 1, decimals)) is not None
+    )
+    if not rows:
+        return ""
+    return f'''
+    <section class="diagnostics" aria-labelledby="wall-layer-checks">
+      <h2 id="wall-layer-checks">벽면 층 생성 결과</h2>
+      <div class="panel">
+        <table><thead><tr><th scope="col">검사 항목</th><th scope="col">격자 생성 결과</th></tr></thead>
+          <tbody>{rows}</tbody>
+        </table>
+      </div>
+    </section>'''
+
+
 def render_inlet_preview(wind: Wind) -> str:
     velocity = wind.inlet_velocity_profile or ()
     energy = wind.inlet_tke_profile or ()
@@ -554,6 +584,7 @@ def render_case(root: Path, name: str, runs: LocalRuns | None = None, token: str
     {transfer}
     {create_study}
     {render_case_inputs(folder, entry.status in ('prepared', 'meshed', 'transient_pending'), transient=transient)}
+    {render_wall_layer_checks(report)}
     {render_numerical_checks(report)}
     {history}
     <section class="exports" aria-labelledby="exports-heading">
