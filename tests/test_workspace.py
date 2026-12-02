@@ -2,7 +2,7 @@ from pathlib import Path
 from tempfile import TemporaryDirectory
 import unittest
 
-from windforma.workspace import render_workspace, scan_cases
+from windforma.workspace import render_case, render_workspace, scan_cases
 
 
 class WorkspaceTests(unittest.TestCase):
@@ -28,3 +28,25 @@ class WorkspaceTests(unittest.TestCase):
             self.assertIn("&lt;checked&gt;", page)
             self.assertNotIn("<checked>", page)
             self.assertNotIn("not-a-case", page)
+            self.assertIsNone(render_case(root, "../escape"))
+            self.assertIsNone(render_case(root, "not-a-case"))
+
+    def test_case_details_use_mesh_and_load_units(self):
+        with TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            folder = root / "서풍 + 270°"
+            folder.mkdir()
+            (folder / "inputs.json").write_text("{}", encoding="utf-8")
+            (folder / "stl-summary.json").write_text('''{
+                "schema_version": 1,
+                "quality": {"status": "screening_checks_passed"},
+                "wind_from_deg": 270,
+                "mesh": {"mesh_quality": {"cells": 12345}},
+                "force_n": {"along_wind": 123456},
+                "base_moment_nm": {"overturning_resultant": 1234000}
+            }''', encoding="utf-8")
+            page = render_case(root, folder.name)
+            self.assertIn("270.0<small>°</small>", page)
+            self.assertIn("12,345", page)
+            self.assertIn("123.46<small>kN</small>", page)
+            self.assertIn("1,234.00<small>kN·m</small>", page)
