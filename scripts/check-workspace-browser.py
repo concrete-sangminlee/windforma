@@ -77,10 +77,14 @@ def check_flow(page, url: str, output: Path) -> None:
     assert not pressure_requests
     pressure.check()
     page.get_by_text("face centres", exact=False).wait_for()
+    scale = page.get_by_role("group", name="Pressure coefficient colour scale")
+    bounds = scale.inner_text()
     surface = page.get_by_label("Pressure surface")
     surface.select_option("context")
+    assert scale.inner_text() == bounds
     assert page.get_by_role("checkbox", name="Surroundings").is_checked()
     pressure.uncheck()
+    scale.wait_for(state="hidden")
     pressure.check()
     page.get_by_text("face centres", exact=False).wait_for()
     assert len(pressure_requests) == 1

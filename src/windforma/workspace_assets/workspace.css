@@ -111,13 +111,19 @@ tbody tr:hover { background: #f6fbfa; }
   background-image: linear-gradient(#d8e7e5 1px, transparent 1px), linear-gradient(90deg, #d8e7e5 1px, transparent 1px); }
 .shape-caption { margin: 0; padding: .5rem 1rem; color: #495d64; font-size: .85rem; }
 .wind-caption { padding-bottom: 0; color: #704612; }
-.shape-pressure { padding: .45rem 1rem 0; color: #495d64; font-size: .85rem; }
+.shape-pressure { display: flex; flex-wrap: wrap; align-items: center; gap: .15rem 1rem;
+  padding: .45rem 1rem 0; color: #495d64; font-size: .85rem; }
 .shape-pressure label { display: inline-flex; align-items: center; min-height: 2.75rem; gap: .3rem; font-weight: 700; }
-.shape-pressure label[hidden] { display: none; }
+.shape-pressure[hidden], .shape-pressure [hidden] { display: none; }
 .shape-pressure input { accent-color: #126457; width: 1rem; height: 1rem; }
 .shape-pressure select { padding: .35rem; border: 1px solid #869da1; border-radius: 5px;
   min-height: 2.75rem; font: inherit; color: inherit; background: #fff; }
-.shape-pressure span { display: inline-block; margin-left: .5rem; }
+.shape-pressure p { flex: 1 1 100%; margin: 0; }
+.pressure-scale { width: min(100%, 23rem); margin-block: .4rem .55rem; }
+.pressure-gradient { height: .55rem; border: 1px solid #869da1; border-radius: 3px;
+  background: linear-gradient(90deg, #114c9b, #efece2, #a42e1b); }
+.pressure-ticks { display: flex; justify-content: space-between; font-variant-numeric: tabular-nums; }
+.pressure-ticks:nth-child(2) { color: #172936; font-weight: 650; }
 .history { margin-block: 1rem; }
 .history canvas { display: block; width: 100%; height: clamp(13.5rem, 37vw, 20rem); }
 .history-legend { display: flex; flex-wrap: wrap; gap: .35rem .75rem; font-size: .85rem; }
