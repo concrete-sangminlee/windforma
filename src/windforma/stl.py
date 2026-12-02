@@ -1,6 +1,7 @@
 """Read and measure triangle geometry from ASCII or binary STL files."""
 
 from hashlib import sha256
+from itertools import chain
 from math import fsum, hypot, isfinite
 from pathlib import Path
 import struct
@@ -72,8 +73,25 @@ def triangle_area(triangle: Triangle) -> float:
 
 
 def vertex_bounds(triangles: list[Triangle]) -> tuple[Point, Point]:
-    axes = tuple(zip(*(point for triangle in triangles for point in triangle), strict=True))
-    return tuple(map(min, axes)), tuple(map(max, axes))
+    points = chain.from_iterable(triangles)
+    first = next(points, None)
+    if first is None:
+        return (), ()
+    min_x, min_y, min_z = max_x, max_y, max_z = first
+    for x, y, z in points:
+        if x < min_x:
+            min_x = x
+        elif x > max_x:
+            max_x = x
+        if y < min_y:
+            min_y = y
+        elif y > max_y:
+            max_y = y
+        if z < min_z:
+            min_z = z
+        elif z > max_z:
+            max_z = z
+    return (min_x, min_y, min_z), (max_x, max_y, max_z)
 
 
 def inspect_stl(path: Path, scale_to_metres: float) -> dict:
