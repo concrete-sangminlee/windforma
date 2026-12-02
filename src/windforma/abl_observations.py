@@ -1,12 +1,13 @@
 """Compare a prescribed neutral inlet with observed mean flow over height."""
 
 import csv
+from dataclasses import replace
 from hashlib import sha256
 from io import StringIO
-from math import isfinite
+from math import exp, fsum, isfinite, log, sqrt
 from pathlib import Path
 
-from .abl_profile import inlet_profile
+from .abl_profile import inlet_profile, inlet_sample
 from .config import Wind
 from .observation_stats import DATASET_KINDS, error_statistics
 
@@ -64,3 +65,51 @@ def benchmark_inlet(wind: Wind, observations: Path, source: str, kind: str) -> d
         report["turbulent_kinetic_energy"] = {"bias_m2_s2": bias, "mae_m2_s2": mae, "rmse_m2_s2": rmse,
                                               "rmse_fraction_of_reference_speed_squared": rmse / wind.reference_speed_m_s**2}
     return report
+
+
+def fit_inlet_roughness(wind: Wind, observations: Path, bounds: tuple[float, float],
+                        heights: tuple[float, float] | None) -> dict:
+    lower, upper = bounds
+    if not all(map(isfinite, bounds)) or not 0 < lower < upper:
+        raise ValueError("roughness bounds must be finite, positive, and increasing")
+    if heights is not None and (not all(map(isfinite, heights)) or not 0 <= heights[0] < heights[1]):
+        raise ValueError("height bounds must be finite, nonnegative, and increasing")
+    raw = observations.read_bytes()
+    observed = read_inlet_observations(raw)
+    calibration = [sample for sample in observed if heights is None or heights[0] <= sample[0] <= heights[1]]
+    if not any(height > 0 and height != wind.reference_height_m for height, _, _ in calibration):
+        raise ValueError("fit needs an observed height other than the ground and reference height")
+
+    def squared_error(z0: float, samples: list) -> float:
+        profile = replace(wind, roughness_length_m=z0)
+        return fsum((inlet_sample(profile, height)["mean_speed_m_s"] - speed) ** 2 for height, speed, _ in samples)
+
+    left, right = log(lower), log(upper)
+    candidates = [left + (right - left) * index / 256 for index in range(257)]
+    costs = [squared_error(exp(candidate), calibration) for candidate in candidates]
+    best = min(range(len(costs)), key=costs.__getitem__)
+    a, b = candidates[max(0, best - 1)], candidates[min(256, best + 1)]
+    for _ in range(48):
+        c, d = a + (b - a) / 3, b - (b - a) / 3
+        if squared_error(exp(c), calibration) < squared_error(exp(d), calibration):
+            b = d
+        else:
+            a = c
+    candidate = min((lower, exp((a + b) / 2), upper), key=lambda value: squared_error(value, calibration))
+
+    def errors(samples: list) -> dict:
+        return {"sample_count": len(samples),
+                "before_rmse_m_s": sqrt(squared_error(wind.roughness_length_m, samples) / len(samples)),
+                "after_rmse_m_s": sqrt(squared_error(candidate, samples) / len(samples))}
+
+    holdout = [sample for sample in observed if heights is not None and not heights[0] <= sample[0] <= heights[1]]
+    return {
+        "schema_version": 1, "kind": "neutral_log_inlet_roughness_fit",
+        "observations_sha256": sha256(raw).hexdigest(), "roughness_search_bounds_m": bounds,
+        "reference_speed_m_s": wind.reference_speed_m_s, "reference_height_m": wind.reference_height_m,
+        "input_roughness_length_m": wind.roughness_length_m, "fitted_roughness_length_m": candidate,
+        "solution_on_search_boundary": candidate in bounds,
+        "fit_height_window_m": (calibration[0][0], calibration[-1][0]),
+        "fitted_points": errors(calibration), "all_observations": errors(observed),
+        "outside_fit_window": errors(holdout) if holdout else None,
+    }
