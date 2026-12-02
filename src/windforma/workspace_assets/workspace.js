@@ -17,10 +17,11 @@ if (runPanel) {
       if (run.state === "finished" || run.state === "failed" || run.state === "idle") {
         meter.hidden = true;
         count.textContent = "";
-        message.textContent = run.state === "finished" ? "계산 결과가 준비됐습니다." :
-          (run.message || "실행 상태가 바뀌었습니다. 화면을 새로고침하세요.");
+        message.textContent = run.message || (run.state === "finished" ? "계산 결과가 준비됐습니다." :
+          "실행 상태가 바뀌었습니다. 화면을 새로고침하세요.");
         return;
       }
+      if (run.message && run.message !== message.textContent) message.textContent = run.message;
       if (run.iteration !== null) {
         meter.hidden = false;
         meter.max = run.target;
