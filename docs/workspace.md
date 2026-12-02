@@ -1,0 +1,28 @@
+# Workspace walkthrough
+
+Open the local workspace from the [quick start](../README.md#quick-start). It opens in your browser and reads cases from the directory supplied with `--root`.
+
+## Import an STL scene
+
+Choose **Create case**, then **Import STL**. Upload the target model and choose its source units. To include surrounding structures, upload a separate STL made in the same coordinate frame and units. Windforma keeps the originals and records the transform to its metre-scale coordinates.
+
+![Mobile STL setup with fields for the target file, source units and surrounding buildings](images/workspace-setup-mobile.jpg)
+
+## Inspect a solved case
+
+Use the geometry views and **Surface Cp samples** to inspect the target and surrounding walls. Compare pressure using the shared colour range when both sets of samples are available. Open **Case inputs** to check the reference wind, model dimensions and mesh settings. Solver residuals, wall y+ and source files are available farther down the case page.
+
+![Windforma showing pressure coefficients on a 53,349-cell target and surroundings case](images/workspace-results.jpg)
+
+The desktop capture shows the repository's trapezoid example with a surrounding building and wind from 45°. Its steady OpenFOAM v2512 run used a checked 53,349-cell mesh. The displayed forces and pressure coefficients belong to this demonstration case.
+
+## Reproduce the captures
+
+The browser acceptance script runs the example in OpenFOAM. The capture script opens its saved result and takes the desktop and mobile screenshots in a new directory.
+
+```bash
+python -m pip install 'playwright==1.62.0'
+python -m playwright install chromium
+python scripts/check-workspace-browser.py runs/browser-acceptance
+python scripts/capture-workspace.py runs/browser-acceptance/cases browser-stl-45 runs/workspace-images
+```
