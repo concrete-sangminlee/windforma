@@ -1,6 +1,8 @@
-"""Dispatch one local workspace solver at a time."""
+"""Dispatch one local OpenFOAM operation at a time."""
 
 from html import escape
+from importlib.resources import files
+import json
 from os import SEEK_END
 from pathlib import Path
 import re
@@ -11,6 +13,8 @@ from xml.etree.ElementTree import ParseError
 from .box_solver import BOX_SOLVE_MARKER, solve_prepared_box
 from .config import Job
 from .provenance import CASE_FILES
+from .stl_mesh import run_stl_mesh
+from .stl_mesh_report import stl_mesh_report
 from .stl_provenance import record_snapshot, verify_snapshot
 
 
@@ -22,6 +26,10 @@ STL_PREPARATION_FILES = (
     "system/blockMeshDict", "system/controlDict", "system/snappyHexMeshDict", "system/fvSchemes", "system/fvSolution",
     "constant/triSurface/building.stl",
 )
+STL_MESH_ATTEMPT = ".windforma-workspace-mesh-attempted"
+STL_MESH_REPORT = "mesh-report.json"
+MESH_STAGES = (("surfaceCheck", "STL 표면 확인"), ("blockMesh", "배경 격자 생성"),
+               ("snappyHexMesh", "건물 표면 격자 생성"), ("checkMesh", "완성 격자 검사"))
 ITERATION_LINE = re.compile(rb"Time\s*=\s*(\d+)\s*")
 
 
@@ -50,6 +58,27 @@ def verify_workspace_box(case: Path) -> None:
         raise ValueError("격자 입력 파일의 체크섬을 확인할 수 없습니다.")
 
 
+def verify_workspace_stl_mesh(case: Path) -> None:
+    marker = case / STL_MESH_ATTEMPT
+    if marker.exists() or marker.is_symlink() or next(case.glob("log.*"), None) is not None:
+        raise ValueError("이 케이스에서 격자 생성을 이미 시도했습니다. 기존 파일을 보존하고 새 케이스를 준비하세요.")
+    for folder in ("system", "constant", "constant/triSurface"):
+        path = case / folder
+        expected = {filename.removeprefix(f"{folder}/").split("/", 1)[0]
+                    for filename in STL_PREPARATION_FILES if filename.startswith(f"{folder}/")}
+        if path.is_symlink() or not path.is_dir() or {item.name for item in path.iterdir()} != expected:
+            raise ValueError("준비한 STL 격자 입력이 변경됐습니다. 원본을 복구하거나 새 케이스를 만드세요.")
+    for filename in (*STL_PREPARATION_FILES, STL_PREPARATION):
+        path = case / filename
+        if not path.is_file() or path.is_symlink():
+            raise ValueError("작업 공간에서 준비한 STL 케이스만 격자화할 수 있습니다.")
+    template = files("windforma").joinpath("templates", "mesh-stl.sh")
+    if (case / "mesh-stl.sh").read_bytes() != template.read_bytes():
+        raise ValueError("Windforma에서 생성한 격자 실행 파일을 사용하세요.")
+    if verify_snapshot(case, STL_PREPARATION, STL_PREPARATION_FILES, "preparation", "STL inputs")["status"] != "verified":
+        raise ValueError("격자 입력 파일의 체크섬을 확인할 수 없습니다.")
+
+
 def latest_solver_iteration(log: Path) -> int | None:
     if log.is_symlink():
         return None
@@ -67,30 +96,40 @@ def latest_solver_iteration(log: Path) -> int | None:
     return None
 
 
-class LocalBoxRuns:
+class LocalRuns:
     def __init__(self, launcher: str | None):
         self.launcher = launcher
         self.lock = Lock()
-        self.active: str | None = None
+        self.active: tuple[str, str] | None = None
         self.errors: dict[str, str] = {}
 
-    def start(self, case: Path) -> None:
+    def start(self, case: Path, operation: str) -> None:
         with self.lock:
             if self.active is not None:
                 raise ValueError("다른 계산이 실행 중입니다. 완료 후 다시 시도하세요.")
-            verify_workspace_box(case)
-            self.active = case.name
+            if operation == "mesh":
+                verify_workspace_stl_mesh(case)
+            else:
+                verify_workspace_box(case)
+            self.active = case.name, operation
             self.errors.pop(case.name, None)
-            thread = Thread(target=self.solve, args=(case,), name="windforma-openfoam", daemon=False)
+            thread = Thread(target=self.run, args=(case, operation), name="windforma-openfoam", daemon=False)
             try:
                 thread.start()
             except RuntimeError:
                 self.active = None
                 raise
 
-    def solve(self, case: Path) -> None:
+    def run(self, case: Path, operation: str) -> None:
         try:
-            solve_prepared_box(case, self.launcher)
+            if operation == "mesh":
+                (case / STL_MESH_ATTEMPT).touch(exist_ok=False)
+                run_stl_mesh(case, self.launcher)
+                with (case / STL_MESH_REPORT).open("x", encoding="utf-8") as output:
+                    json.dump(stl_mesh_report(case), output, indent=2, allow_nan=False)
+                    output.write("\n")
+            else:
+                solve_prepared_box(case, self.launcher)
         except CalledProcessError as error:
             with self.lock:
                 self.errors[case.name] = f"OpenFOAM이 종료 코드 {error.returncode}를 반환했습니다. 케이스 로그를 확인하세요."
@@ -103,23 +142,32 @@ class LocalBoxRuns:
 
     def progress(self, case: Path, status: str) -> dict:
         with self.lock:
-            active, error = self.active, self.errors.get(case.name)
+            active, operation = self.active or (None, None)
+            error = self.errors.get(case.name)
         if active != case.name:
             if error is not None:
                 return {"state": "failed", "message": error}
+            if status == "meshed":
+                return {"state": "finished", "message": "격자 생성 및 검사가 완료됐습니다."}
             return {"state": "finished" if status in ("passed", "review") else "idle"}
+        if operation == "mesh":
+            message = next((label for name, label in reversed(MESH_STAGES) if (case / f"log.{name}").is_file()),
+                           "OpenFOAM 격자 생성 준비 중")
+            return {"state": "running", "iteration": None, "message": message}
         target = Job.read_case(case).solver.iterations
         iteration = latest_solver_iteration(case / "log.simpleFoam")
         return {"state": "running", "iteration": iteration, "target": target}
 
     def controls(self, case: Path, token: str, case_url: str, status: str) -> str:
         with self.lock:
-            active, error = self.active, self.errors.get(case.name)
+            active, operation = self.active or (None, None)
+            error = self.errors.get(case.name)
         if active == case.name:
             progress_url = "/solve-status" + case_url.removeprefix("/case")
+            title = "OpenFOAM 격자 생성 중" if operation == "mesh" else "OpenFOAM 계산 실행 중"
             return f'''
             <div class="run-feedback" data-progress-url="{progress_url}">
-              <div><span role="status" data-run-message>OpenFOAM 계산 실행 중</span>
+              <div><span role="status" data-run-message>{title}</span>
                 <a href="{case_url}">상태 새로고침</a></div>
               <progress aria-label="OpenFOAM 반복 진행률" max="1" hidden></progress>
               <span class="iteration-count" data-run-count></span>
@@ -127,13 +175,19 @@ class LocalBoxRuns:
             <script src="/workspace.js" defer></script>'''
         if error:
             return f'<p class="form-error" role="alert">{escape(error)}</p>'
-        if status != "prepared" or not (case / BOX_SNAPSHOT).is_file() or (case / BOX_SOLVE_MARKER).exists():
+        if status != "prepared":
+            return ""
+        if (case / STL_PREPARATION).is_file() and not (case / STL_MESH_ATTEMPT).exists():
+            action, label = "/mesh", "OpenFOAM 격자 생성"
+        elif (case / BOX_SNAPSHOT).is_file() and not (case / BOX_SOLVE_MARKER).exists():
+            action, label = "/solve", "OpenFOAM 실행"
+        else:
             return ""
         if active is not None:
             return '<p class="run-feedback" role="status">다른 케이스의 계산이 끝나면 이 케이스를 실행할 수 있습니다.</p>'
         return f'''
-        <form action="/solve" method="post" class="run-actions">
+        <form action="{action}" method="post" class="run-actions">
           <input type="hidden" name="token" value="{escape(token)}">
           <input type="hidden" name="name" value="{escape(case.name)}">
-          <button class="primary" type="submit">OpenFOAM 실행</button>
+          <button class="primary" type="submit">{label}</button>
         </form>'''

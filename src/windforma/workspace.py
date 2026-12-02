@@ -15,7 +15,7 @@ from urllib.parse import parse_qs, urlencode, urlsplit
 from .case import prepare_case
 from .config import Job
 from .workspace_geometry import STL_LIMIT, geometry_upload, inspect_geometry, render_geometry_form
-from .workspace_runs import LocalBoxRuns, record_workspace_box
+from .workspace_runs import STL_MESH_REPORT, LocalRuns, record_workspace_box
 from .workspace_setup import STL_SETUP_FIELDS, prepare_workspace_stl, setup_form, setup_job
 
 
@@ -41,6 +41,7 @@ EXPORTS = {
     "abl-summary.json": "대기경계층 요약",
     "inputs.json": "해석 입력",
     "geometry-import.json": "STL 원본과 좌표 변환 기록",
+    STL_MESH_REPORT: "격자 검사 결과",
 }
 
 
@@ -98,7 +99,8 @@ def load_case(folder: Path) -> tuple[CaseEntry, dict] | None:
             report = read_report(folder / filename)
             return CaseEntry(folder.name, geometry, case_status(report)), report
     if is_case_file(folder / "stl-checked-mesh.json"):
-        return CaseEntry(folder.name, "STL 건물", "meshed"), {}
+        mesh = folder / STL_MESH_REPORT
+        return CaseEntry(folder.name, "STL 건물", "meshed"), read_report(mesh) if is_case_file(mesh) else {}
     if is_case_file(folder / "stl-mesh.json"):
         return CaseEntry(folder.name, "STL 건물", "prepared"), {}
     if is_case_file(folder / ".windforma-empty-abl"):
@@ -294,7 +296,7 @@ def render_case_inputs(folder: Path, expanded: bool) -> str:
     return f'<details class="case-inputs panel"{open_attribute}><summary>해석 입력</summary>{body}</details>'
 
 
-def render_case(root: Path, name: str, runs: LocalBoxRuns | None = None, token: str = "", error: str = "", *,
+def render_case(root: Path, name: str, runs: LocalRuns | None = None, token: str = "", error: str = "", *,
                 return_url: str = "/") -> str | None:
     folder = named_case_folder(root, name)
     case = load_case(folder) if folder is not None else None
@@ -363,7 +365,7 @@ def render_page(title: str, content: str) -> str:
 
 
 class WorkspaceHandler(BaseHTTPRequestHandler):
-    def __init__(self, *args, root: Path, token: str, runs: LocalBoxRuns, **kwargs):
+    def __init__(self, *args, root: Path, token: str, runs: LocalRuns, **kwargs):
         self.root = root
         self.token = token
         self.runs = runs
@@ -429,7 +431,7 @@ class WorkspaceHandler(BaseHTTPRequestHandler):
         if self.path in ("/geometry", "/new-stl"):
             self.check_geometry(self.path == "/new-stl")
             return
-        if self.path not in ("/new", "/solve"):
+        if self.path not in ("/new", "/solve", "/mesh"):
             self.send_error(404)
             return
         if self.headers.get_content_type() != "application/x-www-form-urlencoded":
@@ -453,8 +455,8 @@ class WorkspaceHandler(BaseHTTPRequestHandler):
         if not compare_digest(values.get("token", "").encode("utf-8"), self.token.encode("ascii")):
             self.send_error(403)
             return
-        if self.path == "/solve":
-            self.start_solve(values.get("name", ""))
+        if self.path in ("/solve", "/mesh"):
+            self.start_run(values.get("name", ""), self.path.removeprefix("/"))
             return
         try:
             name, job = setup_job(values)
@@ -525,13 +527,13 @@ class WorkspaceHandler(BaseHTTPRequestHandler):
             form = render_geometry_form(self.token, unit, error=message)
             self.send_page(render_page("STL 형상 검사", form), status)
 
-    def start_solve(self, name: str) -> None:
+    def start_run(self, name: str, operation: str) -> None:
         folder = named_case_folder(self.root, name)
         if folder is None:
             self.send_error(404)
             return
         try:
-            self.runs.start(folder)
+            self.runs.start(folder, operation)
         except (OSError, ValueError, RuntimeError) as error:
             page = render_case(self.root, name, self.runs, self.token, str(error))
             if page is None:
@@ -613,7 +615,7 @@ def serve_workspace(root: Path, port: int, launcher: str | None = None) -> None:
     if root.exists() and not root.is_dir():
         raise ValueError("workspace root must be a directory")
     root.mkdir(parents=True, exist_ok=True)
-    handler = partial(WorkspaceHandler, root=root, token=token_urlsafe(32), runs=LocalBoxRuns(launcher))
+    handler = partial(WorkspaceHandler, root=root, token=token_urlsafe(32), runs=LocalRuns(launcher))
     with ThreadingHTTPServer(("127.0.0.1", port), handler) as server:
         print(f"Windforma workspace: http://127.0.0.1:{server.server_port}", flush=True)
         try:
