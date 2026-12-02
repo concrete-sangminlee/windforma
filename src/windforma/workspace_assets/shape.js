@@ -6,6 +6,8 @@ const windCaption = panel.querySelector("[data-wind-caption]");
 const pressurePanel = panel.querySelector("[data-shape-pressure]");
 const pressureToggle = panel.querySelector("[data-pressure-layer]");
 const pressureLegend = panel.querySelector("[data-pressure-legend]");
+const pressureSurface = panel.querySelector("[data-pressure-surface]");
+const pressureSurfaceControl = panel.querySelector("[data-pressure-surface-control]");
 const contextPanel = panel.querySelector("[data-shape-surroundings]");
 const contextToggle = panel.querySelector("[data-context-layer]");
 const views = {
@@ -18,7 +20,21 @@ let triangles;
 let wind;
 let pressure;
 let surroundings;
+let contextPressure;
+let pressureBound = 1;
 let selected = "iso";
+
+function selectedPressure() { return pressureSurface.value === "context" ? contextPressure : pressure; }
+
+function updatePressureLegend() {
+  const active = selectedPressure();
+  if (!active) return;
+  const [minimum, maximum] = active.cp_range.map(value => value.toFixed(3));
+  const count = active.sample_count.toLocaleString("ko-KR");
+  const kept = active.samples.length < active.sample_count ? ` 중 ${active.samples.length.toLocaleString("ko-KR")}개 사용` : "";
+  const scale = pressure && contextPressure ? ` · 공통 색 범위 ±${pressureBound.toFixed(3)}` : "";
+  pressureLegend.textContent = `Cp ${minimum} ~ ${maximum} · 면 중심 ${count}개${kept}${scale} · 파란색 흡입, 붉은색 양압`;
+}
 
 function drawArrow(origin, vector, length, text, color, ratio) {
   const magnitude = Math.hypot(vector[0], vector[1]);
@@ -102,15 +118,15 @@ function drawShape() {
     context.fill();
     context.stroke();
   }
-  if (pressure && pressureToggle.checked) {
-    const bound = Math.max(...pressure.cp_range.map(Math.abs), 1e-8);
+  const activePressure = selectedPressure();
+  if (activePressure && pressureToggle.checked) {
     const visible = [];
-    for (const [x, y, z, nx, ny, nz, cp] of pressure.samples) {
+    for (const [x, y, z, nx, ny, nz, cp] of activePressure.samples) {
       if (project([nx, ny, nz])[2] < -0.05) visible.push([project([x, y, z]), cp]);
     }
     visible.sort((a, b) => a[0][2] - b[0][2]);
     for (const [[x, y], cp] of visible) {
-      const shade = Math.min(Math.abs(cp) / bound, 1);
+      const shade = Math.min(Math.abs(cp) / pressureBound, 1);
       context.fillStyle = `hsl(${cp < 0 ? 215 : 18} ${40 + shade * 47}% ${86 - shade * 48}%)`;
       context.strokeStyle = "#fff";
       context.lineWidth = ratio;
@@ -139,8 +155,23 @@ for (const button of panel.querySelectorAll("[data-view]")) {
 
 if (context) {
   new ResizeObserver(drawShape).observe(canvas);
-  pressureToggle.addEventListener("change", drawShape);
-  contextToggle.addEventListener("change", drawShape);
+  pressureToggle.addEventListener("change", () => {
+    if (pressureToggle.checked && pressureSurface.value === "context") contextToggle.checked = true;
+    drawShape();
+  });
+  contextToggle.addEventListener("change", () => {
+    if (!contextToggle.checked && pressureSurface.value === "context") {
+      if (pressure) pressureSurface.value = "target";
+      else pressureToggle.checked = false;
+      updatePressureLegend();
+    }
+    drawShape();
+  });
+  pressureSurface.addEventListener("change", () => {
+    if (pressureSurface.value === "context") contextToggle.checked = true;
+    updatePressureLegend();
+    drawShape();
+  });
   fetch(panel.dataset.shapeUrl).then(async response => {
     const data = await response.json();
     if (!response.ok) throw new Error(data.error || "형상을 읽을 수 없습니다.");
@@ -149,11 +180,12 @@ if (context) {
     if (surroundings) contextPanel.hidden = false;
     wind = data.wind_towards_xy;
     pressure = data.pressure;
-    if (pressure) {
-      const [minimum, maximum] = pressure.cp_range.map(value => value.toFixed(3));
-      const count = pressure.sample_count.toLocaleString("ko-KR");
-      const kept = pressure.samples.length < pressure.sample_count ? ` 중 ${pressure.samples.length.toLocaleString("ko-KR")}개 사용` : "";
-      pressureLegend.textContent = `Cp ${minimum} ~ ${maximum} · 면 중심 ${count}개${kept} · 파란색 흡입, 붉은색 양압`;
+    contextPressure = data.context_pressure;
+    if (pressure || contextPressure) {
+      pressureBound = Math.max(...(pressure?.cp_range || []).map(Math.abs), ...(contextPressure?.cp_range || []).map(Math.abs), 1e-8);
+      pressureSurfaceControl.hidden = !(pressure && contextPressure);
+      pressureSurface.value = pressure ? "target" : "context";
+      updatePressureLegend();
       pressurePanel.hidden = false;
     }
     if (wind) {
@@ -164,7 +196,7 @@ if (context) {
     const current = triangles.length.toLocaleString("ko-KR");
     const total = data.model_triangles.toLocaleString("ko-KR");
     const shapeText = triangles.length === data.model_triangles ? `삼각형 ${total}개` : `${total}개 중 ${current}개 표시`;
-    status.textContent = [shapeText, data.context_error, data.pressure_error].filter(Boolean).join(" · ");
+    status.textContent = [shapeText, data.context_error, data.pressure_error, data.context_pressure_error].filter(Boolean).join(" · ");
     drawShape();
   }).catch(error => { status.textContent = `미리 보기를 표시할 수 없습니다. ${error.message}`; });
 } else {
