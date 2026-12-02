@@ -68,7 +68,7 @@ The global frame is east (+X), north (+Y), and up (+Z). Wind direction is the be
 
 Numerical screening checks solver residuals and load stability. Engineering use requires applicable wind-tunnel or field evidence, grid and time resolution checks, and review against the relevant loading standard. The transient examples exercise resolved model-time loads. Design pressures and peaks require separate evidence.
 
-[Validation procedures and data sources](docs/validation.md) · [Development roadmap](docs/roadmap.md)
+[Validation procedures and data sources](docs/validation.md) · [Performance checks](docs/performance.md) · [Development roadmap](docs/roadmap.md)
 
 ## Develop
 
