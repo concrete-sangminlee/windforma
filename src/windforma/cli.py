@@ -13,6 +13,7 @@ from .abl_flux import audit_inlet_flux
 from .abl_probes import sample_empty_abl
 from .abl_profile import inlet_profile
 from .boundary_flux import audit_open_boundary_flux
+from .box_solver import solve_prepared_box
 from .case import prepare_case
 from .comparison import compare_cases
 from .config import Job
@@ -23,7 +24,6 @@ from .grid_study import analyze_grid_study
 from .pressure_bands import pressure_bands
 from .pressure_taps import benchmark_taps, sample_taps
 from .results import summarize
-from .runner import run_openfoam
 from .stl import inspect_stl
 from .stl_archive import archive_stl_case, verify_stl_archive
 from .stl_bands import stl_bands
@@ -125,6 +125,10 @@ def main(argv=None) -> int:
                 "--require-converged", action="store_true",
                 help="return status 2 if the residual or load stability checks fail",
             )
+    prepared_command = commands.add_parser("run-prepared", help="solve a prepared rectangular building case")
+    prepared_command.add_argument("case", type=Path, help="case from prepare or the workspace")
+    prepared_command.add_argument("--foam-launcher", default=os.environ.get("WINDFORMA_FOAM_LAUNCHER"))
+    prepared_command.add_argument("--require-converged", action="store_true")
     report_command = commands.add_parser("report", help="regenerate reports from a solved case")
     report_command.add_argument("case", type=Path, help="existing Windforma case directory")
     report_command.add_argument(
@@ -673,8 +677,9 @@ def main(argv=None) -> int:
             return 0 if result["passed"] else 2
         directory = directory.resolve()
         if args.action == "report":
-            job = Job.read_case(directory)
-            cells = None
+            report = summarize(Job.read_case(directory), directory)
+        elif args.action == "run-prepared":
+            report = solve_prepared_box(directory, args.foam_launcher)
         else:
             job = Job.read(args.config)
             cells = prepare_case(job, directory)
@@ -682,8 +687,7 @@ def main(argv=None) -> int:
             if args.action == "prepare":
                 return 0
 
-            run_openfoam(directory, job.solver.ranks, args.foam_launcher)
-        report = summarize(job, directory, cells)
+            report = solve_prepared_box(directory, args.foam_launcher, cells)
         status = report["quality"]["status"]
         print(f"Results: {directory / 'summary.json'}")
         print(f"Facade pressures: {directory / 'facade_pressure.csv'}")

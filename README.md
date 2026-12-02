@@ -14,6 +14,8 @@ windforma run examples/box.toml --case runs/box-results
 
 `prepare`는 계산 전 격자 사전과 경계조건을 살펴볼 때 사용합니다. `run`에는 새 케이스 경로를 지정합니다. Docker를 사용하면 저장소에 포함된 런처가 지정된 OpenFOAM v2512 이미지를 실행합니다. Linux amd64 이미지이며, 해당 플랫폼을 실행할 수 있는 Docker를 사용합니다.
 
+브라우저 또는 `prepare`에서 생성한 직육면체 케이스는 `windforma run-prepared runs/box-inputs`로 해석할 수 있습니다. 이 명령은 계산을 시도한 케이스의 파일을 보호합니다.
+
 ```bash
 windforma run examples/box.toml --case runs/box-results \
   --foam-launcher ./scripts/openfoam-docker --require-converged
