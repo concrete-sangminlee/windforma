@@ -26,12 +26,15 @@ def inlet_sample(wind: Wind, height: float) -> dict:
     u_star = wind.friction_velocity
     roughness = wind.roughness_length_m
     speed = inlet_speed(wind, height)
+    k = u_star**2 / RANS_C_MU**0.5
+    if wind.inlet_tke_profile is not None:
+        k = interpolate(wind.inlet_tke_profile, height)
     dx, dy = wind.direction
     return {
         "height_m": height,
         "mean_speed_m_s": speed,
         "velocity_xyz_m_s": (speed * dx, speed * dy, 0.0),
-        "k_m2_s2": u_star**2 / RANS_C_MU**0.5,
+        "k_m2_s2": k,
         "epsilon_m2_s3": u_star**3 / (VON_KARMAN * (height + roughness)),
     }
 
@@ -50,4 +53,8 @@ def inlet_profile(wind: Wind, heights: list[float]) -> dict:
     if wind.inlet_velocity_profile is not None:
         result["velocity_profile_height_range_m"] = [wind.inlet_velocity_profile[0][0], wind.inlet_velocity_profile[-1][0]]
         result["velocity_profile_scale"] = wind.velocity_profile_scale
+    if wind.inlet_tke_profile is not None:
+        result["turbulent_kinetic_energy_model"] = "tabulated"
+        result["tke_profile_height_range_m"] = [wind.inlet_tke_profile[0][0], wind.inlet_tke_profile[-1][0]]
+        result["dissipation_model"] = "neutral_logarithmic_equilibrium"
     return result
