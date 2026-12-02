@@ -4,11 +4,12 @@ import csv
 from collections import Counter
 from hashlib import sha256
 from io import StringIO
-from math import fsum, hypot, isfinite, sqrt
+from math import isfinite
 from pathlib import Path
 
 from .config import Job
 from .grid_study import estimate_grid_uncertainty
+from .observation_stats import DATASET_KINDS, error_statistics
 from .pressure_taps import parse_taps
 from .stl_context_flow import read_flow_report
 from .stl_grid_study import stl_grid_cases
@@ -16,7 +17,6 @@ from .stl_summary import read_stl_summary
 
 
 VELOCITY_COLUMNS = ("u_m_s", "v_m_s", "w_m_s")
-DATASET_KINDS = ("wind_tunnel", "field", "synthetic")
 KINETIC_COLUMN = "k_m2_s2"
 
 
@@ -46,11 +46,6 @@ def read_observed_flow(path: Path) -> tuple[dict, str, dict[str, float] | None]:
                 raise ValueError(f"invalid observed turbulent kinetic energy on line {reader.line_num}")
             kinetic[identifier] = value
     return values, sha256(raw).hexdigest(), kinetic
-
-
-def error_statistics(values: list[float]) -> tuple[float, float, float]:
-    count = len(values)
-    return fsum(values) / count, fsum(map(abs, values)) / count, hypot(*values) / sqrt(count)
 
 
 def velocity_error(values: list[float], reference_speed: float) -> dict:

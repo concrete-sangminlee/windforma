@@ -1,4 +1,5 @@
 import argparse
+import csv
 import json
 import os
 from pathlib import Path
@@ -10,6 +11,7 @@ from .abl_audit import audit_inlet
 from .abl_comparison import compare_profiles
 from .abl_drift import audit_profile_drift
 from .abl_flux import audit_inlet_flux
+from .abl_observations import benchmark_inlet
 from .abl_probes import sample_empty_abl
 from .abl_profile import inlet_profile
 from .boundary_flux import audit_open_boundary_flux
@@ -21,6 +23,7 @@ from .directional import STUDY_FILE, prepare_directions, run_directions
 from .directional_envelope import directional_envelope, pressure_envelope
 from .empty_abl import solve_empty_abl
 from .grid_study import analyze_grid_study
+from .observation_stats import DATASET_KINDS
 from .pressure_bands import pressure_bands
 from .pressure_taps import benchmark_taps, sample_taps
 from .results import summarize
@@ -37,7 +40,7 @@ from .stl_context_taps import compare_context_pressure
 from .stl_copy import copy_stl_mesh
 from .stl_direction_envelope import stl_direction_envelope, stl_pressure_envelope
 from .stl_directional import STL_STUDY_FILE, prepare_stl_directions, run_stl_directions, stl_direction_status
-from .stl_flow_benchmark import DATASET_KINDS, benchmark_stl_flow, benchmark_stl_flow_grid
+from .stl_flow_benchmark import benchmark_stl_flow, benchmark_stl_flow_grid
 from .stl_flow_envelope import stl_flow_envelope
 from .stl_flow_probes import sample_stl_flow
 from .stl_grid_study import stl_grid_study
@@ -168,6 +171,11 @@ def main(argv=None) -> int:
     inlet = commands.add_parser("inlet-profile", help="evaluate the neutral logarithmic inlet profile")
     inlet.add_argument("config", type=Path, help="case TOML")
     inlet.add_argument("--heights", nargs="+", type=float, required=True, help="heights above ground in metres")
+    inlet_benchmark = commands.add_parser("benchmark-inlet", help="check a prescribed inlet against measured approach flow")
+    inlet_benchmark.add_argument("config", type=Path, help="case TOML")
+    inlet_benchmark.add_argument("observations", type=Path, help="CSV with height_m,mean_speed_m_s and optional k_m2_s2")
+    inlet_benchmark.add_argument("--source", required=True, help="citation for the observations")
+    inlet_benchmark.add_argument("--dataset-kind", required=True, choices=DATASET_KINDS)
     audit = commands.add_parser("audit-inlet", help="check exported inlet fields against the input profile")
     inlet_flux = commands.add_parser("audit-inlet-flux", help="integrate the inlet velocity and reference profiles")
     inlet_flux.add_argument("case", type=Path)
@@ -443,6 +451,10 @@ def main(argv=None) -> int:
             profile = inlet_profile(Job.read(args.config).wind, args.heights)
             print(json.dumps(profile, indent=2, allow_nan=False))
             return 0
+        if args.action == "benchmark-inlet":
+            profile = benchmark_inlet(Job.read(args.config).wind, args.observations, args.source, args.dataset_kind)
+            print(json.dumps(profile, indent=2, allow_nan=False))
+            return 0
         if args.action == "audit-inlet":
             result = audit_inlet(args.case.resolve(), args.surface)
             print(json.dumps(result, indent=2, allow_nan=False))
@@ -709,6 +721,6 @@ def main(argv=None) -> int:
     except subprocess.CalledProcessError as error:
         print(f"windforma: OpenFOAM failed (status {error.returncode}); see {directory}/log.*",
               file=sys.stderr)
-    except (OSError, ValueError, OverflowError, ParseError) as error:
+    except (OSError, ValueError, OverflowError, ParseError, csv.Error) as error:
         print(f"windforma: {error}", file=sys.stderr)
     return 1

@@ -721,6 +721,10 @@ OpenFOAM v2512 at 600 iterations on 57,917 cells passed the numerical checks. Re
 
 At those 186 locations, the modeled turbulent kinetic energy had a signed bias of −0.566 m²/s² and RMSE of 0.896 m²/s². This comparison uses the wind-tunnel workbook's `k` column. It quantifies the turbulence mismatch for the same initial configuration and grid.
 
+Compare the analytic inlet directly with the approach-flow measurements using `windforma benchmark-inlet runs/aij-case-a/inputs.toml approach.csv --source 'AIJ UWE Case A (112)' --dataset-kind wind_tunnel`. Convert the published `AF_caseA.csv` columns `z(m)`, `U(m/s)`, and `k(m2/s2)` to `height_m`, `mean_speed_m_s`, and `k_m2_s2`, respectively. The comparison covers the prescribed profile at those heights. The solver's exported inlet faces are checked separately by `audit-inlet`. [Pinned approach-flow data](https://github.com/Eddy3D-Dev/AIJ-Data-Validation/blob/c5f33b5bdb7da5000f20af3c481603b5149224b5/raw/cases/case-a/AF_caseA.csv)
+
+Across all 24 measured heights, the prescribed mean speed had RMSE 0.586 m/s and the modeled inlet k had RMSE 0.210 m²/s². Mean speed matches the specified 4.491 m/s at roof height by construction. At 5 mm, the prescribed and measured mean speeds are 1.751 and 2.745 m/s, respectively.
+
 ### Grid sensitivity for the measured mean-flow comparison
 
 Make two additional runs from the Case A prism and inputs with `cells_per_height = 8` and `14`, changing only that setting. Use `mesh-stl` and `run-stl` for each directory. Sample all three runs with `sample-stl-flow` and the same `observations.csv`. Supply each case with its own probe report.
