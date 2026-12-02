@@ -431,7 +431,8 @@ class WorkspaceHandler(BaseHTTPRequestHandler):
         if self.path in ("/geometry", "/new-stl"):
             self.check_geometry(self.path == "/new-stl")
             return
-        if self.path not in ("/new", "/solve", "/mesh"):
+        run_routes = ("/solve", "/mesh", "/solve-stl")
+        if self.path not in ("/new", *run_routes):
             self.send_error(404)
             return
         if self.headers.get_content_type() != "application/x-www-form-urlencoded":
@@ -455,7 +456,7 @@ class WorkspaceHandler(BaseHTTPRequestHandler):
         if not compare_digest(values.get("token", "").encode("utf-8"), self.token.encode("ascii")):
             self.send_error(403)
             return
-        if self.path in ("/solve", "/mesh"):
+        if self.path in run_routes:
             self.start_run(values.get("name", ""), self.path.removeprefix("/"))
             return
         try:
