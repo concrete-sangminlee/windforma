@@ -7,7 +7,7 @@ from pathlib import Path
 from string import Template
 
 from .abl_profile import KEPSILON_C1, KEPSILON_C2, equilibrium_sigma_epsilon, inlet_sample
-from .config import Job, RANS_C_MU, VON_KARMAN, Wind
+from .config import Job, RANS_C_MU, TransientPlan, VON_KARMAN, Wind
 from .mesh import FACADES, block_mesh, foam_vector
 
 
@@ -92,7 +92,7 @@ def field_conditions(wind: Wind) -> dict[str, tuple[str, str, str, str, str]]:
 
 
 def control_dict(job: Job, *, obstacle: bool = True, load_patches: tuple[str, ...] = FACADES,
-                 context_loads: bool = False) -> str:
+                 context_loads: bool = False, transient: TransientPlan | None = None) -> str:
     groups = {"buildingLoads": load_patches} if obstacle else {}
     if context_loads:
         groups["contextLoads"] = ("context",)
@@ -124,19 +124,24 @@ def control_dict(job: Job, *, obstacle: bool = True, load_patches: tuple[str, ..
         writeControl writeTime;
     }}
 """ for patch in ("inlet", "outlet"))
+    application, end, step, write_interval, clock = "simpleFoam", job.solver.iterations, 1, job.solver.iterations, ""
+    if transient is not None:
+        application = "pimpleFoam"
+        end, step, write_interval = format(transient.duration_s, ".15g"), transient.time_step_s, transient.steps
+        clock = "timePrecision 12;\nadjustTimeStep false;\n"
     return f"""
-application simpleFoam;
+application {application};
 startFrom startTime;
 startTime 0;
 stopAt endTime;
-endTime {job.solver.iterations};
-deltaT 1;
+endTime {end};
+deltaT {step};
 writeControl timeStep;
-writeInterval {job.solver.iterations};
+writeInterval {write_interval};
 purgeWrite 0;
 writeFormat binary;
 writePrecision 10;
-writeCompression off;
+{clock}writeCompression off;
 runTimeModifiable false;
 
 functions
@@ -168,9 +173,15 @@ def write_model_files(job: Job, directory: Path) -> None:
     )
 
 
-def write_fv_solution(job: Job, directory: Path, *, imported: bool = False) -> None:
+def write_fv_solution(job: Job, directory: Path, *, imported: bool = False, transient: bool = False) -> None:
     source = files("windforma").joinpath("templates", "fvSolution").read_text(encoding="ascii")
-    rendered = Template(source).substitute(job.solver.simple_controls(imported=imported))
+    rendered = Template(source).substitute(
+        **job.solver.simple_controls(imported=imported),
+        algorithm="PIMPLE" if transient else "SIMPLE",
+        final_pressure="    pFinal { $p; relTol 0; }\n" if transient else "",
+        field_pattern="(U|k|epsilon)(Final)?" if transient else "(U|k|epsilon)",
+        time_correctors="    nOuterCorrectors 2;\n    nCorrectors 2;\n" if transient else "",
+    )
     write_foam(directory / "system" / "fvSolution", rendered)
 
 
@@ -192,7 +203,7 @@ def initial_fields(wind: Wind, directory: Path, patches: dict[str, str],
         )
 
 
-def prepare_case(job: Job, directory: Path, *, obstacle: bool = True) -> int:
+def prepare_case(job: Job, directory: Path, *, obstacle: bool = True, transient: TransientPlan | None = None) -> int:
     mesh, patches, cell_count = block_mesh(job, obstacle=obstacle)
     if job.solver.ranks > cell_count:
         raise ValueError(f"solver.ranks exceeds the number of mesh cells ({cell_count})")
@@ -202,16 +213,20 @@ def prepare_case(job: Job, directory: Path, *, obstacle: bool = True) -> int:
 
     templates = files("windforma").joinpath("templates")
     write_foam(directory / "system/blockMeshDict", mesh)
-    write_foam(directory / "system/controlDict", control_dict(job, obstacle=obstacle))
-    write_foam(directory / "system" / "fvSchemes", templates.joinpath("fvSchemes").read_text(encoding="ascii"))
-    write_fv_solution(job, directory)
+    write_foam(directory / "system/controlDict", control_dict(job, obstacle=obstacle, transient=transient))
+    schemes = templates.joinpath("fvSchemes").read_text(encoding="ascii")
+    if transient is not None:
+        schemes = schemes.replace("default steadyState;", "default Euler;", 1)
+    write_foam(directory / "system" / "fvSchemes", schemes)
+    write_fv_solution(job, directory, transient=transient is not None)
     write_foam(directory / "system/decomposeParDict",
                f"numberOfSubdomains {job.solver.ranks};\nmethod scotch;")
     write_model_files(job, directory)
     initial_fields(job.wind, directory, patches)
-    (directory / "run-openfoam.sh").write_text(
-        templates.joinpath("run-openfoam.sh").read_text(encoding="ascii"), encoding="ascii"
-    )
+    script = templates.joinpath("run-openfoam.sh").read_text(encoding="ascii")
+    if transient is not None:
+        script = script.replace("simpleFoam", "pimpleFoam")
+    (directory / "run-openfoam.sh").write_text(script, encoding="ascii")
     (directory / "inputs.json").write_text(json.dumps(asdict(job), indent=2) + "\n", encoding="utf-8")
     if not obstacle:
         (directory / ".windforma-empty-abl").touch()

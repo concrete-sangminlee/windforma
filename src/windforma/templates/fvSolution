@@ -7,7 +7,7 @@ solvers
         tolerance 1e-9;
         relTol 0.01;
     }
-    "(U|k|epsilon)"
+${final_pressure}    "$field_pattern"
     {
         solver smoothSolver;
         smoother symGaussSeidel;
@@ -15,10 +15,10 @@ solvers
         relTol 0.01;
     }
 }
-SIMPLE
+$algorithm
 {
     nNonOrthogonalCorrectors $non_orthogonal_correctors;
-}
+${time_correctors}}
 relaxationFactors
 {
     fields { p $pressure_relaxation; }

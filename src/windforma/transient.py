@@ -1,0 +1,66 @@
+"""Run a fixed-step model-time URANS experiment for a rectangular building."""
+
+from dataclasses import asdict
+import json
+from math import isclose
+from pathlib import Path
+
+from .case import prepare_case
+from .config import Job, TransientPlan
+from .mesh_quality import read_mesh_quality
+from .provenance import CASE_FILES, case_checksums, observe_run
+from .results import load_rows
+from .runner import run_openfoam
+
+
+PLAN_FILE = "transient-plan.json"
+SUMMARY_FILE = "transient-summary.json"
+LOADS_FOLDER = Path("postProcessing/buildingLoads/0")
+
+
+def write_json(path: Path, values: dict) -> None:
+    path.write_text(json.dumps(values, indent=2, allow_nan=False) + "\n", encoding="utf-8")
+
+
+def read_transient_loads(path: Path, plan: TransientPlan) -> list[tuple[float, ...]]:
+    rows = load_rows(path)
+    if len(rows) != plan.steps or any(
+        not isclose(row[0], step * plan.time_step_s, rel_tol=1e-9)
+        for step, row in enumerate(rows, 1)
+    ):
+        raise ValueError(f"physical load sample times do not match the transient plan in {path}")
+    return rows
+
+
+def run_transient(job: Job, directory: Path, plan: TransientPlan, launcher: str | None) -> dict:
+    count = prepare_case(job, directory, transient=plan)
+    execution = {"schema_version": 1, "kind": "transient_urans_plan", **asdict(plan),
+                 "duration_s": plan.duration_s, "time_basis": "model_seconds",
+                 "start_from": "uniform_fields_with_configured_boundaries"}
+    write_json(directory / PLAN_FILE, execution)
+    inputs = CASE_FILES + (PLAN_FILE, "run-openfoam.sh")
+    fingerprints = case_checksums(directory, inputs)
+    run_openfoam(directory, job.solver.ranks, launcher)
+    if case_checksums(directory, inputs) != fingerprints:
+        raise ValueError("transient OpenFOAM inputs changed during execution")
+
+    check = (directory / "log.checkMesh").read_text(encoding="utf-8")
+    solver = (directory / "log.pimpleFoam").read_text(encoding="utf-8")
+    export = (directory / "log.foamToVTK").read_text(encoding="utf-8")
+    if "End" not in solver.splitlines():
+        raise ValueError("pimpleFoam did not record a normal end")
+    files = (LOADS_FOLDER / "force.dat", LOADS_FOLDER / "moment.dat")
+    for file in files:
+        read_transient_loads(directory / file, plan)
+    report = {
+        "schema_version": 1, "kind": "transient_urans_execution", "solver": "pimpleFoam",
+        "purpose": "fixed_step_model_time_execution", "plan": execution,
+        "wind_from_deg": job.wind.from_deg, "fluid": job.reference_fluid_properties(),
+        "mesh_quality": asdict(read_mesh_quality(check, count)),
+        "run": observe_run(solver, (check, export), job.solver.ranks),
+        "sample_count": plan.steps,
+        "pressure_and_viscous_load_sha256": case_checksums(directory, tuple(file.as_posix() for file in files)),
+        "input_sha256": fingerprints,
+    }
+    write_json(directory / SUMMARY_FILE, report)
+    return report

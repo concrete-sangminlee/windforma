@@ -37,7 +37,7 @@ class PressureFace(NamedTuple):
     cp: float
 
 
-def read_loads(path: Path, iterations: int) -> list[tuple[float, ...]]:
+def load_rows(path: Path) -> list[tuple[float, ...]]:
     rows = []
     for line in path.read_text(encoding="ascii").splitlines():
         line = line.strip()
@@ -46,6 +46,11 @@ def read_loads(path: Path, iterations: int) -> list[tuple[float, ...]]:
             if len(values) != 10 or not all(map(isfinite, values)):
                 raise ValueError(f"invalid load row in {path}")
             rows.append(values)
+    return rows
+
+
+def read_loads(path: Path, iterations: int) -> list[tuple[float, ...]]:
+    rows = load_rows(path)
     if [row[0] for row in rows] != list(range(1, iterations + 1)):
         raise ValueError(f"incomplete or inconsistent load history in {path}")
     return rows

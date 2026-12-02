@@ -18,7 +18,7 @@ from .boundary_flux import audit_open_boundary_flux
 from .box_solver import solve_prepared_box
 from .case import prepare_case
 from .comparison import compare_cases
-from .config import Job
+from .config import Job, TransientPlan
 from .directional import STUDY_FILE, prepare_directions, run_directions
 from .directional_envelope import directional_envelope, pressure_envelope
 from .empty_abl import solve_empty_abl
@@ -61,6 +61,7 @@ from .stl_wind_climate import evaluate_stl_wind_climate
 from .stl_yplus import audit_stl_yplus
 from .stl_topology import check_stl
 from .stl_transform import normalize_stl, normalize_stl_context
+from .transient import SUMMARY_FILE as TRANSIENT_SUMMARY, run_transient
 from .workspace import serve_workspace
 
 
@@ -129,6 +130,12 @@ def main(argv=None) -> int:
                 "--require-converged", action="store_true",
                 help="return status 2 if the residual or load stability checks fail",
             )
+    transient = commands.add_parser("run-transient", help="run a rectangular fixed-step URANS experiment")
+    transient.add_argument("config", type=Path, help="building, wind and mesh settings (TOML)")
+    transient.add_argument("--case", type=Path, required=True, help="new case directory")
+    transient.add_argument("--time-step-s", type=float, required=True, help="fixed time step in model seconds")
+    transient.add_argument("--steps", type=int, required=True, help="number of physical time steps")
+    transient.add_argument("--foam-launcher", default=os.environ.get("WINDFORMA_FOAM_LAUNCHER"))
     prepared_command = commands.add_parser("run-prepared", help="solve a prepared rectangular building case")
     prepared_command.add_argument("case", type=Path, help="case from prepare or the workspace")
     prepared_command.add_argument("--foam-launcher", default=os.environ.get("WINDFORMA_FOAM_LAUNCHER"))
@@ -417,6 +424,11 @@ def main(argv=None) -> int:
     try:
         if args.action == "workspace":
             serve_workspace(args.root, args.port, args.foam_launcher)
+            return 0
+        if args.action == "run-transient":
+            case = args.case.resolve()
+            run_transient(Job.read(args.config), case, TransientPlan(args.time_step_s, args.steps), args.foam_launcher)
+            print(f"Transient execution: {case / TRANSIENT_SUMMARY}")
             return 0
         if args.action == "compare":
             comparison = compare_cases(args.baseline.resolve(), args.candidate.resolve())

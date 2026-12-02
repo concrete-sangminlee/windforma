@@ -754,3 +754,12 @@ windforma benchmark-stl-flow-grid runs/aij-case-a/observations.csv \
 ```
 
 The 28,794, 57,917 and 151,954-cell simulations gave streamwise RMSE of 1.022, 1.073 and 0.987 m/s. Streamwise velocities changed non-monotonically at 95 of 186 probes. Streamwise force also changed non-monotonically across these grids. Review the uncertainty status of each quantity before applying any extrapolation. The report keeps the grid sensitivity of each simulated velocity component separate from the observed error on each grid.
+
+## Fixed-step transient model-time loads
+
+```bash
+windforma run-transient examples/transient-box.toml --case runs/transient-box \
+  --time-step-s 0.004 --steps 160 --foam-launcher ./scripts/openfoam-docker
+```
+
+This model starts from uniform interior fields, applies the configured inlet and wall conditions, and advances the incompressible k–ε URANS equations with OpenFOAM `pimpleFoam` and first-order Euler time integration. The two correctors in each of two outer loops apply to every physical time step. OpenFOAM writes total, pressure, and viscous loads at every step and exports the wall pressure at the final time. `transient-summary.json` records expected and observed samples, checked mesh information, the solver build, and checksums of the exact inputs and raw load files. The 0.64 s example exercises start-up and file generation. Engineering peak use requires a justified sampling interval and analysis duration, flow development, time-step and grid sensitivity, and comparison with suitable measurements.
