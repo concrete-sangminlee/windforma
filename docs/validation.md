@@ -884,7 +884,46 @@ The following values are medians across the first six blocks of each record. All
 
 The CFD means are within 3% of the initial measured window. The median block maximum is 34–37% lower than measured across the three CFD runs, and the resolved fluctuations are small. Using each of eight disjoint 3.84 s windows of the test record in turn, the original CFD case underestimates the median block maximum by 22–44%. Grid refinement and halving the time step leave the peak deficit substantial. This smooth-inlet URANS setup fails to reproduce the measured pressure-force variation and does not qualify design peak loads. The sensitivities apply to the checked meshes and the evaluated model-time windows.
 
+### Evaluate a fluctuating inlet with LES
+
+For rectangular transient cases with one planar inlet, `--dfsem` selects OpenFOAM's divergence-free synthetic eddy method with Smagorinsky LES. Wind must come from a cardinal direction. The solver uses a cube-root-volume filter width, second-order backward time integration and LUST velocity convection. The same Job mean wind profile and rough-ground setting supply the case boundary conditions. A mapped table linearly interpolates the DFSEM profile and holds the statistics constant beyond its lowest and highest heights.
+
+The profile TOML identifies `source` and `source_kind` (`measured` or `assumed`), OpenFOAM's `delta_m` characteristic flow length, and the optional `minimum_cells_per_eddy` (default 5). Each `[[profile]]` row gives height `height_m`, integral length `integral_length_m`, and six `reynolds_stress_m2_s2` components in the order `uu, uv, uw, vv, vw, ww`. The axes are downwind, horizontal left of the direction of flow, and up. Windforma checks positive-definite tensors before writing the case and records fingerprints of the source profile and all mapped OpenFOAM fields.
+
+The following experiment keeps the dimensions, mean inlet and reference speed of the UF prism. The pressure dataset provides no matching inflow statistics. The [assumed profile](../examples/benchmarks/uf-prism-dfsem-assumed.toml) uses component standard deviations of 2.5, 1.9 and 1.25 times the Job friction velocity, streamwise–vertical Reynolds stress of minus that velocity squared, and integral lengths increasing from 0.10 to 0.30 m. It sets one minimum cell per eddy for the coarse pilot mesh. These are sensitivity inputs, with no calibration against the target force series.
+
+```bash
+windforma run-transient examples/benchmarks/uf-prism-transient.toml --case runs/uf-prism-les \
+  --time-step-s 0.0016 --steps 3000 --dfsem examples/benchmarks/uf-prism-dfsem-assumed.toml \
+  --foam-launcher ./scripts/openfoam-docker
+windforma benchmark-transient-force runs/uf-prism-les runs/uf-prism-reference/along-wind-force.csv \
+  runs/uf-prism-reference/reference.json --model-start-s 0.96 --reference-start-s 0 \
+  --block-duration-s 0.64 --blocks 6 > runs/uf-prism-les-benchmark.json
+windforma audit-transient-courant runs/uf-prism-les > runs/uf-prism-les-courant.json
+```
+
+Run the same command with `runs/uf-prism-fine.toml` from the mesh sensitivity above and a fresh case path to repeat the 14,730-cell experiment. LES and URANS differ in their turbulence, inlet and discretization settings, so the comparison measures the change between these two configurations.
+
+| Record | Median block mean | Median block standard deviation | Median block maximum | Maximum Courant number |
+| --- | ---: | ---: | ---: | ---: |
+| UF wind tunnel | 1.078 | 0.295 | 1.685 | — |
+| Smagorinsky LES with DFSEM, 5,304 cells | 0.931 | 0.109 | 1.312 | 0.539 |
+| Smagorinsky LES with DFSEM, 14,730 cells | 1.082 | 0.072 | 1.316 | 0.727 |
+
+Both OpenFOAM v2512 runs completed 3,000 steps on two MPI ranks. The LES configurations resolved a fluctuating load and reduced the median block maximum deficit to approximately 22%. The finer mesh was close to the measured mean and reproduced about a quarter of the measured block standard deviation. These two runs support an inlet sensitivity result. Design-peak qualification requires matched inflow turbulence, broader mesh and time-step studies, more independent records, and a design-duration peak estimate.
+
 ### Compare an external CFD history
+
+Use the verified rectangular-case mesh to start a comparison in Ansys Fluent. The export checks the case fingerprints, writes an ASCII Fluent `.msh`, and imports it back into OpenFOAM. Checks compare cell count, bounding box, fluid volume, and the face counts of all named boundary zones.
+
+```bash
+python scripts/export-fluent-benchmark.py runs/uf-prism runs/uf-prism-fluent \
+  --foam-launcher ./scripts/openfoam-docker
+```
+
+Open `building.msh` in Fluent in metre units and verify the boundary conditions before solving. The OpenFOAM exporter assigns the generic `inlet` and `outlet` zones the Fluent pressure-outlet type. Set `inlet` to a velocity inlet and apply the archived mean velocity profile and the agreed turbulence treatment. The `windforma-inputs.json` and `mesh-transfer.json` files carry the physical conditions, solver time step, boundary inventory and source mesh fingerprints. The round trip checks mesh transfer in OpenFOAM. The Fluent run and output require an external solver.
+
+The 5,304-cell UF prism export retained 10 named boundary zones. The OpenFOAM round trip passed `checkMesh`, matched the source domain bounds and fluid volume, and retained the face count for each zone.
 
 Export the pressure contribution to along-wind force from the other solver at the common fixed cadence. Normalize by the same reference dynamic pressure and projected area. The CSV columns are `model_time_s,along_wind_pressure_force_coefficient`. Start the timeline at the first positive time step and supply one consecutive sample per row. Use the JSON produced by the UF reducer as a schema example, with `source_kind` set to `commercial_cfd`, the actual solver name and version in `source`, and a fresh `series_sha256`. Supply the actual model dimensions, wind-from bearing, roof reference speed and reference height under `conditions`. The CLI checks those values against the Windforma case.
 

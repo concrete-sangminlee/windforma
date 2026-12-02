@@ -6,7 +6,7 @@ from pathlib import Path
 import re
 
 from .provenance import case_checksums
-from .transient import EXECUTION_INPUTS, EXECUTION_MESH, PLAN_FILE, read_transient_execution
+from .transient import EXECUTION_MESH, PLAN_FILE, read_transient_execution, transient_input_files
 from .transient_loads import load_window
 
 
@@ -15,7 +15,7 @@ TIME_CONTROLS = re.compile(rb"^(endTime|deltaT|writeInterval) [^;]+;", re.MULTIL
 
 
 def fixed_inputs(case: Path, execution: dict) -> tuple[dict, dict]:
-    inputs = case_checksums(case, EXECUTION_INPUTS)
+    inputs = case_checksums(case, transient_input_files(execution["kind"]))
     if inputs != execution.get("input_sha256"):
         raise ValueError(f"transient inputs differ from the recorded execution in {case}")
     mesh = case_checksums(case, EXECUTION_MESH)

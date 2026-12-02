@@ -24,7 +24,9 @@ from .stl_context import CONTEXT_SURFACE
 from .stl_context_taps import compare_context_pressure_data
 from .stl_direction_envelope import stl_direction_envelope
 from .stl_story_loads import collect_story_load_cases, transfer_story_loads_data
-from .transient import PLAN_FILE as TRANSIENT_PLAN, SUMMARY_FILE as TRANSIENT_SUMMARY
+from .transient import (
+    LES_EXECUTION, LES_PLAN, PLAN_FILE as TRANSIENT_PLAN, SUMMARY_FILE as TRANSIENT_SUMMARY, URANS_EXECUTION, URANS_PLAN,
+)
 from .transient_loads import export_load_series, load_window
 from .workspace_compare import MODES, comparison_form, context_pressure_form
 from .workspace_geometry import STL_LIMIT, geometry_upload, inspect_geometry, multipart_upload, render_geometry_form
@@ -128,12 +130,12 @@ def load_case(folder: Path) -> tuple[CaseEntry, dict] | None:
         return None
     if is_case_file(folder / TRANSIENT_SUMMARY):
         report = read_report(folder / TRANSIENT_SUMMARY)
-        status = "transient_complete" if report.get("kind") == "transient_urans_execution" else "unavailable"
+        status = "transient_complete" if report.get("kind") in (URANS_EXECUTION, LES_EXECUTION) else "unavailable"
         geometry = TRANSIENT_STL_GEOMETRY if report.get("geometry") == "stl" else TRANSIENT_GEOMETRY
         return CaseEntry(folder.name, geometry, status), report
     if is_case_file(folder / TRANSIENT_PLAN):
         report = read_report(folder / TRANSIENT_PLAN)
-        status = "transient_pending" if report.get("kind") == "transient_urans_plan" else "unavailable"
+        status = "transient_pending" if report.get("kind") in (URANS_PLAN, LES_PLAN) else "unavailable"
         geometry = TRANSIENT_STL_GEOMETRY if report.get("geometry") == "stl" else TRANSIENT_GEOMETRY
         return CaseEntry(folder.name, geometry, status), {"plan": report}
     for filename, geometry in REPORTS:
@@ -671,6 +673,8 @@ def render_case(root: Path, name: str, runs: LocalRuns | None = None, token: str
     error_note = f'<p class="form-error" role="alert">{escape(error)}</p>' if error else ""
     return_label = "Wind direction studies" if study is not None else "Cases"
     case_context = f"{escape(study)} · {entry.geometry}" if study is not None else entry.geometry
+    if field(report, "plan", "kind") == LES_PLAN:
+        case_context += " · Smagorinsky LES with DFSEM inflow"
     return render_page(f'{entry.name} · Cases', f'''
     <nav class="case-nav" aria-label="Case navigation"><a href="{escape(return_url)}">← {return_label}</a></nav>
     <div class="intro detail-intro"><div><h1>{escape(entry.name)}</h1><p class="path">{case_context}</p></div>

@@ -12,7 +12,7 @@ from statistics import fmean, median, pstdev
 
 from .config import Job
 from .provenance import case_checksums
-from .transient import EXECUTION_INPUTS, EXECUTION_MESH, read_transient_execution
+from .transient import EXECUTION_MESH, read_transient_execution, transient_input_files
 from .transient_loads import load_samples
 
 
@@ -86,7 +86,7 @@ def benchmark_transient_force(case: Path, series: Path, metadata_file: Path, *, 
     raw, execution, plan = read_transient_execution(case)
     if execution.get("geometry") != "box":
         raise ValueError("the benchmark requires a completed rectangular transient case")
-    inputs = case_checksums(case, EXECUTION_INPUTS)
+    inputs = case_checksums(case, transient_input_files(execution["kind"]))
     if inputs != execution.get("input_sha256") or case_checksums(case, EXECUTION_MESH) != execution.get("mesh_sha256"):
         raise ValueError("transient inputs or native mesh differ from the recorded execution")
     job = Job.read_case(case)

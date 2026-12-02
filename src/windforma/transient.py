@@ -1,4 +1,4 @@
-"""Run a fixed-step model-time URANS experiment for a rectangular building."""
+"""Run and verify fixed-step OpenFOAM building experiments."""
 
 from dataclasses import asdict
 from hashlib import sha256
@@ -8,6 +8,7 @@ from pathlib import Path
 
 from .case import prepare_case
 from .config import Job, TransientPlan
+from .dfsem import BOUNDARY_FILES, DfsemInlet, PROFILE_FILE
 from .mesh_quality import read_mesh_quality
 from .provenance import CASE_FILES, MESH_FILES, case_checksums, observe_run
 from .results import load_rows
@@ -23,6 +24,15 @@ SUMMARY_FILE = "transient-summary.json"
 LOADS_FOLDER = Path("postProcessing/buildingLoads/0")
 EXECUTION_INPUTS = CASE_FILES + (PLAN_FILE, "run-openfoam.sh")
 EXECUTION_MESH = tuple(f"constant/polyMesh/{file}" for file in MESH_FILES)
+URANS_EXECUTION = "transient_urans_execution"
+LES_EXECUTION = "transient_les_execution"
+URANS_PLAN = "transient_urans_plan"
+LES_PLAN = "transient_les_plan"
+LES_INPUTS = tuple(name for name in EXECUTION_INPUTS if name not in ("0/k", "0/epsilon")) + (PROFILE_FILE, *BOUNDARY_FILES)
+
+
+def transient_input_files(execution_kind: str) -> tuple[str, ...]:
+    return LES_INPUTS if execution_kind == LES_EXECUTION else EXECUTION_INPUTS
 
 
 def write_json(path: Path, values: dict) -> None:
@@ -33,12 +43,12 @@ def read_transient_execution(directory: Path) -> tuple[bytes, dict, TransientPla
     raw = (directory / SUMMARY_FILE).read_bytes()
     report = json.loads(raw)
     try:
-        if report["schema_version"] != 1 or report["kind"] != "transient_urans_execution":
-            raise ValueError("the case needs a completed transient URANS execution")
+        if report["schema_version"] != 1 or report["kind"] not in (URANS_EXECUTION, LES_EXECUTION):
+            raise ValueError("the case needs a completed transient execution")
         settings = report["plan"]
         plan = TransientPlan(settings["time_step_s"], settings["steps"])
     except (KeyError, TypeError) as error:
-        raise ValueError("the case needs a completed transient URANS execution") from error
+        raise ValueError("the case needs a completed transient execution") from error
     return raw, report, plan
 
 
@@ -52,9 +62,10 @@ def read_transient_loads(path: Path, plan: TransientPlan, raw: bytes | None = No
     return rows
 
 
-def run_transient(job: Job, directory: Path, plan: TransientPlan, launcher: str | None) -> dict:
-    count = prepare_case(job, directory, transient=plan)
-    return execute_transient(job, directory, plan, launcher, count)
+def run_transient(job: Job, directory: Path, plan: TransientPlan, launcher: str | None,
+                  *, dfsem: DfsemInlet | None = None) -> dict:
+    count = prepare_case(job, directory, transient=plan, dfsem=dfsem)
+    return execute_transient(job, directory, plan, launcher, count, dfsem=dfsem)
 
 
 def run_stl_transient(directory: Path, plan: TransientPlan, launcher: str | None) -> dict:
@@ -65,16 +76,23 @@ def run_stl_transient(directory: Path, plan: TransientPlan, launcher: str | None
 
 
 def execute_transient(job: Job, directory: Path, plan: TransientPlan, launcher: str | None, count: int,
-                      *, imported: bool = False) -> dict:
+                      *, imported: bool = False, dfsem: DfsemInlet | None = None) -> dict:
     geometry = "stl" if imported else "box"
-    execution = {"schema_version": 1, "kind": "transient_urans_plan", **asdict(plan),
+    kind = LES_EXECUTION if dfsem is not None else URANS_EXECUTION
+    execution = {"schema_version": 1, "kind": LES_PLAN if dfsem is not None else URANS_PLAN, **asdict(plan),
                  "duration_s": plan.duration_s, "time_basis": "model_seconds",
                  "geometry": geometry,
                  "start_from": "uniform_fields_with_configured_boundaries"}
+    if dfsem is not None:
+        execution["inlet_turbulence"] = {"method": "turbulentDFSEMInlet", "source": dfsem.source,
+                                         "source_kind": dfsem.source_kind, "delta_m": dfsem.delta_m,
+                                         "minimum_cells_per_eddy": dfsem.cells_per_eddy,
+                                         "input_height_range_m": (dfsem.samples[0][0], dfsem.samples[-1][0])}
     write_json(directory / PLAN_FILE, execution)
-    fingerprints = case_checksums(directory, EXECUTION_INPUTS)
+    inputs = transient_input_files(kind)
+    fingerprints = case_checksums(directory, inputs)
     run_openfoam(directory, job.solver.ranks, launcher)
-    if case_checksums(directory, EXECUTION_INPUTS) != fingerprints:
+    if case_checksums(directory, inputs) != fingerprints:
         raise ValueError("transient OpenFOAM inputs changed during execution")
 
     check = (directory / "log.checkMesh").read_text(encoding="utf-8")
@@ -92,7 +110,7 @@ def execute_transient(job: Job, directory: Path, plan: TransientPlan, launcher: 
         wall_patches = {name for name, patch in boundary.items() if patch["type"] == "wall"}
     wall_y_plus = wall_resolution(directory, plan.duration_s, wall_patches)
     report = {
-        "schema_version": 1, "kind": "transient_urans_execution", "solver": "pimpleFoam",
+        "schema_version": 1, "kind": kind, "solver": "pimpleFoam",
         "geometry": geometry,
         "purpose": "fixed_step_model_time_execution", "plan": execution,
         "wind_from_deg": job.wind.from_deg, "fluid": job.reference_fluid_properties(),

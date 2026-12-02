@@ -81,6 +81,15 @@ jobs:
           PY
       - name: Compare two physical time steps on the same mesh
         run: ./scripts/check-transient-steps runs/ci-transient
+      - name: Run a DFSEM LES case and round-trip its Fluent mesh
+        run: |
+          windforma run-transient examples/benchmarks/uf-prism-transient.toml --case runs/ci-dfsem \
+            --steps 30 --time-step-s 0.0016 --dfsem examples/benchmarks/uf-prism-dfsem-assumed.toml \
+            --foam-launcher ./scripts/openfoam-docker
+          grep -F 'Selecting LES turbulence model Smagorinsky' runs/ci-dfsem/log.pimpleFoam
+          windforma transient-load-window runs/ci-dfsem --start-s 0.024 --end-s 0.048 > runs/ci-dfsem/window.json
+          python scripts/export-fluent-benchmark.py runs/ci-dfsem runs/ci-fluent-mesh \
+            --foam-launcher ./scripts/openfoam-docker
       - name: Retain reports and solver logs
         if: ${{ !cancelled() }}
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
@@ -101,6 +110,10 @@ jobs:
             runs/ci-transient/*/log.*
             runs/ci-transient/*/postProcessing/buildingLoads/0/*.dat
             runs/ci-transient/*/postProcessing/wallYPlus/0/yPlus.dat
+            runs/ci-dfsem/*.json
+            runs/ci-dfsem/log.pimpleFoam
+            runs/ci-fluent-mesh/mesh-transfer.json
+            runs/ci-fluent-mesh/*.log
           retention-days: 14
 
   openfoam-abl:

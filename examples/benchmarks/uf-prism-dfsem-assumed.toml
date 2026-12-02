@@ -1,0 +1,25 @@
+# Illustrative neutral-boundary-layer statistics. The UF pressure file provides no matched inlet record.
+source = "Illustrative neutral ABL stress from the case friction velocity and assumed length scales"
+source_kind = "assumed"
+delta_m = 0.5
+minimum_cells_per_eddy = 1
+
+[[profile]]
+height_m = 0.0
+integral_length_m = 0.10
+reynolds_stress_m2_s2 = [3.3064339631, 0.0, -0.5290294341, 1.9097962571, 0.0, 0.8266084908]
+
+[[profile]]
+height_m = 0.166666666667
+integral_length_m = 0.10
+reynolds_stress_m2_s2 = [3.3064339631, 0.0, -0.5290294341, 1.9097962571, 0.0, 0.8266084908]
+
+[[profile]]
+height_m = 0.50
+integral_length_m = 0.30
+reynolds_stress_m2_s2 = [3.3064339631, 0.0, -0.5290294341, 1.9097962571, 0.0, 0.8266084908]
+
+[[profile]]
+height_m = 1.50
+integral_length_m = 0.30
+reynolds_stress_m2_s2 = [3.3064339631, 0.0, -0.5290294341, 1.9097962571, 0.0, 0.8266084908]

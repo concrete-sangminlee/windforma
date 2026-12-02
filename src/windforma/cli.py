@@ -19,6 +19,7 @@ from .box_solver import solve_prepared_box
 from .case import prepare_case
 from .comparison import compare_cases
 from .config import Job, TransientPlan
+from .dfsem import DfsemInlet
 from .directional import STUDY_FILE, prepare_directions, run_directions
 from .directional_envelope import directional_envelope, pressure_envelope
 from .empty_abl import solve_empty_abl
@@ -135,9 +136,10 @@ def main(argv=None) -> int:
                 "--require-converged", action="store_true",
                 help="return status 2 if the residual or load stability checks fail",
             )
-    transient = commands.add_parser("run-transient", help="run a rectangular fixed-step URANS experiment")
+    transient = commands.add_parser("run-transient", help="run a rectangular fixed-step URANS or DFSEM LES experiment")
     transient.add_argument("config", type=Path, help="building, wind and mesh settings (TOML)")
     transient.add_argument("--case", type=Path, required=True, help="new case directory")
+    transient.add_argument("--dfsem", type=Path, help="TOML inlet statistics for experimental Smagorinsky LES")
     stl_transient = commands.add_parser("run-stl-transient", help="run physical time on a freshly checked STL mesh")
     stl_transient.add_argument("case", type=Path, help="checked imported mesh without solver outputs")
     for command in (transient, stl_transient):
@@ -466,7 +468,8 @@ def main(argv=None) -> int:
             case = args.case.resolve()
             plan = TransientPlan(args.time_step_s, args.steps)
             if args.action == "run-transient":
-                run_transient(Job.read(args.config), case, plan, args.foam_launcher)
+                dfsem = DfsemInlet.read(args.dfsem) if args.dfsem is not None else None
+                run_transient(Job.read(args.config), case, plan, args.foam_launcher, dfsem=dfsem)
             else:
                 run_stl_transient(case, plan, args.foam_launcher)
             print(f"Transient execution: {case / TRANSIENT_SUMMARY}")
