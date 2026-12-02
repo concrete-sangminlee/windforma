@@ -20,6 +20,7 @@ from .directional_envelope import directional_envelope
 from .stl_context import CONTEXT_SURFACE
 from .stl_direction_envelope import stl_direction_envelope
 from .stl_story_loads import collect_story_load_cases, transfer_story_loads_data
+from .transient import PLAN_FILE as TRANSIENT_PLAN, SUMMARY_FILE as TRANSIENT_SUMMARY
 from .workspace_geometry import STL_LIMIT, geometry_upload, inspect_geometry, multipart_upload, render_geometry_form
 from .workspace_history import HISTORY_FILE, render_residual_history, residual_history_preview
 from .workspace_runs import STL_MESH_REPORT, LocalRuns, record_workspace_box
@@ -35,11 +36,13 @@ REPORTS = (
     ("abl-summary.json", "빈 대기경계층"),
     ("summary.json", "직육면체"),
 )
+TRANSIENT_GEOMETRY = "직육면체 · 비정상"
 REPORT_LIMIT = 1024 * 1024
 PAGE_SIZE = 40
 STATUS_LABELS = {
     "passed": "수치 검사 통과", "review": "수치 검사 검토", "unavailable": "보고서 확인 필요",
     "meshed": "격자 검사 완료", "prepared": "입력 준비",
+    "transient_complete": "비정상 실행 완료", "transient_pending": "비정상 결과 대기",
 }
 EXPORTS = {
     "facade_pressure.csv": "외벽 압력",
@@ -49,6 +52,8 @@ EXPORTS = {
     "summary.json": "계산 요약",
     "stl-summary.json": "계산 요약",
     "abl-summary.json": "대기경계층 요약",
+    TRANSIENT_SUMMARY: "비정상 해석 요약",
+    TRANSIENT_PLAN: "모형 시간 계획",
     "inputs.json": "해석 입력",
     "geometry-import.json": "STL 원본과 좌표 변환 기록",
     "target-transform.json": "대상 건물 좌표 변환",
@@ -105,6 +110,14 @@ def named_case_folder(root: Path, name: str) -> Path | None:
 def load_case(folder: Path) -> tuple[CaseEntry, dict] | None:
     if not is_case_folder(folder):
         return None
+    if is_case_file(folder / TRANSIENT_SUMMARY):
+        report = read_report(folder / TRANSIENT_SUMMARY)
+        status = "transient_complete" if report.get("kind") == "transient_urans_execution" else "unavailable"
+        return CaseEntry(folder.name, TRANSIENT_GEOMETRY, status), report
+    if is_case_file(folder / TRANSIENT_PLAN):
+        report = read_report(folder / TRANSIENT_PLAN)
+        status = "transient_pending" if report.get("kind") == "transient_urans_plan" else "unavailable"
+        return CaseEntry(folder.name, TRANSIENT_GEOMETRY, status), {"plan": report}
     for filename, geometry in REPORTS:
         if is_case_file(folder / filename):
             report = read_report(folder / filename)
@@ -331,10 +344,10 @@ def field(report: dict, *keys: str):
     return value
 
 
-def format_metric(value, unit: str, divisor: float, decimals: int) -> str | None:
+def format_metric(value, unit: str, divisor: float, decimals: int | None) -> str | None:
     if not is_finite_number(value):
         return None
-    formatted = f'{value / divisor:,.{decimals}f}'
+    formatted = f'{value / divisor:,.7g}' if decimals is None else f'{value / divisor:,.{decimals}f}'
     return f'{formatted}<small>{unit}</small>' if unit else formatted
 
 
@@ -416,7 +429,7 @@ def render_inlet_preview(wind: Wind) -> str:
     </div>'''
 
 
-def render_case_inputs(folder: Path, expanded: bool) -> str:
+def render_case_inputs(folder: Path, expanded: bool, *, transient: bool = False) -> str:
     try:
         job = Job.read_case(folder)
         building, wind, solver = job.building, job.wind, job.solver
@@ -426,9 +439,11 @@ def render_case_inputs(folder: Path, expanded: bool) -> str:
             ("기준 평균 풍속", wind.reference_speed_m_s, "m/s"), ("풍속 기준 높이", wind.reference_height_m, "m"),
             ("유입 거칠기 길이", wind.roughness_length_m, "m"),
             ("지면 거칠기 길이", wind.effective_ground_roughness_length_m, "m"),
-            ("높이 기준 셀 수", solver.cells_per_height, ""), ("반복 횟수", solver.iterations, ""),
+            ("높이 기준 셀 수", solver.cells_per_height, ""),
             ("MPI 프로세스", solver.ranks, ""),
         )
+        if not transient:
+            fields += (("반복 횟수", solver.iterations, ""),)
         rows = "".join(f'<div><dt>{label}</dt><dd>{value:,.7g} {unit}</dd></div>' for label, value, unit in fields)
         body = f'<dl>{rows}</dl>{render_inlet_preview(wind)}'
     except (OSError, ValueError, OverflowError, RecursionError):
@@ -444,6 +459,7 @@ def render_case(root: Path, name: str, runs: LocalRuns | None = None, token: str
     if case is None:
         return None
     entry, report = case
+    transient = entry.geometry == TRANSIENT_GEOMETRY
     cells = field(report, "mesh_quality", "cells")
     if cells is None:
         cells = field(report, "mesh", "mesh_quality", "cells")
@@ -453,6 +469,13 @@ def render_case(root: Path, name: str, runs: LocalRuns | None = None, token: str
         ("순풍 하중", field(report, "force_n", "along_wind"), "kN", 1000, 2),
         ("전도 모멘트", field(report, "base_moment_nm", "overturning_resultant"), "kN·m", 1000, 2),
     )
+    if transient:
+        metrics += (
+            ("모형 시간 간격", field(report, "plan", "time_step_s"), "s", 1, None),
+            ("모형 시간 길이", field(report, "plan", "duration_s"), "s", 1, None),
+            ("계획 시간 스텝", field(report, "plan", "steps"), "", 1, 0),
+            ("저장 하중 표본", report.get("sample_count"), "", 1, 0),
+        )
     summaries = "".join(
         f'<div><dt>{label}</dt><dd>{formatted}</dd></div>'
         for label, value, unit, divisor, decimals in metrics
@@ -497,7 +520,7 @@ def render_case(root: Path, name: str, runs: LocalRuns | None = None, token: str
     {preview}
     {transfer}
     {create_study}
-    {render_case_inputs(folder, entry.status in ('prepared', 'meshed'))}
+    {render_case_inputs(folder, entry.status in ('prepared', 'meshed', 'transient_pending'), transient=transient)}
     {render_numerical_checks(report)}
     {history}
     <section class="exports" aria-labelledby="exports-heading">

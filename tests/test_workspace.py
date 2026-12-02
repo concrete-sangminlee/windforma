@@ -8,6 +8,30 @@ from windforma.workspace_setup import setup_job
 
 
 class WorkspaceTests(unittest.TestCase):
+    def test_transient_cases_have_their_own_state_and_model_time(self):
+        with TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            case = root / "transient"
+            case.mkdir()
+            (case / "inputs.json").write_text("{}")
+            (case / "summary.json").write_text('{"schema_version":1,"screening_status":"screening_checks_passed"}')
+            (case / "transient-plan.json").write_text(
+                '{"schema_version":1,"kind":"transient_urans_plan","time_step_s":0.002,'
+                '"duration_s":0.64,"steps":320}'
+            )
+            self.assertIn("비정상 결과 대기", render_workspace(root, status="transient_pending"))
+            page = render_case(root, case.name)
+            self.assertIn("0.002<small>s</small>", page)
+            self.assertNotIn("수치 검사 통과", page)
+            (case / "transient-summary.json").write_text(
+                '{"schema_version":1,"kind":"transient_urans_execution","sample_count":320,'
+                '"plan":{"time_step_s":0.002,"duration_s":0.64,"steps":320}}'
+            )
+            page = render_case(root, case.name)
+            self.assertIn("비정상 실행 완료", page)
+            self.assertIn("저장 하중 표본", page)
+            self.assertIn("비정상 해석 요약", page)
+
     def test_case_states_and_escaping(self):
         with TemporaryDirectory() as temporary:
             root = Path(temporary)
