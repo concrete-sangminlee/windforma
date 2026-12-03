@@ -276,6 +276,7 @@ def main(argv=None) -> int:
     empty = commands.add_parser("run-abl", help="solve an empty atmospheric boundary-layer domain")
     empty.add_argument("config", type=Path, help="base case TOML defining the domain and wind")
     empty.add_argument("--case", type=Path, required=True)
+    empty.add_argument("--ground-map", type=Path, help="georeferenced raster of aerodynamic roughness lengths (JSON)")
     empty.add_argument("--foam-launcher", default=os.environ.get("WINDFORMA_FOAM_LAUNCHER"))
     empty.add_argument("--require-converged", action="store_true")
     profiles = commands.add_parser("sample-abl", help="sample final empty-domain fields at ABL stations")
@@ -676,7 +677,7 @@ def main(argv=None) -> int:
             print(json.dumps(result, indent=2, allow_nan=False))
             return 0
         if args.action == "run-abl":
-            result = solve_empty_abl(Job.read(args.config), args.case.resolve(), args.foam_launcher)
+            result = solve_empty_abl(Job.read(args.config), args.case.resolve(), args.foam_launcher, ground_map=args.ground_map)
             print(f"Empty-domain screening: {result['screening_status']}")
             return 2 if args.require_converged and result["screening_status"] != "screening_checks_passed" else 0
         if args.action == "sample-abl":

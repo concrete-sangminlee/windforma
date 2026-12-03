@@ -1,0 +1,50 @@
+{
+  "schema_version": 1,
+  "source": "Windforma synthetic west-to-east roughness step",
+  "version": "1",
+  "crs": "EPSG:32652",
+  "case_origin_en_m": [
+    500000,
+    4100000
+  ],
+  "southwest_en_m": [
+    499600,
+    4099600
+  ],
+  "case_to_grid_deg": 0,
+  "cell_size_m": 200,
+  "z0_m_south_to_north": [
+    [
+      0.1,
+      0.1,
+      0.45,
+      0.45,
+      0.45,
+      0.45
+    ],
+    [
+      0.1,
+      0.1,
+      0.45,
+      0.45,
+      0.45,
+      0.45
+    ],
+    [
+      0.1,
+      0.1,
+      0.45,
+      0.45,
+      0.45,
+      0.45
+    ],
+    [
+      0.1,
+      0.1,
+      0.45,
+      0.45,
+      0.45,
+      0.45
+    ]
+  ]
+}

@@ -12,6 +12,9 @@ def foam_command(directory: Path, command: list[str], launcher: str | None) -> l
     return command
 
 
-def run_openfoam(directory: Path, ranks: int, launcher: str | None = None) -> None:
-    command = foam_command(directory, ["bash", "run-openfoam.sh", str(ranks)], launcher)
+def run_openfoam(directory: Path, ranks: int, launcher: str | None = None, *, stage: str | None = None) -> None:
+    args = ["bash", "run-openfoam.sh", str(ranks)]
+    if stage is not None:
+        args.append(stage)
+    command = foam_command(directory, args, launcher)
     subprocess.run(command, cwd=directory, check=True)

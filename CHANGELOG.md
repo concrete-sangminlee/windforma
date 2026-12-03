@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.6.0 engineering preview
+
+- Assign georeferenced roughness lengths to native ground faces in an empty-domain OpenFOAM run. Inspect sampled coverage in the workspace and download the source raster and face mapping.
+- Reproduce scalar, uniform-raster and stepped-terrain controls. Probe comparisons verify the solved terrain fingerprints and report signed changes in along-wind speed, k and ε. [Ground roughness study](docs/ground-roughness.md)
+
 ## 0.5.0 engineering preview
 
 - Compare synchronized wind probes in the browser or CLI. Inspect frequency, signed co-coherence, quadrature, magnitude squared and phase. Export every bin and the analysis settings. [Paired-probe guide](docs/wind-coherence.md)

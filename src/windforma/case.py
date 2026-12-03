@@ -37,7 +37,7 @@ def fixed_height_profile(rows, initial: str) -> str:
             f"values ({table}); }} value uniform {initial};")
 
 
-def field_conditions(wind: Wind, dissipation_field: str = "epsilon") -> dict[str, tuple[str, str, str, str, str]]:
+def field_conditions(wind: Wind, dissipation_field: str = "epsilon", *, mapped_ground: bool = False) -> dict[str, tuple[str, str, str, str, str]]:
     direction = (*wind.direction, 0.0)
     velocity = foam_vector([wind.reference_speed_m_s * value for value in direction])
     reference = inlet_sample(wind, wind.reference_height_m)
@@ -62,6 +62,8 @@ def field_conditions(wind: Wind, dissipation_field: str = "epsilon") -> dict[str
     energy_inlet = f"type atmBoundaryLayerInletK; {abl} value uniform {k};"
     if wind.inlet_tke_profile is not None:
         energy_inlet = fixed_height_profile(wind.inlet_tke_profile, str(k))
+    ground_z0 = ('\n#include "../constant/windforma/groundZ0"\n' if mapped_ground
+                 else f"z0 uniform {wind.effective_ground_roughness_length_m}; ")
     return {
         "U": (
             velocity,
@@ -91,8 +93,7 @@ def field_conditions(wind: Wind, dissipation_field: str = "epsilon") -> dict[str
             "type calculated; value uniform 0;",
             "type calculated; value uniform 0;",
             "type nutkWallFunction; value uniform 0;",
-            f"type atmNutkWallFunction; kappa {VON_KARMAN}; Cmu {RANS_C_MU}; "
-            f"z0 uniform {wind.effective_ground_roughness_length_m}; value uniform 0;",
+            f"type atmNutkWallFunction; kappa {VON_KARMAN}; Cmu {RANS_C_MU}; {ground_z0}value uniform 0;",
         ),
     }
 
@@ -202,9 +203,9 @@ def write_fv_solution(job: Job, directory: Path, *, imported: bool = False, tran
 
 def initial_fields(wind: Wind, directory: Path, patches: dict[str, str],
                    wall_names: tuple[str, ...] = FACADES, *, dfsem: DfsemInlet | None = None,
-                   dissipation_field: str = "epsilon") -> None:
+                   dissipation_field: str = "epsilon", mapped_ground: bool = False) -> None:
     (directory / "0").mkdir()
-    for name, (initial, inlet, outlet, wall, ground) in field_conditions(wind, dissipation_field).items():
+    for name, (initial, inlet, outlet, wall, ground) in field_conditions(wind, dissipation_field, mapped_ground=mapped_ground).items():
         if dfsem is not None:
             if name in ("k", "epsilon"):
                 continue
@@ -256,7 +257,9 @@ def write_numerics(job: Job, directory: Path, *, imported: bool = False, transie
 
 
 def prepare_case(job: Job, directory: Path, *, obstacle: bool = True, transient: TransientPlan | None = None,
-                 dfsem: DfsemInlet | None = None) -> int:
+                 dfsem: DfsemInlet | None = None, mapped_ground: bool = False) -> int:
+    if mapped_ground and (obstacle or transient is not None):
+        raise ValueError("Mapped ground roughness requires a steady empty-domain case.")
     if job.solver.turbulence_model == "kOmegaSST" or job.solver.turbulence_advection != "limitedLinear":
         raise ValueError("kOmegaSST and upwind turbulence transport are supported for steady imported STL cases")
     if dfsem is not None and (transient is None or not obstacle):
@@ -275,7 +278,10 @@ def prepare_case(job: Job, directory: Path, *, obstacle: bool = True, transient:
     write_foam(directory / "system/decomposeParDict",
                f"numberOfSubdomains {job.solver.ranks};\nmethod scotch;")
     write_model_files(job, directory, les=dfsem is not None)
-    initial_fields(job.wind, directory, patches, dfsem=dfsem)
+    if mapped_ground:
+        (directory / "constant/windforma").mkdir()
+        (directory / "constant/windforma/groundZ0").write_text(f"z0 uniform {job.wind.effective_ground_roughness_length_m};\n", encoding="ascii")
+    initial_fields(job.wind, directory, patches, dfsem=dfsem, mapped_ground=mapped_ground)
     if dfsem is not None:
         (directory / PROFILE_FILE).write_bytes(dfsem.raw)
         for name, kind, values in boundary_data:

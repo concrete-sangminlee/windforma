@@ -15,19 +15,25 @@ def compare_profiles(
 ) -> dict:
     before = Job.read_case(baseline_case)
     after = Job.read_case(candidate_case)
+    baseline = audit_profile_drift(baseline_case, baseline_probes)
+    candidate = audit_profile_drift(candidate_case, candidate_probes)
+    before_map, after_map = (report.get("ground_roughness", {}) for report in (baseline, candidate))
+    before_z0 = None if before_map else before.wind.effective_ground_roughness_length_m
+    after_z0 = None if after_map else after.wind.effective_ground_roughness_length_m
+    map_changed = before_map.get("map_sha256") != after_map.get("map_sha256")
     terrain = None
     if vary_ground_roughness:
-        before_z0 = before.wind.effective_ground_roughness_length_m
-        after_z0 = after.wind.effective_ground_roughness_length_m
         adjusted = replace(before, wind=replace(before.wind, ground_roughness_length_m=after.wind.ground_roughness_length_m))
-        if adjusted != after or before_z0 == after_z0:
+        if adjusted != after or (not map_changed and before_z0 == after_z0):
             raise ValueError("terrain comparison requires the ground roughness to be the only changed case setting")
         terrain = {"inlet_roughness_length_m": before.wind.roughness_length_m,
                    "baseline_ground_roughness_length_m": before_z0, "candidate_ground_roughness_length_m": after_z0}
-    elif (before.wind, before.building, before.domain) != (after.wind, after.building, after.domain):
-        raise ValueError("ABL comparison requires identical wind, reference building, and domain")
-    baseline = audit_profile_drift(baseline_case, baseline_probes)
-    candidate = audit_profile_drift(candidate_case, candidate_probes)
+        if before_map:
+            terrain["baseline_map"] = before_map
+        if after_map:
+            terrain["candidate_map"] = after_map
+    elif map_changed or (before.wind, before.building, before.domain) != (after.wind, after.building, after.domain):
+        raise ValueError("ABL comparison requires identical wind, ground map, reference building, and domain")
     reference = baseline["stations"]
     other = candidate["stations"]
     if len(reference) != len(other):
