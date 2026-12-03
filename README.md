@@ -20,7 +20,7 @@ python -m pip install .
 windforma workspace --root runs
 ```
 
-Use Python 3.11 or later. Open the URL printed in the terminal and choose **Open solved example**. The bundled OpenFOAM case includes interactive target and surroundings pressures, residuals, the run summary, and a four-story structural loads CSV. You can explore it without installing OpenFOAM or Docker. [Workspace walkthrough](docs/workspace.md#open-a-solved-example)
+Use Python 3.11 or later. Open the URL printed in the terminal and choose **Open solved example**. The bundled OpenFOAM case includes interactive target and surroundings pressures, residuals, the run summary, a four-story structural loads CSV, and a verified OpenSees import. You can explore it without installing OpenFOAM or Docker. [Workspace walkthrough](docs/workspace.md#open-a-solved-example)
 
 ### Run a case with OpenFOAM
 
@@ -54,6 +54,8 @@ windforma run examples/box.toml --case runs/box-reference \
 | **Review pressure force spectra** | **Compare pressure tap bands** |
 | [![Frequency band comparison and force diagnostic controls](docs/images/workspace-force-diagnostics.jpg)](docs/workspace.md#review-pressure-force-diagnostics) | [![CFD and TPU pressure taps by height and facade position](docs/images/workspace-tpu-tap-bands.jpg)](docs/tpu-validation.md) |
 
+[![OpenSees verification with story forces, base shear and overturning for the reference tower](docs/images/workspace-structural-import.jpg)](docs/structural-import.md)
+
 [OpenFOAM case preview](docs/images/social-preview.jpg) · [Mobile workbench](docs/images/workspace-workbench-mobile.jpg) · [Mobile STL import](docs/images/workspace-setup-mobile.jpg) · [TPU benchmark gallery](docs/tpu-validation.md)
 
 ## Workflow
@@ -67,7 +69,7 @@ windforma run examples/box.toml --case runs/box-reference \
 | Diagnose | Solver histories, mesh diagnostics, wall y+ and area coverage, pressure taps, observed Cp comparisons, and side-by-side scene results |
 | Export | Pressure, force and moment histories, directional envelopes, and story loads in SI units with equilibrium checks and source fingerprints |
 
-The global frame is east (+X), north (+Y), and up (+Z). Wind direction is the bearing the wind comes from, clockwise from north. A 270° wind travels east. Gauge pressure uses the outlet as its reference. Cp divides gauge pressure by the input reference dynamic pressure. Structural moments are about the centre of the building base.
+The global frame is east (+X), north (+Y), and up (+Z). Wind direction is the bearing the wind comes from, clockwise from north. A 270° wind travels east. Gauge pressure uses the outlet as its reference. Cp divides gauge pressure by the input reference dynamic pressure. Overall pressure moments are reported about the model origin. Each exported story couple is about its attachment node.
 
 ### Outputs
 
@@ -85,6 +87,7 @@ The global frame is east (+X), north (+Y), and up (+Z). Wind direction is the be
 | --- | --- |
 | AIJ Case A wind tunnel | 186 velocity and turbulence comparisons on a 57,917-cell model with measured inlet profiles. Streamwise RMSE was 1.016 m/s. Wall y+ and three-grid sensitivity are documented. |
 | TPU T114_4 pressure pilot | Four published secondary-source facade means. Cp RMSE was 0.473 on 92,910 cells and 0.469 on 748,732 cells. A large north-face pressure discrepancy persisted. |
+| [OpenSees structural import](docs/structural-import.md) | Four stories and 24 signed load components checked against OpenFOAM pressures. The support recovers 262.081 kN of base shear and 5.675409 MN·m of overturning at the origin. |
 | Fixed-step OpenFOAM runs | Native URANS start-up execution, Courant checks, matched time-step sensitivity, and synchronized force and moment histories. |
 | UF wind-tunnel unsteady force pilot | Equal-duration pressure-force comparisons. The peak deficit was 34–37% for smooth-inlet URANS and approximately 22% for LES with assumed synthetic inflow. |
 
