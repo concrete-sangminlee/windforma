@@ -1,7 +1,8 @@
 # Changelog
 
-## Unreleased
+## 0.3.0 engineering preview
 
+- Open the bundled tower pressure viewer offline from a single HTML file with both original surface pressure tables. [Download the interactive example](https://github.com/concrete-sangminlee/windforma/releases/download/v0.3.0/windforma-tower.html)
 - Locate the minimum and maximum surface Cp on steady STL cases. The viewer marks the face and links its coordinates and gauge pressure to the corresponding row in the original pressure CSV. [Example](docs/workspace.md#locate-the-minimum-or-maximum-surface-cp)
 
 ## 0.2.0 engineering preview

@@ -39,6 +39,7 @@ def check_pressure_face(page, filename: str, *, minimum: bool) -> None:
     with page.expect_download() as download:
         page.get_by_role("link", name="Source pressure CSV").click()
     assert download.value.suggested_filename == filename
+    assert download.value.path().read_bytes() == (TOWER / filename).read_bytes()
     with download.value.path().open(newline="", encoding="utf-8") as source:
         rows = list(csv.DictReader(source))
     index, row = (min if minimum else max)(enumerate(rows, 1), key=lambda item: float(item[1]["cp"]))
@@ -48,6 +49,40 @@ def check_pressure_face(page, filename: str, *, minimum: bool) -> None:
     assert page.locator("[data-face-pressure]").inner_text() == f"{float(row['pressure_pa']):.2f} Pa"
     centre = ", ".join(f"{float(row[key]):.3f}" for key in ("x_m", "y_m", "z_m"))
     assert page.locator("[data-face-centre]").inner_text() == f"{centre} m"
+
+
+def check_offline_tower(browser, output: Path, axe: Path | None) -> None:
+    snapshot = output / "windforma-tower.html"
+    subprocess.run([sys.executable, str(REPOSITORY / "scripts/build-tower-preview.py"), str(snapshot)], check=True)
+    context = browser.new_context(offline=True, viewport={"width": 390, "height": 840}, accept_downloads=True)
+    try:
+        page = context.new_page()
+        requests = []
+        errors = []
+        page.on("request", lambda request: requests.append(request.url))
+        page.on("pageerror", lambda error: errors.append(str(error)))
+        if axe:
+            page.add_init_script(path=axe)
+        page.goto(snapshot.resolve().as_uri())
+        page.get_by_role("button", name="Minimum Cp").focus()
+        page.keyboard.press("Enter")
+        check_pressure_face(page, "building_pressure.csv", minimum=True)
+        page.get_by_role("button", name="Maximum Cp").click()
+        check_pressure_face(page, "building_pressure.csv", minimum=False)
+        page.get_by_role("combobox", name="Pressure surface").select_option("context")
+        check_pressure_face(page, "context_pressure.csv", minimum=False)
+        page.get_by_role("button", name="Minimum Cp").click()
+        check_pressure_face(page, "context_pressure.csv", minimum=True)
+        page.get_by_role("button", name="Plan", exact=True).click()
+        assert page.get_by_role("button", name="Plan", exact=True).get_attribute("aria-pressed") == "true"
+        assert page.evaluate("document.documentElement.scrollWidth === innerWidth")
+        if axe:
+            audit_accessibility(page, output, "offline-tower")
+        assert not [url for url in requests if url.startswith(("http:", "https:"))], requests
+        assert not errors, errors
+        page.screenshot(path=output / "offline-tower-mobile.png", full_page=True)
+    finally:
+        context.close()
 
 
 def check_solved_example(page, url: str, output: Path, *, accessibility: bool) -> None:
@@ -596,6 +631,7 @@ def main() -> None:
             with sync_playwright() as playwright:
                 browser = playwright.chromium.launch(executable_path=args.chromium, headless=True)
                 try:
+                    check_offline_tower(browser, output, args.axe)
                     page = browser.new_page(viewport={"width": 390, "height": 840}, accept_downloads=True)
                     if args.axe:
                         page.add_init_script(path=args.axe)

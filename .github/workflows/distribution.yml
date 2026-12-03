@@ -27,12 +27,13 @@ jobs:
           python -m pip install build
           export SOURCE_DATE_EPOCH=$(git log -1 --format=%ct)
           python -m build
+          python -m pip install --no-deps dist/*.whl
+          python scripts/build-tower-preview.py dist/windforma-tower.html
           cd dist
-          sha256sum *.whl *.tar.gz > SHA256SUMS
+          sha256sum *.whl *.tar.gz windforma-tower.html > SHA256SUMS
           sha256sum -c SHA256SUMS
       - name: Check the wheel, source archive and unprivileged CLI container
         run: |
-          python -m pip install --no-deps dist/*.whl
           python -m unittest discover -s tests -p test_story_envelopes.py -v
           tar -tzf dist/*.tar.gz > "$RUNNER_TEMP/source-contents"
           grep -E '/examples/box.toml$' "$RUNNER_TEMP/source-contents"

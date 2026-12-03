@@ -11,7 +11,9 @@ Windforma is an open-source OpenFOAM workbench for wind and structural engineers
 
 ## Quick start
 
-To use the packaged preview, download the wheel from the GitHub release and install it in your Python virtual environment. Run `windforma workspace --root runs` and open **Open solved example**. The release contains the source archive, installation wheel and SHA-256 checksums. [Engineering preview](https://github.com/concrete-sangminlee/windforma/releases/tag/v0.2.0)
+**Open the tower in your browser.** Download `windforma-tower.html` and open the saved file. Select **Minimum Cp** or **Maximum Cp**, switch between the target and surroundings, and download the original pressure CSV. The example runs offline without software installation. [Download the interactive tower](https://github.com/concrete-sangminlee/windforma/releases/download/v0.3.0/windforma-tower.html)
+
+For the full workspace, install the release wheel in a Python 3.11 or later virtual environment. Run `windforma workspace --root runs` and open **Open solved example**. The release includes the wheel, source archive and SHA-256 checksums. [Engineering preview](https://github.com/concrete-sangminlee/windforma/releases/tag/v0.3.0)
 
 To work from a checkout, use the commands below.
 
@@ -111,4 +113,4 @@ See [Contributing](CONTRIBUTING.md) for the native OpenFOAM and browser checks u
 
 ## License
 
-Windforma 0.2.0 is licensed under the Apache License, Version 2.0. Previously distributed MIT copies retain their original terms. Third-party solvers and external benchmark data are subject to their respective licenses. [Apache License 2.0](LICENSE) · [Notices](NOTICE) · [Original MIT notice](LICENSES/MIT-legacy.txt)
+Windforma is licensed under the Apache License, Version 2.0. Previously distributed MIT copies retain their original terms. Third-party solvers and external benchmark data are subject to their respective licenses. [Apache License 2.0](LICENSE) · [Notices](NOTICE) · [Original MIT notice](LICENSES/MIT-legacy.txt)
