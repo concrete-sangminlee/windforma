@@ -8,7 +8,7 @@ title: Windforma
 
 Run OpenFOAM, inspect building pressures and transfer loads to structural nodes from a local Python workbench. Start by opening the solved 40 m tower and its surroundings. You can explore the packaged results without installing a CFD solver.
 
-[Download the offline tower](https://github.com/concrete-sangminlee/windforma/releases/download/v0.3.0/windforma-tower.html) · [Get the full workspace](https://github.com/concrete-sangminlee/windforma/releases/tag/v0.3.0) · [Browse the source](https://github.com/concrete-sangminlee/windforma)
+[User guide](user-guide.md) · [Download the offline tower](https://github.com/concrete-sangminlee/windforma/releases/download/v0.3.0/windforma-tower.html) · [Get the full workspace](https://github.com/concrete-sangminlee/windforma/releases/tag/v0.3.0) · [Browse the source](https://github.com/concrete-sangminlee/windforma)
 
 | Engineering task | Guide |
 | --- | --- |
