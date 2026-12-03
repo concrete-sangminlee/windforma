@@ -10,7 +10,8 @@ Windforma focuses on building wind engineering from geometry and site inputs to 
 
 ## 2. Design coverage and structural review
 
-- Add KDS roof cladding with explicit roof type, zone geometry, effective area and documented applicability limits. Cross-check the ASCE workflow against the adopted text before extending its automatic coefficient coverage.
+- **Delivered.** The KDS flat-roof uplift worksheet covers low-rise enclosed rectangular buildings, single-zone panel footprints, both internal pressure signs and signed component forces. [Worked example and scope](wind-design.md#kds-flat-roof-uplift)
+- Extend roof coverage to additional roof geometries and load cases with independent worked examples. Cross-check the ASCE workflow against the adopted text before extending its automatic coefficient coverage.
 - Add main-system minimum loads and load combinations with edition-specific equations and traceable controlling cases. Validate the treatment of coupled or simultaneous cases before adding code-based cross-wind, torsional or dynamic design procedures.
 - Add an independent structural import example and check each story force, base shear and overturning moment against the source pressure field. Ship an auditable calculation example with each supported code procedure.
 

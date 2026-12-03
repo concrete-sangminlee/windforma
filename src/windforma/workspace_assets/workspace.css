@@ -291,3 +291,18 @@ tbody tr:hover { background: #f6fbfa; }
 .cladding-setup fieldset button { margin-top: .55rem; }
 .cladding-setup h2 { margin-bottom: .25rem; font-size: 1.25rem; }
 .cladding-setup button.secondary, .design-actions button { color: #126457; font: inherit; font-weight: 650; cursor: pointer; }
+
+.roof-overview { display: grid; grid-template-columns: minmax(0, 1.4fr) minmax(0, 1fr); gap: 1rem; margin: 1rem 0; }
+.roof-plan, .roof-metrics { margin: 0; }
+.roof-metrics { grid-template-columns: 1fr; align-content: center; }
+.roof-plan svg { display: block; width: 100%; max-height: 17rem; }
+.roof-plan figcaption { padding: .45rem 1rem .8rem; color: #495d64; font-size: .85rem; }
+.roof-plan rect { stroke: #55766f; stroke-width: .8; }
+.roof-field { fill: #eff5f2; }
+.roof-edge { fill: #cae5dd; }
+.roof-corner { fill: #89b3a5; }
+.roof-plan .roof-panel { fill: #a24730; stroke: #652e20; }
+@media (max-width: 36rem) {
+  .roof-overview { grid-template-columns: 1fr; }
+  .roof-metrics { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+}

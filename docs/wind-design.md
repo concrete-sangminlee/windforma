@@ -67,10 +67,38 @@ windforma design-wind cladding-kds.toml --format cladding-csv > wall-cladding.cs
 windforma design-wind cladding-kds.toml > wall-cladding.json
 ```
 
-Positive design pressure acts inward and negative pressure acts outward. Results are wall-local scalar forces from the supplied direction and component area. Run the applicable project directions and review the separate simultaneous pressures and combinations for the structural system. Roofs, other enclosure classes and ASCE high-rise C&C are outside the worksheet’s current scope.
+Positive design pressure acts inward and negative pressure acts outward. Results are wall-local scalar forces from the supplied direction and component area. Run the applicable project directions and review the separate simultaneous pressures and combinations for the structural system. The wall worksheet covers enclosed exterior walls. For the supported KDS roof case, see [flat-roof uplift](#kds-flat-roof-uplift).
 
 ### Check the example calculations
 
 For the KDS corner panel, the building is 12 m high and 22 m wide in its least horizontal dimension. The corner width is 2.2 m, so the panel 0.4 m from the corner is in zone 5. Although the specified site terrain is B, the cladding reference uses terrain C. The height multiplier is $0.71(12^{0.15})$ and the other cladding speed factors are 1.0. At 36 m/s the roof velocity pressure is 843.300 Pa. For the 4 m² effective area, Table 5.8-2① gives the interpolated exterior coefficients +1.787379 and −2.374759. The sealed-building interior pair is 0.0 and −0.4. The governing pressures are +1.845 and −2.003 kPa after rounding. Both magnitudes exceed the 0.675 kPa floor. Multiplying by 4 m² gives +7.378 and −8.011 kN.
 
 For the ASCE field panel, $q_h = 0.613(1.04)(1.0)(1.0)(36^2) = 826.226$ Pa. The supplied positive exterior coefficient is +0.83. The negative interior coefficient is −0.18, so the raw inward pressure is $0.85(826.22592)(0.83+0.18) = 709.315$ Pa. The 770 Pa minimum controls. The loaded area of 4.5 m² gives a design force of +3.465 kN, and the effective area of 4.645152 m² is used for the coefficient selection.
+
+## KDS flat-roof uplift
+
+Open **Wind design → Flat-roof uplift** for the KDS worked example. Choose **Create roof uplift worksheet** to enter a project, or **Load example inputs** within the form. Enter each panel’s full plan footprint, measured from the same roof corner, and its effective wind area. The result shows the roof zones, each panel’s signed force, and both internal-pressure cases. Download the TOML to reproduce the calculation from the command line.
+
+```bash
+windforma design-wind src/windforma/workspace_assets/roof-kds.toml --format roof-csv
+```
+
+The supported case is the exterior-suction branch for regular enclosed rectangular buildings with a flat roof, reference height below 20 m, and individual rectangular panels aligned to the roof axes. Confirm the §5.4 conditions on aerodynamic response, upstream channeling and wake buffeting. For Table 5.8-9, check enclosure classification, leakage and opening area on each surface under §5.8.2. Downward pressure, sloped roofs, parapet-specific treatments, footprints crossing zone boundaries, main-system loads and load combinations require separate review. [KDS 41 12 00:2022, §§5.4, 5.5 and 5.8, Korean Construction Standards Center](https://www.kcsc.re.kr/)
+
+The procedure uses $q_H$ for cladding under §5.4.2, with $K_D=1$. Site terrain A, B or C uses terrain C for cladding. Terrain D retains D. Supply the topographic factor for that cladding terrain. For the least plan dimension $B$ and reference height $H$, the strip width is $a=\max(\min(0.1B,0.4H),0.04B,1\,\mathrm{m})$. A panel fully inside two perpendicular edge strips occupies zone 3. One strip gives zone 2, and the remaining interior gives zone 1. A panel may end exactly at a boundary. The worksheet rejects a footprint that straddles it.
+
+The supported effective area is 0.5–50 m². For edge and corner panels, the calculation follows the constant branches and the straight segments on the logarithmic area axis of Table 5.8-2②(1). For field panels, the worksheet uses the small-area value through 1 m² and the large-area value from 20 m². Between these limits the printed field curve has several changes of slope. Enter the reviewed exterior suction coefficient at the actual effective area and record its source. The area used for force is the entered $A_C$ in Eq. (5.4-3).
+
+### Worked uplift check
+
+Take a 30 × 20 m flat roof with $H=10$ m. Three 1 × 1 m panels are centered at (15, 10), (15, 1) and (1, 1) m. The edge strip is 2 m wide. Assume a basic wind speed of 40 m/s, terrain C, importance class 1 and unit speed factors. The cladding design speed is 40 m/s and $q_H=0.5(1.225)(40^2)=980$ Pa. Two adjacent leaky walls and the other surfaces sealed give internal peak coefficients +0.40 and −0.60 under Table 5.8-9.
+
+| Panel | Zone | Exterior suction coefficient | Net at internal +0.40 | Net at internal −0.60 | Governing force on 1 m² |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Field | 1 | −2.1 | −2.450 kPa | −1.470 kPa | −2.450 kN |
+| Edge | 2 | −3.9 | −4.214 kPa | −3.234 kPa | −4.214 kN |
+| Corner | 3 | −6.0 | −6.272 kPa | −5.292 kPa | −6.272 kN |
+
+For the corner, $p=980[-6.0-(+0.40)]=-6272$ Pa. All three governing magnitudes exceed the §5.4(2) minimum of 675 Pa. Negative pressure acts upward on the flat roof. [Worked worksheet](../src/windforma/workspace_assets/roof-kds.toml)
+
+![Plan with the three panel footprints and paired net pressures for both internal coefficients](images/kds-flat-roof-uplift.png)

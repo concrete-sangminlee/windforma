@@ -46,6 +46,10 @@ In this example, the along-wind target force changed from 251.687 to 263.209 kN.
 
 Open **Wind design**, choose **Wall strips** or **Wall cladding**, and select the edition. Choose **Create wall cladding worksheet** to enter project inputs in the browser and calculate field and corner pressures, signed forces and the governing case. Download the input TOML, report JSON or pressure CSV. **Edit in form** restores the entered values from a guided calculation. [Wind design input and scope](wind-design.md)
 
+Choose **Flat-roof uplift** for the KDS low-rise exterior-suction procedure. The plan shows panel footprints, edge strips and corners. **Inspect roof pressure coefficients** shows both internal cases. [Scope and signed example](wind-design.md#kds-flat-roof-uplift)
+
+![Windforma showing the flat-roof plan, panel zones, governing uplift and forces](images/workspace-roof-uplift.jpg)
+
 ## Export structural loads
 
 From a solved STL case, open **Story loads** and upload a contiguous story schedule with node coordinates. The [trapezoid example schedule](../examples/geometry/trapezoid-stories.csv) defines four attachment nodes. Check the conservation status, then download **Structural loads CSV** and the **Verification record JSON**. Apply the force and moment together at each node in your structural model.
