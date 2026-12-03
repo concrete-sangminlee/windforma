@@ -49,9 +49,26 @@ class WorkspaceTests(unittest.TestCase):
                 self.assertEqual(preview["sample_count"], 8)
                 self.assertEqual(preview["cp_range"], (-8, 9))
                 self.assertEqual([row[0] for row in preview["samples"]], [0, 1, 2, 5, 7])
+                minimum = preview["extrema"]["minimum"]
+                self.assertEqual(minimum, {"sample_index": 1, "data_row": 2, "centre_m": [1, 0, 0], "pressure_pa": None})
+                maximum = preview["extrema"]["maximum"]
+                self.assertEqual(maximum["data_row"], 8)
+                self.assertEqual(preview["samples"][maximum["sample_index"]][-1], 9)
                 path.write_text(raw.replace("4,0,0,0,2,0,4", "4,0,0,0,0,0,4"), encoding="utf-8")
                 with self.assertRaisesRegex(ValueError, "Invalid face data in pressure row 6"):
                     pressure_preview(path, (0, 0, 0), 1)
+
+    def test_pressure_extrema_keep_original_coordinates_and_pressure_for_equal_faces(self):
+        with TemporaryDirectory() as temporary:
+            path = Path(temporary) / "pressure.csv"
+            path.write_text("pressure_pa,cp,y_m,x_m,z_m,area_z_m2,area_y_m2,area_x_m2\n"
+                            "\n-130.71,-0.5,11.3456789,-5.9876543,4,1,0,0\n"
+                            "-130.71,-0.5,15,6,8,1,0,0\n", encoding="utf-8")
+            preview = pressure_preview(path, (3, 4, 5), 36)
+            self.assertEqual(preview["extrema"]["minimum"], preview["extrema"]["maximum"])
+            self.assertEqual(preview["extrema"]["minimum"], {
+                "sample_index": 0, "data_row": 1, "centre_m": [-5.9876543, 11.3456789, 4], "pressure_pa": -130.71,
+            })
 
     def test_wall_layer_checks_use_actual_face_and_cell_coverage(self):
         coverage = {"requested_layer_cells": 615, "retained_layer_cells": 149,

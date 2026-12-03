@@ -181,6 +181,16 @@ tbody tr:hover { background: #f6fbfa; }
   background: linear-gradient(90deg, #114c9b, #efece2, #a42e1b); }
 .pressure-ticks { display: flex; justify-content: space-between; font-variant-numeric: tabular-nums; }
 .pressure-ticks:nth-child(2) { color: #172936; font-weight: 650; }
+.pressure-tools { flex: 1 1 24rem; min-width: 0; display: flex; flex-wrap: wrap; align-items: center;
+  gap: .15rem 1rem; align-self: flex-start; }
+.pressure-inspector { flex: 1 1 24rem; padding-block: .35rem .55rem; }
+.pressure-inspector .shape-views button { padding-inline: .75rem; }
+.pressure-face { margin-top: .55rem; padding: .75rem 1rem; background: #f1f7f6;
+  border-inline-start: 3px solid #126457; border-radius: 4px; color: #203940; }
+.pressure-face dl { display: flex; flex-wrap: wrap; gap: .55rem 1.8rem; margin: .55rem 0; }
+.pressure-face dt { font-size: .8rem; color: #495d64; }
+.pressure-face dd { margin: .1rem 0 0; font-size: .96rem; font-weight: 650; font-variant-numeric: tabular-nums; }
+.face-source { display: flex; flex-wrap: wrap; justify-content: space-between; gap: .4rem 1rem; align-items: baseline; }
 .history { margin-block: 1rem; }
 .history canvas { display: block; width: 100%; height: clamp(13.5rem, 37vw, 20rem); }
 .history-legend { display: flex; flex-wrap: wrap; gap: .35rem .75rem; font-size: .85rem; }

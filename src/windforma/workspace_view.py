@@ -62,6 +62,7 @@ def pressure_preview(path: Path, center: tuple, scale: float) -> dict:
             raise ValueError("Unable to read face centres and Cp from the pressure file.")
         indices_by_column = {key: index for index, key in enumerate(header)}
         x_col, y_col, z_col, nx_col, ny_col, nz_col, cp_col = (indices_by_column[key] for key in columns)
+        pressure_col = indices_by_column.get("pressure_pa")
         total = sum(bool(record) for record in records)
         if not total:
             raise ValueError("The pressure file contains no samples to display.")
@@ -91,8 +92,8 @@ def pressure_preview(path: Path, center: tuple, scale: float) -> dict:
             normal = hypot(nx, ny, nz)
             if not all(map(isfinite, (x, y, z, cp, normal))) or normal <= 0:
                 raise ValueError(f"Invalid face data in pressure row {reader.line_num}.")
-            is_low = low is None or cp < low[1][-1]
-            is_high = high is None or cp > high[1][-1]
+            is_low = low is None or cp < low[0]
+            is_high = high is None or cp > high[0]
             keep = index in indices
             if keep or is_low or is_high:
                 coordinates = (x, y, z, nx / normal, ny / normal, nz / normal)
@@ -100,15 +101,30 @@ def pressure_preview(path: Path, center: tuple, scale: float) -> dict:
                 if keep:
                     samples[index] = sample
                 if is_low:
-                    low = (index, sample)
+                    low = (cp, index, sample, row)
                 if is_high:
-                    high = (index, sample)
+                    high = (cp, index, sample, row)
         final = fstat(stream.fileno())
         if seen != total or (initial.st_size, initial.st_mtime_ns) != (final.st_size, final.st_mtime_ns):
             raise ValueError("The pressure file changed while reading. Reload the preview.")
-    samples.update((low, high))
-    return {"sample_count": total, "cp_range": (low[1][-1], high[1][-1]),
-            "samples": [samples[index] for index in sorted(samples)]}
+    samples[low[1]] = low[2]
+    samples[high[1]] = high[2]
+    ordered = sorted(samples)
+    extrema = {}
+    for name, (_, index, _, row) in (("minimum", low), ("maximum", high)):
+        pressure_pa = None
+        if pressure_col is not None and pressure_col < len(row):
+            try:
+                value = float(row[pressure_col])
+            except ValueError:
+                pass
+            else:
+                if isfinite(value):
+                    pressure_pa = value
+        extrema[name] = {"sample_index": ordered.index(index), "data_row": index + 1,
+                         "centre_m": [float(row[i]) for i in (x_col, y_col, z_col)], "pressure_pa": pressure_pa}
+    return {"sample_count": total, "cp_range": (low[0], high[0]), "extrema": extrema,
+            "samples": [samples[index] for index in ordered]}
 
 
 def render_shape_preview(url: str, *, pressure: bool = False) -> str:
@@ -129,15 +145,33 @@ def render_shape_preview(url: str, *, pressure: bool = False) -> str:
         <span>Teal target building · grey surroundings</span>
       </div>
       <div class="shape-pressure" data-shape-pressure hidden>
-        <label><input type="checkbox" data-pressure-layer{checked}>Surface Cp samples</label>
-        <label data-pressure-surface-control hidden>Pressure surface<select data-pressure-surface>
-          <option value="target">Target building</option><option value="context">Surroundings</option>
-        </select></label>
-        <p data-pressure-legend role="status" hidden></p>
-        <div class="pressure-scale" data-pressure-scale role="group" aria-label="Pressure coefficient colour scale" hidden>
-          <div class="pressure-gradient" aria-hidden="true"></div>
-          <div class="pressure-ticks"><span data-pressure-low></span><span>0</span><span data-pressure-high></span></div>
-          <div class="pressure-ticks"><span>Suction</span><span>Positive pressure</span></div>
+        <div class="pressure-tools">
+          <label><input type="checkbox" data-pressure-layer{checked}>Surface Cp samples</label>
+          <label data-pressure-surface-control hidden>Pressure surface<select data-pressure-surface>
+            <option value="target">Target building</option><option value="context">Surroundings</option>
+          </select></label>
+          <p data-pressure-legend role="status" hidden></p>
+          <div class="pressure-scale" data-pressure-scale role="group" aria-label="Pressure coefficient colour scale" hidden>
+            <div class="pressure-gradient" aria-hidden="true"></div>
+            <div class="pressure-ticks"><span data-pressure-low></span><span>0</span><span data-pressure-high></span></div>
+            <div class="pressure-ticks"><span>Suction</span><span>Positive pressure</span></div>
+          </div>
+        </div>
+        <div class="pressure-inspector" data-pressure-inspector hidden>
+          <div class="shape-views" role="group" aria-label="Locate a pressure extremum">
+            <button type="button" data-extreme="minimum" aria-pressed="false">Minimum Cp</button>
+            <button type="button" data-extreme="maximum" aria-pressed="false">Maximum Cp</button>
+          </div>
+          <div class="pressure-face" data-pressure-face hidden>
+            <div role="status" aria-atomic="true">
+              <strong data-face-heading></strong>
+              <dl><div><dt>Cp</dt><dd data-face-cp></dd></div>
+                  <div><dt>Gauge pressure</dt><dd data-face-pressure></dd></div>
+                  <div><dt>Face centre (X, Y, Z)</dt><dd data-face-centre></dd></div></dl>
+            </div>
+            <div class="face-source"><span>The ring marks the projected location, including on hidden faces.</span>
+              <a data-face-download>Source pressure CSV</a></div>
+          </div>
         </div>
       </div>
       <p class="shape-caption wind-caption" data-wind-caption hidden></p>

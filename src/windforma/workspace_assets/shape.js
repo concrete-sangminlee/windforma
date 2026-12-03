@@ -11,6 +11,9 @@ const pressureLow = panel.querySelector("[data-pressure-low]");
 const pressureHigh = panel.querySelector("[data-pressure-high]");
 const pressureSurface = panel.querySelector("[data-pressure-surface]");
 const pressureSurfaceControl = panel.querySelector("[data-pressure-surface-control]");
+const inspector = panel.querySelector("[data-pressure-inspector]");
+const faceDetails = inspector.querySelector("[data-pressure-face]");
+const extremeButtons = inspector.querySelectorAll("[data-extreme]");
 const contextPanel = panel.querySelector("[data-shape-surroundings]");
 const contextToggle = panel.querySelector("[data-context-layer]");
 const views = {
@@ -28,8 +31,29 @@ let pressureBound = 1;
 let pressureRequest;
 let pressureNotice;
 let selected = "iso";
+let selectedExtreme;
 
 function selectedPressure() { return pressureSurface.value === "context" ? contextPressure : pressure; }
+
+function updateInspector() {
+  const active = selectedPressure();
+  inspector.hidden = !pressureToggle.checked || !active?.extrema;
+  const face = active?.extrema?.[selectedExtreme];
+  faceDetails.hidden = !face;
+  for (const button of extremeButtons) {
+    button.setAttribute("aria-pressed", String(button.dataset.extreme === selectedExtreme));
+  }
+  if (inspector.hidden || !face) return;
+  const surface = pressureSurface.selectedOptions[0].textContent;
+  faceDetails.querySelector("[data-face-heading]").textContent = `${surface} · CSV data row ${face.data_row.toLocaleString("en-US")}`;
+  faceDetails.querySelector("[data-face-cp]").textContent = active.samples[face.sample_index][6].toFixed(3);
+  faceDetails.querySelector("[data-face-pressure]").textContent = face.pressure_pa == null ? "Unavailable" : `${face.pressure_pa.toFixed(2)} Pa`;
+  faceDetails.querySelector("[data-face-centre]").textContent = `${face.centre_m.map(value => value.toFixed(3)).join(", ")} m`;
+  const source = new URL(panel.dataset.shapeUrl, location.origin);
+  source.pathname = "/download";
+  source.searchParams.set("file", pressureSurface.value === "context" ? "context_pressure.csv" : "building_pressure.csv");
+  faceDetails.querySelector("[data-face-download]").href = source.href;
+}
 
 function updatePressureLegend() {
   const active = selectedPressure();
@@ -86,6 +110,7 @@ function refreshPressure() {
   pressureScale.hidden = !(pressureToggle.checked && selectedPressure());
   if (pressureToggle.checked && pressureSurface.value === "context") contextToggle.checked = true;
   updatePressureLegend();
+  updateInspector();
   drawShape();
 }
 
@@ -110,6 +135,31 @@ function drawArrow(origin, vector, length, text, color, ratio) {
   context.textAlign = "center";
   context.textBaseline = "middle";
   context.fillText(text, head[0] + dx * 9 * ratio, head[1] + dy * 9 * ratio);
+}
+
+function drawPressureMarker(x, y, cp, ratio) {
+  const text = `${selectedExtreme === "minimum" ? "Min" : "Max"} Cp ${cp.toFixed(3)}`;
+  context.font = `650 ${12 * ratio}px system-ui`;
+  const labelWidth = context.measureText(text).width + 14 * ratio;
+  const right = x + 19 * ratio + labelWidth <= canvas.width;
+  const labelX = right ? x + 19 * ratio : x - 19 * ratio - labelWidth;
+  const labelY = Math.max(2 * ratio, Math.min(canvas.height - 24 * ratio, y - 28 * ratio));
+  context.beginPath();
+  context.arc(x, y, 9 * ratio, 0, Math.PI * 2);
+  context.moveTo(x + (right ? 9 : -9) * ratio, y);
+  context.lineTo(right ? labelX : labelX + labelWidth, labelY + 11 * ratio);
+  context.lineWidth = 4 * ratio;
+  context.strokeStyle = "#fff";
+  context.stroke();
+  context.lineWidth = 2 * ratio;
+  context.strokeStyle = "#172936";
+  context.stroke();
+  context.fillStyle = "#172936";
+  context.fillRect(labelX, labelY, labelWidth, 22 * ratio);
+  context.fillStyle = "#fff";
+  context.textAlign = "left";
+  context.textBaseline = "middle";
+  context.fillText(text, labelX + 7 * ratio, labelY + 11 * ratio);
 }
 
 function drawShape() {
@@ -187,6 +237,12 @@ function drawShape() {
       context.fill();
       context.stroke();
     }
+    const face = activePressure.extrema?.[selectedExtreme];
+    if (face) {
+      const sample = activePressure.samples[face.sample_index];
+      const [x, y] = project(sample);
+      drawPressureMarker(plotX(x), plotY(y), sample[6], ratio);
+    }
   }
   drawArrow([38 * ratio, height - 36 * ratio], project([0, 1, 0]), 17 * ratio, "N", "#39545d", ratio);
   if (wind) {
@@ -197,7 +253,7 @@ function drawShape() {
 
 for (const button of panel.querySelectorAll("[data-view]")) {
   button.addEventListener("click", () => {
-    panel.querySelector('[aria-pressed="true"]').setAttribute("aria-pressed", "false");
+    panel.querySelector('[data-view][aria-pressed="true"]').setAttribute("aria-pressed", "false");
     selected = button.dataset.view;
     button.setAttribute("aria-pressed", "true");
     canvas.setAttribute("aria-label", `${views[selected][2]} view of the STL building`);
@@ -207,6 +263,13 @@ for (const button of panel.querySelectorAll("[data-view]")) {
 
 if (context) {
   new ResizeObserver(drawShape).observe(canvas);
+  for (const button of extremeButtons) {
+    button.addEventListener("click", () => {
+      selectedExtreme = selectedExtreme === button.dataset.extreme ? undefined : button.dataset.extreme;
+      updateInspector();
+      drawShape();
+    });
+  }
   pressureToggle.addEventListener("change", () => {
     if (pressureToggle.checked) loadPressure();
     refreshPressure();
