@@ -1,8 +1,16 @@
 """Describe fluctuation bands and sample-peak sensitivity at a matched cadence."""
 
 from cmath import exp
+from functools import lru_cache
 from math import cos, fsum, isfinite, pi
 from statistics import fmean, median
+
+
+def twiddle_factors(stride: int) -> tuple[complex, ...]:
+    return tuple(exp(-2j * pi * index / stride) for index in range(stride // 2))
+
+
+cached_twiddles = lru_cache(maxsize=12)(twiddle_factors)
 
 
 def fft(values: list[float], size: int) -> list[complex]:
@@ -21,7 +29,7 @@ def fft(values: list[float], size: int) -> list[complex]:
     stride = 2
     while stride <= size:
         half = stride // 2
-        weights = [exp(-2j * pi * index / stride) for index in range(half)]
+        weights = cached_twiddles(stride) if stride <= 4096 else twiddle_factors(stride)
         for start in range(0, size, stride):
             for index, weight in enumerate(weights, start):
                 low = output[index]

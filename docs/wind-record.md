@@ -4,6 +4,8 @@ On the workbench home page, choose **Wind record → Explore a synthetic record*
 
 ![Wind record showing the mean, turbulence intensity, integral scale and highlighted three-second window](images/workspace-wind-record.jpg)
 
+For simultaneous measurements at two locations, choose **Compare paired probes**. [Review their frequency-dependent coherence](wind-coherence.md)
+
 ## Use a measurement
 
 Choose a CSV with columns `time_s,along_wind_m_s`. Supply the signed horizontal velocity component along the mean wind at one instrument, using seconds and metres per second. Select the dataset type and enter the station or citation and height above ground. Enter an optional averaging duration, then choose **Analyze wind record**. Select **Download analysis JSON** beside the results to save full precision, the original file's SHA-256 digest and window times. Choose a stationary period representative of the approach flow.

@@ -325,3 +325,7 @@ tbody tr:hover { background: #f6fbfa; }
 .wind-record-results + .record-form { margin-top: 1.25rem; }
 .record-form .setup-fields { grid-template-columns: repeat(auto-fit, minmax(min(100%, 13rem), 1fr)); align-items: start; }
 .record-form .intro-actions { margin-top: 1rem; }
+.coherence-inspector { display: grid; gap: .5rem; padding: .85rem; background: #f2f6f5; }
+.coherence-inspector label { display: grid; gap: .4rem; }
+.coherence-inspector input { width: 100%; accent-color: #076e67; }
+.coherence-inspector output { font-variant-numeric: tabular-nums; }

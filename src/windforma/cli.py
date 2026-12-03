@@ -15,7 +15,8 @@ from .abl_flux import audit_inlet_flux
 from .abl_observations import benchmark_inlet, fit_inlet_roughness, read_inlet_observations
 from .abl_probes import sample_empty_abl
 from .abl_profile import inlet_profile
-from .wind_record import wind_record
+from .wind_coherence import ORIENTATIONS, analyze_coherence
+from .wind_record import MAX_BYTES as WIND_RECORD_LIMIT, wind_record
 from .boundary_flux import audit_open_boundary_flux
 from .box_solver import solve_prepared_box
 from .case import prepare_case
@@ -237,6 +238,14 @@ def main(argv=None) -> int:
     cladding.add_argument("study", type=Path, help="solved directional study directory")
     cladding.add_argument("taps", type=Path, help="tap coordinates CSV")
     add_envelope_limits(cladding)
+    pair = commands.add_parser("wind-coherence", help="compare turbulence at two synchronized probes")
+    pair.add_argument("probe_a", type=Path, help="reference probe CSV with time_s and along_wind_m_s")
+    pair.add_argument("probe_b", type=Path, help="second probe CSV on the same clock")
+    pair.add_argument("--source", required=True, help="record citation or instrument pair")
+    pair.add_argument("--kind", required=True, choices=DATASET_KINDS)
+    pair.add_argument("--separation-m", required=True, type=float, help="probe spacing in metres")
+    pair.add_argument("--orientation", required=True, choices=ORIENTATIONS)
+    pair.add_argument("--segment-samples", type=int, help="Welch segment length, a power of two from 8 to 4096")
     record = commands.add_parser("wind-record", help="calculate turbulence and moving-average speeds from a velocity record")
     record.add_argument("csv", type=Path, help="CSV with time_s and along_wind_m_s")
     record.add_argument("--source", required=True, help="instrument, dataset citation or synthetic generator")
@@ -631,6 +640,12 @@ def main(argv=None) -> int:
         if args.action == "pressure-envelope":
             result = pressure_envelope(args.study.resolve(), args.taps, args.maximum_angle_gap_deg)
             return print_envelope(result, "directions", args.require_converged)
+        if args.action == "wind-coherence":
+            with args.probe_a.open("rb") as a, args.probe_b.open("rb") as b:
+                result = analyze_coherence(a.read(WIND_RECORD_LIMIT + 1), b.read(WIND_RECORD_LIMIT + 1), args.source,
+                                           args.kind, args.separation_m, args.orientation, args.segment_samples)
+            print(json.dumps(result, indent=2, allow_nan=False))
+            return 0
         if args.action == "wind-record":
             result = wind_record(args.csv, args.source, args.kind, args.height_m, args.window_s)
             print(json.dumps(result, indent=2, allow_nan=False))

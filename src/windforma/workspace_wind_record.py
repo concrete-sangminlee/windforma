@@ -15,7 +15,7 @@ def record_form(token: str, values: dict, report: dict | None = None, error: str
     results = record_results(report) if report else ""
     return f'''<nav class="case-nav" aria-label="Case navigation"><a href="/">← Cases</a></nav>
     <div class="intro"><div><h1>Wind record</h1><p>Review a velocity record at one height. Supply the signed horizontal component along the mean wind, sampled at equal time intervals.</p>
-    <a href="/wind-record?example=1">Explore a synthetic record</a> · <a href="{static_url("wind-record.csv")}" download="wind-record.csv">Download example CSV</a></div></div>
+    <a href="/wind-record?example=1">Explore a synthetic record</a> · <a href="/wind-coherence">Compare paired probes</a> · <a href="{static_url("wind-record.csv")}" download="wind-record.csv">Download example CSV</a></div></div>
     {results}
     <form action="/wind-record" method="post" enctype="multipart/form-data" class="setup panel record-form">
     <h2>Analyze a record</h2>{alert}<input type="hidden" name="token" value="{escape(token)}">

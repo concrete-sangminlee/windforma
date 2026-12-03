@@ -133,6 +133,54 @@ def check_wind_record(page, url: str, output: Path, *, accessibility: bool) -> N
     assert data == json.loads(cli)
 
 
+def check_wind_coherence(page, url: str, output: Path, *, accessibility: bool) -> None:
+    page.goto(url + "/wind-record")
+    page.get_by_role("link", name="Compare paired probes").click()
+    page.get_by_role("link", name="Explore a known phase delay").click()
+    slider = page.get_by_role("slider", name="Frequency bin")
+    assert slider.get_attribute("aria-valuetext") == "0.5 Hz"
+    assert "Phase -90°" in page.locator("#coherence-reading").inner_text()
+    slider.focus()
+    page.keyboard.press("ArrowRight")
+    assert slider.get_attribute("aria-valuetext") == "0.625 Hz"
+    paths = []
+    for probe in ("A", "B"):
+        with page.expect_download() as result:
+            page.get_by_role("link", name=f"Example probe {probe} CSV").click()
+        path = output / result.value.suggested_filename
+        result.value.save_as(path)
+        paths.append(path)
+    page.get_by_label("Probe A CSV").set_input_files(paths[0])
+    page.get_by_label("Probe B CSV").set_input_files({"name": "short.csv", "mimeType": "text/csv",
+        "buffer": b"\n".join(paths[1].read_bytes().splitlines()[:-1])})
+    page.get_by_label("Dataset type").select_option("synthetic")
+    page.get_by_label("Source or instrument pair").fill("Browser probe pair")
+    page.get_by_label("Probe separation (m)").fill("10")
+    page.get_by_label("Separation orientation").select_option("longitudinal")
+    page.get_by_label("Segment length (samples)").fill("32")
+    page.get_by_role("button", name="Compare wind probes").click()
+    assert "timestamps must match" in page.get_by_role("alert").inner_text()
+    page.get_by_label("Probe A CSV").set_input_files(paths[0])
+    page.get_by_label("Probe B CSV").set_input_files(paths[1])
+    page.get_by_role("button", name="Compare wind probes").click()
+    with page.expect_download() as result:
+        page.get_by_role("link", name="Download analysis JSON").click()
+    report = json.loads(result.value.path().read_bytes())
+    native = subprocess.check_output([sys.executable, "-m", "windforma", "wind-coherence", *paths,
+                                      "--source", "Browser probe pair", "--kind", "synthetic", "--separation-m", "10",
+                                      "--orientation", "longitudinal", "--segment-samples", "32"])
+    assert report == json.loads(native)
+    with page.expect_download() as result:
+        page.get_by_role("link", name="Download frequency CSV").click()
+    with result.value.path().open(newline="") as stream:
+        rows = list(csv.DictReader(stream))
+    for row, expected in zip(rows, report["bins"], strict=True):
+        assert {key: float(value) if value else None for key, value in row.items()} == expected
+    assert page.evaluate("document.documentElement.scrollWidth === innerWidth")
+    if accessibility:
+        audit_accessibility(page, output, "wind-coherence")
+
+
 def check_solved_example(page, url: str, output: Path, *, accessibility: bool) -> None:
     page.goto(url)
     page.get_by_role("heading", name="Building wind workbench").wait_for()
@@ -688,6 +736,7 @@ def main() -> None:
                     check_solved_example(page, url, output, accessibility=args.axe is not None)
                     check_story_directions(page, url, output, accessibility=args.axe is not None)
                     check_wind_record(page, url, output, accessibility=args.axe is not None)
+                    check_wind_coherence(page, url, output, accessibility=args.axe is not None)
                     check_wind_design(page, url, output, accessibility=args.axe is not None)
                     check_wall_cladding(page, url, output, accessibility=args.axe is not None)
                     check_guided_cladding(page, url, output, accessibility=args.axe is not None)
