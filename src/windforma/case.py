@@ -63,7 +63,6 @@ def field_conditions(wind: Wind, dissipation_field: str = "epsilon") -> dict[str
     if wind.inlet_tke_profile is not None:
         energy_inlet = fixed_height_profile(wind.inlet_tke_profile, str(k))
     return {
-        # field: initial value, inlet, outlet, smooth building walls, rough ground
         "U": (
             velocity,
             velocity_inlet,

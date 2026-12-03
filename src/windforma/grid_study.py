@@ -27,7 +27,6 @@ def estimate_grid_uncertainty(sizes, values) -> dict:
     if observed <= log(coarser_ratio / finer_ratio):
         return {"status": "no_positive_order_fit", **baseline}
 
-    # The power-law error model phi(h) = phi(0) + C*h^p supports unequal ratios.
     def log_expm1(value):
         return value if value > 50 else log(expm1(value))
 

@@ -1,4 +1,3 @@
-# Illustrative neutral-boundary-layer statistics. The UF pressure file provides no matched inlet record.
 source = "Illustrative neutral ABL stress from the case friction velocity and assumed length scales"
 source_kind = "assumed"
 delta_m = 0.5

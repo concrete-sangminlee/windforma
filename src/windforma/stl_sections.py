@@ -21,7 +21,6 @@ def stl_section_loads(case: Path, elevations: list[float], reference_xy: tuple[f
     faces, pressures = building_pressure_geometry(case, job)
     bottom, top = wall_elevations(faces)
     edges = sorted({bottom, top, *elevations})
-    # Give a horizontal face at the topmost cut a band on the upper side.
     if edges[-1] == top and top in elevations:
         edges.append(nextafter(top, inf))
     bands = pressure_bands_for_faces(faces, pressures, job.wind.air_density_kg_m3, edges)

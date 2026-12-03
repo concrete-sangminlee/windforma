@@ -53,7 +53,6 @@ def sample_volume_fields(case: Path, iteration: int, locations: list[tuple],
     field_names = " ".join(fields)
     with tempfile.TemporaryDirectory(prefix="windformaProbe", dir=case) as temporary:
         path = Path(temporary)
-        # Function object names become output paths. Use a unique valid OpenFOAM word.
         name = path.name.replace("-", "_")
         dictionary = path / "probeDict"
         points = "\n".join(foam_vector(point) for point in locations)

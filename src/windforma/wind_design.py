@@ -24,7 +24,6 @@ STANDARDS = {
         "url": "https://www.asce.org/publications-and-news/asce-7",
     },
 }
-# Boundary-layer start height, gradient height, exponent, constant below start, power-law coefficient.
 KDS_TERRAIN = {
     "A": (20, 550, 0.33, 0.58, 0.22),
     "B": (15, 450, 0.22, 0.81, 0.45),
@@ -177,7 +176,6 @@ def kds_wall_cladding_coefficients(area, corner, low_rise):
         lower, positive, field, edge = 1.0, (2.0, 1.4), (-2.2, -1.6), (-2.8, -1.6)
     else:
         lower, positive, field, edge = 2.0, (1.8, 1.2), (-1.8, -1.4), (-3.6, -2.0)
-    # Tables 5.8-1 and 5.8-2① have straight segments on a logarithmic area axis.
     fraction = log10(min(max(area, lower), 50.0) / lower) / log10(50.0 / lower)
     return tuple(start + fraction * (end - start) for start, end in (positive, edge if corner else field))
 

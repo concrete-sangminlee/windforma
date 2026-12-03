@@ -1,7 +1,6 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
-# OpenCFD OpenFOAM v2512, pinned to the Linux amd64 image manifest.
 image=opencfd/openfoam-default@sha256:1cf4efd92bfc8d5429bb924e7992e6fe481cdd7ee5974dd49ec36313cdb6cfc1
 
 if (( $# < 2 )); then
@@ -16,7 +15,6 @@ if ! docker image inspect "$image" >/dev/null 2>&1; then
     docker pull --platform linux/amd64 "$image"
 fi
 
-# The image entry point changes into its home directory before executing.
 exec docker run --rm --platform linux/amd64 --network none \
     --user "$(id -u):$(id -g)" \
     --mount "type=bind,source=$case_directory,target=/case" \

@@ -19,7 +19,6 @@ def mean_profile_speed(wind: Wind, bottom: float, top: float, bottom_width: floa
         def integrand(height):
             return width(height) * inlet_speed(wind, height)
 
-        # The product of the two linear profiles is quadratic between knots.
         knots = [bottom, *(height for height, _ in wind.inlet_velocity_profile if bottom < height < top), top]
         volume_flux = fsum((end - start) / 6 * (integrand(start) + 4 * integrand((start + end) / 2) + integrand(end))
                            for start, end in zip(knots, knots[1:]))
@@ -27,7 +26,6 @@ def mean_profile_speed(wind: Wind, bottom: float, top: float, bottom_width: floa
     roughness = wind.roughness_length_m
     relative_height = (top - bottom) / (bottom + roughness)
     if relative_height < 1e-3:
-        # The series avoids subtracting nearly equal terms for thin faces.
         r = relative_height
         mean_log = r * (0.5 - r / 6 + r**2 / 12 - r**3 / 20)
         weighted_log = r * (1 / 3 - r / 8 + r**2 / 15 - r**3 / 24)
@@ -54,7 +52,6 @@ def inlet_band(face: list) -> tuple[float, float, float, float]:
     axis = 0 if width_x else 1
     bottom_width = abs(lower_a[axis] - lower_b[axis])
     top_width = abs(upper_a[axis] - upper_b[axis])
-    # Snapping and ASCII export can introduce slight edge height differences.
     tolerance = (top - bottom) * 0.001
     if (min(bottom_width, top_width) <= 0 or top <= bottom or bottom < -1e-10
             or max(lower_b[2] - lower_a[2], upper_b[2] - upper_a[2]) > tolerance):

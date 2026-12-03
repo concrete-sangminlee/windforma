@@ -218,8 +218,6 @@ def prepare_stl_mesh(job: Job, geometry: Path, directory: Path, level: int,
     upper = bounds[1]
     surroundings = None if context is None else prepare_context(context, triangles, bounds)
     scene_height = height if surroundings is None else max(height, surroundings[0]["bounds_max_xyz_m"][2])
-    # Seed the exterior above all geometry, inside a background cell and away
-    # from the dyadic splits created by surface and wake refinement.
     lower = bounds[0]
     cell = tuple((end - start) / count for start, end, count in zip(lower, upper, divisions, strict=True))
     fraction = 0.38196601125

@@ -63,7 +63,6 @@ class FacadeIndex:
         self.axis = max(range(3), key=lambda axis: len({bounds[axis][0] for _, bounds in faces}))
         self.faces = sorted(enumerate(faces), key=lambda row: row[1][1][self.axis][0])
         self.starts = tuple(bounds[self.axis][0] - tolerance for _, (_, bounds) in self.faces)
-        # Prefix maxima keep overlapping intervals eligible even when their end points are unordered.
         self.ends = tuple(accumulate((bounds[self.axis][1] + tolerance for _, (_, bounds) in self.faces), max))
 
     def containing(self, point: tuple[float, ...]) -> list:
@@ -81,7 +80,6 @@ class FacadeIndex:
 def sample_coordinates(directory: Path, taps: list) -> dict:
     job = Job.read_case(directory)
     building = job.building
-    # OpenFOAM's ASCII VTK output rounds coordinates before the Python reader sees them.
     tolerance = 1e-6 * max(building.height_m, building.width_m, building.depth_m)
     surfaces = {}
     for facade in dict.fromkeys(facade for _, facade, _ in taps):

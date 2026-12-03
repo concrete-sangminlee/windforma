@@ -18,6 +18,8 @@ Use a new case directory on each run. Attach the input TOML, `summary.json`, and
 
 For numerical changes, include a comparison against the previous implementation or a published reference and report both convergence and changes in the quantities of interest. See the [validation procedure](docs/validation.md).
 
+Write code without explanatory comments. Document numerical assumptions, conventions and workflow details in the relevant guide. Use descriptive names, error messages and public API docstrings.
+
 ## Browser changes
 
 The browser acceptance script starts the installed application, imports a target and surroundings, executes OpenFOAM, and checks structural exports. It captures the mobile and desktop result screens in a new output directory.
