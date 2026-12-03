@@ -200,9 +200,9 @@ def main(argv=None) -> int:
     benchmark = commands.add_parser("benchmark-pressure", help="compare CFD pressure coefficients with observations")
     benchmark.add_argument("case", type=Path, help="existing solved Windforma case")
     benchmark.add_argument("observations", type=Path, help="tap CSV with an observed_cp column")
-    design = commands.add_parser("design-wind", help="calculate wind pressure, wall strip loads and wall cladding envelopes")
+    design = commands.add_parser("design-wind", help="calculate wind pressure, wall loads and flat-roof uplift")
     design.add_argument("inputs", type=Path, help="Windforma wind design TOML")
-    design.add_argument("--format", choices=("json", "profile-csv", "wall-csv", "cladding-csv"), default="json")
+    design.add_argument("--format", choices=("json", "profile-csv", "wall-csv", "cladding-csv", "roof-csv"), default="json")
     facade_benchmark = commands.add_parser("benchmark-facade-means", help="compare facade-area mean Cp with observations")
     facade_benchmark.add_argument("case", type=Path, help="solved rectangular building case")
     facade_benchmark.add_argument("observations", type=Path, help="CSV with facade and observed_area_mean_cp")
@@ -563,7 +563,8 @@ def main(argv=None) -> int:
             if args.format == "json":
                 print(json.dumps(report, indent=2, ensure_ascii=False, allow_nan=False))
             else:
-                raw = wind_design_csv(report, wall_loads=args.format == "wall-csv", cladding_loads=args.format == "cladding-csv")
+                raw = wind_design_csv(report, wall_loads=args.format == "wall-csv", cladding_loads=args.format == "cladding-csv",
+                                      roof_loads=args.format == "roof-csv")
                 sys.stdout.write(raw.decode("utf-8"))
             return 0
         if args.action == "benchmark-facade-means":

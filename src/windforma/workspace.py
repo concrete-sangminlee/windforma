@@ -33,11 +33,11 @@ from .transient_loads import export_load_series, load_window
 from .workspace_compare import MODES, comparison_form, context_pressure_form
 from .wind_design import KDS, STANDARDS, wind_design_csv
 from .workspace_cladding import (
-    COMPONENT_LIMIT, FIELD_LIMIT, SETUP_TITLE, component_indices, example_setup, render_cladding_setup,
+    COMPONENT_LIMIT, FIELD_LIMIT, ROOF_TITLE, SETUP_TITLE, component_indices, example_setup, render_cladding_setup,
     setup_worksheet, worksheet_fields,
 )
 from .workspace_design import (
-    CLADDING_SETUP_PATH, DESIGN_LIMIT, TITLE as DESIGN_TITLE, calculate_worksheet, design_template, render_design,
+    CLADDING_SETUP_PATH, ROOF_SETUP_PATH, DESIGN_LIMIT, TITLE as DESIGN_TITLE, calculate_worksheet, design_template, render_design,
 )
 from .workspace_example import (
     EXAMPLE_NAME, EXAMPLE_ROOT, EXAMPLE_SCHEDULE, matches_tower_surface, prepare_tower_case, tower_setup_values,
@@ -829,19 +829,20 @@ class WorkspaceHandler(BaseHTTPRequestHandler):
         if route.path == "/tap-validation":
             self.show_tap_bands(route.query)
             return
-        if route.path == CLADDING_SETUP_PATH:
+        if route.path in (CLADDING_SETUP_PATH, ROOF_SETUP_PATH):
+            roof = route.path == ROOF_SETUP_PATH
             try:
                 query = parse_qs(route.query, max_num_fields=2)
                 selected = query.get("standard", [KDS])
                 example = query.get("example", ["0"])
-                if len(selected) != 1 or selected[0] not in STANDARDS or example not in (["0"], ["1"]):
+                if len(selected) != 1 or selected[0] not in STANDARDS or example not in (["0"], ["1"]) or (roof and selected != [KDS]):
                     raise ValueError("invalid cladding setup options")
             except ValueError:
                 self.send_error(400)
                 return
             standard = selected[0]
-            values = example_setup(standard) if example == ["1"] else {}
-            self.send_page(render_page(SETUP_TITLE, render_cladding_setup(standard, self.token, values)))
+            values = example_setup(standard, roof=roof) if example == ["1"] else {}
+            self.send_page(render_page(ROOF_TITLE if roof else SETUP_TITLE, render_cladding_setup(standard, self.token, values, roof=roof)))
             return
         if route.path == "/wind-design":
             try:
@@ -850,16 +851,17 @@ class WorkspaceHandler(BaseHTTPRequestHandler):
                 view = query.get("view", ["strips"])
                 if len(selected) != 1 or selected[0] not in STANDARDS:
                     raise ValueError("invalid design standard")
-                if view not in (["strips"], ["cladding"]):
+                if view not in (["strips"], ["cladding"], ["roof"]) or (view == ["roof"] and selected != [KDS]):
                     raise ValueError("invalid design view")
             except ValueError:
                 self.send_error(400)
                 return
             standard = selected[0]
             cladding = view == ["cladding"]
-            text = design_template(standard, cladding=cladding)
+            roof = view == ["roof"]
+            text = design_template(standard, cladding=cladding, roof=roof)
             self.send_page(render_page(DESIGN_TITLE, render_design(standard, text, self.token, calculate_worksheet(text),
-                                                                demo=True, cladding=cladding)))
+                                                                demo=True, cladding=cladding, roof=roof)))
             return
         if route.path == "/download":
             self.download(route.query)
@@ -982,20 +984,20 @@ class WorkspaceHandler(BaseHTTPRequestHandler):
             self.compare_pressure_taps()
             return
         run_routes = ("/solve", "/mesh", "/solve-stl")
-        if self.path not in ("/new", "/new-tower", "/new-study", "/run-study", "/duplicate", "/wind-design", CLADDING_SETUP_PATH, *run_routes):
+        if self.path not in ("/new", "/new-tower", "/new-study", "/run-study", "/duplicate", "/wind-design", CLADDING_SETUP_PATH, ROOF_SETUP_PATH, *run_routes):
             self.send_error(404)
             return
         if self.headers.get_content_type() != "application/x-www-form-urlencoded":
             self.send_error(415)
             return
         try:
-            limit = 3 * DESIGN_LIMIT + 8192 if self.path in ("/wind-design", CLADDING_SETUP_PATH) else 8192
+            limit = 3 * DESIGN_LIMIT + 8192 if self.path in ("/wind-design", CLADDING_SETUP_PATH, ROOF_SETUP_PATH) else 8192
             if self.path == "/new-tower":
                 limit = 32768
             body = self.read_post_body(limit)
             if body is None:
                 return
-            fields = {"/new": 24, "/new-tower": len(STL_SETUP_FIELDS) + 2, CLADDING_SETUP_PATH: FIELD_LIMIT}.get(self.path, 16)
+            fields = {"/new": 24, "/new-tower": len(STL_SETUP_FIELDS) + 2, CLADDING_SETUP_PATH: FIELD_LIMIT, ROOF_SETUP_PATH: FIELD_LIMIT}.get(self.path, 16)
             query = parse_qs(body.decode("utf-8"), errors="strict", max_num_fields=fields,
                              keep_blank_values=True)
             if any(len(items) != 1 for items in query.values()):
@@ -1013,7 +1015,7 @@ class WorkspaceHandler(BaseHTTPRequestHandler):
         if self.path == "/wind-design":
             self.calculate_design(values)
             return
-        if self.path == CLADDING_SETUP_PATH:
+        if self.path in (CLADDING_SETUP_PATH, ROOF_SETUP_PATH):
             self.submit_cladding_setup(values)
             return
         if self.path in run_routes:
@@ -1149,25 +1151,28 @@ class WorkspaceHandler(BaseHTTPRequestHandler):
         text = values.get("worksheet", "").replace("\r\n", "\n")
         standard = values.get("standard", KDS)
         view = values.get("view", "strips")
-        if standard not in STANDARDS or view not in ("strips", "cladding"):
+        if standard not in STANDARDS or view not in ("strips", "cladding", "roof") or (view == "roof" and standard != KDS):
             self.send_error(400)
             return
         cladding = view == "cladding"
+        roof = view == "roof"
         output = values.get("format", "html")
         try:
             report = calculate_worksheet(text)
             standard = report["standard"]
-            if output in ("profile-csv", "wall-csv", "cladding-csv"):
-                raw = wind_design_csv(report, wall_loads=output == "wall-csv", cladding_loads=output == "cladding-csv")
+            if output in ("profile-csv", "wall-csv", "cladding-csv", "roof-csv"):
+                raw = wind_design_csv(report, wall_loads=output == "wall-csv", cladding_loads=output == "cladding-csv",
+                                      roof_loads=output == "roof-csv")
             elif output not in ("html", "json", "toml"):
                 raise ValueError("Choose a supported output format.")
         except (ValueError, OverflowError, RecursionError) as error:
             self.send_page(render_page(DESIGN_TITLE, render_design(standard, text, self.token, error=str(error),
-                                                                cladding=cladding)), 422)
+                                                                cladding=cladding, roof=roof)), 422)
             return
         if output == "html":
-            cladding = report["wall_cladding"] is not None and (cladding or not report["wall_strip_loads"])
-            self.send_page(render_page(DESIGN_TITLE, render_design(standard, text, self.token, report, cladding=cladding)))
+            roof = bool(report.get("roof_uplift")) and (roof or not report["wall_cladding"] and not report["wall_strip_loads"])
+            cladding = not roof and report["wall_cladding"] is not None and (cladding or not report["wall_strip_loads"])
+            self.send_page(render_page(DESIGN_TITLE, render_design(standard, text, self.token, report, cladding=cladding, roof=roof)))
         elif output == "json":
             raw = (json.dumps(report, indent=2, ensure_ascii=False, allow_nan=False) + "\n").encode("utf-8")
             self.send_content(raw, "application/json", 200, attachment="wind-design.json")
@@ -1178,7 +1183,8 @@ class WorkspaceHandler(BaseHTTPRequestHandler):
 
     def submit_cladding_setup(self, values: dict) -> None:
         standard = values.get("standard")
-        if standard not in STANDARDS:
+        roof = self.path == ROOF_SETUP_PATH
+        if standard not in STANDARDS or (roof and standard != KDS):
             self.send_error(400)
             return
         try:
@@ -1192,10 +1198,10 @@ class WorkspaceHandler(BaseHTTPRequestHandler):
         try:
             if output == "edit":
                 text = values.get("worksheet", "").replace("\r\n", "\n")
-                values = worksheet_fields(text, standard=standard)
+                values = worksheet_fields(text, standard=standard, roof=roof)
             elif remove is not None:
                 if len(indices) < 2 or remove not in {str(index) for index in indices}:
-                    raise ValueError("Keep at least one wall component.")
+                    raise ValueError("Keep at least one component.")
                 values = {key: value for key, value in values.items() if not key.startswith(f"component.{remove}.")}
             elif output == "add":
                 if len(indices) >= COMPONENT_LIMIT:
@@ -1203,16 +1209,17 @@ class WorkspaceHandler(BaseHTTPRequestHandler):
                 index = next(number for number in range(COMPONENT_LIMIT) if number not in indices)
                 values[f"component.{index}.id"] = ""
             elif output == "html":
-                text = setup_worksheet(standard, values)
+                text = setup_worksheet(standard, values, roof=roof)
                 report = calculate_worksheet(text)
                 self.send_page(render_page(DESIGN_TITLE, render_design(standard, text, self.token, report,
-                                                                    cladding=True, guided=True)))
+                                                                    cladding=not roof, guided=True, roof=roof)))
                 return
             else:
                 raise ValueError("Choose a supported form action.")
         except (ValueError, OverflowError, RecursionError) as error:
             status, message = 422, str(error)
-        self.send_page(render_page(SETUP_TITLE, render_cladding_setup(standard, self.token, values, message)), status)
+        self.send_page(render_page(ROOF_TITLE if roof else SETUP_TITLE,
+                                   render_cladding_setup(standard, self.token, values, message, roof=roof)), status)
 
     def show_validation(self, route: str, query_string: str) -> None:
         back = '<nav class="case-nav" aria-label="Validation navigation"><a href="/">← Cases</a></nav>'

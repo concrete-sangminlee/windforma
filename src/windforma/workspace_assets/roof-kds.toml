@@ -1,0 +1,49 @@
+schema_version = 1
+standard = "kds-41-12-00-2022"
+wind_speed_basis = "kds-41-12-00-2022"
+speed_source = "Worked example with an assumed 40 m/s basic speed under KDS §5.5.2."
+basic_speed_m_s = 40
+wind_from_deg = 270
+mean_roof_height_m = 10
+
+[factors]
+terrain = "C"
+importance_class = "1"
+directionality_speed_factor = 1
+topographic_speed_factor = 1
+
+[[levels]]
+height_m = 10
+
+[roof_case]
+enclosure = "enclosed"
+roof_type = "flat"
+scope_confirmed = true
+length_x_m = 30
+length_y_m = 20
+topographic_speed_factor = 1
+internal_pressure = "adjacent_walls_leaky"
+
+[[roof_panels]]
+id = "Field"
+x_min_m = 14.5
+x_max_m = 15.5
+y_min_m = 9.5
+y_max_m = 10.5
+effective_area_m2 = 1
+
+[[roof_panels]]
+id = "Edge"
+x_min_m = 14.5
+x_max_m = 15.5
+y_min_m = 0.5
+y_max_m = 1.5
+effective_area_m2 = 1
+
+[[roof_panels]]
+id = "Corner"
+x_min_m = 0.5
+x_max_m = 1.5
+y_min_m = 0.5
+y_max_m = 1.5
+effective_area_m2 = 1

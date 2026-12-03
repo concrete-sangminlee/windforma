@@ -1,4 +1,4 @@
-"""Edition-specific velocity pressures, wall strip loads and wall cladding pressures."""
+"""Edition-specific velocity pressures, wall design loads and flat-roof uplift."""
 
 import csv
 from hashlib import sha256
@@ -180,6 +180,30 @@ def kds_wall_cladding_coefficients(area, corner, low_rise):
     return tuple(start + fraction * (end - start) for start, end in (positive, edge if corner else field))
 
 
+def kds_cladding_pressure(data, case, roof_height):
+    terrain = "C" if roof_height < 20 and data["factors"]["terrain"] != "D" else data["factors"]["terrain"]
+    cladding_factors = {**data["factors"], "terrain": terrain, "directionality_speed_factor": 1.0,
+                        "topographic_speed_factor": required_number(case, "topographic_speed_factor", 1.0)}
+    levels, applied = velocity_pressures(data, cladding_factors, [{"height_m": roof_height}])
+    return levels[0]["velocity_pressure_pa"], applied
+
+
+def kds_internal_pressure(case):
+    internal_pattern = required_text(case, "internal_pressure", 40)
+    supplied = ("internal_positive", "internal_negative", "internal_coefficient_source")
+    if internal_pattern == "specified":
+        internal = (required_number(case, "internal_positive", 0), required_number(case, "internal_negative", upper=0))
+        internal_source = required_text(case, "internal_coefficient_source")
+    elif internal_pattern in KDS_CLADDING_INTERNAL:
+        if any(key in case for key in supplied):
+            raise ValueError("use internal_pressure = 'specified' with supplied internal coefficients")
+        internal = KDS_CLADDING_INTERNAL[internal_pattern]
+        internal_source = "KDS Table 5.8-9"
+    else:
+        raise ValueError("choose a KDS enclosed internal_pressure pattern")
+    return internal_pattern, internal, internal_source
+
+
 def wall_cladding_loads(data, pressures, factors, roof_height):
     components = data.get("cladding", [])
     if not isinstance(components, list) or len(components) > WALL_LIMIT:
@@ -203,29 +227,13 @@ def wall_cladding_loads(data, pressures, factors, roof_height):
     if kds:
         if case.get("roof_type") not in ("flat", "gable"):
             raise ValueError("KDS wall cladding requires roof_type flat or gable")
-        terrain = "C" if low_rise and factors["terrain"] != "D" else factors["terrain"]
-        cladding_factors = {**data["factors"], "terrain": terrain, "directionality_speed_factor": 1.0,
-                            "topographic_speed_factor": required_number(case, "topographic_speed_factor", 1.0)}
-        levels, applied = velocity_pressures(data, cladding_factors, [{"height_m": roof_height}])
-        qh = levels[0]["velocity_pressure_pa"]
+        qh, applied = kds_cladding_pressure(data, case, roof_height)
         directionality, minimum = 1.0, 675.0
         minimum_reference = "KDS §5.4(2)"
-        width_factor = 0.1 * width
-        edge_width = max(min(width_factor, 0.4 * roof_height), 0.04 * width, 1.0) if low_rise else max(width_factor, 1.0)
+        edge_width = kds_low_roof_edge_width(width, roof_height) if low_rise else max(0.1 * width, 1.0)
         table = "KDS Table 5.8-2①" if low_rise else "KDS Table 5.8-1 (walls)"
         equations = ("Eq. (5.4-3)",) if low_rise else ("Eqs. (5.4-1) and (5.4-2)", "Table 5.7-1①")
-        internal_pattern = required_text(case, "internal_pressure", 40)
-        supplied = ("internal_positive", "internal_negative", "internal_coefficient_source")
-        if internal_pattern == "specified":
-            internal = (required_number(case, "internal_positive", 0), required_number(case, "internal_negative", upper=0))
-            internal_source = required_text(case, "internal_coefficient_source")
-        elif internal_pattern in KDS_CLADDING_INTERNAL:
-            if any(key in case for key in supplied):
-                raise ValueError("use internal_pressure = 'specified' with supplied internal coefficients")
-            internal = KDS_CLADDING_INTERNAL[internal_pattern]
-            internal_source = "KDS Table 5.8-9"
-        else:
-            raise ValueError("choose a KDS enclosed internal_pressure pattern")
+        internal_pattern, internal, internal_source = kds_internal_pressure(case)
     else:
         if roof_height > 18.3 or roof_height > width:
             raise ValueError("ASCE low-rise cladding requires mean roof height ≤18.3 m and ≤ least horizontal dimension")
@@ -315,10 +323,99 @@ def wall_cladding_loads(data, pressures, factors, roof_height):
     }
 
 
+def kds_low_roof_edge_width(width, height):
+    return max(min(0.1 * width, 0.4 * height), 0.04 * width, 1.0)
+
+
+def roof_edge_interval(low, high, span, edge, identifier):
+    if not 0 <= low < high <= span:
+        raise ValueError(f"{identifier}: the complete panel footprint must lie inside the roof")
+    if high <= edge or low >= span - edge:
+        return True
+    if low >= edge and high <= span - edge:
+        return False
+    raise ValueError(f"{identifier}: the footprint crosses a roof zone boundary and requires a separate engineering review")
+
+
+def kds_roof_suction(panel, zone, area, identifier):
+    if not 0.5 <= area <= 50:
+        raise ValueError(f"{identifier}: supported effective area is 0.5 to 50 m²")
+    supplied = "external_negative" in panel or "external_coefficient_source" in panel
+    if zone == 1 and 1 < area < 20:
+        if not supplied:
+            raise ValueError(f"{identifier}: supply the reviewed field coefficient and source for 1 < area < 20 m²")
+        coefficient = required_number(panel, "external_negative")
+        if coefficient >= 0:
+            raise ValueError(f"{identifier}: enter a negative exterior suction coefficient")
+        return coefficient, required_text(panel, "external_coefficient_source")
+    if supplied:
+        raise ValueError(f"{identifier}: remove the manual exterior coefficient and source to use the table lookup")
+    small, large = ((-2.1, -1.8), (-3.9, -2.25), (-6.0, -2.25))[zone - 1]
+    source = "KDS Table 5.8-2②(1)"
+    if area <= 1:
+        return small, source
+    if zone == 1:
+        return large, source
+    return (small + (large - small) * log10(area) if area < 10 else large), source
+
+
+def roof_uplift_loads(data, height):
+    panels = data.get("roof_panels", [])
+    if not isinstance(panels, list) or len(panels) > WALL_LIMIT:
+        raise ValueError(f"use up to {WALL_LIMIT} roof panels")
+    if not panels:
+        if "roof_case" in data:
+            raise ValueError("roof_case requires at least one roof panel")
+        return None
+    case = data.get("roof_case")
+    check_keys(case, ("roof_type", "enclosure", "scope_confirmed", "length_x_m", "length_y_m",
+                      "topographic_speed_factor", "internal_pressure", "internal_positive", "internal_negative",
+                      "internal_coefficient_source"), "roof_case")
+    if (data["standard"] != KDS or height >= 20 or case.get("roof_type") != "flat"
+            or case.get("enclosure") != "enclosed" or case.get("scope_confirmed") is not True):
+        raise ValueError("confirm a regular enclosed KDS flat roof with reference height below 20 m")
+    length, width = (positive_number(case, key) for key in ("length_x_m", "length_y_m"))
+    edge = kds_low_roof_edge_width(min(length, width), height)
+    if 2 * edge >= min(length, width):
+        raise ValueError("the roof must have a field between opposite edge strips")
+    qh, factors = kds_cladding_pressure(data, case, height)
+    pattern, internal, internal_source = kds_internal_pressure(case)
+    rows, seen = [], set()
+    bounds = ("x_min_m", "x_max_m", "y_min_m", "y_max_m")
+    for panel in panels:
+        check_keys(panel, ("id", *bounds, "effective_area_m2", "external_negative", "external_coefficient_source"), "roof panel")
+        name = required_text(panel, "id", 64)
+        if name in seen:
+            raise ValueError("roof panel IDs must be unique")
+        seen.add(name)
+        x0, x1, y0, y1 = (required_number(panel, key) for key in bounds)
+        zone = 1 + roof_edge_interval(x0, x1, length, edge, name) + roof_edge_interval(y0, y1, width, edge, name)
+        area = positive_number(panel, "effective_area_m2")
+        suction, source = kds_roof_suction(panel, zone, area, name)
+        p_positive, p_negative = (qh * (suction - cp) for cp in internal)
+        raw = min(p_positive, p_negative)
+        design = min(raw, -675.0)
+        force = design * area
+        if not all(map(isfinite, (p_positive, p_negative, force))):
+            raise ValueError(f"{name}: roof pressure or force exceeds the numeric range")
+        rows.append({"id": name, **dict(zip(bounds, (x0, x1, y0, y1), strict=True)), "zone": zone,
+                     "effective_area_m2": area, "external_negative": suction, "external_coefficient_source": source,
+                     "positive_internal_net_pa": p_positive, "negative_internal_net_pa": p_negative,
+                     "governing_internal_coefficient": internal[0], "raw_uplift_pa": raw,
+                     "design_uplift_pa": design, "signed_force_n": force,
+                     "governing": "minimum_pressure" if design < raw else "external_and_internal_pressure"})
+    return {"method": "kds_low_rise_flat_roof_uplift", "equation": "KDS §5.4.2 Eq. (5.4-3)",
+            "external_reference": "KDS Table 5.8-2②(1)", "minimum_reference": "KDS §5.4(2)",
+            "minimum_pressure_pa": 675, "roof_type": "flat", "enclosure": "enclosed", "length_x_m": length,
+            "length_y_m": width, "edge_width_m": edge, "reference_height_m": height, "roof_velocity_pressure_pa": qh,
+            "factors": factors, "internal_pressure": pattern, "internal_positive": internal[0], "internal_negative": internal[1],
+            "internal_source": internal_source, "pressure_sign": "negative_outward_uplift", "panels": rows}
+
+
 def calculate_wind_design(data) -> dict:
     check_keys(data, ("schema_version", "standard", "wind_speed_basis", "speed_source", "basic_speed_m_s",
                       "wind_from_deg", "mean_roof_height_m", "factors", "levels", "wall_case", "walls",
-                      "cladding_case", "cladding"), "design inputs")
+                      "cladding_case", "cladding", "roof_case", "roof_panels"), "design inputs")
     if type(data.get("schema_version")) is not int or data["schema_version"] != 1:
         raise ValueError("use wind design input schema version 1")
     standard = required_text(data, "standard", 24)
@@ -341,15 +438,24 @@ def calculate_wind_design(data) -> dict:
         raise ValueError("evaluation heights must be unique and include the mean roof height")
     walls = wall_strip_loads(data, pressures, factors, roof_height)
     cladding = wall_cladding_loads(data, pressures, factors, roof_height)
+    roof = roof_uplift_loads(data, roof_height)
     if any(not isfinite(row["velocity_pressure_pa"]) for row in rows) or any(
         not isfinite(row["signed_strip_load_n"]) for row in walls
     ):
         raise ValueError("calculated pressure or force exceeds the numeric range")
+    basis = dict(STANDARDS[standard])
+    if roof:
+        sections = list(basis["sections"]) if walls else [basis["sections"][0]]
+        sections.extend((roof["equation"], roof["external_reference"], "§5.8.2 and Table 5.8-9"))
+        if cladding:
+            sections.append(cladding["external_coefficient_reference"])
+        basis["sections"] = tuple(sections)
     return {
         "schema_version": 1, "kind": "wind_design_conditions", "standard": standard,
-        "basis": dict(STANDARDS[standard]), "speed_source": source, "basic_speed_m_s": data["basic_speed_m_s"],
+        "basis": basis, "speed_source": source, "basic_speed_m_s": data["basic_speed_m_s"],
         "wind_from_deg": direction, "mean_roof_height_m": roof_height, "roof_velocity_pressure_pa": pressures[roof_height],
         "factors": factors, "levels": rows, "wall_strip_loads": walls, "wall_cladding": cladding,
+        **({"roof_uplift": roof} if roof is not None else {}),
         "pressure_sign": "positive_inward",
         "wall_case_basis": "strength_level_enclosed_directional_wall_strips" if walls else None,
         "review_scope": ["site hazard selection", "terrain and topography applicability", "coefficient provenance",
@@ -364,9 +470,18 @@ def read_wind_design(path: Path) -> dict:
     return report
 
 
-def wind_design_csv(report, *, wall_loads=False, cladding_loads=False) -> bytes:
+def wind_design_csv(report, *, wall_loads=False, cladding_loads=False, roof_loads=False) -> bytes:
     output = StringIO(newline="")
-    if cladding_loads:
+    if roof_loads:
+        if not report.get("roof_uplift"):
+            raise ValueError("the worksheet has no roof uplift panels")
+        roof = report["roof_uplift"]
+        fields = ("id", "zone", "effective_area_m2", "external_negative", "internal_positive", "internal_negative",
+                  "positive_internal_net_pa", "negative_internal_net_pa", "governing_internal_coefficient",
+                  "raw_uplift_pa", "design_uplift_pa", "signed_force_n", "governing", "external_coefficient_source")
+        rows = ({**panel, "internal_positive": roof["internal_positive"], "internal_negative": roof["internal_negative"]}
+                for panel in roof["panels"])
+    elif cladding_loads:
         cladding = report["wall_cladding"]
         if not cladding:
             raise ValueError("the worksheet has no wall cladding components")

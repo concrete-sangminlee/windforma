@@ -175,6 +175,41 @@ def check_guided_cladding(page, url: str, output: Path, *, accessibility: bool) 
     assert page.get_by_role("cell", name="+0.770 · Code minimum", exact=True).count() == 2
 
 
+def check_roof_uplift(page, url: str, output: Path, *, accessibility: bool) -> None:
+    page.goto(f"{url}/wind-design")
+    page.get_by_role("link", name="Flat-roof uplift", exact=True).click()
+    table = page.get_by_role("region", name="Roof panel uplift results")
+    assert "−6.272" in table.inner_text().replace("-", "−")
+    assert page.get_by_role("img", name="Roof plan with edge strips, corners and panel footprints").is_visible()
+    if accessibility:
+        audit_accessibility(page, output, "roof-uplift")
+    page.get_by_role("link", name="Create roof uplift worksheet").click()
+    page.get_by_role("link", name="Load example inputs").click()
+    field = page.get_by_role("group", name="Component 1", exact=True)
+    field.get_by_role("textbox", name="Panel ID").fill("Roof A")
+    field.get_by_role("spinbutton", name="Minimum X (m)").fill("1.5")
+    scope = page.get_by_role("checkbox", name="I verified the enclosure")
+    assert not scope.is_checked()
+    scope.check()
+    page.get_by_role("button", name="Calculate roof uplift").click()
+    assert "crosses a roof zone boundary" in page.get_by_role("alert").inner_text()
+    assert field.get_by_role("textbox", name="Panel ID").input_value() == "Roof A"
+    field.get_by_role("spinbutton", name="Minimum X (m)").fill("14.5")
+    if accessibility:
+        audit_accessibility(page, output, "roof-setup")
+    page.get_by_role("button", name="Calculate roof uplift").click()
+    with page.expect_download() as worksheet:
+        page.get_by_role("button", name="Worksheet TOML").click()
+    with page.expect_download() as results:
+        page.get_by_role("button", name="Roof uplift CSV").click()
+    cli_csv = subprocess.check_output([sys.executable, "-m", "windforma", "design-wind",
+                                       worksheet.value.path(), "--format", "roof-csv"])
+    assert results.value.path().read_bytes() == cli_csv
+    page.get_by_role("button", name="Edit in form").click()
+    assert field.get_by_role("textbox", name="Panel ID").input_value() == "Roof A"
+    assert page.evaluate("document.documentElement.scrollWidth === innerWidth")
+
+
 def check_facade_validation(page, url: str, output: Path, *, accessibility: bool) -> None:
     page.goto(url)
     page.get_by_role("link", name="Pressure validation").click()
@@ -487,6 +522,7 @@ def main() -> None:
                     check_wind_design(page, url, output, accessibility=args.axe is not None)
                     check_wall_cladding(page, url, output, accessibility=args.axe is not None)
                     check_guided_cladding(page, url, output, accessibility=args.axe is not None)
+                    check_roof_uplift(page, url, output, accessibility=args.axe is not None)
                     check_facade_validation(page, url, output, accessibility=args.axe is not None)
                     check_tap_bands(page, url, output, accessibility=args.axe is not None)
                     check_stl_turbulence_form(page, url, output)

@@ -49,10 +49,12 @@ windforma run examples/box.toml --case runs/box-reference \
 | [![Interactive OpenFOAM case with signed surface pressure samples](docs/images/workspace-openfoam-example.jpg)](docs/workspace.md#inspect-a-solved-case) | [![Comparison of isolated and surrounded building cases](docs/images/workspace-context-comparison.jpg)](docs/workspace.md#compare-the-effect-of-surroundings) |
 | **Design wall cladding** | **Export structural loads** |
 | [![KDS wall cladding report showing inward and outward pressure envelopes](docs/images/workspace-wall-cladding.jpg)](docs/wind-design.md#exterior-wall-cladding) | [![Four story loads with force and moment conservation](docs/images/workspace-story-loads.jpg)](docs/workspace.md#export-structural-loads) |
+| **Run the reference tower** | **Check KDS flat-roof uplift** |
+| [![Editable tower example with project wind conditions and optional surroundings](docs/images/workspace-tower-setup.jpg)](docs/workspace.md#run-the-tower-example) | [![KDS roof panel footprints, zones and signed uplift pressures](docs/images/workspace-roof-uplift.jpg)](docs/wind-design.md#kds-flat-roof-uplift) |
 | **Review pressure force spectra** | **Compare pressure tap bands** |
 | [![Frequency band comparison and force diagnostic controls](docs/images/workspace-force-diagnostics.jpg)](docs/workspace.md#review-pressure-force-diagnostics) | [![CFD and TPU pressure taps by height and facade position](docs/images/workspace-tpu-tap-bands.jpg)](docs/tpu-validation.md) |
 
-[Tower run setup](docs/images/workspace-tower-setup.jpg) · [OpenFOAM case preview](docs/images/social-preview.jpg) · [Mobile workbench](docs/images/workspace-workbench-mobile.jpg) · [Mobile STL import](docs/images/workspace-setup-mobile.jpg) · [TPU benchmark gallery](docs/tpu-validation.md)
+[OpenFOAM case preview](docs/images/social-preview.jpg) · [Mobile workbench](docs/images/workspace-workbench-mobile.jpg) · [Mobile STL import](docs/images/workspace-setup-mobile.jpg) · [TPU benchmark gallery](docs/tpu-validation.md)
 
 ## Workflow
 

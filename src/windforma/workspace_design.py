@@ -5,19 +5,22 @@ from html import escape
 from importlib.resources import files
 import tomllib
 
+from .workspace_roof import render_roof_report
 from .wind_design import ASCE, KDS, STANDARDS, calculate_wind_design
 
 
 TITLE = "Wind design"
 DESIGN_LIMIT = 64 * 1024
 CLADDING_SETUP_PATH = "/wind-design/setup"
+ROOF_SETUP_PATH = "/wind-design/roof/setup"
 TEMPLATES = {KDS: "design-kds.toml", ASCE: "design-asce.toml"}
 CLADDING_TEMPLATES = {KDS: "cladding-kds.toml", ASCE: "cladding-asce.toml"}
 
 
-def design_template(standard: str, *, cladding=False) -> str:
+def design_template(standard: str, *, cladding=False, roof=False) -> str:
     templates = CLADDING_TEMPLATES if cladding else TEMPLATES
-    return files("windforma").joinpath("workspace_assets", templates[standard]).read_text(encoding="utf-8")
+    filename = "roof-kds.toml" if roof and standard == KDS else templates[standard]
+    return files("windforma").joinpath("workspace_assets", filename).read_text(encoding="utf-8")
 
 
 def calculate_worksheet(text: str) -> dict:
@@ -160,9 +163,11 @@ def render_design_report(report: dict) -> str:
         if wall_rows else ""
     )
     cladding = render_cladding_report(report["wall_cladding"], kds) if report.get("wall_cladding") else ""
-    roof_label = "Site roof velocity pressure" if cladding else "Roof velocity pressure"
+    uplift = render_roof_report(report["roof_uplift"]) if report.get("roof_uplift") else ""
+    roof_label = "Site roof velocity pressure" if cladding or uplift else "Roof velocity pressure"
     return f'''
       <p class="path">{escape(shape["speed_basis"])}</p>
+      {uplift}
       {cladding}
       <dl class="metrics">
         <div><dt>{roof_label}</dt><dd>{report["roof_velocity_pressure_pa"] / 1000:.3f}<small>kPa</small></dd></div>
@@ -194,25 +199,39 @@ def render_design_report(report: dict) -> str:
 
 
 def render_design(standard: str, text: str, token: str, report=None, error="", *, demo=False, cladding=False,
-                  guided=False) -> str:
+                  guided=False, roof=False) -> str:
     links = []
     view_query = "&amp;view=cladding" if cladding else ""
     for key, value in STANDARDS.items():
+        if roof and key != KDS:
+            continue
         current = ' aria-current="page"' if key == standard else ""
-        links.append(f'<a href="/wind-design?standard={key}{view_query}"{current}>{value["title"]}</a>')
+        edition_query = "&amp;view=roof" if roof else view_query
+        links.append(f'<a href="/wind-design?standard={key}{edition_query}"{current}>{value["title"]}</a>')
     status = f'<p class="form-error" role="alert">{escape(error)}</p>' if error else ""
     result = render_design_report(report) if report else ""
     open_attr = "" if report else " open"
     context = "Demonstration worksheet" if demo else (
         "Exterior wall components and cladding" if cladding else "Velocity pressure and enclosed wall strip loads")
-    view = "cladding" if cladding else "strips"
+    view = "roof" if roof else "cladding" if cladding else "strips"
+    if roof and not demo:
+        context = "KDS low-rise roof cladding"
     selected = ' aria-current="page"'
     hint = ("Enter component dimensions, effective areas and the applicable peak pressure inputs."
             if cladding else "Enter wind speed, pressure factors and evaluation heights. Add wall strips to calculate signed loads.")
     action = ""
+    setup_path = ROOF_SETUP_PATH if roof else CLADDING_SETUP_PATH
+    roof_link = ""
+    if standard == KDS:
+        active = selected if roof else ""
+        roof_link = f'<a href="/wind-design?standard={KDS}&amp;view=roof"{active}>Flat-roof uplift</a>'
+    if roof:
+        hint = "Enter the roof plan dimensions, panel footprints, effective areas and reviewed coefficients."
     if guided:
-        action = (f'<button class="secondary" type="submit" form="design-input" formaction="{CLADDING_SETUP_PATH}" '
+        action = (f'<button class="secondary" type="submit" form="design-input" formaction="{setup_path}" '
                   'name="format" value="edit">Edit in form</button>')
+    elif roof:
+        action = f'<a class="primary" href="{ROOF_SETUP_PATH}">Create roof uplift worksheet</a>'
     elif cladding:
         action = (f'<a class="primary" href="{CLADDING_SETUP_PATH}?standard={standard}">'
                   'Create wall cladding worksheet</a>')
@@ -221,8 +240,9 @@ def render_design(standard: str, text: str, token: str, report=None, error="", *
       <nav class="case-nav" aria-label="Wind design navigation"><a href="/">← Cases</a></nav>
       <div class="intro detail-intro"><div><p class="path">{context}</p><h1>{TITLE}</h1></div></div>
       <nav class="setup-types" aria-label="Wind design examples">
-        <a href="/wind-design?standard={standard}"{selected if not cladding else ""}>Wall strips</a>
+        <a href="/wind-design?standard={standard}"{selected if view == "strips" else ""}>Wall strips</a>
         <a href="/wind-design?standard={standard}&amp;view=cladding"{selected if cladding else ""}>Wall cladding</a>
+        {roof_link}
       </nav>
       <nav class="setup-types" aria-label="Example design standard">{"".join(links)}</nav>
       {actions}

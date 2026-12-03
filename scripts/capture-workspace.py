@@ -53,6 +53,11 @@ def main() -> None:
                         page.screenshot(path=args.output / "workspace-context-comparison.jpg", quality=94,
                                         animations="disabled", full_page=True)
 
+                    page.set_viewport_size({"width": 1280, "height": 1040})
+                    page.goto(f"{url}/wind-design?view=roof")
+                    page.get_by_role("region", name="Roof panel uplift results").wait_for()
+                    page.screenshot(path=args.output / "workspace-roof-uplift.jpg", quality=92, animations="disabled")
+
                     page.set_viewport_size({"width": 860, "height": 1180})
                     page.goto(f"{url}/new-tower")
                     page.locator(".tower-scene img").evaluate("image => image.decode()")
