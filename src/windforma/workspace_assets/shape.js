@@ -1,4 +1,6 @@
 const panel = document.querySelector("[data-shape-url]");
+const embeddedData = document.getElementById("tower-preview-data");
+const snapshot = embeddedData ? JSON.parse(embeddedData.textContent) : null;
 const canvas = panel.querySelector("canvas");
 const context = canvas.getContext("2d");
 const status = panel.querySelector("[data-shape-status]");
@@ -35,6 +37,16 @@ let selectedExtreme;
 
 function selectedPressure() { return pressureSurface.value === "context" ? contextPressure : pressure; }
 
+async function readShapeLayer(layer) {
+  if (snapshot) return snapshot[layer];
+  const url = new URL(panel.dataset.shapeUrl, location.href);
+  if (layer === "pressure") url.searchParams.set("layer", layer);
+  const response = await fetch(url);
+  const data = await response.json();
+  if (!response.ok) throw new Error(data.error || `Unable to load ${layer}.`);
+  return data;
+}
+
 function updateInspector() {
   const active = selectedPressure();
   inspector.hidden = !pressureToggle.checked || !active?.extrema;
@@ -49,10 +61,17 @@ function updateInspector() {
   faceDetails.querySelector("[data-face-cp]").textContent = active.samples[face.sample_index][6].toFixed(3);
   faceDetails.querySelector("[data-face-pressure]").textContent = face.pressure_pa == null ? "Unavailable" : `${face.pressure_pa.toFixed(2)} Pa`;
   faceDetails.querySelector("[data-face-centre]").textContent = `${face.centre_m.map(value => value.toFixed(3)).join(", ")} m`;
-  const source = new URL(panel.dataset.shapeUrl, location.origin);
-  source.pathname = "/download";
-  source.searchParams.set("file", pressureSurface.value === "context" ? "context_pressure.csv" : "building_pressure.csv");
-  faceDetails.querySelector("[data-face-download]").href = source.href;
+  const filename = pressureSurface.value === "context" ? "context_pressure.csv" : "building_pressure.csv";
+  const download = faceDetails.querySelector("[data-face-download]");
+  if (snapshot) {
+    download.href = snapshot.files[filename];
+    download.download = filename;
+  } else {
+    const source = new URL(panel.dataset.shapeUrl, location.href);
+    source.pathname = "/download";
+    source.searchParams.set("file", filename);
+    download.href = source.href;
+  }
 }
 
 function updatePressureLegend() {
@@ -80,11 +99,7 @@ function loadPressure() {
   if (pressureRequest) return;
   pressureNotice = "Loading pressure samples";
   updatePressureLegend();
-  const url = new URL(panel.dataset.shapeUrl, location.origin);
-  url.searchParams.set("layer", "pressure");
-  pressureRequest = fetch(url).then(async response => {
-    const data = await response.json();
-    if (!response.ok) throw new Error(data.error || "Unable to load pressure samples.");
+  pressureRequest = readShapeLayer("pressure").then(data => {
     pressure = data.pressure;
     contextPressure = surroundings ? data.context_pressure : undefined;
     if (!pressure && !contextPressure) {
@@ -285,9 +300,7 @@ if (context) {
     if (pressureSurface.value === "context") contextToggle.checked = true;
     refreshPressure();
   });
-  fetch(panel.dataset.shapeUrl).then(async response => {
-    const data = await response.json();
-    if (!response.ok) throw new Error(data.error || "Unable to load geometry.");
+  readShapeLayer("geometry").then(data => {
     triangles = data.triangles;
     surroundings = data.surroundings;
     if (surroundings) contextPanel.hidden = false;
