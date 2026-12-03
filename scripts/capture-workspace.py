@@ -75,6 +75,13 @@ def main() -> None:
                     page.goto(f"{url}/new-stl")
                     page.get_by_role("heading", name="Create STL case", exact=True).wait_for()
                     page.screenshot(path=args.output / "workspace-setup-mobile.jpg", quality=94, animations="disabled")
+
+                    page.goto(f"{url}/example")
+                    page.get_by_role("button", name="Minimum Cp").click()
+                    geometry = page.locator("#case-geometry")
+                    for width, filename in ((390, "workspace-pressure-face-mobile.jpg"), (1280, "workspace-pressure-face.jpg")):
+                        page.set_viewport_size({"width": width, "height": 900})
+                        geometry.screenshot(path=args.output / filename, quality=93, animations="disabled")
                 finally:
                     browser.close()
         finally:

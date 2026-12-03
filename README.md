@@ -48,9 +48,9 @@ windforma run examples/box.toml --case runs/box-reference \
 
 [![Windforma workbench with a solved example, rectangular case creation and STL import](docs/images/workspace-workbench.jpg)](docs/workspace.md#open-a-solved-example)
 
-| Inspect facade pressures | Compare the effect of surroundings |
+| Locate minimum and maximum surface Cp | Compare the effect of surroundings |
 | --- | --- |
-| [![Interactive OpenFOAM case with signed surface pressure samples](docs/images/workspace-openfoam-example.jpg)](docs/workspace.md#inspect-a-solved-case) | [![Comparison of isolated and surrounded building cases](docs/images/workspace-context-comparison.jpg)](docs/workspace.md#compare-the-effect-of-surroundings) |
+| [![Minimum Cp located on the tower roof with coordinates, gauge pressure and the source CSV row](docs/images/workspace-pressure-face.jpg)](docs/workspace.md#locate-the-minimum-or-maximum-surface-cp) | [![Comparison of isolated and surrounded building cases](docs/images/workspace-context-comparison.jpg)](docs/workspace.md#compare-the-effect-of-surroundings) |
 | **Design wall cladding** | **Export structural loads** |
 | [![KDS wall cladding report showing inward and outward pressure envelopes](docs/images/workspace-wall-cladding.jpg)](docs/wind-design.md#exterior-wall-cladding) | [![Four story loads with force and moment conservation](docs/images/workspace-story-loads.jpg)](docs/workspace.md#export-structural-loads) |
 | **Run the reference tower** | **Check KDS flat-roof uplift** |

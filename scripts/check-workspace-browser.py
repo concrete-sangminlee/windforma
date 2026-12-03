@@ -35,6 +35,21 @@ def audit_accessibility(page, output: Path, stage: str) -> None:
     assert not violations, f"{stage} accessibility violations: {violations}"
 
 
+def check_pressure_face(page, filename: str, *, minimum: bool) -> None:
+    with page.expect_download() as download:
+        page.get_by_role("link", name="Source pressure CSV").click()
+    assert download.value.suggested_filename == filename
+    with download.value.path().open(newline="", encoding="utf-8") as source:
+        rows = list(csv.DictReader(source))
+    index, row = (min if minimum else max)(enumerate(rows, 1), key=lambda item: float(item[1]["cp"]))
+    surface = "Target building" if filename == "building_pressure.csv" else "Surroundings"
+    assert page.locator("[data-face-heading]").inner_text() == f"{surface} · CSV data row {index:,}"
+    assert page.locator("[data-face-cp]").inner_text() == f"{float(row['cp']):.3f}"
+    assert page.locator("[data-face-pressure]").inner_text() == f"{float(row['pressure_pa']):.2f} Pa"
+    centre = ", ".join(f"{float(row[key]):.3f}" for key in ("x_m", "y_m", "z_m"))
+    assert page.locator("[data-face-centre]").inner_text() == f"{centre} m"
+
+
 def check_solved_example(page, url: str, output: Path, *, accessibility: bool) -> None:
     page.goto(url)
     page.get_by_role("heading", name="Building wind workbench").wait_for()
@@ -53,10 +68,26 @@ def check_solved_example(page, url: str, output: Path, *, accessibility: bool) -
     page.get_by_role("heading", name="Tower and surroundings").wait_for()
     page.get_by_role("group", name="Pressure coefficient colour scale").wait_for()
     assert page.get_by_role("checkbox", name="Surface Cp samples").is_checked()
+    canvas = page.locator("#case-geometry canvas")
+    unmarked = canvas.evaluate("canvas => canvas.toDataURL()")
+    minimum = page.get_by_role("button", name="Minimum Cp")
+    minimum.focus()
+    page.keyboard.press("Enter")
+    assert canvas.evaluate("canvas => canvas.toDataURL()") != unmarked
+    check_pressure_face(page, "building_pressure.csv", minimum=True)
     page.get_by_role("button", name="Plan", exact=True).click()
     assert page.get_by_role("button", name="Plan", exact=True).get_attribute("aria-pressed") == "true"
+    assert minimum.get_attribute("aria-pressed") == "true"
     assert page.get_by_role("combobox", name="Pressure surface").is_visible()
     page.get_by_role("combobox", name="Pressure surface").select_option("context")
+    check_pressure_face(page, "context_pressure.csv", minimum=True)
+    page.get_by_role("button", name="Maximum Cp").click()
+    check_pressure_face(page, "context_pressure.csv", minimum=False)
+    page.get_by_role("checkbox", name="Surroundings", exact=True).uncheck()
+    check_pressure_face(page, "building_pressure.csv", minimum=False)
+    page.get_by_role("checkbox", name="Surface Cp samples").uncheck()
+    assert not page.get_by_role("link", name="Source pressure CSV").is_visible()
+    page.get_by_role("checkbox", name="Surface Cp samples").check()
     page.get_by_role("link", name="Case files", exact=True).click()
     with page.expect_download() as download:
         page.get_by_role("link", name="Structural load transfer CSV").click()
