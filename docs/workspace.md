@@ -4,6 +4,8 @@ Open the local workspace from the [quick start](../README.md#quick-start). It op
 
 ## Open a solved example
 
+To explore pressures immediately, download `windforma-tower.html` and open it in your browser. Both building surfaces and their source CSVs travel with the file. To prepare new cases or review structural loads, use the full workspace below. [Download the offline tower](https://github.com/concrete-sangminlee/windforma/releases/download/v0.3.0/windforma-tower.html)
+
 Choose **Open solved example** from the workbench. The precomputed tower and neighboring building update the pressure preview as you switch views or change the pressure surface. Use **Diagnostics** to inspect the residuals and **Case files** to download solver data or the four-story structural loads CSV. The example starts without OpenFOAM and lives outside your saved cases.
 
 ![Windforma workbench with case creation, STL import and a preview of solved pressures](images/workspace-workbench.jpg)
@@ -36,7 +38,7 @@ The desktop capture shows the repository's trapezoid example with a surrounding 
 
 ### Locate the minimum or maximum surface Cp
 
-In the workspace built from `main`, turn on **Surface Cp samples**, choose the target building or its surroundings, then select **Minimum Cp** or **Maximum Cp**. The ring follows the face as you change views. Select the same button again to clear it. **Source pressure CSV** opens the file for the selected surface. Data rows are counted from one after the header.
+Turn on **Surface Cp samples**, choose the target building or its surroundings, then select **Minimum Cp** or **Maximum Cp**. The ring follows the face as you change views. Select the same button again to clear it. **Source pressure CSV** opens the file for the selected surface. Data rows are counted from one after the header.
 
 The viewer searches every exported face, including faces omitted from the drawing. Equal coefficients select the first matching data row. The extrema describe the spatial range in that pressure file. In the 45° steady example, the target minimum occurs near the roof at Z = 39.999 m. Row 102 of `building_pressure.csv` records Cp = −1.051 and gauge pressure = −257.54 Pa.
 
