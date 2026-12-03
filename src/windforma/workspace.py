@@ -32,6 +32,8 @@ from .transient import (
 from .transient_force_benchmark import FORCE_DIAGNOSTICS_FILE
 from .transient_loads import export_load_series, load_window
 from .workspace_compare import MODES, comparison_form, context_pressure_form
+from .wind_design import KDS, STANDARDS, wind_design_csv
+from .workspace_design import DESIGN_LIMIT, TITLE as DESIGN_TITLE, calculate_worksheet, design_template, render_design
 from .workspace_force import TITLE as FORCE_DIAGNOSTICS_TITLE, render_force_report
 from .workspace_geometry import STL_LIMIT, geometry_upload, inspect_geometry, multipart_upload, render_geometry_form
 from .workspace_history import HISTORY_FILE, render_residual_history, residual_history_preview
@@ -41,6 +43,7 @@ from .workspace_setup import (
 )
 from .workspace_story import STORY_LIMIT, StoryExports, render_story_form
 from .workspace_studies import DirectionStudy, named_study, prepare_workspace_study, render_new_study, study_library
+from .workspace_tap_bands import TITLE as TAP_BANDS_TITLE, render_tap_bands
 from .workspace_taps import TAP_LIMIT, render_tap_form, tap_report
 from .workspace_transient import model_time_form, requested_window
 from .workspace_validation import TITLE as VALIDATION_TITLE, render_validation, validation_csv
@@ -255,6 +258,7 @@ def render_workspace(root: Path, search: str = "", status: str = "", page: int =
     <div class="intro"><div><h1>Cases</h1><p class="path">{escape(str(root))}</p></div>
       <div class="intro-actions"><a class="secondary" href="/studies">Wind direction studies</a>
         <a class="secondary" href="/validation">Pressure validation</a>
+        <a class="secondary" href="/wind-design">Wind design</a>
         <a class="secondary" href="/geometry">Check STL</a>
         <a class="primary" href="/new">Create case</a></div></div>
     {filters}
@@ -772,6 +776,21 @@ class WorkspaceHandler(BaseHTTPRequestHandler):
         if route.path in ("/validation", "/validation.json", "/validation.csv"):
             self.show_validation(route.path, route.query)
             return
+        if route.path == "/tap-validation":
+            self.show_tap_bands(route.query)
+            return
+        if route.path == "/wind-design":
+            try:
+                selected = parse_qs(route.query, max_num_fields=2).get("standard", [KDS])
+                if len(selected) != 1 or selected[0] not in STANDARDS:
+                    raise ValueError("invalid design standard")
+            except ValueError:
+                self.send_error(400)
+                return
+            standard = selected[0]
+            text = design_template(standard)
+            self.send_page(render_page(DESIGN_TITLE, render_design(standard, text, self.token, calculate_worksheet(text), demo=True)))
+            return
         if route.path == "/download":
             self.download(route.query)
             return
@@ -886,14 +905,15 @@ class WorkspaceHandler(BaseHTTPRequestHandler):
             self.compare_pressure_taps()
             return
         run_routes = ("/solve", "/mesh", "/solve-stl")
-        if self.path not in ("/new", "/new-study", "/run-study", "/duplicate", *run_routes):
+        if self.path not in ("/new", "/new-study", "/run-study", "/duplicate", "/wind-design", *run_routes):
             self.send_error(404)
             return
         if self.headers.get_content_type() != "application/x-www-form-urlencoded":
             self.send_error(415)
             return
         try:
-            body = self.read_post_body(8192)
+            limit = 3 * DESIGN_LIMIT + 8192 if self.path == "/wind-design" else 8192
+            body = self.read_post_body(limit)
             if body is None:
                 return
             query = parse_qs(body.decode("utf-8"), errors="strict", max_num_fields=24 if self.path == "/new" else 16,
@@ -909,6 +929,9 @@ class WorkspaceHandler(BaseHTTPRequestHandler):
         values = {key: items[0] for key, items in query.items()}
         if not compare_digest(values.get("token", "").encode("utf-8"), self.token.encode("ascii")):
             self.send_error(403)
+            return
+        if self.path == "/wind-design":
+            self.calculate_design(values)
             return
         if self.path in run_routes:
             self.start_run(values.get("name", ""), self.path.removeprefix("/"))
@@ -1012,6 +1035,53 @@ class WorkspaceHandler(BaseHTTPRequestHandler):
         <nav class="case-nav" aria-label="Case navigation"><a href="{escape(back)}">← Case results</a></nav>
         <div class="intro detail-intro"><div><h1>{FORCE_DIAGNOSTICS_TITLE}</h1><p class="path">{escape(name)}</p></div></div>
         {details}'''), status)
+
+    def show_tap_bands(self, query_string: str) -> None:
+        status = 200
+        try:
+            query = parse_qs(query_string, max_num_fields=6)
+            sources = query.get("source", ["example"])
+            if sources not in (["local"], ["example"]):
+                raise ValueError("Choose workspace or TPU example data.")
+            local = sources == ["local"]
+            if local:
+                path = self.root / "tap-validation.json"
+                if not is_case_file(path):
+                    raise ValueError("Save a benchmark-stl-tap-bands JSON as tap-validation.json in the workspace root.")
+                models = [{"name": "Workspace report", "report": read_report(path)}]
+            else:
+                models = json.loads(ASSETS.joinpath("tpu-tap-band-validation.json").read_bytes())
+            body = render_tap_bands(models, query, file_based=local)
+        except (OSError, KeyError, TypeError, AttributeError, ValueError, OverflowError, RecursionError) as error:
+            message = str(error) if type(error) is ValueError else "The pressure-tap report could not be read."
+            body = (f'<h1>{TAP_BANDS_TITLE}</h1><p class="form-error" role="alert">{escape(message)}</p>'
+                    '<a class="secondary" href="/tap-validation">Open TPU example</a>')
+            status = 422
+        self.send_page(render_page(TAP_BANDS_TITLE, body), status)
+
+    def calculate_design(self, values: dict) -> None:
+        text = values.get("worksheet", "").replace("\r\n", "\n")
+        standard = values.get("standard", KDS)
+        if standard not in STANDARDS:
+            self.send_error(400)
+            return
+        output = values.get("format", "html")
+        try:
+            report = calculate_worksheet(text)
+            standard = report["standard"]
+            if output not in ("html", "json", "profile-csv", "wall-csv"):
+                raise ValueError("Choose a supported output format.")
+        except (ValueError, OverflowError, RecursionError) as error:
+            self.send_page(render_page(DESIGN_TITLE, render_design(standard, text, self.token, error=str(error))), 422)
+            return
+        if output == "html":
+            self.send_page(render_page(DESIGN_TITLE, render_design(standard, text, self.token, report)))
+        elif output == "json":
+            raw = (json.dumps(report, indent=2, ensure_ascii=False, allow_nan=False) + "\n").encode("utf-8")
+            self.send_content(raw, "application/json", 200, attachment="wind-design.json")
+        else:
+            raw = wind_design_csv(report, wall_loads=output == "wall-csv")
+            self.send_content(raw, "text/csv; charset=utf-8", 200, attachment=f"wind-design-{output[:-4]}.csv")
 
     def show_validation(self, route: str, query_string: str) -> None:
         back = '<nav class="case-nav" aria-label="Validation navigation"><a href="/">← Cases</a></nav>'

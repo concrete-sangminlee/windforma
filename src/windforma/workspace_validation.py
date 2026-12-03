@@ -190,7 +190,9 @@ def render_validation(report, query, local):
       <div class="intro detail-intro"><div><p class="path">{description}</p><h1>{title}</h1>
         <p class="path">{dimensions} m · {number(conditions["wind_from_deg"]):g}° from north in the building frame ·
           {number(conditions["reference_speed_m_s"]):g} m/s reference wind</p>
-      </div><div class="intro-actions">{switch}</div></div>
+      </div><div class="intro-actions">
+        <a class="secondary" href="/tap-validation">Pressure tap validation</a>{switch}
+      </div></div>
       <form action="/validation" class="panel filters validation-controls" aria-label="Select comparison">
         {source_selector}{"".join(selectors)}
         <label>Chart <select name="metric">

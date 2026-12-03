@@ -1,0 +1,51 @@
+schema_version = 1
+standard = "asce-7-22"
+wind_speed_basis = "asce-7-22"
+basic_speed_m_s = 50
+wind_from_deg = 270
+mean_roof_height_m = 30
+speed_source = "Demonstration input, no project site assigned"
+
+[factors]
+exposure = "C"
+risk_category = "II"
+topographic_factor = 1.0
+ground_elevation_factor = 1.0
+directionality_factor = 0.85
+
+[[levels]]
+height_m = 5
+kz = 0.87
+
+[[levels]]
+height_m = 10
+kz = 1.00
+
+[[levels]]
+height_m = 20
+kz = 1.16
+
+[[levels]]
+height_m = 30
+kz = 1.26
+
+[wall_case]
+enclosure = "enclosed"
+gust_effect_factor = 0.85
+internal_positive = 0.18
+internal_negative = -0.18
+coefficient_source = "Demonstration coefficients for the wall-strip arithmetic"
+
+[[walls]]
+id = "W-02"
+role = "windward"
+height_m = 10
+tributary_area_m2 = 12
+external_cp = 0.8
+
+[[walls]]
+id = "L-02"
+role = "leeward"
+height_m = 10
+tributary_area_m2 = 12
+external_cp = -0.5
