@@ -17,7 +17,7 @@ The indexed lookup was about 74× faster on this workload. A separate sample of 
 
 ## Opening the STL viewer
 
-The geometry opens immediately with the target, surroundings, and wind arrow. The browser requests pressure samples when **Surface Cp samples** is enabled and reuses that response while the page is open.
+The geometry opens with the target, surroundings and wind arrow. The browser requests pressure samples when **Surface Cp samples** is enabled and reuses the response while the page is open. The bundled solved example enables that layer on entry. Styles, scripts and the workbench preview are served at content-versioned URLs so the browser can reuse them across pages.
 
 For the 53,349-cell, 45° OpenFOAM example with surroundings from the [workspace walkthrough](workspace.md), 25 requests to the initial geometry endpoint on the same local server gave the following measurements.
 
@@ -38,6 +38,15 @@ The viewer streams the pressure CSV and keeps the evenly spaced samples and firs
 | Stream and retain the 3,002 selected rows | 1.15 MB | 0.441 s |
 
 Peak allocation was measured with Python's `tracemalloc`. The streaming reader trades a second CSV pass for lower allocation as the source grows.
+
+The reader now resolves column positions once. A follow-up paired test repeated the example’s 205 face rows 200 times, giving 41,000 rows and a 9.63 MB CSV. Each pair returned identical preview data, including sample counts and Cp extrema. The test alternated reader order and took the median of the eight measured runs per implementation after warmup.
+
+| Preview reader | Median time |
+| --- | ---: |
+| Dictionary lookup per row | 424.2 ms |
+| Precomputed column positions | 302.9 ms |
+
+The Python preview stage took 28.6% less time for this local input. The timed block covered CSV reads and preview construction.
 
 ## Finding the bounds of a large STL
 
