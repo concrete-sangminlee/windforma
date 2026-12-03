@@ -1,5 +1,18 @@
 # Performance checks
 
+## Running the reference tower from the browser
+
+The browser acceptance script starts a new tower case with the bundled geometry and default reference inputs. It records elapsed wall time from submitting the prepared form through opening the solver results. It also times the four-story load calculation and compares the exported verification record with the CLI output. [Browser acceptance script](../scripts/check-workspace-browser.py)
+
+| Operation | One local run |
+| --- | ---: |
+| Prepare geometry and inputs | 0.17 s |
+| Build, check and open the mesh | 32.87 s |
+| Solve and open the results | 87.42 s |
+| Calculate four-story loads | 0.22 s |
+
+This run used a 45° wind, one neighboring building, 53,349 cells, 400 solver iterations and two MPI ranks. The Linux x86-64 Docker host exposed five CPUs on an Intel Xeon Platinum 8573C. Chromium 156 drove the workspace with OpenCFD OpenFOAM v2512. Times include launcher startup, browser navigation and status polling. Installation, human input and downloads are outside these intervals. Each browser CI run writes its own measurements to `evidence.json` in the `openfoam-workspace` artifact.
+
 ## Pressure tap lookup
 
 ```bash

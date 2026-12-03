@@ -98,7 +98,7 @@ def verify_workspace_stl_inputs(case: Path, *, meshed: bool) -> None:
 def verify_workspace_stl_mesh(case: Path) -> None:
     marker = case / STL_MESH_ATTEMPT
     if marker.exists() or marker.is_symlink() or next(case.glob("log.*"), None) is not None:
-        raise ValueError("This case has a mesh attempt. Prepare a new case to retain the original files.")
+        raise ValueError("This case has a mesh attempt. Duplicate the case to retry with the saved inputs.")
     verify_workspace_stl_inputs(case, meshed=False)
 
 
@@ -130,6 +130,15 @@ def latest_solver_iteration(log: Path) -> int | None:
         match = ITERATION_LINE.fullmatch(line)
         if match is not None and len(match[1]) <= 12:
             return int(match[1])
+    return None
+
+
+def interrupted_run(case: Path, status: str) -> str | None:
+    if status == "prepared" and (case / STL_MESH_ATTEMPT).is_file():
+        return "The mesh attempt ended without a completed mesh check."
+    if ((status == "meshed" and (case / STL_PREPARATION).is_file() and (case / STL_SOLVE_MARKER).is_file())
+            or (status == "prepared" and (case / BOX_SOLVE_MARKER).is_file())):
+        return "The solver attempt ended without a completed report."
     return None
 
 
@@ -190,11 +199,15 @@ class LocalRuns:
             active, operation = self.active or (None, None)
             error = self.errors.get(case.name)
         if active != case.name:
+            error = error or interrupted_run(case, status)
             if error is not None:
-                return {"state": "failed", "message": error}
+                return {"state": "failed", "message": error, "link_label": "Review failed run"}
             if status == "meshed":
-                return {"state": "finished", "message": "Mesh generation and checks are complete."}
-            return {"state": "finished" if status in ("passed", "review") else "idle"}
+                return {"state": "finished", "message": "Mesh generation and checks are complete.",
+                        "link_label": "Review checked mesh"}
+            if status in ("passed", "review"):
+                return {"state": "finished", "link_label": "Open case results"}
+            return {"state": "idle"}
         if operation == "mesh":
             message = next((label for name, label in reversed(MESH_STAGES) if (case / f"log.{name}").is_file()),
                            "Preparing the OpenFOAM mesh")
@@ -258,8 +271,11 @@ class LocalRuns:
               <span class="iteration-count" data-run-count></span>
             </div>
             <script src="{static_url("workspace.js")}" defer></script>'''
+        error = error or interrupted_run(case, status)
         if error:
-            return f'<p class="form-error" role="alert">{escape(error)}</p>'
+            recovery_url = case_url.replace("/case?", "/duplicate?", 1)
+            return (f'<p class="form-error" role="alert">{escape(error)} '
+                    f'<a href="{escape(recovery_url)}">Duplicate to retry</a></p>')
         imported = (case / STL_PREPARATION).is_file()
         if status == "meshed" and imported and not (case / STL_SOLVE_MARKER).exists():
             action, label = "/solve-stl", "Run OpenFOAM"

@@ -10,6 +10,16 @@ Choose **Open solved example** from the workbench. The precomputed tower and nei
 
 The example was solved with OpenCFD OpenFOAM v2512 on the repository’s trapezoid geometry with one nearby building, a 45° wind bearing and 53,349 checked mesh cells. The case was screened for numerical quality and the exported nodal forces and couples were checked for force and moment conservation. Reproduce the case with the [surrounded-case acceptance script](../scripts/check-surrounded-case) and the geometry extra installed.
 
+## Run the tower example
+
+1. Start the workspace with the [OpenFOAM launcher](../README.md#run-a-case-with-openfoam). Open the solved example and choose **Run this example**. The form loads the reference wind of 20 m/s at 40 m, from 45°, and the two building surfaces. You can change the wind or choose **Isolated tower** to remove the western neighbor.
+2. Choose **Create case**, then **Build OpenFOAM mesh**. When the check finishes, choose **Review checked mesh** to inspect the cell count and mesh quality. Choose **Run OpenFOAM** to solve.
+3. Choose **Open case results**. Review numerical screening and surface pressures, then open **Story loads** and choose **Use four-story example schedule**. Windforma integrates pressures from this run at the example nodes. Download **Structural loads CSV** and the **Verification record JSON**.
+
+If mesh generation is interrupted, choose **Duplicate to retry**. Windforma checks the original geometry and input fingerprints and prepares a new case. The first attempt and its logs stay in the original folder. When a checked mesh is available, the duplicate reuses it.
+
+![Tower run setup showing the reference geometry, choice of surroundings, and editable inlet conditions](images/workspace-tower-setup.jpg)
+
 ## Import an STL scene
 
 Choose **Create case**, then **Import STL**. Upload the target model and choose its source units. To include surrounding structures, upload a separate STL made in the same coordinate frame and units. Windforma keeps the originals and records the transform to its metre-scale coordinates.

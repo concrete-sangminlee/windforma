@@ -5,8 +5,8 @@ Windforma focuses on building wind engineering from geometry and site inputs to 
 ## 1. First engineering project
 
 - **Delivered.** Wall cladding inputs are editable in the browser, including the wind speed basis, component locations and areas, and coefficient sources. The form and the CLI use the same calculation and exports. [Wind design](wind-design.md#exterior-wall-cladding)
-- Guide one reference project from geometry and wind input through mesh checks, solver progress, review and export. Preserve project inputs when recovering from a failed step.
-- Verify the first-time workflow on desktop and mobile, with keyboard use and a clean install. Compare guided and CLI outputs for the same inputs. Measure time to first result, user actions and input failures.
+- **Delivered.** The solved tower opens as an editable project with bundled geometry and wind inputs. The browser workflow covers mesh checks, solver progress, pressure review and structural export. Interrupted STL meshes can restart in a new case using verified inputs. [Run the tower example](workspace.md#run-the-tower-example)
+- The automated browser run checks the reference story report against the CLI and records elapsed preparation, meshing, solving and load transfer times. Measure first-time engineers’ task completion, elapsed time, actions and input failures with their own geometry.
 
 ## 2. Design coverage and structural review
 

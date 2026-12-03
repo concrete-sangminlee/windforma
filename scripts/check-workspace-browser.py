@@ -8,12 +8,15 @@ import json
 from pathlib import Path
 import subprocess
 import sys
+from time import perf_counter
 
 from playwright.sync_api import sync_playwright
 from windforma.config import Job
 from windforma.stl import decode_stl
 from windforma.stl_transform import ascii_surface
 from windforma.workspace_design import calculate_worksheet
+from windforma.workspace_example import EXAMPLE_SCHEDULE, TOWER
+from windforma.workspace_runs import STL_MESH_ATTEMPT, verify_workspace_stl_mesh
 
 
 REPOSITORY = Path(__file__).resolve().parents[1]
@@ -260,7 +263,7 @@ def fill_stl_inputs(page, name: str, *, surroundings: bool) -> None:
 def check_stl_turbulence_form(page, url: str, output: Path) -> None:
     name = "browser-sst"
     page.goto(f"{url}/new-stl")
-    fill_stl_inputs(page, name, surroundings=False)
+    fill_stl_inputs(page, name, surroundings=True)
     page.get_by_text("Mesh and solver settings", exact=True).click()
     page.get_by_label("Turbulence model").select_option("kOmegaSST")
     page.get_by_label("Turbulence transport").select_option("upwind")
@@ -268,35 +271,60 @@ def check_stl_turbulence_form(page, url: str, output: Path) -> None:
     page.get_by_role("heading", name=name, exact=True).wait_for()
     solver = Job.read_case(output / "cases" / name).solver
     assert (solver.turbulence_model, solver.turbulence_advection) == ("kOmegaSST", "upwind")
+    source = output / "cases" / name
+    (source / STL_MESH_ATTEMPT).touch()
+    (source / "log.blockMesh").write_text("Interrupted test case")
+    page.reload()
+    page.get_by_role("link", name="Duplicate to retry").click()
+    page.get_by_label("New case name").fill(name)
+    page.get_by_role("button", name="Create new case").click()
+    assert "already has that name" in page.get_by_role("alert").inner_text()
+    retry = name + "-retry"
+    page.get_by_label("New case name").fill(retry)
+    page.get_by_role("button", name="Create new case").click()
+    page.get_by_role("heading", name=retry, exact=True).wait_for()
+    assert page.get_by_role("button", name="Build OpenFOAM mesh").is_visible()
+    verify_workspace_stl_mesh(source.parent / retry)
+    assert Job.read_case(source.parent / retry).solver == solver
+    assert (source / "log.blockMesh").read_text() == "Interrupted test case"
 
 
-def solve_stl_case(page, name: str) -> None:
+def solve_stl_case(page, name: str) -> dict[str, float]:
+    start = perf_counter()
     page.get_by_role("button", name="Create case").click()
     page.get_by_role("heading", name=name, exact=True).wait_for()
     page.get_by_text("Wind from 45°", exact=False).wait_for()
+    prepared = perf_counter()
     page.get_by_role("button", name="Build OpenFOAM mesh").click()
     page.get_by_text("Mesh generation and checks are complete.", exact=True).wait_for(timeout=180_000)
-    page.get_by_role("link", name="Refresh status").click()
+    page.get_by_role("link", name="Review checked mesh").click()
     page.get_by_text("Mesh checked", exact=True).wait_for()
+    meshed = perf_counter()
     page.get_by_role("button", name="Run OpenFOAM").click()
     page.get_by_role("progressbar").wait_for(timeout=120_000)
     page.get_by_text("Results are ready.", exact=True).wait_for(timeout=240_000)
+    page.get_by_role("link", name="Open case results").click()
+    page.get_by_text("Numerical checks passed", exact=True).wait_for()
+    return {"prepare_seconds": round(prepared - start, 2), "mesh_seconds": round(meshed - prepared, 2),
+            "solve_and_open_seconds": round(perf_counter() - meshed, 2)}
 
 
 def check_flow(page, url: str, output: Path, *, accessibility: bool) -> None:
     page.goto(url)
     if accessibility:
         audit_accessibility(page, output, "case-list")
-    page.get_by_role("link", name="Create case").click()
-    page.get_by_role("link", name="Import STL").click()
-    fill_stl_inputs(page, CASE_NAME, surroundings=True)
+    page.get_by_role("link", name="Open solved example").click()
+    page.get_by_role("link", name="Run this example").click()
+    assert page.get_by_role("combobox", name="Scene", exact=True).input_value() == "surrounded"
+    assert page.get_by_role("spinbutton", name="Wind from (°)").input_value() == "45"
+    page.get_by_role("textbox", name="Case name").fill(CASE_NAME)
     if accessibility:
-        audit_accessibility(page, output, "stl-setup")
-    solve_stl_case(page, CASE_NAME)
+        audit_accessibility(page, output, "tower-setup")
     pressure_requests = []
     page.on("request", lambda request: pressure_requests.append(request.url) if "layer=pressure" in request.url else None)
-    page.get_by_role("link", name="Refresh status").click()
-    page.get_by_text("Numerical checks passed", exact=True).wait_for()
+    timings = solve_stl_case(page, CASE_NAME)
+    case = output / "cases" / CASE_NAME
+    assert Job.read_case(case) == Job.read_case(TOWER)
     page.get_by_text("Final iteration 400", exact=False).wait_for()
     pressure = page.get_by_role("checkbox", name="Surface Cp samples")
     pressure.wait_for()
@@ -330,11 +358,12 @@ def check_flow(page, url: str, output: Path, *, accessibility: bool) -> None:
     schedule.set_input_files({"name": "invalid.csv", "mimeType": "text/csv", "buffer": b"id\ninvalid\n"})
     page.get_by_role("button", name="Calculate story loads").click()
     page.get_by_role("alert").wait_for()
-    schedule.set_input_files(SCHEDULE)
-    page.get_by_role("button", name="Calculate story loads").click()
+    start = perf_counter()
+    page.get_by_role("button", name="Use four-story example schedule").click()
     page.get_by_text("Force and moment conservation verified", exact=True).wait_for()
     page.get_by_text(f"Schedule · {SCHEDULE.name}", exact=True).wait_for()
     assert not schedule.is_visible()
+    timings["story_transfer_seconds"] = round(perf_counter() - start, 2)
     assert page.evaluate("document.documentElement.scrollWidth === innerWidth")
     if accessibility:
         audit_accessibility(page, output, "story-export")
@@ -345,7 +374,9 @@ def check_flow(page, url: str, output: Path, *, accessibility: bool) -> None:
     page.get_by_text("Calculate with a different schedule", exact=True).focus()
     page.keyboard.press("Enter")
     assert schedule.is_visible()
-    page.keyboard.press("Enter")
+    schedule.set_input_files(SCHEDULE)
+    page.get_by_role("button", name="Calculate story loads").click()
+    page.get_by_text("Force and moment conservation verified", exact=True).wait_for()
     assert not schedule.is_visible()
 
     summary = (output / "cases" / CASE_NAME / "stl-summary.json").read_bytes()
@@ -357,6 +388,9 @@ def check_flow(page, url: str, output: Path, *, accessibility: bool) -> None:
     exported = json.loads((output / "story-loads.json").read_bytes())
     assert exported["source_summary_sha256"] == sha256(summary).hexdigest()
     assert exported["schedule_sha256"] == sha256(SCHEDULE.read_bytes()).hexdigest()
+    assert EXAMPLE_SCHEDULE.read_bytes() == SCHEDULE.read_bytes()
+    cli = subprocess.check_output([sys.executable, "-m", "windforma", "stl-story-loads", case, SCHEDULE, "--require-converged"])
+    assert exported == json.loads(cli)
     assert exported["conservation"]["matches_pressure_audit"]
     table = list(csv.DictReader(StringIO((output / "story-loads.csv").read_text(encoding="utf-8"))))
     assert [row["story_id"] for row in table] == [row["id"] for row in exported["stories"]]
@@ -367,7 +401,7 @@ def check_flow(page, url: str, output: Path, *, accessibility: bool) -> None:
     page.screenshot(path=output / "structural-desktop.png", full_page=True)
     evidence = {"wind_from_deg": exported["wind_from_deg"], "mesh_cells": solver["mesh"]["mesh_quality"]["cells"],
                 "solver_build": solver["run"]["openfoam_build"], "story_count": len(exported["stories"]),
-                "solver_summary_sha256": exported["source_summary_sha256"]}
+                "solver_summary_sha256": exported["source_summary_sha256"], "browser_wall_seconds": timings}
     (output / "evidence.json").write_text(json.dumps(evidence, indent=2) + "\n", encoding="utf-8")
     print(json.dumps(evidence))
 
@@ -376,8 +410,11 @@ def check_scene_comparison(page, url: str, output: Path, *, accessibility: bool)
     page.set_viewport_size({"width": 390, "height": 840})
     page.goto(f"{url}/new-stl")
     fill_stl_inputs(page, ISOLATED_NAME, surroundings=False)
+    if accessibility:
+        audit_accessibility(page, output, "stl-setup")
+    page.get_by_text("Mesh and solver settings", exact=True).click()
+    page.get_by_role("spinbutton", name="MPI ranks").fill("2")
     solve_stl_case(page, ISOLATED_NAME)
-    page.get_by_role("link", name="Refresh status").click()
     page.get_by_text("Numerical checks passed", exact=True).wait_for()
     page.get_by_role("link", name="Compare STL cases").click()
     page.get_by_label("Candidate case").select_option(CASE_NAME)

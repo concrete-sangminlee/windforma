@@ -24,14 +24,14 @@ Use Python 3.11 or later. Open the URL printed in the terminal and choose **Open
 
 ### Run a case with OpenFOAM
 
-Use native OpenCFD OpenFOAM v2512 or the pinned Linux amd64 Docker launcher. Install the geometry extra for workflows that need projected geometry. Create a rectangle or import `examples/geometry/trapezoid.stl` in metres. Review wind direction and inlet conditions, then build and check the mesh and run the solver.
+Use native OpenCFD OpenFOAM v2512 or the pinned Linux amd64 Docker launcher. Install the geometry extra for workflows that need projected geometry. From **Open solved example**, choose **Run this example** to start with the 40 m tower, its neighbor and the reference wind. You can change the inputs or use **Import STL** for your own geometry. [Run the tower example](docs/workspace.md#run-the-tower-example)
 
 ```bash
 python -m pip install '.[geometry]'
 windforma workspace --root runs --foam-launcher ./scripts/openfoam-docker
 ```
 
-The command line can run the same rectangular reference case without opening a browser.
+The command line also runs a rectangular reference case.
 
 ```bash
 windforma run examples/box.toml --case runs/box-reference \
@@ -52,7 +52,7 @@ windforma run examples/box.toml --case runs/box-reference \
 | **Review pressure force spectra** | **Compare pressure tap bands** |
 | [![Frequency band comparison and force diagnostic controls](docs/images/workspace-force-diagnostics.jpg)](docs/workspace.md#review-pressure-force-diagnostics) | [![CFD and TPU pressure taps by height and facade position](docs/images/workspace-tpu-tap-bands.jpg)](docs/tpu-validation.md) |
 
-[OpenFOAM case preview](docs/images/social-preview.jpg) · [Mobile workbench](docs/images/workspace-workbench-mobile.jpg) · [Mobile STL import](docs/images/workspace-setup-mobile.jpg) · [TPU benchmark gallery](docs/tpu-validation.md)
+[Tower run setup](docs/images/workspace-tower-setup.jpg) · [OpenFOAM case preview](docs/images/social-preview.jpg) · [Mobile workbench](docs/images/workspace-workbench-mobile.jpg) · [Mobile STL import](docs/images/workspace-setup-mobile.jpg) · [TPU benchmark gallery](docs/tpu-validation.md)
 
 ## Workflow
 
