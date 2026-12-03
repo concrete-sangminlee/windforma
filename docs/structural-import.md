@@ -16,7 +16,7 @@ windforma verify-story-import "$tower" "$tower/story-loads.csv" "$tower/trapezoi
 
 For a new steady STL solve, open **Case results → Story loads**, calculate the export with your node schedule, then choose **Verify in OpenSees**. Keep **Structural loads CSV**, the original schedule and **Download OpenSees record JSON** together. On the command line, supply the solved case directory, exported CSV and original schedule in that order. Use `--load-case NAME` with a directional CSV and point the command at the corresponding direction's case. A completed check returns status 0 on agreement and 2 on discrepancies. Invalid inputs or unavailable solver dependencies return status 1.
 
-The JSON records the engine versions, load case, tolerances, all signed vectors, CFD numerical screening status and SHA-256 fingerprints of both CSV inputs, the native pressure surface, the audited face table and the solver summary. OpenSeesPy is an optional, separately installed dependency with its own terms for commercial distribution. [OpenSeesPy licensing](https://openseespydoc.readthedocs.io/en/latest/src/license.html)
+The JSON records the engine versions, load case, tolerances, all signed vectors, CFD numerical screening status and SHA-256 fingerprints of both CSV inputs, the native pressure surface, the audited face table and the solver summary. OpenSeesPy is an optional, separately installed dependency with its own terms for commercial distribution. [OpenSeesPy licensing](https://github.com/zhuminjie/OpenSeesPyDoc/blob/master/index.rst)
 
 ## How the check works
 
@@ -43,4 +43,4 @@ The base lies at (2.5, −1.5, 0) m. The reaction in the report carries the supp
 
 This example verifies the transfer of mean external pressure loads from the computed flow field. Structural stiffness, capacity, drift, peak gusts, viscous forces and code load combinations require their own models and evidence.
 
-[Reference inputs and signed JSON record](../src/windforma/workspace_assets/examples/tower) · [OpenSees elastic beam-column element](https://openseespydoc.readthedocs.io/en/latest/src/elasticBeamColumn.html)
+[Reference inputs and signed JSON record](../src/windforma/workspace_assets/examples/tower) · [OpenSees elastic beam-column element](https://github.com/zhuminjie/OpenSeesPyDoc/blob/master/src/elasticBeamColumn.rst)
