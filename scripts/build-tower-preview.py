@@ -1,7 +1,6 @@
 """Build the downloadable, self-contained viewer from the packaged tower case."""
 
 import argparse
-from base64 import b64encode
 from html import escape
 import json
 from pathlib import Path
@@ -29,7 +28,7 @@ def build_preview() -> str:
     for key, name in (("pressure", PRESSURE_FILENAME), ("context_pressure", "context_pressure.csv")):
         source = TOWER / name
         pressures[key] = pressure_preview(source, *frame)
-        sources[name] = "data:text/csv;base64," + b64encode(source.read_bytes()).decode("ascii")
+        sources[name] = source.read_bytes().decode("utf-8")
     data = json.dumps({"geometry": geometry, "pressure": pressures, "files": sources},
                       allow_nan=False, separators=(",", ":")).replace("<", "\\u003c")
     css = static_asset("workspace.css")[0].decode()

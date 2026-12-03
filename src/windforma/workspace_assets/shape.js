@@ -1,6 +1,7 @@
 const panel = document.querySelector("[data-shape-url]");
 const embeddedData = document.getElementById("tower-preview-data");
 const snapshot = embeddedData ? JSON.parse(embeddedData.textContent) : null;
+const csvDownloads = new Map();
 const canvas = panel.querySelector("canvas");
 const context = canvas.getContext("2d");
 const status = panel.querySelector("[data-shape-status]");
@@ -64,7 +65,11 @@ function updateInspector() {
   const filename = pressureSurface.value === "context" ? "context_pressure.csv" : "building_pressure.csv";
   const download = faceDetails.querySelector("[data-face-download]");
   if (snapshot) {
-    download.href = snapshot.files[filename];
+    if (!csvDownloads.has(filename)) {
+      const csv = new Blob([snapshot.files[filename]], {type: "text/csv;charset=utf-8"});
+      csvDownloads.set(filename, URL.createObjectURL(csv));
+    }
+    download.href = csvDownloads.get(filename);
     download.download = filename;
   } else {
     const source = new URL(panel.dataset.shapeUrl, location.href);
