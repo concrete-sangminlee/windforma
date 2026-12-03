@@ -8,11 +8,16 @@ from pathlib import Path
 from typing import NamedTuple
 
 from .config import Job
+from .directional_envelope import angular_coverage, range_with_angles
 from .stl_bands import stl_bands
 from .stl_comparison import compare_stl_solves
 from .stl_directional import stl_study_cases
 from .stl_pressure import cross
 from .stl_summary import read_stl_summary
+
+
+FORCE_KEYS = tuple(f"force_{axis}_n" for axis in "xyz")
+COUPLE_KEYS = tuple(f"couple_{axis}_nm" for axis in "xyz")
 
 
 class Story(NamedTuple):
@@ -123,12 +128,30 @@ def story_load_csv(reports: list[tuple[str, dict]]) -> bytes:
     table = StringIO(newline="")
     writer = csv.writer(table, lineterminator="\n")
     writer.writerow(("load_case", "wind_from_deg", "story_id", "z_min_m", "z_max_m", "node_x_m", "node_y_m", "node_z_m",
-                     "force_x_n", "force_y_n", "force_z_n", "couple_x_nm", "couple_y_nm", "couple_z_nm"))
+                     *FORCE_KEYS, *COUPLE_KEYS))
     for name, item in reports:
         for story in item["stories"]:
             writer.writerow((name, item["wind_from_deg"], story["id"], story["z_min_m"], story["z_max_m"],
                              *story["node_xyz_m"], *story["force_xyz_n"], *story["couple_xyz_nm"]))
     return table.getvalue().encode("utf-8")
+
+
+def story_envelopes(reports: list[tuple[str, dict]]) -> list[dict]:
+    ordered = sorted(reports, key=lambda pair: pair[1]["wind_from_deg"])
+    case_by_angle = {report["wind_from_deg"]: name for name, report in ordered}
+    angles = list(case_by_angle)
+    envelopes = []
+    for same_story in zip(*(report["stories"] for _, report in ordered), strict=True):
+        first = same_story[0]
+        vectors = [(*row["force_xyz_n"], *row["couple_xyz_nm"]) for row in same_story]
+        components = {}
+        for key, values in zip((*FORCE_KEYS, *COUPLE_KEYS), zip(*vectors, strict=True), strict=True):
+            extrema = range_with_angles(list(zip(angles, values, strict=True)), key)
+            components[key] = {bound: {**sample, "load_case": case_by_angle[sample["wind_from_deg"]]}
+                               for bound, sample in extrema.items()}
+        envelopes.append({"id": first["id"], "z_min_m": first["z_min_m"], "z_max_m": first["z_max_m"],
+                          "node_xyz_m": first["node_xyz_m"], "components": components})
+    return envelopes
 
 
 def collect_story_load_cases(study: Path, schedule: bytes, require_converged: bool = False) -> tuple[bytes, dict]:
@@ -145,6 +168,7 @@ def collect_story_load_cases(study: Path, schedule: bytes, require_converged: bo
         "schema_version": 1, "kind": "stl_structural_load_cases",
         "output_sha256": sha256(content).hexdigest(), "schedule_sha256": schedule_hash,
         "canonical_sha256": geometry_hash, "openfoam_build": build,
+        "angular_coverage": angular_coverage([report for _, report in reports]), "story_envelopes": story_envelopes(reports),
         "load_cases": [{"id": name, "wind_from_deg": item["wind_from_deg"],
                         "screening_status": item["screening_status"], "source_summary_sha256": item["source_summary_sha256"],
                         "story_count": len(item["stories"])} for name, item in reports],

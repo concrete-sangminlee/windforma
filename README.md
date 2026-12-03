@@ -54,7 +54,9 @@ windforma run examples/box.toml --case runs/box-reference \
 | **Review pressure force spectra** | **Compare pressure tap bands** |
 | [![Frequency band comparison and force diagnostic controls](docs/images/workspace-force-diagnostics.jpg)](docs/workspace.md#review-pressure-force-diagnostics) | [![CFD and TPU pressure taps by height and facade position](docs/images/workspace-tpu-tap-bands.jpg)](docs/tpu-validation.md) |
 
-[![OpenSees verification with story forces, base shear and overturning for the reference tower](docs/images/workspace-structural-import.jpg)](docs/structural-import.md)
+| **Find governing winds by story** | **Verify load transfer in OpenSees** |
+| --- | --- |
+| [![Governing wind bearings for signed forces and moments at the tower nodes](docs/images/workspace-story-directions.jpg)](docs/workspace.md#find-governing-winds-by-story) | [![OpenSees verification with story forces, base shear and overturning for the reference tower](docs/images/workspace-structural-import.jpg)](docs/structural-import.md) |
 
 [OpenFOAM case preview](docs/images/social-preview.jpg) · [Mobile workbench](docs/images/workspace-workbench-mobile.jpg) · [Mobile STL import](docs/images/workspace-setup-mobile.jpg) · [TPU benchmark gallery](docs/tpu-validation.md)
 

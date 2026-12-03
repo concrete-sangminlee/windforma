@@ -75,6 +75,37 @@ def check_solved_example(page, url: str, output: Path, *, accessibility: bool) -
         audit_accessibility(page, output, "example-structural-import")
 
 
+def check_story_directions(page, url: str, output: Path, *, accessibility: bool) -> None:
+    page.goto(f"{url}/studies")
+    page.get_by_role("link", name="Explore the solved tower wind directions").click()
+    page.get_by_role("heading", name="Governing winds by story").wait_for()
+    page.locator("summary").filter(has_text="roof").focus()
+    page.keyboard.press("Enter")
+    roof = page.get_by_role("region", name="roof signed extrema")
+    assert roof.locator("tbody tr").count() == 6
+    assert page.evaluate("document.documentElement.scrollWidth === innerWidth")
+    if accessibility:
+        audit_accessibility(page, output, "story-directions")
+    governing = roof.get_by_role("row", name="Mz (kN·m)").get_by_role("link").last
+    angle, case = governing.inner_text().split(" · ")
+    governing.click()
+    page.get_by_role("heading", name=f"Wind from {angle}").wait_for()
+    assert page.get_by_role("region", name="Simultaneous story loads").locator("tbody tr").count() == 4
+    assert page.evaluate("document.documentElement.scrollWidth === innerWidth")
+    if accessibility:
+        audit_accessibility(page, output, "simultaneous-story-loads")
+    with page.expect_download() as receipt:
+        page.get_by_role("link", name="Download this load case CSV").click()
+    assert receipt.value.suggested_filename == f"{case}-story-loads.csv"
+    data = list(csv.DictReader(StringIO(receipt.value.path().read_text())))
+    entire = list(csv.DictReader(StringIO((TOWER / "directional-story-loads.csv").read_text())))
+    assert data == [row for row in entire if row["load_case"] == case]
+    page.get_by_role("link", name="Governing winds by story").click()
+    page.get_by_role("heading", name="Governing winds by story").wait_for()
+    assert page.request.get(f"{url}/story-directions?example=1&case=absent").status == 404
+    assert page.request.get(f"{url}/story-directions?example=1&format=csv").status == 400
+
+
 def check_wind_design(page, url: str, output: Path, *, accessibility: bool) -> None:
     page.goto(url)
     page.get_by_role("link", name="Wind design", exact=True).click()
@@ -538,6 +569,7 @@ def main() -> None:
                     if args.axe:
                         page.add_init_script(path=args.axe)
                     check_solved_example(page, url, output, accessibility=args.axe is not None)
+                    check_story_directions(page, url, output, accessibility=args.axe is not None)
                     check_wind_design(page, url, output, accessibility=args.axe is not None)
                     check_wall_cladding(page, url, output, accessibility=args.axe is not None)
                     check_guided_cladding(page, url, output, accessibility=args.axe is not None)

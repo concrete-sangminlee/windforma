@@ -8,14 +8,12 @@ from pathlib import Path
 
 from .config import Job
 from .results import PRESSURE_INTEGRATION_LIMIT
-from .stl_story_loads import read_story_schedule
+from .stl_story_loads import COUPLE_KEYS, FORCE_KEYS, read_story_schedule
 from .stl_summary import read_stl_summary
 
 
 ABSOLUTE_TOLERANCE = 1e-5
 RELATIVE_TOLERANCE = 1e-8
-FORCE_KEYS = tuple(f"force_{axis}_n" for axis in "xyz")
-COUPLE_KEYS = tuple(f"couple_{axis}_nm" for axis in "xyz")
 COORD_KEYS = tuple(f"node_{axis}_m" for axis in "xyz")
 SECTION = {"area_m2": 1.0, "youngs_modulus_pa": 30e9, "shear_modulus_pa": 12.5e9,
            "torsion_constant_m4": 0.1406, "iy_m4": 1/12, "iz_m4": 1/12}

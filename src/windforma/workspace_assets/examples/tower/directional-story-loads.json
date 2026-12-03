@@ -1,0 +1,400 @@
+{
+  "schema_version": 1,
+  "kind": "stl_structural_load_cases",
+  "output_sha256": "93f63a45844a07bbd433a608010523d8c07f98068b7325a1dd6d1b7d99ca333a",
+  "schedule_sha256": "8a9bdfa6d04e6c39fb0d050b57ed70027647160f1bd55ea6558dd138d59ce565",
+  "canonical_sha256": "0236596cb3e8094506420b616f4e364dabb91f508374e48bb331dad47c2ce9fe",
+  "openfoam_build": "_87ed40d2-20251219",
+  "angular_coverage": {
+    "sampled_angles_deg": [
+      45.0,
+      135.0,
+      270.0
+    ],
+    "gaps": [
+      {
+        "start_wind_from_deg": 45.0,
+        "end_wind_from_deg": 135.0,
+        "gap_deg": 90.0
+      },
+      {
+        "start_wind_from_deg": 135.0,
+        "end_wind_from_deg": 270.0,
+        "gap_deg": 135.0
+      },
+      {
+        "start_wind_from_deg": 270.0,
+        "end_wind_from_deg": 45.0,
+        "gap_deg": 135.0
+      }
+    ],
+    "widest_gap": {
+      "start_wind_from_deg": 135.0,
+      "end_wind_from_deg": 270.0,
+      "gap_deg": 135.0
+    },
+    "maximum_gap_deg": null,
+    "gap_limit_met": null
+  },
+  "story_envelopes": [
+    {
+      "id": "lower",
+      "z_min_m": -1.0,
+      "z_max_m": 10.0,
+      "node_xyz_m": [
+        2.5,
+        -1.5,
+        5.0
+      ],
+      "components": {
+        "force_x_n": {
+          "min": {
+            "wind_from_deg": 45.0,
+            "value": -36780.38489790499,
+            "load_case": "case-001"
+          },
+          "max": {
+            "wind_from_deg": 270.0,
+            "value": -306.6198784505064,
+            "load_case": "case-003"
+          }
+        },
+        "force_y_n": {
+          "min": {
+            "wind_from_deg": 45.0,
+            "value": -36193.4174559927,
+            "load_case": "case-001"
+          },
+          "max": {
+            "wind_from_deg": 135.0,
+            "value": 38203.018945949036,
+            "load_case": "case-002"
+          }
+        },
+        "force_z_n": {
+          "min": {
+            "wind_from_deg": 45.0,
+            "value": -0.0009810462689694738,
+            "load_case": "case-001"
+          },
+          "max": {
+            "wind_from_deg": 270.0,
+            "value": 0.0008159681584488957,
+            "load_case": "case-003"
+          }
+        },
+        "couple_x_nm": {
+          "min": {
+            "wind_from_deg": 135.0,
+            "value": -2710.002708064887,
+            "load_case": "case-002"
+          },
+          "max": {
+            "wind_from_deg": 45.0,
+            "value": 2757.5061373210337,
+            "load_case": "case-001"
+          }
+        },
+        "couple_y_nm": {
+          "min": {
+            "wind_from_deg": 45.0,
+            "value": -3716.91517140661,
+            "load_case": "case-001"
+          },
+          "max": {
+            "wind_from_deg": 270.0,
+            "value": -1802.892245329459,
+            "load_case": "case-003"
+          }
+        },
+        "couple_z_nm": {
+          "min": {
+            "wind_from_deg": 135.0,
+            "value": -83797.23927374824,
+            "load_case": "case-002"
+          },
+          "max": {
+            "wind_from_deg": 45.0,
+            "value": 128851.68871025128,
+            "load_case": "case-001"
+          }
+        }
+      }
+    },
+    {
+      "id": "middle",
+      "z_min_m": 10.0,
+      "z_max_m": 20.0,
+      "node_xyz_m": [
+        2.5,
+        -1.5,
+        15.0
+      ],
+      "components": {
+        "force_x_n": {
+          "min": {
+            "wind_from_deg": 45.0,
+            "value": -44459.97109881386,
+            "load_case": "case-001"
+          },
+          "max": {
+            "wind_from_deg": 270.0,
+            "value": 295.4653573384545,
+            "load_case": "case-003"
+          }
+        },
+        "force_y_n": {
+          "min": {
+            "wind_from_deg": 45.0,
+            "value": -42725.08260610732,
+            "load_case": "case-001"
+          },
+          "max": {
+            "wind_from_deg": 135.0,
+            "value": 44989.04004389943,
+            "load_case": "case-002"
+          }
+        },
+        "force_z_n": {
+          "min": {
+            "wind_from_deg": 135.0,
+            "value": -0.08189334144484345,
+            "load_case": "case-002"
+          },
+          "max": {
+            "wind_from_deg": 270.0,
+            "value": -0.0008236442109647907,
+            "load_case": "case-003"
+          }
+        },
+        "couple_x_nm": {
+          "min": {
+            "wind_from_deg": 135.0,
+            "value": -7250.428177463822,
+            "load_case": "case-002"
+          },
+          "max": {
+            "wind_from_deg": 45.0,
+            "value": 6859.582161016529,
+            "load_case": "case-001"
+          }
+        },
+        "couple_y_nm": {
+          "min": {
+            "wind_from_deg": 45.0,
+            "value": -7344.413981854799,
+            "load_case": "case-001"
+          },
+          "max": {
+            "wind_from_deg": 270.0,
+            "value": 2546.18512152134,
+            "load_case": "case-003"
+          }
+        },
+        "couple_z_nm": {
+          "min": {
+            "wind_from_deg": 135.0,
+            "value": -93872.92395797782,
+            "load_case": "case-002"
+          },
+          "max": {
+            "wind_from_deg": 45.0,
+            "value": 149700.2597415159,
+            "load_case": "case-001"
+          }
+        }
+      }
+    },
+    {
+      "id": "upper",
+      "z_min_m": 20.0,
+      "z_max_m": 30.0,
+      "node_xyz_m": [
+        2.5,
+        -1.5,
+        25.0
+      ],
+      "components": {
+        "force_x_n": {
+          "min": {
+            "wind_from_deg": 45.0,
+            "value": -51886.99650102013,
+            "load_case": "case-001"
+          },
+          "max": {
+            "wind_from_deg": 270.0,
+            "value": 3773.9378397302326,
+            "load_case": "case-003"
+          }
+        },
+        "force_y_n": {
+          "min": {
+            "wind_from_deg": 45.0,
+            "value": -50492.20405347935,
+            "load_case": "case-001"
+          },
+          "max": {
+            "wind_from_deg": 135.0,
+            "value": 53084.386038360055,
+            "load_case": "case-002"
+          }
+        },
+        "force_z_n": {
+          "min": {
+            "wind_from_deg": 135.0,
+            "value": -5.766721226736509,
+            "load_case": "case-002"
+          },
+          "max": {
+            "wind_from_deg": 270.0,
+            "value": 0.6105701614050906,
+            "load_case": "case-003"
+          }
+        },
+        "couple_x_nm": {
+          "min": {
+            "wind_from_deg": 135.0,
+            "value": -6298.719082329422,
+            "load_case": "case-002"
+          },
+          "max": {
+            "wind_from_deg": 45.0,
+            "value": 6240.391234399518,
+            "load_case": "case-001"
+          }
+        },
+        "couple_y_nm": {
+          "min": {
+            "wind_from_deg": 45.0,
+            "value": -5645.337235412793,
+            "load_case": "case-001"
+          },
+          "max": {
+            "wind_from_deg": 270.0,
+            "value": 2876.951093591444,
+            "load_case": "case-003"
+          }
+        },
+        "couple_z_nm": {
+          "min": {
+            "wind_from_deg": 135.0,
+            "value": -114445.60100413025,
+            "load_case": "case-002"
+          },
+          "max": {
+            "wind_from_deg": 45.0,
+            "value": 177850.5228041673,
+            "load_case": "case-001"
+          }
+        }
+      }
+    },
+    {
+      "id": "roof",
+      "z_min_m": 30.0,
+      "z_max_m": 41.0,
+      "node_xyz_m": [
+        2.5,
+        -1.5,
+        38.0
+      ],
+      "components": {
+        "force_x_n": {
+          "min": {
+            "wind_from_deg": 45.0,
+            "value": -55291.84133878472,
+            "load_case": "case-001"
+          },
+          "max": {
+            "wind_from_deg": 270.0,
+            "value": 11086.347712605577,
+            "load_case": "case-003"
+          }
+        },
+        "force_y_n": {
+          "min": {
+            "wind_from_deg": 45.0,
+            "value": -52755.621456427456,
+            "load_case": "case-001"
+          },
+          "max": {
+            "wind_from_deg": 135.0,
+            "value": 54114.40131703717,
+            "load_case": "case-002"
+          }
+        },
+        "force_z_n": {
+          "min": {
+            "wind_from_deg": 270.0,
+            "value": 6159.032935107457,
+            "load_case": "case-003"
+          },
+          "max": {
+            "wind_from_deg": 45.0,
+            "value": 38797.669284813186,
+            "load_case": "case-001"
+          }
+        },
+        "couple_x_nm": {
+          "min": {
+            "wind_from_deg": 45.0,
+            "value": -101403.8835957807,
+            "load_case": "case-001"
+          },
+          "max": {
+            "wind_from_deg": 135.0,
+            "value": 178860.08966693468,
+            "load_case": "case-002"
+          }
+        },
+        "couple_y_nm": {
+          "min": {
+            "wind_from_deg": 270.0,
+            "value": -10096.057519910042,
+            "load_case": "case-003"
+          },
+          "max": {
+            "wind_from_deg": 45.0,
+            "value": 282779.61292825104,
+            "load_case": "case-001"
+          }
+        },
+        "couple_z_nm": {
+          "min": {
+            "wind_from_deg": 135.0,
+            "value": -120723.11459176641,
+            "load_case": "case-002"
+          },
+          "max": {
+            "wind_from_deg": 45.0,
+            "value": 187815.49280302293,
+            "load_case": "case-001"
+          }
+        }
+      }
+    }
+  ],
+  "load_cases": [
+    {
+      "id": "case-001",
+      "wind_from_deg": 45.0,
+      "screening_status": "screening_checks_passed",
+      "source_summary_sha256": "d560a639fd7adc6f0e6b4ffe85d8eb06a5b0f37c5d95ebe415e24f1606f8e2e3",
+      "story_count": 4
+    },
+    {
+      "id": "case-002",
+      "wind_from_deg": 135.0,
+      "screening_status": "screening_checks_passed",
+      "source_summary_sha256": "7c2c95cc8ae3dbc6485446f89199cb34aadc278a8cb0d9b66cf3cb31d8aee5c2",
+      "story_count": 4
+    },
+    {
+      "id": "case-003",
+      "wind_from_deg": 270.0,
+      "screening_status": "screening_checks_passed",
+      "source_summary_sha256": "319acf12e161b44176db5a3b3bb9c6d54d1f7109ecff5af4525ebcb1630ae670",
+      "story_count": 4
+    }
+  ]
+}

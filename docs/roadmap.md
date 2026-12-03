@@ -14,6 +14,7 @@ Windforma focuses on building wind engineering from geometry and site inputs to 
 - Extend roof coverage to additional roof geometries and load cases with independent worked examples. Cross-check the ASCE workflow against the adopted text before extending its automatic coefficient coverage.
 - Add main-system minimum loads and load combinations with edition-specific equations and traceable controlling cases. Validate the treatment of coupled or simultaneous cases before adding code-based cross-wind, torsional or dynamic design procedures.
 - **Delivered.** The OpenSees import checks six signed components per story, base shear and overturning against independently integrated native pressures and OpenFOAM resultants. [Reproduce the structural verification](structural-import.md)
+- **Delivered.** Story pressure envelopes identify the sampled wind governing each signed nodal load and link it to the simultaneous loads on all floors. [Review the three-wind tower study](workspace.md#find-governing-winds-by-story)
 - Ship an auditable calculation example with each additional supported code procedure.
 
 ## 3. Physical validation and performance

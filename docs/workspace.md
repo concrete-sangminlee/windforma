@@ -58,6 +58,16 @@ From a solved STL case, open **Story loads** and upload a contiguous story sched
 
 With the structural extra installed, choose **Verify in OpenSees** to compare all six forces and moments at each node and recover the support reaction. The solved example also includes a recorded check under **OpenSees verification**. [Independent structural import and tolerances](structural-import.md)
 
+## Find governing winds by story
+
+From **Wind direction studies**, choose **Explore the solved tower wind directions**. Expand a story to see the signed minimum and maximum for each of its three forces and three couples. Select a governing wind to open every node in that same load case. **Download this load case CSV** exports the simultaneous actions in N and N·m with the original node coordinates and load case ID.
+
+For your own solved STL study, open **Structural loads by direction**, upload a story schedule, and choose **Calculate story loads**. The workspace reports the widest unsampled arc and the number of cases that passed numerical screening. The JSON records the governing bearings, values, source summary fingerprints and the SHA-256 of the full CSV. Ties select the smallest sampled bearing. Extrema describe the sampled mean pressures. A denser direction sweep can reveal other controlling winds.
+
+![Signed story force and moment ranges from three OpenFOAM wind bearings](images/workspace-story-directions.jpg)
+
+[Reproduce the three-wind tower study](validation.md#reproduce-the-sampled-story-envelopes)
+
 ## Review pressure-force diagnostics
 
 Run the [force benchmark](validation.md#diagnose-fluctuation-bands-and-peak-duration) with `--save-diagnostics`. Open the solved case and choose **Pressure force diagnostics**. Use **Frequency range** to focus the spectrum and compare integrated power and signed peaks. The tables show model and reference values, including the number of complete peak blocks and any omitted tail samples. Download **Diagnostics JSON** for the full frequency bins and source fingerprints.

@@ -49,7 +49,8 @@ from .workspace_runs import STL_MESH_REPORT, STL_PREPARATION, LocalRuns, record_
 from .workspace_setup import (
     STL_SETUP_FIELDS, duplicate_case_form, duplicate_workspace_case, prepare_workspace_stl, setup_form, setup_job,
 )
-from .workspace_story import STORY_LIMIT, StoryExports, render_story_form
+from .workspace_story import STORY_LIMIT, StoryExports, render_story_form, render_study_story_result, story_export_urls
+from .workspace_story_directions import render_direction, selected_csv
 from .workspace_static import ASSETS, STATIC_TYPES, static_asset, static_url
 from .workspace_structural import TITLE as IMPORT_TITLE, render_structural_import, run_structural_import
 from .workspace_studies import DirectionStudy, named_study, prepare_workspace_study, render_new_study, study_library
@@ -96,7 +97,8 @@ EXPORTS = {
     STL_MESH_REPORT: "Mesh check report",
 }
 EXAMPLE_EXPORTS = {"story-loads.csv": "Structural load transfer", "structural-import.json": "OpenSees import verification",
-                   "trapezoid-stories.csv": "Node schedule"}
+                   "trapezoid-stories.csv": "Node schedule", "directional-story-loads.csv": "Directional structural loads",
+                   "directional-story-loads.json": "Directional story verification"}
 
 
 @dataclass(frozen=True)
@@ -311,6 +313,7 @@ def render_studies(root: Path) -> str:
     return render_page("Wind direction studies", f'''
       <nav class="case-nav" aria-label="Study navigation"><a href="/">← Cases</a></nav>
       <div class="intro detail-intro"><div><h1>Wind direction studies</h1><p class="path">{escape(str(root))}</p></div></div>
+      <p><a class="secondary" href="/story-directions?example=1">Explore the solved tower wind directions</a></p>
       <section class="panel" aria-label="Wind direction studies">{body}</section>''')
 
 
@@ -714,6 +717,8 @@ def render_case(root: Path, name: str, runs: LocalRuns | None = None, token: str
                  if not example and duplicate_mode(folder, entry.geometry) is not None else "")
     compare = (f'<a class="secondary" href="/compare-cases?{escape(query_base)}">Compare STL cases</a>'
                if not example and study is None and report.get("kind") == "stl_steady_rans" else "")
+    if example:
+        transfer = '<a class="secondary" href="/story-directions?example=1">Governing winds by story</a>'
     tools = taps + time_loads + force_diagnostics + transfer + compare + create_study + duplicate
     diagnostics = "".join((render_mesh_checks(report), render_wall_layer_checks(report), render_wall_y_plus(report),
                            wall_range, render_numerical_checks(report), history))
@@ -893,7 +898,7 @@ class WorkspaceHandler(BaseHTTPRequestHandler):
         elif route.path == "/geometry":
             self.send_page(render_page("Check STL geometry", render_geometry_form(self.token)))
         elif route.path in ("/", "/case", "/solve-status", "/shape", "/history", "/story", "/study-story",
-                            "/story-export", "/studies", "/study", "/new-study", "/study-loads", "/study-progress",
+                            "/story-directions", "/story-export", "/studies", "/study", "/new-study", "/study-loads", "/study-progress",
                             "/transient-loads", "/force-diagnostics", "/wall-range", "/pressure-taps", "/duplicate",
                             "/compare-cases", "/compare-pressure"):
             try:
@@ -956,6 +961,9 @@ class WorkspaceHandler(BaseHTTPRequestHandler):
                         return
                     if route.path in ("/story", "/study-story"):
                         self.show_story(names[0] if len(names) == 1 else "", study=route.path == "/study-story")
+                        return
+                    if route.path == "/story-directions":
+                        self.show_story_directions(query)
                         return
                     if route.path == "/story-export":
                         self.send_story_export(names[0] if len(names) == 1 else "", query)
@@ -1672,6 +1680,55 @@ class WorkspaceHandler(BaseHTTPRequestHandler):
         urls = self.story_exports.save_files(name, report, None, record_type="opensees")
         body = render_structural_import(report, urls.get("opensees", ""), case_url(name))
         self.send_page(render_page(IMPORT_TITLE, body))
+
+    def show_story_directions(self, query: dict) -> None:
+        if any(len(values) != 1 for values in query.values()):
+            self.send_error(400)
+            return
+        if "example" in query:
+            if query["example"] != ["1"] or set(query) - {"example", "case", "format"}:
+                self.send_error(400)
+                return
+            name = "Tower and surroundings"
+            folder = EXAMPLE_ROOT / EXAMPLE_NAME
+            report = read_report(folder / "directional-story-loads.json")
+            data = (folder / "directional-story-loads.csv").read_bytes()
+            base = "/story-directions?example=1"
+            exports = {ext: f"/download?name=tower&example=1&file=directional-story-loads.{ext}" for ext in ("csv", "json")}
+            back = "/studies"
+        else:
+            name, key = query.get("name", [""])[0], query.get("key", [""])[0]
+            record = self.story_exports.get(name, key, "json")
+            data = self.story_exports.get(name, key, "csv")
+            if record is None or data is None:
+                self.send_error(404, "Export unavailable. Calculate the story loads again.")
+                return
+            report = json.loads(record)
+            base = "/story-directions?" + urlencode({"name": name, "key": key})
+            exports = story_export_urls(name, key, ("csv", "json"))
+            back = "/study?" + urlencode({"name": name})
+        if report.get("kind") != "stl_structural_load_cases":
+            self.send_error(404)
+            return
+        selected = query.get("case", [None])[0]
+        if "format" in query and (query["format"] != ["csv"] or selected is None):
+            self.send_error(400)
+            return
+        if selected is None:
+            body = (f'<nav class="case-nav" aria-label="Study navigation"><a href="{escape(back)}">← Wind direction study</a></nav>'
+                    f'<div class="intro"><div><h1>Structural loads by direction</h1><p class="path">{escape(name)}</p></div></div>')
+            body += render_study_story_result(report, {**exports, "directions": base})
+            self.send_page(render_page("Structural loads by direction", body))
+            return
+        case = next((item for item in report["load_cases"] if item["id"] == selected), None)
+        if case is None:
+            self.send_error(404)
+            return
+        rows, subset = selected_csv(data, selected)
+        if "format" in query:
+            self.send_content(subset, "text/csv; charset=utf-8", 200, attachment=f"{selected}-story-loads.csv")
+        else:
+            self.send_page(render_page("Simultaneous story loads", render_direction(case, rows, base)))
 
     def send_story_export(self, name: str, query: dict) -> None:
         extension = query.get("format", [""])[0]
