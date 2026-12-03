@@ -12,7 +12,7 @@ from math import isfinite
 from os import fstat
 from pathlib import Path
 from secrets import compare_digest, token_urlsafe
-from urllib.parse import parse_qs, urlencode, urlsplit
+from urllib.parse import parse_qs, quote, urlencode, urlsplit
 from xml.etree.ElementTree import ParseError
 
 from .abl_profile import inlet_profile
@@ -45,6 +45,7 @@ from .workspace_example import (
 from .workspace_force import TITLE as FORCE_DIAGNOSTICS_TITLE, render_force_report
 from .workspace_geometry import STL_LIMIT, geometry_upload, inspect_geometry, multipart_upload, render_geometry_form
 from .workspace_history import HISTORY_FILE, render_residual_history, residual_history_preview
+from .workspace_offline import pressure_report
 from .workspace_runs import STL_MESH_REPORT, STL_PREPARATION, LocalRuns, record_workspace_box
 from .workspace_setup import (
     STL_SETUP_FIELDS, duplicate_case_form, duplicate_workspace_case, prepare_workspace_stl, setup_form, setup_job,
@@ -59,6 +60,8 @@ from .workspace_taps import TAP_LIMIT, render_tap_form, tap_report
 from .workspace_transient import model_time_form, requested_window
 from .workspace_validation import TITLE as VALIDATION_TITLE, render_validation, validation_csv
 from .workspace_view import PRESSURE_FILENAME, pressure_preview, preview_surface, render_shape_preview, shape_preview
+from .wind_record import MAX_BYTES as WIND_RECORD_LIMIT, analyze_wind_record
+from .workspace_wind_record import record_form
 from .workspace_yplus import wall_range_form
 
 
@@ -291,7 +294,8 @@ def render_workspace(root: Path, search: str = "", status: str = "", page: int =
       <div class="library-heading">
         <div><h2 id="library-heading">Saved cases</h2><p class="path">{escape(str(root))}</p></div>
         <div class="intro-actions"><a class="secondary" href="/studies">Wind direction studies</a>
-          <a class="secondary" href="/geometry">Check STL</a></div>
+          <a class="secondary" href="/geometry">Check STL</a>
+          <a class="secondary" href="/wind-record">Wind record</a></div>
       </div>
       {filters}
       <p class="count">{total} cases</p>
@@ -693,6 +697,9 @@ def render_case(root: Path, name: str, runs: LocalRuns | None = None, token: str
         for filename, label in export_labels.items()
         if is_case_file(folder / filename)
     )
+    if report.get("kind") == "stl_steady_rans" and preview_surface(folder) and is_case_file(folder / PRESSURE_FILENAME):
+        exports = (f'<li><a href="/pressure-report?{escape(query_base)}">'
+                   'Download offline pressure report <span>HTML</span></a></li>') + exports
     controls = runs.controls(folder, token, case_url(name), entry.status) if runs is not None else ""
     preview = render_shape_preview(f"/shape?{query_base}", pressure=example) if preview_surface(folder) else ""
     history = (render_residual_history(f"/history?{query_base}", report.get("turbulence_model"))
@@ -834,6 +841,13 @@ class WorkspaceHandler(BaseHTTPRequestHandler):
         if route.path in ("/validation", "/validation.json", "/validation.csv"):
             self.show_validation(route.path, route.query)
             return
+        if route.path == "/wind-record":
+            report = None
+            if route.query == "example=1":
+                report = analyze_wind_record(static_asset("wind-record.csv")[0], "Periodic velocity example",
+                                             "synthetic", 10, 3, preview=True)
+            self.send_page(render_page("Wind record", record_form(self.token, {}, report)))
+            return
         if route.path == "/tap-validation":
             self.show_tap_bands(route.query)
             return
@@ -897,7 +911,7 @@ class WorkspaceHandler(BaseHTTPRequestHandler):
             self.send_page(render_page("Run the tower example", setup_form(self.token, tower_setup_values(self.root), tower=True)))
         elif route.path == "/geometry":
             self.send_page(render_page("Check STL geometry", render_geometry_form(self.token)))
-        elif route.path in ("/", "/case", "/solve-status", "/shape", "/history", "/story", "/study-story",
+        elif route.path in ("/", "/case", "/solve-status", "/shape", "/pressure-report", "/history", "/story", "/study-story",
                             "/story-directions", "/story-export", "/studies", "/study", "/new-study", "/study-loads", "/study-progress",
                             "/transient-loads", "/force-diagnostics", "/wall-range", "/pressure-taps", "/duplicate",
                             "/compare-cases", "/compare-pressure"):
@@ -925,6 +939,9 @@ class WorkspaceHandler(BaseHTTPRequestHandler):
                         return
                     if route.path == "/solve-status":
                         self.send_solver_progress(names[0] if len(names) == 1 else "")
+                        return
+                    if route.path == "/pressure-report":
+                        self.send_pressure_report(names[0] if len(names) == 1 else "", query)
                         return
                     if route.path == "/shape":
                         self.send_shape(names[0] if len(names) == 1 else "", query)
@@ -995,6 +1012,9 @@ class WorkspaceHandler(BaseHTTPRequestHandler):
             return
         if self.path in ("/story", "/study-story"):
             self.transfer_story(study=self.path == "/study-story")
+            return
+        if self.path == "/wind-record":
+            self.calculate_wind_record()
             return
         if self.path == "/pressure-taps":
             self.calculate_taps()
@@ -1756,7 +1776,11 @@ class WorkspaceHandler(BaseHTTPRequestHandler):
         self.send_header("Content-Type", content_type)
         self.send_header("Content-Length", str(len(content)))
         if attachment is not None:
-            self.send_header("Content-Disposition", f'attachment; filename="{attachment}"')
+            if attachment.isascii():
+                self.send_header("Content-Disposition", f'attachment; filename="{attachment}"')
+            else:
+                self.send_header("Content-Disposition", 'attachment; filename="pressure-report.html"; '
+                                 f"filename*=UTF-8''{quote(attachment, safe='')}")
         self.send_header("Content-Security-Policy", "default-src 'none'; style-src 'self'; script-src 'self'; img-src 'self'; "
                          "connect-src 'self'; frame-ancestors 'none'; form-action 'self'")
         self.send_header("Cache-Control", cache_control)
@@ -1808,6 +1832,52 @@ class WorkspaceHandler(BaseHTTPRequestHandler):
                 return named_case_folder(EXAMPLE_ROOT, EXAMPLE_NAME)
             return None
         return self.scoped_case(name, query)
+
+    def calculate_wind_record(self) -> None:
+        if self.headers.get_content_type() != "multipart/form-data":
+            self.send_error(415)
+            return
+        fields = {}
+        try:
+            body = self.read_post_body(WIND_RECORD_LIMIT + 8192)
+            if body is None:
+                return
+            values, names = multipart_upload(self.headers["Content-Type"], body, self.token,
+                                             ("record", "source", "kind", "height", "window"))
+            fields = {key: values.get(key, b"").decode("utf-8") for key in ("source", "kind", "height", "window")}
+            if not names.get("record") or len(fields["source"]) > 300:
+                raise ValueError("Choose a velocity CSV and provide a source of up to 300 characters.")
+            report = analyze_wind_record(values["record"], fields["source"], fields["kind"], float(fields["height"]),
+                                         float(fields["window"]) if fields["window"] else None,
+                                         preview=True)
+        except PermissionError:
+            self.send_error(403)
+            return
+        except TimeoutError:
+            self.send_error(408)
+            return
+        except (ValueError, csv.Error, OverflowError) as error:
+            self.send_page(render_page("Wind record", record_form(self.token, fields, error=str(error))), 422)
+            return
+        self.send_page(render_page("Wind record", record_form(self.token, fields, report)))
+
+    def send_pressure_report(self, name: str, query: dict) -> None:
+        folder = self.result_folder(name, query)
+        case = load_case(folder) if folder is not None else None
+        if case is None or case[1].get("kind") != "stl_steady_rans":
+            self.send_error(404, "A solved steady STL case is required")
+            return
+        entry, report = case
+        try:
+            page = pressure_report(folder, report, STATUS_LABELS[entry.status], study=query.get("study", [None])[0])
+        except (ValueError, csv.Error) as error:
+            self.send_page(render_page("Pressure report unavailable", f'<p role="alert">{escape(str(error))}</p>'), 422)
+            return
+        except (KeyError, TypeError, AttributeError, OverflowError, RecursionError):
+            self.send_error(422, "The case summary is incomplete or invalid")
+            return
+        label = "".join(c for c in name[:63] if c.isalnum() or c in "-_") or "case"
+        self.send_content(page.encode("utf-8"), "text/html; charset=utf-8", 200, attachment=f"{label}-pressure-report.html")
 
     def send_shape(self, name: str, query: dict) -> None:
         layer = query.get("layer", ["geometry"])

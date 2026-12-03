@@ -1,12 +1,12 @@
 # Windforma user guide
 
-**Version 0.3.0 · Engineering preview**
+**Version 0.4.0 · Engineering preview**
 
 Windforma helps wind engineers find the pressures on a building and structural engineers recover the forces and moments those pressures apply at floor nodes. Start with the saved 40 m tower to learn how to trace a result to its source. Then run the same workflow with your own geometry.
 
 | What do you want to do? | Where to start | What you need |
 | --- | --- | --- |
-| Find a pressure on the solved tower | [Offline tower viewer](https://github.com/concrete-sangminlee/windforma/releases/download/v0.3.0/windforma-tower.html) | A browser with JavaScript |
+| Find a pressure on the solved tower | [Offline tower viewer](https://github.com/concrete-sangminlee/windforma/releases/download/v0.4.0/windforma-tower.html) | A browser with JavaScript |
 | Review solved results, export the example loads, or calculate code pressures | [Local workspace](#start-the-local-workspace) | Python 3.11+ and the release wheel |
 | Compute a new flow field for your building | [Run a building](#run-a-building) | The workspace and OpenCFD OpenFOAM v2512, or the pinned Docker launcher |
 
@@ -31,10 +31,10 @@ Cp is gauge pressure divided by the reference dynamic pressure. Here, ½ × 1.22
 
 ## Start the local workspace
 
-Download the wheel from the release assets. In a Python 3.11+ virtual environment, open a terminal in the folder containing the wheel and run the two commands below. The server creates the `runs` directory in the current folder. Give `--root` an absolute path to store projects elsewhere. [Release files](https://github.com/concrete-sangminlee/windforma/releases/tag/v0.3.0)
+Download the wheel from the release assets. In a Python 3.11+ virtual environment, open a terminal in the folder containing the wheel and run the two commands below. The server creates the `runs` directory in the current folder. Give `--root` an absolute path to store projects elsewhere. [Release files](https://github.com/concrete-sangminlee/windforma/releases/tag/v0.4.0)
 
 ```sh
-python -m pip install ./windforma-0.3.0-py3-none-any.whl
+python -m pip install ./windforma-0.4.0-py3-none-any.whl
 windforma workspace --root runs
 ```
 
@@ -45,7 +45,7 @@ Open the `http://127.0.0.1:…` address printed in the terminal. Keep the termin
 The following commands use a shell with Git, Python and Docker available. Start in a Python virtual environment. The tagged checkout supplies the launcher and example geometry. The pinned OpenFOAM image runs on Linux amd64 or with amd64 emulation and requires network access on its first pull. The release's separate Windforma CLI image contains the Python tools.
 
 ```sh
-git clone --branch v0.3.0 https://github.com/concrete-sangminlee/windforma.git
+git clone --branch v0.4.0 https://github.com/concrete-sangminlee/windforma.git
 cd windforma
 python -m pip install '.[geometry]'
 windforma workspace --root runs --foam-launcher ./scripts/openfoam-docker
@@ -74,6 +74,16 @@ The workspace serves the browser from a Python process on your machine. Case cre
 | `log.checkMesh`, `log.simpleFoam`, `convergence.csv` | Did meshing finish, and how did the residuals evolve? |
 | `building_pressure.csv`, `context_pressure.csv` | Which surface face produced this value, where is it, and what is its contribution? The context file applies when surroundings were solved. |
 | `stl-summary.json` | What are the integrated loads and numerical checks for the case? |
+
+## Share a pressure report
+
+Open a solved steady STL case, or choose a solved direction inside a study. Under **Case files**, select **Download offline pressure report**. Send the saved HTML to a reviewer. The reviewer can open it in a browser with JavaScript enabled, select a surface and choose **Minimum Cp** or **Maximum Cp** to recover the face coordinates and the complete original CSV.
+
+**Wind and terrain inputs** gives the prescribed roof-height inlet speed, reference pressure and roughness lengths. **Pressure forces and moments** gives separate XYZ vectors for each audited building surface, the closest point on its resultant axis to the case origin, and the signed torque along that axis. For a pressure force F, moment M about the origin and unit vector u along F, the closest point is (u × M)/|F| and the residual torque is M · u. The report omits the axis when the force magnitude is at or below 10⁻¹⁰ times the target building reference force (dynamic pressure × projected bounding box area).
+
+Check the numerical screening label. Windforma compares each included input, geometry and CSV with the solve's SHA-256 digest when available. A changed file with a recorded digest blocks export. Older reports identify missing digest coverage. Each STL is limited to 32 MiB and each pressure CSV to 16 MiB. Surface previews sample the geometry and retain both pressure extremes. The embedded CSV keeps every original row.
+
+To characterize a measured approach wind before setting the CFD inputs, open **Wind record** from the home page. [Velocity record walkthrough](wind-record.md)
 
 ## Give loads to a structural engineer
 

@@ -1,5 +1,5 @@
 const panel = document.querySelector("[data-shape-url]");
-const embeddedData = document.getElementById("tower-preview-data");
+const embeddedData = document.getElementById("pressure-report-data");
 const snapshot = embeddedData ? JSON.parse(embeddedData.textContent) : null;
 const csvDownloads = new Map();
 const canvas = panel.querySelector("canvas");
