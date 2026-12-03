@@ -8,10 +8,16 @@ from threading import Lock
 from urllib.parse import urlencode
 
 from .stl_story_loads import story_load_csv
+from .workspace_story_directions import case_url as direction_url, render_envelopes
 
 
 STORY_LIMIT = 1024 * 1024
 EXPORT_CACHE_BYTES = 16 * 1024 * 1024
+
+
+def story_export_urls(name: str, key: str, formats) -> dict[str, str]:
+    return {extension: "/story-export?" + urlencode({"name": name, "key": key, "format": extension})
+            for extension in formats if extension != "schedule"}
 
 
 class StoryExports:
@@ -39,8 +45,9 @@ class StoryExports:
                                                        for data in saved.values()) > EXPORT_CACHE_BYTES):
                 self.items.popitem(last=False)
             self.items[key] = name, files
-        urls = {extension: "/story-export?" + urlencode({"name": name, "key": key, "format": extension})
-                for extension in files if extension != "schedule"}
+        urls = story_export_urls(name, key, files)
+        if report.get("kind") == "stl_structural_load_cases":
+            urls["directions"] = "/story-directions?" + urlencode({"name": name, "key": key})
         if "schedule" in files:
             urls["verify_key"] = key
         return urls
@@ -136,14 +143,20 @@ def render_story_result(report: dict, exports: dict[str, str]) -> str:
 
 
 def render_study_story_result(report: dict, exports: dict[str, str]) -> str:
+    base = exports.get("directions")
+    envelope = render_envelopes(report, base) if base and "story_envelopes" in report else ""
     rows = []
     for entry in report["load_cases"]:
         status = "Numerical checks passed" if entry["screening_status"] == "screening_checks_passed" else "Review numerical checks"
-        rows.append(f'<tr><th scope="row">{entry["wind_from_deg"]:g}°</th><td>{escape(entry["id"])}</td>'
+        case = escape(entry["id"])
+        if base:
+            case = f'<a href="{escape(direction_url(base, entry["id"]))}">{case}</a>'
+        rows.append(f'<tr><th scope="row">{entry["wind_from_deg"]:g}°</th><td>{case}</td>'
                     f'<td>{entry["story_count"]}</td><td>{status}</td></tr>')
     return f'''
+    {envelope}
     <section class="diagnostics" aria-labelledby="transfer-result">
-      <h2 id="transfer-result">Structural loads by direction</h2>
+      <h2 id="transfer-result">Load cases and exports</h2>
       <p><span class="status passed">Force and moment conservation verified for every direction</span></p>
       {story_downloads(exports)}
       <div class="panel table-scroll" role="region" aria-label="Structural load cases by direction" tabindex="0">

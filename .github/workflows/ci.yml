@@ -34,6 +34,18 @@ jobs:
           python -m pip wheel --no-deps --wheel-dir dist .
           wheel=$(find dist -name '*.whl' -print -quit)
           python -m pip install "${wheel}[tpu]"
+          python - <<'PYTHON'
+          from importlib.metadata import distribution
+          from pathlib import Path
+
+          package = distribution("windforma")
+          assert package.metadata["License-Expression"] == "Apache-2.0"
+          declared = set(package.metadata.get_all("License-File"))
+          assert declared == {"LICENSE", "NOTICE", "LICENSES/MIT-legacy.txt"}
+          for name in declared:
+              installed, = [entry for entry in package.files if str(entry).endswith(f".dist-info/licenses/{name}")]
+              assert installed.locate().read_bytes() == Path(name).read_bytes()
+          PYTHON
       - name: Run tests against the installed wheel
         run: python -m unittest discover -s tests -v
       - name: Check executable entry points

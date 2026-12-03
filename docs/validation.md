@@ -699,6 +699,33 @@ windforma audit-stl-yplus runs/prism --minimum-y-plus 30 --maximum-y-plus 300
 
 The report gives the area-weighted mean and percentages below, within, and above the supplied range. For a previously solved case whose VTK lacks y+, export the final `building` patch with `foamToVTK -latestTime -ascii -no-internal -no-point-data -patches '(building)' -fields '(yPlus)' -name YPLUS-VTK`, then pass that `building.vtp` with `--surface`.
 
+### Reproduce the sampled story envelopes
+
+The reference study uses the same 40 m tower and neighboring STL for all three incoming bearings. The calculations use the bundled four-node schedule, a 20 m/s reference speed at 40 m and 400 steady iterations per direction. From the repository root, run the following commands with the pinned OpenFOAM launcher.
+
+```bash
+tower=src/windforma/workspace_assets/examples/tower
+study=runs/tower-winds
+windforma prepare-stl-directions examples/box.toml "$tower/constant/triSurface/building.stl" \
+  --context-stl "$tower/constant/triSurface/context.stl" --study "$study" --angles 45 135 270
+windforma run-stl-directions "$study" --foam-launcher ./scripts/openfoam-docker
+windforma export-stl-story-loads "$study" "$tower/trapezoid-stories.csv" \
+  --output "$study/story-loads.csv" > "$study/envelopes.json"
+```
+
+For each story, `story_envelopes[].components` pairs the signed SI minimum and maximum with their load case IDs and sampled bearings. `angular_coverage` includes the wraparound gap. `load_cases` records numerical screening and the source summary fingerprint for each direction. The greatest gap in this three-direction example is 135°. Apply each direction's full set of concurrent nodal loads as one structural load case. Use `--require-converged` on export when every contributing run must pass numerical screening.
+
+In the bundled run, all three directions passed numerical screening and independently matched the OpenSees support and joint actions. At the roof node, the signed vertical-axis couple ranged from −120.723 kN·m at 135° to +187.815 kN·m at 45°.
+
+The source pressure includes the target wall and roof. Couples use the attachment node as their reference. To independently check a selected direction with OpenSees, pass its numbered case folder and load case ID to the structural verifier.
+
+```bash
+windforma verify-story-import "$study/case-002" "$study/story-loads.csv" \
+  "$tower/trapezoid-stories.csv" --load-case case-002
+```
+
+[Bundled CSV and reproducible load cases](../src/windforma/workspace_assets/examples/tower) · [OpenSees import](structural-import.md)
+
 ## Qualify an imported case
 
 `qualify-stl-study STUDY CRITERIA` applies one criteria file to each wind

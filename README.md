@@ -3,7 +3,7 @@
 [![Windforma, open-source building wind engineering. An illustration of wind flowing past a tower and surrounding buildings.](docs/images/windforma-cover.png)](docs/workspace.md#open-a-solved-example)
 
 [![Continuous integration](https://github.com/concrete-sangminlee/windforma/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/concrete-sangminlee/windforma/actions/workflows/ci.yml)
-[![MIT license](https://img.shields.io/badge/License-MIT-0f6f62)](LICENSE)
+[![Apache License 2.0](https://img.shields.io/badge/License-Apache%202.0-0f6f62)](LICENSE)
 
 Windforma is an open-source OpenFOAM workbench for wind and structural engineers. Import building geometry, run a wind case, inspect facade pressures, and transfer forces and moments to structural nodes. Use the local browser workspace for interactive review and the Python CLI for repeatable studies.
 
@@ -54,7 +54,9 @@ windforma run examples/box.toml --case runs/box-reference \
 | **Review pressure force spectra** | **Compare pressure tap bands** |
 | [![Frequency band comparison and force diagnostic controls](docs/images/workspace-force-diagnostics.jpg)](docs/workspace.md#review-pressure-force-diagnostics) | [![CFD and TPU pressure taps by height and facade position](docs/images/workspace-tpu-tap-bands.jpg)](docs/tpu-validation.md) |
 
-[![OpenSees verification with story forces, base shear and overturning for the reference tower](docs/images/workspace-structural-import.jpg)](docs/structural-import.md)
+| **Find governing winds by story** | **Verify load transfer in OpenSees** |
+| --- | --- |
+| [![Governing wind bearings for signed forces and moments at the tower nodes](docs/images/workspace-story-directions.jpg)](docs/workspace.md#find-governing-winds-by-story) | [![OpenSees verification with story forces, base shear and overturning for the reference tower](docs/images/workspace-structural-import.jpg)](docs/structural-import.md) |
 
 [OpenFOAM case preview](docs/images/social-preview.jpg) · [Mobile workbench](docs/images/workspace-workbench-mobile.jpg) · [Mobile STL import](docs/images/workspace-setup-mobile.jpg) · [TPU benchmark gallery](docs/tpu-validation.md)
 
@@ -101,4 +103,8 @@ Numerical screening checks solver residuals and load stability. Engineering use 
 python -m unittest discover -s tests -v
 ```
 
-See [Contributing](CONTRIBUTING.md) for the native OpenFOAM and browser checks used in CI. Report a problem, suggest a workflow improvement, or propose a benchmark in [GitHub Issues](https://github.com/concrete-sangminlee/windforma/issues/new/choose). If Windforma helps your work, star the repository to follow its development. Use [CITATION.cff](CITATION.cff) to cite Windforma in research. Windforma is distributed under the [MIT license](LICENSE).
+See [Contributing](CONTRIBUTING.md) for the native OpenFOAM and browser checks used in CI. Report a problem, suggest a workflow improvement, or propose a benchmark in [GitHub Issues](https://github.com/concrete-sangminlee/windforma/issues/new/choose). If Windforma helps your work, star the repository to follow its development. Use [CITATION.cff](CITATION.cff) to cite Windforma in research.
+
+## License
+
+Windforma 0.2.0 is licensed under the Apache License, Version 2.0. Previously distributed MIT copies retain their original terms. Third-party solvers and external benchmark data are subject to their respective licenses. [Apache License 2.0](LICENSE) · [Notices](NOTICE) · [Original MIT notice](LICENSES/MIT-legacy.txt)
