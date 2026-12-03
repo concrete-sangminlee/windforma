@@ -93,6 +93,8 @@ EXPORTS = {
     "summary.json": "Run summary",
     "stl-summary.json": "Run summary",
     "abl-summary.json": "Atmospheric boundary layer summary",
+    "ground-map.json": "Source roughness raster",
+    "ground-faces.csv": "Ground face mapping",
     TRANSIENT_SUMMARY: "Transient run summary",
     TRANSIENT_PLAN: "Model-time plan",
     FORCE_DIAGNOSTICS_FILE: "Pressure force diagnostics",
@@ -606,6 +608,57 @@ def render_inlet_preview(wind: Wind) -> str:
     </div>'''
 
 
+def render_ground_roughness(report: dict) -> str:
+    terrain = report.get("ground_roughness")
+    if report.get("kind") != "empty_abl" or not isinstance(terrain, dict):
+        return ""
+    grid = terrain.get("preview_max_z0_m_south_to_north")
+    low, high = terrain.get("min_z0_m"), terrain.get("max_z0_m")
+    if not (is_finite_number(low) and is_finite_number(high) and 0 < low <= high
+            and isinstance(grid, list) and 0 < len(grid) <= 24 and isinstance(grid[0], list)
+            and 0 < len(grid[0]) <= 24):
+        return ""
+    rows = []
+    for row in reversed(grid):
+        if not isinstance(row, list) or len(row) != len(grid[0]):
+            return ""
+        cells = []
+        for value in row:
+            if value is None:
+                cells.append('<td class="terrain-empty" title="No sampled face"></td>')
+                continue
+            if not is_finite_number(value) or not low <= value <= high:
+                return ""
+            band = round(4 * ((value - low) / (high - low))) if high > low else 0
+            cells.append(f'<td class="terrain-z{band}" title="{value:g} m"></td>')
+        rows.append("<tr>" + "".join(cells) + "</tr>")
+    details = []
+    for key, label, unit in (("source", "Source", ""), ("version", "Map version", ""), ("crs", "Projected CRS", ""),
+                             ("cell_size_m", "Raster cell width", " m"), ("case_to_grid_deg", "Case rotation", "°"),
+                             ("ground_faces", "Mapped ground faces", ""), ("sampled_cells", "Occupied raster cells", "")):
+        value = terrain.get(key)
+        if isinstance(value, str) or is_finite_number(value):
+            details.append(f"<div><dt>{label}</dt><dd>{escape(str(value))}{unit}</dd></div>")
+    for key, label in (("case_origin_en_m", "Case origin (E, N)"), ("southwest_en_m", "Raster corner (E, N)")):
+        pair = terrain.get(key)
+        if isinstance(pair, list) and len(pair) == 2 and all(map(is_finite_number, pair)):
+            details.append(f"<div><dt>{label}</dt><dd>{pair[0]:,.2f}, {pair[1]:,.2f} m</dd></div>")
+    stride = terrain.get("preview_stride_cells")
+    if type(stride) is not int or stride < 1:
+        return ""
+    key = (f'<span><i class="terrain-z0"></i>{low:g} m</span>' +
+           (f'<span><i class="terrain-z4"></i>{high:g} m</span>' if low < high else "") +
+           '<span><i class="terrain-empty"></i>No sampled face</span>')
+    return f'''<section class="diagnostics terrain" id="case-terrain" aria-labelledby="terrain-heading" tabindex="-1">
+      <h2 id="terrain-heading">Ground roughness</h2><div class="terrain-layout"><figure>
+      <div class="terrain-axis">North ↑</div><table class="terrain-grid" role="img"
+        aria-label="Mapped ground roughness, north up, ranging from {low:g} to {high:g} metres">
+        <tbody>{"".join(rows)}</tbody></table><div class="terrain-key">{key}</div>
+      <figcaption>Maximum assigned z₀ per block of up to {stride} × {stride} raster cells.
+      The face mapping CSV gives each native wall value.</figcaption></figure>
+      <dl class="terrain-facts">{"".join(details)}</dl></div></section>'''
+
+
 def render_case_inputs(folder: Path, expanded: bool, *, transient: bool = False) -> str:
     try:
         job = Job.read_case(folder)
@@ -615,7 +668,8 @@ def render_case_inputs(folder: Path, expanded: bool, *, transient: bool = False)
             ("Building height", building.height_m, "m"), ("Wind from", wind.from_deg, "°"),
             ("Reference mean speed", wind.reference_speed_m_s, "m/s"), ("Reference height", wind.reference_height_m, "m"),
             ("Inlet roughness length", wind.roughness_length_m, "m"),
-            ("Ground roughness length", wind.effective_ground_roughness_length_m, "m"),
+            *((("Ground roughness length", wind.effective_ground_roughness_length_m, "m"),)
+              if not is_case_file(folder / "ground-map.json") else ()),
             ("Air density", wind.air_density_kg_m3, "kg/m³"),
             ("Reference dynamic pressure", wind.dynamic_pressure_pa, "Pa"),
             ("Upstream clearance", job.domain.upstream_h, "H"), ("Downstream clearance", job.domain.downstream_h, "H"),
@@ -731,8 +785,9 @@ def render_case(root: Path, name: str, runs: LocalRuns | None = None, token: str
     tools = taps + time_loads + force_diagnostics + transfer + compare + create_study + duplicate
     diagnostics = "".join((render_mesh_checks(report), render_wall_layer_checks(report), render_wall_y_plus(report),
                            wall_range, render_numerical_checks(report), history))
+    terrain = render_ground_roughness(report)
     jump_links = "".join(f'<a href="#{anchor}">{label}</a>' for content, anchor, label in (
-        (preview, "case-geometry", "Geometry"), (tools, "case-tools", "Case tools"),
+        (preview, "case-geometry", "Geometry"), (terrain, "case-terrain", "Ground roughness"), (tools, "case-tools", "Case tools"),
         (diagnostics, "case-diagnostics", "Diagnostics"), (exports, "case-files", "Case files"),
     ) if content)
     navigation = f'<nav class="case-jumps" aria-label="On this page">{jump_links}</nav>' if jump_links else ""
@@ -767,6 +822,7 @@ def render_case(root: Path, name: str, runs: LocalRuns | None = None, token: str
     {body}
     {navigation}
     {preview}
+    {terrain}
     {render_facade_pressures(report)}
     {tools_section}
     {render_case_inputs(folder, entry.status in ('prepared', 'meshed', 'transient_pending'), transient=transient)}
