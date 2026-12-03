@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased
+
+- Locate the minimum and maximum surface Cp on steady STL cases. The viewer marks the face and links its coordinates and gauge pressure to the corresponding row in the original pressure CSV. [Example](docs/workspace.md#locate-the-minimum-or-maximum-surface-cp)
+
 ## 0.2.0 engineering preview
 
 - Start with a solved, 40 m tower in the browser. Inspect native pressure samples, compare the effect of surroundings and rerun the example in OpenFOAM v2512.

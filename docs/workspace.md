@@ -34,6 +34,16 @@ Use the geometry views and **Surface Cp samples** to inspect the target and surr
 
 The desktop capture shows the repository's trapezoid example with a surrounding building and wind from 45°. Its steady OpenFOAM v2512 run used a checked 53,349-cell mesh. The displayed forces and pressure coefficients belong to this demonstration case.
 
+### Locate the minimum or maximum surface Cp
+
+In the workspace built from `main`, turn on **Surface Cp samples**, choose the target building or its surroundings, then select **Minimum Cp** or **Maximum Cp**. The ring follows the face as you change views. Select the same button again to clear it. **Source pressure CSV** opens the file for the selected surface. Data rows are counted from one after the header.
+
+The viewer searches every exported face, including faces omitted from the drawing. Equal coefficients select the first matching data row. The extrema describe the spatial range in that pressure file. In the 45° steady example, the target minimum occurs near the roof at Z = 39.999 m. Row 102 of `building_pressure.csv` records Cp = −1.051 and gauge pressure = −257.54 Pa.
+
+![The minimum surface Cp marked on the target tower, with gauge pressure, face centre coordinates and a source CSV link](images/workspace-pressure-face.jpg)
+
+[View the mobile pressure inspector](images/workspace-pressure-face-mobile.jpg)
+
 ## Compare the effect of surroundings
 
 Open **Compare STL cases** from the isolated case, select the case with surroundings, and choose **Effect of surroundings**. The comparison checks that target geometry and simulation settings match before reporting the changes in loads. Choose **Compare pressure taps** and upload one [tap coordinate table](../examples/geometry/trapezoid-taps.csv) for both cases. The table reports candidate-minus-baseline changes in Cp and Pa, and the wall distance in each mesh. The JSON records both case fingerprints and each matched wall location.
