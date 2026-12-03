@@ -9,6 +9,8 @@ from .inlet_table import HeightTable, interpolate, read_height_table
 
 VON_KARMAN = 0.41
 RANS_C_MU = 0.09
+RANS_MODELS = ("kEpsilon", "kOmegaSST")
+STL_TURBULENCE_ADVECTION = ("limitedLinear", "upwind")
 
 
 def wind_direction(from_deg: float) -> tuple[float, float]:
@@ -73,6 +75,12 @@ class Solver:
     pressure_relaxation: float = 0.25
     velocity_relaxation: float = 0.55
     turbulence_relaxation: float = 0.55
+    turbulence_model: str = "kEpsilon"
+    turbulence_advection: str = "limitedLinear"
+
+    @property
+    def dissipation_field(self) -> str:
+        return "omega" if self.turbulence_model == "kOmegaSST" else "epsilon"
 
     def simple_controls(self, *, imported: bool = False) -> dict:
         correctors = self.non_orthogonal_correctors
@@ -148,6 +156,8 @@ class Job:
         solver = read_section(Solver, data.get("solver", {}), "solver")
         if not 0 <= wind.from_deg < 360:
             raise ValueError("wind.from_deg must be in [0, 360)")
+        if solver.turbulence_model == "kOmegaSST" and solver.equilibrium_abl_diffusion:
+            raise ValueError("equilibrium_abl_diffusion applies to the kEpsilon model")
         domain = read_section(Domain, data.get("domain", {}), "domain")
         return cls(building, wind, solver, domain)
 
@@ -167,7 +177,11 @@ def read_section(model, values, name):
                     or (model is Wind and key == "ground_roughness_length_m"))
         if optional and value is None:
             continue
-        if model is Solver and key == "equilibrium_abl_diffusion":
+        if model is Solver and key == "turbulence_model":
+            valid, expected = value in RANS_MODELS, "kEpsilon or kOmegaSST"
+        elif model is Solver and key == "turbulence_advection":
+            valid, expected = value in STL_TURBULENCE_ADVECTION, "limitedLinear or upwind"
+        elif model is Solver and key == "equilibrium_abl_diffusion":
             valid, expected = type(value) is bool, "a boolean"
         elif model is Solver and key == "non_orthogonal_correctors":
             valid, expected = type(value) is int and value >= 0, "a nonnegative integer"

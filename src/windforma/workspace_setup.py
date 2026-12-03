@@ -9,7 +9,7 @@ from unicodedata import category, normalize
 
 from .abl_observations import read_inlet_observations
 from .case import prepare_case
-from .config import Job
+from .config import Job, RANS_MODELS, STL_TURBULENCE_ADVECTION
 from .stl import decode_stl, vertex_bounds
 from .stl_context import CONTEXT_SURFACE
 from .stl_copy import copy_stl_mesh
@@ -64,7 +64,7 @@ INLET_CSV_LIMIT = 2400
 STL_SETUP_FIELDS = {
     "name": 128,
     **{key: 128 for key, _, _ in WIND_FIELDS + AIR_FIELDS + SOLVER_FIELDS + DOMAIN_FIELDS + STL_GRID_FIELDS},
-    "inlet_csv": INLET_CSV_LIMIT,
+    "inlet_csv": INLET_CSV_LIMIT, "turbulence_model": 32, "turbulence_advection": 32,
 }
 
 
@@ -121,6 +121,8 @@ def setup_job(values: dict[str, str], dimensions: tuple[float, ...] | None = Non
     inputs["wind"].update(float_settings(values, AIR_FIELDS))
     inputs["domain"] = float_settings(values, DOMAIN_FIELDS)
     solver = integer_settings(values, SOLVER_FIELDS, 1)
+    if dimensions is not None:
+        solver.update({key: values[key] for key in ("turbulence_model", "turbulence_advection") if values.get(key)})
     if solver:
         inputs["solver"] = solver
     inlet_csv = values.get("inlet_csv", "").strip()
@@ -292,7 +294,24 @@ def setup_form(token: str, values: dict[str, str] | None = None, error: str = ""
     profile_open = " open" if inlet_csv else ""
     air_open = " open" if any(values.get(key, initial) not in ("", initial) for key, _, initial in AIR_FIELDS) else ""
     solver_fields = SOLVER_FIELDS + (STL_GRID_FIELDS if imported else ())
-    solver_open = " open" if any(values.get(key, initial) not in ("", initial) for key, _, initial in solver_fields) else ""
+    selected_model = values.get("turbulence_model", "kEpsilon")
+    solver_changed = any(values.get(key, initial) not in ("", initial) for key, _, initial in solver_fields)
+    selected_transport = values.get("turbulence_advection", "limitedLinear")
+    solver_open = " open" if solver_changed or selected_model != "kEpsilon" or selected_transport != "limitedLinear" else ""
+    model_control = ""
+    if imported:
+        options = "".join(
+            f'<option value="{model}"{" selected" if model == selected_model else ""}>{label}</option>'
+            for model, label in zip(RANS_MODELS, ("k–ε", "k–ω SST"), strict=True)
+        )
+        transport = "".join(
+            f'<option value="{value}"{" selected" if value == selected_transport else ""}>{label}</option>'
+            for value, label in zip(STL_TURBULENCE_ADVECTION, ("Limited linear", "Upwind"), strict=True)
+        )
+        model_control = (
+            f'<label>Turbulence model <select name="turbulence_model">{options}</select></label>'
+            f'<label>Turbulence transport <select name="turbulence_advection">{transport}</select></label>'
+        )
     domain_open = " open" if any(values.get(key, initial) not in ("", initial) for key, _, initial in DOMAIN_FIELDS) else ""
     surfaces = f'''
       <div class="setup-fields">{fields(SURFACE_FIELDS, constraints='step="1" min="0"')}</div>
@@ -345,7 +364,7 @@ def setup_form(token: str, values: dict[str, str] | None = None, error: str = ""
       </fieldset>
       <details class="solver-setup"{solver_open}>
         <summary>Mesh and solver settings</summary>
-        <div class="setup-fields">{fields(SOLVER_FIELDS, constraints='step="1" min="1"')}</div>
+        <div class="setup-fields">{fields(SOLVER_FIELDS, constraints='step="1" min="1"')}{model_control}</div>
         {surfaces}
         {wake}
         {wall}

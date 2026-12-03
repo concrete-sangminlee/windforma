@@ -6,7 +6,7 @@ import json
 from pathlib import Path
 from string import Template
 
-from .abl_profile import KEPSILON_C1, KEPSILON_C2, equilibrium_sigma_epsilon, inlet_sample
+from .abl_profile import KEPSILON_C1, KEPSILON_C2, equilibrium_sigma_epsilon, inlet_omega, inlet_sample
 from .config import Job, RANS_C_MU, TransientPlan, VON_KARMAN, Wind
 from .dfsem import DfsemInlet, PROFILE_FILE, dfsem_boundary_data
 from .mesh import FACADES, block_mesh, foam_vector
@@ -17,6 +17,7 @@ DIMENSIONS = {
     "p": "[0 2 -2 0 0 0 0]",
     "k": "[0 2 -2 0 0 0 0]",
     "epsilon": "[0 2 -3 0 0 0 0]",
+    "omega": "[0 0 -1 0 0 0 0]",
     "nut": "[0 2 -1 0 0 0 0]",
 }
 
@@ -36,12 +37,17 @@ def fixed_height_profile(rows, initial: str) -> str:
             f"values ({table}); }} value uniform {initial};")
 
 
-def field_conditions(wind: Wind) -> dict[str, tuple[str, str, str, str, str]]:
+def field_conditions(wind: Wind, dissipation_field: str = "epsilon") -> dict[str, tuple[str, str, str, str, str]]:
     direction = (*wind.direction, 0.0)
     velocity = foam_vector([wind.reference_speed_m_s * value for value in direction])
     reference = inlet_sample(wind, wind.reference_height_m)
     k = reference["k_m2_s2"]
-    epsilon = reference["epsilon_m2_s3"]
+    if dissipation_field == "omega":
+        decay = inlet_omega(wind, wind.reference_height_m)
+        decay_inlet, decay_wall = "atmBoundaryLayerInletOmega", "omegaWallFunction"
+    else:
+        decay = reference["epsilon_m2_s3"]
+        decay_inlet, decay_wall = "atmBoundaryLayerInletEpsilon", "epsilonWallFunction"
     abl = (
         f"flowDir {foam_vector(direction)}; zDir (0 0 1); kappa {VON_KARMAN}; Cmu {RANS_C_MU};"
         f" Uref {wind.reference_speed_m_s}; Zref {wind.reference_height_m};"
@@ -74,12 +80,12 @@ def field_conditions(wind: Wind) -> dict[str, tuple[str, str, str, str, str]]:
             f"type kqRWallFunction; value uniform {k};",
             f"type kqRWallFunction; value uniform {k};",
         ),
-        "epsilon": (
-            str(epsilon),
-            f"type atmBoundaryLayerInletEpsilon; {abl} value uniform {epsilon};",
-            f"type inletOutlet; inletValue uniform {epsilon}; value uniform {epsilon};",
-            f"type epsilonWallFunction; value uniform {epsilon};",
-            f"type epsilonWallFunction; value uniform {epsilon};",
+        dissipation_field: (
+            str(decay),
+            f"type {decay_inlet}; {abl} value uniform {decay};",
+            f"type inletOutlet; inletValue uniform {decay}; value uniform {decay};",
+            f"type {decay_wall}; value uniform {decay};",
+            f"type {decay_wall}; value uniform {decay};",
         ),
         "nut": (
             "0",
@@ -174,28 +180,32 @@ def write_model_files(job: Job, directory: Path, *, les: bool = False) -> None:
         )
     write_foam(
         directory / "constant/turbulenceProperties",
-        f"simulationType RAS;\nRAS {{ RASModel kEpsilon; turbulence on; printCoeffs on; {diffusion} }}",
+        f"simulationType RAS;\nRAS {{ RASModel {job.solver.turbulence_model}; turbulence on; printCoeffs on; {diffusion} }}",
     )
 
 
 def write_fv_solution(job: Job, directory: Path, *, imported: bool = False, transient: bool = False,
                       les: bool = False) -> None:
     source = files("windforma").joinpath("templates", "fvSolution").read_text(encoding="ascii")
-    field_pattern = "(U|k|epsilon)(Final)?" if transient else "(U|k|epsilon)"
+    field_pattern = f"(U|k|{job.solver.dissipation_field})"
+    if transient:
+        field_pattern += "(Final)?"
     rendered = Template(source).substitute(
         **job.solver.simple_controls(imported=imported),
         algorithm="PIMPLE" if transient else "SIMPLE",
         final_pressure="    pFinal { $p; relTol 0; }\n" if transient else "",
         field_pattern="U(Final)?" if les else field_pattern,
+        dissipation_field=job.solver.dissipation_field,
         time_correctors="    nOuterCorrectors 2;\n    nCorrectors 2;\n" if transient else "",
     )
     write_foam(directory / "system" / "fvSolution", rendered)
 
 
 def initial_fields(wind: Wind, directory: Path, patches: dict[str, str],
-                   wall_names: tuple[str, ...] = FACADES, *, dfsem: DfsemInlet | None = None) -> None:
+                   wall_names: tuple[str, ...] = FACADES, *, dfsem: DfsemInlet | None = None,
+                   dissipation_field: str = "epsilon") -> None:
     (directory / "0").mkdir()
-    for name, (initial, inlet, outlet, wall, ground) in field_conditions(wind).items():
+    for name, (initial, inlet, outlet, wall, ground) in field_conditions(wind, dissipation_field).items():
         if dfsem is not None:
             if name in ("k", "epsilon"):
                 continue
@@ -217,28 +227,39 @@ def initial_fields(wind: Wind, directory: Path, patches: dict[str, str],
         )
 
 
+def write_fv_schemes(job: Job, directory: Path, *, transient: bool = False, les: bool = False) -> None:
+    schemes = files("windforma").joinpath("templates", "fvSchemes").read_text(encoding="ascii")
+    schemes = schemes.replace("div(phi,epsilon)", f"div(phi,{job.solver.dissipation_field})")
+    if job.solver.turbulence_advection == "upwind":
+        schemes = schemes.replace("bounded Gauss limitedLinear 1", "bounded Gauss upwind")
+    if transient:
+        scheme = "backward" if les else "Euler"
+        schemes = schemes.replace("default steadyState;", f"default {scheme};", 1)
+    if les:
+        schemes = schemes.replace("bounded Gauss linearUpwind grad(U)", "Gauss LUST grad(U)")
+    write_foam(directory / "system" / "fvSchemes", schemes)
+
+
 def write_numerics(job: Job, directory: Path, *, imported: bool = False, transient: bool = False,
                    les: bool = False) -> None:
     templates = files("windforma").joinpath("templates")
     if not imported or transient:
-        schemes = templates.joinpath("fvSchemes").read_text(encoding="ascii")
-        if transient:
-            scheme = "backward" if les else "Euler"
-            schemes = schemes.replace("default steadyState;", f"default {scheme};", 1)
-        if les:
-            schemes = schemes.replace("bounded Gauss linearUpwind grad(U)", "Gauss LUST grad(U)")
-        write_foam(directory / "system" / "fvSchemes", schemes)
+        write_fv_schemes(job, directory, transient=transient, les=les)
     write_fv_solution(job, directory, imported=imported, transient=transient, les=les)
     script = templates.joinpath("run-openfoam.sh").read_text(encoding="ascii")
     if transient:
         script = script.replace("simpleFoam", "pimpleFoam")
     if les:
         script = script.replace("'(U k epsilon)'", "'(U)'")
+    elif job.solver.dissipation_field == "omega":
+        script = script.replace("'(U k epsilon)'", "'(U k omega)'")
     (directory / "run-openfoam.sh").write_text(script, encoding="ascii")
 
 
 def prepare_case(job: Job, directory: Path, *, obstacle: bool = True, transient: TransientPlan | None = None,
                  dfsem: DfsemInlet | None = None) -> int:
+    if job.solver.turbulence_model == "kOmegaSST" or job.solver.turbulence_advection != "limitedLinear":
+        raise ValueError("kOmegaSST and upwind turbulence transport are supported for steady imported STL cases")
     if dfsem is not None and (transient is None or not obstacle):
         raise ValueError("DFSEM is supported for rectangular transient building cases")
     boundary_data = dfsem_boundary_data(job, dfsem) if dfsem is not None else ()

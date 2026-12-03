@@ -42,7 +42,7 @@ windforma run examples/box.toml --case runs/box-reference \
 | --- | --- |
 | Geometry and site | Rectangular buildings, STL with explicit units, a common coordinate frame for surrounding structures, and import topology checks |
 | Wind and mesh | Meteorological wind bearings, neutral or tabulated inlet profiles, independent wall roughness, domain margins, targeted wake refinement, and prism layers |
-| Calculate | Steady incompressible k–ε RANS, serial and MPI execution, independent directional cases, and fixed-step URANS experiments |
+| Calculate | Steady incompressible k–ε RANS, k–ω SST for imported STL cases, serial and MPI execution, directional studies, and fixed-step URANS experiments |
 | Diagnose | Solver histories, mesh diagnostics, wall y+ and area coverage, pressure taps, observed Cp comparisons, and side-by-side scene results |
 | Export | Pressure, force and moment histories, directional envelopes, and story loads in SI units with equilibrium checks and source fingerprints |
 

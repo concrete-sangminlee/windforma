@@ -28,7 +28,9 @@ def sample_stl_flow_points(case: Path, points: list, launcher: str | None) -> di
             raise ValueError(f"flow probe {identifier!r} must lie strictly inside the case domain")
         locations.append(location)
     iteration = job.solver.iterations
-    fields, output = sample_volume_fields(case, iteration, locations, {"U": 3, "p": 1, "k": 1, "epsilon": 1}, launcher)
+    dissipation = job.solver.dissipation_field
+    key = "omega_per_s" if dissipation == "omega" else "epsilon_m2_s3"
+    fields, output = sample_volume_fields(case, iteration, locations, {"U": 3, "p": 1, "k": 1, dissipation: 1}, launcher)
     build, _ = read_build((case / output / "postProcess.log").read_text(encoding="utf-8"))
     if report["run"]["openfoam_build"] != build:
         raise ValueError("the probe executable and saved solver results used different OpenFOAM builds")
@@ -42,7 +44,7 @@ def sample_stl_flow_points(case: Path, points: list, launcher: str | None) -> di
             "mean_speed_m_s": speed, "speed_ratio": speed / job.wind.reference_speed_m_s,
             "along_wind_velocity_m_s": velocity[0] * dx + velocity[1] * dy,
             "pressure_pa": fields["p"][index] * job.wind.air_density_kg_m3,
-            "k_m2_s2": fields["k"][index], "epsilon_m2_s3": fields["epsilon"][index],
+            "k_m2_s2": fields["k"][index], key: fields[dissipation][index],
         })
     return {
         "schema_version": 1, "kind": "stl_flow_probes", "iteration": iteration,

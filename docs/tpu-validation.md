@@ -4,7 +4,7 @@ The TPU Aerodynamic Database supplies wind-tunnel evidence for building pressure
 
 | TPU family | Evidence reviewed | Comparison coverage |
 | --- | --- | --- |
-| Isolated high-rise | T114_4 at 30°, four secondary-published tunnel facade means, tap-coordinate mapping, and 17 published CFD cases | Four native OpenFOAM v2512 runs for facade-mean Cp |
+| Isolated high-rise | T114_4 at 30°, four secondary-published tunnel facade means, tap-coordinate mapping, and 17 published CFD cases | Eight native OpenFOAM v2512 runs for facade-mean Cp |
 | Isolated low-rise | Five public training caches derived from TPU tests, with unnormalized mean, standard deviation, skewness, and kurtosis targets | Statistical coverage and format review |
 | Surrounded low-rise | SimCenter NonIsolatedLowRiseTPU event with two horizontal forces and one torsional moment | Processed load-series format and cadence review |
 
@@ -26,6 +26,24 @@ The published CFD table gives equal-wall RMSE of 0.180–0.224 across six standa
 
 The bundled workspace compares native mean wall pressures relative to the outlet gauge. As a pressure-reference sensitivity check, OpenFOAM sampled inlet-centerline pressure 0.5 mm inside the boundary at 13 heights from 0.002 to 0.400 m. Subtracting the interpolated inlet pressure at each wall face center gave RMSE 0.3761 for the pilot and 0.4215 for the refined case. The pilot's north coefficient shifted to −0.0233 against −0.6301. Use `benchmark-facade-means --building-frame-rotation-deg 30 --inlet-reference` with the OpenFOAM launcher to repeat the sensitivity check. The report saves the inlet probe line and sampled Cp profile. Comparison rejects mixtures of outlet-gauge and inlet-centerline results. The four matched observations support a facade-mean pilot only. Tap distributions, correlation, peaks, spectra, load histories and uncertainty remain open.
 
+### Same-mesh turbulence and roughness sensitivity
+
+All runs below use the checked 21,255-cell mesh, 750 SIMPLE iterations, two MPI ranks and the same reference wind. The mesh fingerprints cover points, faces, cell ownership, neighbours and boundary. In the roughness tests, half of the reference roughness length (0.000625 m instead of 0.00125 m) was assigned to one boundary input at a time. Changing inlet roughness also changes the neutral ABL velocity and turbulence profiles while preserving the roof reference speed.
+
+| Change from the aligned pilot | RMSE (Cp) | North Cp | Negative k in final 20 iterations | Numerical checks |
+| --- | ---: | ---: | ---: | --- |
+| k–ε baseline, limited linear | 0.3933 | +0.0244 | 0 | Passed |
+| Ground roughness halved | 0.3898 | +0.0144 | 0 | Passed |
+| Inlet roughness halved | 0.3915 | +0.0209 | 0 | Passed |
+| k–ω SST, limited linear | 0.3424 | −0.0508 | 20 | Review |
+| k–ω SST, upwind | 0.3420 | −0.0505 | 0 | Passed |
+
+SST with upwind transport reduced the same-mesh mean-pressure RMSE by 13.1%. At fixed SST closure, upwind removed the late negative-k bounding events while changing RMSE by 0.00045 Cp. With inlet-centerline pressure subtraction, the SST upwind run gave RMSE 0.3279 and north Cp −0.0974 against the published −0.6301. This pressure basis uses the same 13-height probe definition as the aligned pilot's sensitivity check.
+
+The native reflection audit replaced the +30° tower with its −30° reflection while keeping the +X tunnel inflow. It exchanged north/south Cp from +0.0244/−0.4735 to −0.4735/+0.0244 while leaving the west/east means within 0.00001 Cp. The pinned direction diagram, STL and tap coordinates support the +30° replay. The reflection tests pressure mapping under a changed wind bearing and stays outside the matched observation rankings. The remaining north–south discrepancy requires further pressure-field or experiment-coordinate evidence. [Pinned wind-direction diagram](https://github.com/Olajide-Badejo/openfoam-cfd-validation/blob/ff8ac14bb1edc1d38ccdc204ddfa89523561daf2/report/figures/Wind_direction.png)
+
+![Windforma comparing matched turbulence setups on the same TPU mesh](images/workspace-tpu-sensitivity.jpg)
+
 ### Replay and compare
 
 Run these commands with Windforma installed and the Docker launcher or a compatible OpenFOAM environment available.
@@ -42,7 +60,24 @@ windforma compare-facade-means \
 windforma workspace --root runs
 ```
 
-Open **Pressure validation** to see the workspace report, or open the bundled TPU example for all four runs. The CLI checks matching observation hashes, datasets, wall sets, model dimensions, bearings and reference wind conditions. STL mapping records pressure-export provenance, enforces coverage and reports mapped-to-nominal wall area fractions.
+Open **Pressure validation** to see the workspace report, or open the bundled TPU example for all eight matched runs. The CLI checks matching observation hashes, datasets, wall sets, model dimensions, bearings and reference wind conditions. STL mapping records pressure-export provenance, enforces coverage and reports mapped-to-nominal wall area fractions.
+
+Run the controlled sensitivity study to produce a workspace comparison and a separate wind-rotation audit.
+
+```bash
+./scripts/check-tpu-sensitivity runs/tpu-sensitivity runs/tpu-aligned/case
+windforma workspace --root runs/tpu-sensitivity
+```
+
+Omit the optional solved case path to generate the aligned baseline. For another steady imported STL case, select the model and turbulence transport in **Mesh and solver settings** or copy its checked mesh from the command line.
+
+```bash
+windforma copy-stl-mesh runs/tpu-aligned/case --case runs/tpu-sst \
+  --turbulence-model kOmegaSST --turbulence-advection upwind
+windforma run-stl runs/tpu-sst --foam-launcher ./scripts/openfoam-docker
+```
+
+In the input TOML, the corresponding `[solver]` keys are `turbulence_model` and `turbulence_advection`. Steady imported STL summaries flag negative turbulence values before bounding during the final 20 iterations. In the workspace, open **Compare model settings** to see the two selected setups and whether the mesh fingerprints match.
 
 ## Low-rise evidence inventory
 

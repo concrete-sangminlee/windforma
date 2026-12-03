@@ -53,6 +53,14 @@ def check_facade_validation(page, url: str, output: Path, *, accessibility: bool
     with path.open(newline="", encoding="utf-8") as stream:
         rows = {row["facade"]: row for row in csv.DictReader(stream)}
     assert len(rows) == 4 and float(rows["north"]["candidate_minus_observed_cp"]) > .7
+    page.get_by_label("Baseline").select_option(label="Wind-aligned STL · pilot")
+    page.get_by_label("Candidate").select_option(label="Wind-aligned STL · SST upwind")
+    page.get_by_role("button", name="Compare runs").click()
+    page.get_by_text("Compare model settings", exact=True).click()
+    settings = page.get_by_role("region", name="Selected model settings")
+    settings.get_by_role("cell", name="k–ω SST", exact=True).wait_for()
+    settings.get_by_role("cell", name="Upwind", exact=True).wait_for()
+    page.get_by_text("Both runs have identical OpenFOAM mesh fingerprints.").wait_for()
     if accessibility:
         audit_accessibility(page, output, "pressure-validation")
 
@@ -90,6 +98,19 @@ def fill_stl_inputs(page, name: str, *, surroundings: bool) -> None:
             {"name": "surrounding.stl", "mimeType": "application/octet-stream", "buffer": surrounding},
         )
     page.get_by_role("spinbutton", name="Wind from (°)").fill("45")
+
+
+def check_stl_turbulence_form(page, url: str, output: Path) -> None:
+    name = "browser-sst"
+    page.goto(f"{url}/new-stl")
+    fill_stl_inputs(page, name, surroundings=False)
+    page.get_by_text("Mesh and solver settings", exact=True).click()
+    page.get_by_label("Turbulence model").select_option("kOmegaSST")
+    page.get_by_label("Turbulence transport").select_option("upwind")
+    page.get_by_role("button", name="Create case").click()
+    page.get_by_role("heading", name=name, exact=True).wait_for()
+    solver = Job.read_case(output / "cases" / name).solver
+    assert (solver.turbulence_model, solver.turbulence_advection) == ("kOmegaSST", "upwind")
 
 
 def solve_stl_case(page, name: str) -> None:
@@ -269,6 +290,7 @@ def main() -> None:
                     if args.axe:
                         page.add_init_script(path=args.axe)
                     check_facade_validation(page, url, output, accessibility=args.axe is not None)
+                    check_stl_turbulence_form(page, url, output)
                     check_inlet_form(page, url, output)
                     check_flow(page, url, output, accessibility=args.axe is not None)
                     check_scene_comparison(page, url, output, accessibility=args.axe is not None)

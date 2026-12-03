@@ -19,7 +19,7 @@ from .boundary_flux import audit_open_boundary_flux
 from .box_solver import solve_prepared_box
 from .case import prepare_case
 from .comparison import compare_cases
-from .config import Job, TransientPlan
+from .config import Job, RANS_MODELS, STL_TURBULENCE_ADVECTION, TransientPlan
 from .dfsem import DfsemInlet
 from .directional import STUDY_FILE, prepare_directions, run_directions
 from .directional_envelope import directional_envelope, pressure_envelope
@@ -438,6 +438,10 @@ def main(argv=None) -> int:
     cad_copy.add_argument("--case", type=Path, required=True)
     cad_copy.add_argument("--iterations", type=int)
     cad_copy.add_argument("--ranks", type=int)
+    cad_copy.add_argument("--turbulence-model", choices=RANS_MODELS)
+    cad_copy.add_argument("--turbulence-advection", choices=STL_TURBULENCE_ADVECTION)
+    cad_copy.add_argument("--inlet-roughness-length-m", type=float, help="override inlet z0 and retain the ground z0")
+    cad_copy.add_argument("--ground-roughness-length-m", type=float, help="override ground z0")
     cad_coeff = commands.add_parser("stl-coefficients", help="compute imported load coefficients with a reference area")
     cad_coeff.add_argument("case", type=Path)
     area_choice = cad_coeff.add_mutually_exclusive_group(required=True)
@@ -811,8 +815,12 @@ def main(argv=None) -> int:
             conserved = result["conservation"]["matches_pressure_audit"]
             return 2 if not conserved or (args.require_converged and not result["both_screening_passed"]) else 0
         if args.action == "copy-stl-mesh":
-            result = copy_stl_mesh(args.source.resolve(), args.case.resolve(),
-                                   iterations=args.iterations, ranks=args.ranks)
+            result = copy_stl_mesh(
+                args.source.resolve(), args.case.resolve(), iterations=args.iterations, ranks=args.ranks,
+                turbulence_model=args.turbulence_model, inlet_roughness_length_m=args.inlet_roughness_length_m,
+                ground_roughness_length_m=args.ground_roughness_length_m,
+                turbulence_advection=args.turbulence_advection,
+            )
             print(json.dumps(result, indent=2, allow_nan=False))
             return 0
         if args.action == "stl-coefficients":

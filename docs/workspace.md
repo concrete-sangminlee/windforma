@@ -38,7 +38,7 @@ Run the [force benchmark](validation.md#diagnose-fluctuation-bands-and-peak-dura
 
 ## Compare experimental pressure results
 
-From **Cases**, open **Pressure validation**. Select the baseline, candidate and chart, then choose **Compare runs**. The workbench shows matched facade values, signed discrepancies, RMSE and numerical checks. Export the selected pair as CSV or download the complete comparison JSON with fingerprints. Put a report from `compare-facade-means` in the workspace root as `facade-validation.json` to browse your own experiments. The bundled TPU report opens with an empty workspace.
+From **Cases**, open **Pressure validation**. Select the baseline, candidate and chart, then choose **Compare runs**. The workbench shows matched facade values, signed discrepancies, RMSE and numerical checks. Open **Compare model settings** to inspect turbulence models, transport schemes, roughness lengths and mesh identity. Export the selected pair as CSV or download the complete comparison JSON with fingerprints. Put a report from `compare-facade-means` in the workspace root as `facade-validation.json` to browse your own experiments. The bundled TPU report opens with an empty workspace.
 
 ![TPU T114_4 pressure validation workbench showing four measured facade means and two OpenFOAM runs](images/workspace-tpu-validation.jpg)
 

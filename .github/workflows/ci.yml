@@ -103,6 +103,28 @@ jobs:
           assert len(report["model"]["inlet_reference_pressure"]["height_cp"]) == 13
           assert 0.33 < report["metrics_equal_facade_weight"]["rmse_cp"] < 0.43
           PY
+      - name: Run the SST model on the identical TPU mesh
+        run: |
+          windforma copy-stl-mesh runs/ci-tpu-aligned/case --case runs/ci-tpu-sst \
+            --turbulence-model kOmegaSST --turbulence-advection upwind
+          windforma run-stl runs/ci-tpu-sst --foam-launcher ./scripts/openfoam-docker
+          windforma archive-stl-case runs/ci-tpu-sst --output runs/ci-tpu-sst.zip > runs/ci-tpu-sst/archive-check.json
+          python - <<'PY'
+          import json
+          from pathlib import Path
+          baseline, sst = (json.loads(Path(f"{path}/stl-summary.json").read_bytes())
+                           for path in ("runs/ci-tpu-aligned/case", "runs/ci-tpu-sst"))
+          assert sst["turbulence_model"] == "kOmegaSST"
+          assert "omega" in sst["quality"]["last_initial_residuals"]
+          assert sst["inlet_audit"]["errors"]["omega_per_s"]["area_weighted_rmse"] < 0.001
+          bounds = sst["quality"]["turbulence_bounding"]
+          assert bounds["window_iterations"] == 20
+          assert all(value["iterations_with_negative_minimum"] == 0 for value in bounds["fields"].values())
+          assert sst["quality"]["status"] == "screening_checks_passed"
+          for field in ("boundary", "points", "faces", "neighbour", "owner"):
+              key = f"constant/polyMesh/{field}"
+              assert baseline["execution_inputs"]["sha256"][key] == sst["execution_inputs"]["sha256"][key]
+          PY
       - name: Compare two physical time steps on the same mesh
         run: ./scripts/check-transient-steps runs/ci-transient
       - name: Run a DFSEM LES case and round-trip its Fluent mesh
@@ -137,6 +159,8 @@ jobs:
             runs/ci-tpu-aligned/*.json
             runs/ci-tpu-aligned/case/stl-summary.json
             runs/ci-tpu-aligned/case/log.*
+            runs/ci-tpu-sst/*.json
+            runs/ci-tpu-sst/log.*
             runs/ci-dfsem/*.json
             runs/ci-dfsem/log.pimpleFoam
             runs/ci-fluent-mesh/mesh-transfer.json

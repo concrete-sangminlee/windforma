@@ -8,7 +8,7 @@ from math import isclose, isfinite
 from pathlib import Path
 import subprocess
 
-from .case import control_dict, write_foam, write_fv_solution
+from .case import control_dict, write_foam, write_fv_schemes, write_fv_solution
 from .config import Building, Job
 from .mesh import FACES, foam_vector, horizontal_axis, outer_patch
 from .runner import foam_command
@@ -239,7 +239,7 @@ def prepare_stl_mesh(job: Job, geometry: Path, directory: Path, level: int,
     write_foam(directory / "system/snappyHexMeshDict",
                snappy_settings(level, point, wake, layers, near_wall, context_level=context_level))
     templates = files("windforma").joinpath("templates")
-    write_foam(directory / "system" / "fvSchemes", templates.joinpath("fvSchemes").read_text(encoding="ascii"))
+    write_fv_schemes(job, directory)
     write_fv_solution(job, directory, imported=True)
     script = templates.joinpath("mesh-stl.sh")
     (directory / "mesh-stl.sh").write_text(script.read_text(encoding="ascii"), encoding="ascii")

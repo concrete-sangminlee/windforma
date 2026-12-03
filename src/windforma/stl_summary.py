@@ -14,7 +14,8 @@ def read_stl_summary(case: Path, job: Job) -> tuple[dict, str]:
     if (not isinstance(report, dict) or report.get("schema_version") != 1
             or report.get("kind") != "stl_steady_rans"
             or report.get("solver_iteration") != job.solver.iterations
-            or report.get("wind_from_deg") != job.wind.from_deg):
+            or report.get("wind_from_deg") != job.wind.from_deg
+            or report.get("turbulence_model", "kEpsilon") != job.solver.turbulence_model):
         raise ValueError("imported solver report does not match case inputs")
 
     inputs = verify_stl_inputs(case)

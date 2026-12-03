@@ -20,6 +20,10 @@ def inlet_speed(wind: Wind, height: float) -> float:
     return wind.friction_velocity / VON_KARMAN * log1p(height / wind.roughness_length_m)
 
 
+def inlet_omega(wind: Wind, height: float) -> float:
+    return wind.friction_velocity / (VON_KARMAN * RANS_C_MU**0.5 * (height + wind.roughness_length_m))
+
+
 def inlet_sample(wind: Wind, height: float) -> dict:
     if not isfinite(height) or height < 0:
         raise ValueError("inlet profile heights must be finite and nonnegative")

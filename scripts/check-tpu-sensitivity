@@ -1,0 +1,84 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+if (( $# < 1 || $# > 2 )); then
+    echo 'Usage: check-tpu-sensitivity OUTPUT_DIRECTORY [SOLVED_ALIGNED_CASE]' >&2
+    exit 2
+fi
+
+root=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/.." && pwd -P)
+output=$1
+reference=${2:-"$output/baseline/case"}
+launcher=${WINDFORMA_FOAM_LAUNCHER:-"$root/scripts/openfoam-docker"}
+win() { python3 -m windforma "$@"; }
+mkdir -p -- "$(dirname -- "$output")"
+mkdir -- "$output"
+"$root/scripts/check-tpu-facade-means" --aligned "$output/baseline" "${@:2}"
+
+citation=$(python3 - "$output/baseline/facade-comparison.json" <<'PY'
+import json
+from pathlib import Path
+import sys
+
+print(json.loads(Path(sys.argv[1]).read_bytes())["observation_source"])
+PY
+)
+
+variant() {
+    local name=$1
+    shift
+    win copy-stl-mesh "$reference" --case "$output/$name" "$@"
+    win run-stl "$output/$name" --foam-launcher "$launcher"
+    win benchmark-facade-means "$output/$name" "$root/examples/benchmarks/tpu-t114-4-facade-means.csv" \
+        --source "$citation" --dataset-kind wind_tunnel --building-frame-rotation-deg 30 > "$output/$name.json"
+}
+variant ground-half --ground-roughness-length-m 0.000625
+variant inlet-half --inlet-roughness-length-m 0.000625
+variant sst --turbulence-model kOmegaSST
+variant sst-upwind --turbulence-model kOmegaSST --turbulence-advection upwind
+
+win compare-facade-means \
+    "Aligned · k–ε=$output/baseline/facade-comparison.json" \
+    "Ground roughness halved=$output/ground-half.json" "Inlet roughness halved=$output/inlet-half.json" \
+    "Aligned · k–ω SST=$output/sst.json" "Aligned · SST upwind=$output/sst-upwind.json" \
+    > "$output/facade-validation.json"
+
+python3 - "$reference" "$output/tower-reflected.stl" <<'PY'
+from pathlib import Path
+import sys
+
+from windforma.stl import decode_stl
+from windforma.stl_transform import ascii_surface
+
+source = Path(sys.argv[1]) / "constant/triSurface/building.stl"
+_, triangles = decode_stl(source.read_bytes())
+mirrored = [tuple((x, -y, z) for x, y, z in reversed(face)) for face in triangles]
+Path(sys.argv[2]).write_bytes(ascii_surface(mirrored))
+PY
+win mesh-stl "$root/examples/benchmarks/tpu-t114-4-aligned.toml" "$output/tower-reflected.stl" \
+    --case "$output/reflected" --refinement-level 3 --wake-length-h 4 --wake-level 1 --foam-launcher "$launcher"
+win run-stl "$output/reflected" --foam-launcher "$launcher"
+python3 - "$output/reflected" "$output/rotation-sign-audit.json" <<'PY'
+from hashlib import sha256
+import json
+from pathlib import Path
+import sys
+
+from windforma.config import Job
+from windforma.facade_stl_benchmark import rotated_facade_summary
+
+case, output = map(Path, sys.argv[1:])
+job = Job.read_case(case)
+rotation = -30
+report, summary, _, faces, model = rotated_facade_summary(
+    case, job, rotation, sha256((case / "inputs.json").read_bytes()).hexdigest(),
+)
+evidence = {
+    "building_frame_rotation_deg": rotation,
+    "building_frame_wind_from_deg": (job.wind.from_deg + rotation) % 360,
+    "facade_mean_cp": {name: faces[name]["cp_area_weighted"] for name in ("west", "south", "east", "north")},
+    "mesh_cells": model["mesh_cells"], "screening_status": report["quality"]["status"],
+    "solver_summary_sha256": sha256(summary).hexdigest(), "pressure_export_sha256": model["pressure_export_sha256"],
+}
+output.write_text(json.dumps(evidence, indent=2, allow_nan=False) + "\n", encoding="utf-8")
+PY

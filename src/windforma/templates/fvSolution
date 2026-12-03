@@ -22,5 +22,5 @@ ${time_correctors}}
 relaxationFactors
 {
     fields { p $pressure_relaxation; }
-    equations { U $velocity_relaxation; "(k|epsilon)" $turbulence_relaxation; }
+    equations { U $velocity_relaxation; "(k|$dissipation_field)" $turbulence_relaxation; }
 }

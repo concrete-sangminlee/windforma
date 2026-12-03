@@ -28,12 +28,13 @@ def compare_context_flow(baseline: Path, baseline_report: Path, candidate: Path,
         raise ValueError("surroundings flow comparison requires the same probe coordinate file")
     if first["wind_from_deg"] != second["wind_from_deg"] or first["openfoam_build"] != second["openfoam_build"]:
         raise ValueError("surroundings flow comparison requires the same wind direction and OpenFOAM build")
+    decay = "omega_per_s" if match["turbulence_model"]["baseline"] == "kOmegaSST" else "epsilon_m2_s3"
+    keys = ("mean_speed_m_s", "speed_ratio", "along_wind_velocity_m_s", "pressure_pa", "k_m2_s2", decay)
     samples = []
     try:
         for a, b in zip(first["samples"], second["samples"], strict=True):
             if (a["id"], a["xyz_m"]) != (b["id"], b["xyz_m"]):
                 raise ValueError("surroundings flow comparison requires identical probe IDs and coordinates")
-            keys = ("mean_speed_m_s", "speed_ratio", "along_wind_velocity_m_s", "pressure_pa", "k_m2_s2", "epsilon_m2_s3")
             values = {key: difference(a[key], b[key]) for key in keys}
             samples.append({"id": a["id"], "xyz_m": a["xyz_m"], **values})
     except (TypeError, KeyError) as error:

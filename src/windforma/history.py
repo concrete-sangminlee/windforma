@@ -29,14 +29,14 @@ def iteration_sections(log: str, iterations: int) -> list[str]:
     return sections[2::2]
 
 
-def residual_history(sections: list[str]) -> list[tuple[float, ...]]:
+def residual_history(sections: list[str], fields: tuple[str, ...] = FIELDS) -> list[tuple[float, ...]]:
     rows = []
     for iteration, section in enumerate(sections, 1):
         residuals = {name: float(value) for name, value in RESIDUAL.findall(section)}
         if any(field not in residuals or not isfinite(residuals[field]) or residuals[field] < 0
-               for field in FIELDS):
+               for field in fields):
             raise ValueError(f"SIMPLE iteration {iteration} is missing valid residuals")
-        rows.append(tuple(residuals[field] for field in FIELDS))
+        rows.append(tuple(residuals[field] for field in fields))
     return rows
 
 
@@ -54,11 +54,11 @@ def continuity_history(sections: list[str]) -> list[Continuity]:
     return rows
 
 
-def write_history(path: Path, residuals, forces, moments, continuity) -> None:
+def write_history(path: Path, residuals, forces, moments, continuity, fields: tuple[str, ...] = FIELDS) -> None:
     with path.open("w", newline="", encoding="utf-8") as stream:
         writer = csv.writer(stream)
         writer.writerow((
-            "iteration", *(f"{field}_initial_residual" for field in FIELDS),
+            "iteration", *(f"{field}_initial_residual" for field in fields),
             "force_x_n", "force_y_n", "force_z_n",
             "moment_x_nm", "moment_y_nm", "moment_z_nm",
             "continuity_local", "continuity_global", "continuity_cumulative",

@@ -21,8 +21,12 @@ SOLVE_FILES = (
 )
 
 
-def record_stl_inputs(case: Path) -> dict:
-    return record_snapshot(case, SNAPSHOT, SOLVE_FILES + context_case_files(case))
+def solve_files(dissipation_field: str) -> tuple[str, ...]:
+    return tuple(f"0/{dissipation_field}" if name == "0/epsilon" else name for name in SOLVE_FILES)
+
+
+def record_stl_inputs(case: Path, dissipation_field: str = "epsilon") -> dict:
+    return record_snapshot(case, SNAPSHOT, solve_files(dissipation_field) + context_case_files(case))
 
 
 def record_checked_mesh(case: Path) -> dict:
@@ -38,7 +42,9 @@ def record_snapshot(case: Path, filename: str, files: tuple[str, ...]) -> dict:
 
 
 def verify_stl_inputs(case: Path) -> dict:
-    return verify_snapshot(case, SNAPSHOT, SOLVE_FILES + context_case_files(case), "execution", "imported solver inputs")
+    dissipation = "omega" if (case / "0/omega").is_file() else "epsilon"
+    files = solve_files(dissipation) + context_case_files(case)
+    return verify_snapshot(case, SNAPSHOT, files, "execution", "imported solver inputs")
 
 
 def verify_checked_mesh(case: Path) -> dict:
