@@ -34,7 +34,7 @@ In this example, the along-wind target force changed from 251.687 to 263.209 kN.
 
 ## Calculate code wind pressures
 
-Open **Wind design**, choose **Wall strips** or **Wall cladding**, and select the edition. The cladding view shows field and corner pressures, signed forces and any controlling minimum. Open **Edit design inputs** to enter a project worksheet and use the JSON and CSV downloads to document the calculation. [Wind design input and scope](wind-design.md)
+Open **Wind design**, choose **Wall strips** or **Wall cladding**, and select the edition. Choose **Create wall cladding worksheet** to enter project inputs in the browser and calculate field and corner pressures, signed forces and the governing case. Download the input TOML, report JSON or pressure CSV. **Edit in form** restores the entered values from a guided calculation. [Wind design input and scope](wind-design.md)
 
 ## Export structural loads
 

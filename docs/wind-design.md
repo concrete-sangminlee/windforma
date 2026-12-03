@@ -37,7 +37,11 @@ The worksheet uses code-based pressure factors and coefficients. The separate [C
 
 ## Exterior wall cladding
 
-In **Wind design**, choose **Wall cladding** and select an edition. The example opens with an inward and outward envelope. **Inspect peak coefficients and raw pressures** shows the four signed exterior and interior combinations before the pressure minimum. **Wall cladding CSV** provides one row per component and direction with both its raw governing pressure and its signed design force. The calculation JSON retains every combination, code references and the factor values used.
+In **Wind design**, choose **Wall cladding**, select an edition and open **Create wall cladding worksheet**. Enter the wind speed and its source, building dimensions, pressure factors and up to 12 components. **Load example inputs** fills the form for a demonstration. Confirm the applicable procedure before calculating. The result includes **Edit in form** and a **Worksheet TOML** download for the CLI. For larger schedules or workbooks that combine cladding and wall strips, use the TOML editor.
+
+![KDS wall cladding form showing the wind speed source, reference factors and procedure inputs](images/workspace-guided-cladding.jpg)
+
+**Inspect peak coefficients and raw pressures** shows the four signed exterior and interior combinations before the pressure minimum. **Wall cladding CSV** provides one row per component and direction with both its raw governing pressure and its signed design force. The calculation JSON retains every combination, code references and the factor values used.
 
 ![Windforma wall cladding worksheet with KDS design pressure peaks, corner and field components, and signed forces](images/workspace-wall-cladding.jpg)
 
@@ -64,3 +68,9 @@ windforma design-wind cladding-kds.toml > wall-cladding.json
 ```
 
 Positive design pressure acts inward and negative pressure acts outward. Results are wall-local scalar forces from the supplied direction and component area. Run the applicable project directions and review the separate simultaneous pressures and combinations for the structural system. Roofs, other enclosure classes and ASCE high-rise C&C are outside the worksheet’s current scope.
+
+### Check the example calculations
+
+For the KDS corner panel, the building is 12 m high and 22 m wide in its least horizontal dimension. The corner width is 2.2 m, so the panel 0.4 m from the corner is in zone 5. Although the specified site terrain is B, the cladding reference uses terrain C. The height multiplier is $0.71(12^{0.15})$ and the other cladding speed factors are 1.0. At 36 m/s the roof velocity pressure is 843.300 Pa. For the 4 m² effective area, Table 5.8-2① gives the interpolated exterior coefficients +1.787379 and −2.374759. The sealed-building interior pair is 0.0 and −0.4. The governing pressures are +1.845 and −2.003 kPa after rounding. Both magnitudes exceed the 0.675 kPa floor. Multiplying by 4 m² gives +7.378 and −8.011 kN.
+
+For the ASCE field panel, $q_h = 0.613(1.04)(1.0)(1.0)(36^2) = 826.226$ Pa. The supplied positive exterior coefficient is +0.83. The negative interior coefficient is −0.18, so the raw inward pressure is $0.85(826.22592)(0.83+0.18) = 709.315$ Pa. The 770 Pa minimum controls. The loaded area of 4.5 m² gives a design force of +3.465 kN, and the effective area of 4.645152 m² is used for the coefficient selection.

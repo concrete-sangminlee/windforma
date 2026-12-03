@@ -268,3 +268,15 @@ tbody tr:hover { background: #f6fbfa; }
 #wind-profile-heading ~ .table-scroll meter { width: clamp(5rem, 12vw, 10rem); }
 .cladding-trace > p { margin-inline: 1rem; }
 .cladding-trace .table-scroll { border-top: 1px solid #ccd9db; }
+.design-actions { margin-block: .25rem 1rem; }
+.cladding-setup { max-width: 64rem; }
+.cladding-setup .setup-fields { align-items: end; }
+.cladding-setup .setup-fields + .setup-fields { margin-top: .7rem; }
+.cladding-setup .path { margin: .1rem 0 .7rem; }
+.cladding-source { grid-column: 1 / -1; }
+.cladding-source textarea { resize: vertical; }
+.cladding-setup .cladding-confirm { display: flex; align-items: center; gap: .55rem; min-height: 2.75rem; margin-top: .6rem; }
+.cladding-setup .cladding-confirm input { width: 1.15rem; height: 1.15rem; min-height: 0; flex: none; accent-color: #126457; }
+.cladding-setup fieldset button { margin-top: .55rem; }
+.cladding-setup h2 { margin-bottom: .25rem; font-size: 1.25rem; }
+.cladding-setup button.secondary, .design-actions button { color: #126457; font: inherit; font-weight: 650; cursor: pointer; }

@@ -10,6 +10,7 @@ from .wind_design import ASCE, KDS, STANDARDS, calculate_wind_design
 
 TITLE = "Wind design"
 DESIGN_LIMIT = 64 * 1024
+CLADDING_SETUP_PATH = "/wind-design/setup"
 TEMPLATES = {KDS: "design-kds.toml", ASCE: "design-asce.toml"}
 CLADDING_TEMPLATES = {KDS: "cladding-kds.toml", ASCE: "cladding-asce.toml"}
 
@@ -184,6 +185,7 @@ def render_design_report(report: dict) -> str:
         <p class="path">{factor_text} · <a rel="noreferrer" href="{escape(shape["url"])}">Standard reference</a></p>
         <p class="path">Review the site hazard, other wind directions and applicable load combinations for the project.</p>
         <div class="intro-actions">
+          <button class="secondary" type="submit" form="design-input" name="format" value="toml">Worksheet TOML</button>
           <button class="secondary" type="submit" form="design-input" name="format" value="json">Calculation JSON</button>
           <button class="secondary" type="submit" form="design-input" name="format" value="profile-csv">Pressure profile CSV</button>
           {downloads}
@@ -191,7 +193,8 @@ def render_design_report(report: dict) -> str:
       </section>'''
 
 
-def render_design(standard: str, text: str, token: str, report=None, error="", *, demo=False, cladding=False) -> str:
+def render_design(standard: str, text: str, token: str, report=None, error="", *, demo=False, cladding=False,
+                  guided=False) -> str:
     links = []
     view_query = "&amp;view=cladding" if cladding else ""
     for key, value in STANDARDS.items():
@@ -206,6 +209,14 @@ def render_design(standard: str, text: str, token: str, report=None, error="", *
     selected = ' aria-current="page"'
     hint = ("Enter component dimensions, effective areas and the applicable peak pressure inputs."
             if cladding else "Enter wind speed, pressure factors and evaluation heights. Add wall strips to calculate signed loads.")
+    action = ""
+    if guided:
+        action = (f'<button class="secondary" type="submit" form="design-input" formaction="{CLADDING_SETUP_PATH}" '
+                  'name="format" value="edit">Edit in form</button>')
+    elif cladding:
+        action = (f'<a class="primary" href="{CLADDING_SETUP_PATH}?standard={standard}">'
+                  'Create wall cladding worksheet</a>')
+    actions = f'<div class="intro-actions design-actions">{action}</div>' if action else ""
     return f'''
       <nav class="case-nav" aria-label="Wind design navigation"><a href="/">← Cases</a></nav>
       <div class="intro detail-intro"><div><p class="path">{context}</p><h1>{TITLE}</h1></div></div>
@@ -214,6 +225,7 @@ def render_design(standard: str, text: str, token: str, report=None, error="", *
         <a href="/wind-design?standard={standard}&amp;view=cladding"{selected if cladding else ""}>Wall cladding</a>
       </nav>
       <nav class="setup-types" aria-label="Example design standard">{"".join(links)}</nav>
+      {actions}
       {status}
       <form class="design-form" id="design-input" action="/wind-design" method="post">
         <input type="hidden" name="token" value="{escape(token)}">
