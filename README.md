@@ -43,7 +43,7 @@ windforma run examples/box.toml --case runs/box-reference \
 | Geometry and site | Rectangular buildings, STL with explicit units, a common coordinate frame for surrounding structures, and import topology checks |
 | Wind and mesh | Meteorological wind bearings, neutral or tabulated inlet profiles, independent wall roughness, domain margins, targeted wake refinement, and prism layers |
 | Calculate | Steady incompressible k–ε RANS, k–ω SST for imported STL cases, serial and MPI execution, directional studies, and fixed-step URANS experiments |
-| Design worksheets | KDS 41 12 00:2022 and ASCE/SEI 7-22 velocity pressures and signed enclosed-wall strips |
+| Design worksheets | KDS 41 12 00:2022 and ASCE/SEI 7-22 velocity pressures, enclosed-wall strips and [exterior wall cladding envelopes](docs/wind-design.md#exterior-wall-cladding) |
 | Diagnose | Solver histories, mesh diagnostics, wall y+ and area coverage, pressure taps, observed Cp comparisons, and side-by-side scene results |
 | Export | Pressure, force and moment histories, directional envelopes, and story loads in SI units with equilibrium checks and source fingerprints |
 

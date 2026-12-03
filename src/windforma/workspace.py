@@ -781,15 +781,21 @@ class WorkspaceHandler(BaseHTTPRequestHandler):
             return
         if route.path == "/wind-design":
             try:
-                selected = parse_qs(route.query, max_num_fields=2).get("standard", [KDS])
+                query = parse_qs(route.query, max_num_fields=2)
+                selected = query.get("standard", [KDS])
+                view = query.get("view", ["strips"])
                 if len(selected) != 1 or selected[0] not in STANDARDS:
                     raise ValueError("invalid design standard")
+                if view not in (["strips"], ["cladding"]):
+                    raise ValueError("invalid design view")
             except ValueError:
                 self.send_error(400)
                 return
             standard = selected[0]
-            text = design_template(standard)
-            self.send_page(render_page(DESIGN_TITLE, render_design(standard, text, self.token, calculate_worksheet(text), demo=True)))
+            cladding = view == ["cladding"]
+            text = design_template(standard, cladding=cladding)
+            self.send_page(render_page(DESIGN_TITLE, render_design(standard, text, self.token, calculate_worksheet(text),
+                                                                demo=True, cladding=cladding)))
             return
         if route.path == "/download":
             self.download(route.query)
@@ -1062,25 +1068,30 @@ class WorkspaceHandler(BaseHTTPRequestHandler):
     def calculate_design(self, values: dict) -> None:
         text = values.get("worksheet", "").replace("\r\n", "\n")
         standard = values.get("standard", KDS)
-        if standard not in STANDARDS:
+        view = values.get("view", "strips")
+        if standard not in STANDARDS or view not in ("strips", "cladding"):
             self.send_error(400)
             return
+        cladding = view == "cladding"
         output = values.get("format", "html")
         try:
             report = calculate_worksheet(text)
             standard = report["standard"]
-            if output not in ("html", "json", "profile-csv", "wall-csv"):
+            if output in ("profile-csv", "wall-csv", "cladding-csv"):
+                raw = wind_design_csv(report, wall_loads=output == "wall-csv", cladding_loads=output == "cladding-csv")
+            elif output not in ("html", "json"):
                 raise ValueError("Choose a supported output format.")
         except (ValueError, OverflowError, RecursionError) as error:
-            self.send_page(render_page(DESIGN_TITLE, render_design(standard, text, self.token, error=str(error))), 422)
+            self.send_page(render_page(DESIGN_TITLE, render_design(standard, text, self.token, error=str(error),
+                                                                cladding=cladding)), 422)
             return
         if output == "html":
-            self.send_page(render_page(DESIGN_TITLE, render_design(standard, text, self.token, report)))
+            cladding = report["wall_cladding"] is not None and (cladding or not report["wall_strip_loads"])
+            self.send_page(render_page(DESIGN_TITLE, render_design(standard, text, self.token, report, cladding=cladding)))
         elif output == "json":
             raw = (json.dumps(report, indent=2, ensure_ascii=False, allow_nan=False) + "\n").encode("utf-8")
             self.send_content(raw, "application/json", 200, attachment="wind-design.json")
         else:
-            raw = wind_design_csv(report, wall_loads=output == "wall-csv")
             self.send_content(raw, "text/csv; charset=utf-8", 200, attachment=f"wind-design-{output[:-4]}.csv")
 
     def show_validation(self, route: str, query_string: str) -> None:

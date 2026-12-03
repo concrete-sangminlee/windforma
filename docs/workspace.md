@@ -26,7 +26,7 @@ In this example, the along-wind target force changed from 251.687 to 263.209 kN.
 
 ## Calculate code wind pressures
 
-Open **Wind design** and select the edition. The example worksheet shows the basic wind speed basis, evaluation levels and signed enclosed-wall cases. Open **Edit design inputs** to enter a project worksheet. Use the JSON and CSV downloads to document the calculation. [Wind design input and scope](wind-design.md)
+Open **Wind design**, choose **Wall strips** or **Wall cladding**, and select the edition. The cladding view shows field and corner pressures, signed forces and any controlling minimum. Open **Edit design inputs** to enter a project worksheet and use the JSON and CSV downloads to document the calculation. [Wind design input and scope](wind-design.md)
 
 ## Export structural loads
 

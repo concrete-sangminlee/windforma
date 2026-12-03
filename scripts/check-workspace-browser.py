@@ -58,6 +58,41 @@ def check_wind_design(page, url: str, output: Path, *, accessibility: bool) -> N
         audit_accessibility(page, output, "wind-design")
 
 
+def check_wall_cladding(page, url: str, output: Path, *, accessibility: bool) -> None:
+    page.goto(f"{url}/wind-design")
+    page.get_by_role("link", name="Wall cladding", exact=True).click()
+    page.get_by_role("heading", name="Wall cladding design envelope").wait_for()
+    envelope = page.get_by_role("region", name="Wall cladding design pressures and forces")
+    assert envelope.get_by_role("row").count() == 4
+    assert envelope.get_by_role("cell", name="Corner 5", exact=True).count() == 2
+    page.get_by_text("Inspect peak coefficients and raw pressures", exact=True).click()
+    trace = page.get_by_role("region", name="Cladding coefficient and raw pressure trace")
+    assert trace.get_by_role("cell", name="-2.800", exact=True).is_visible()
+    assert page.evaluate("document.documentElement.scrollWidth === innerWidth")
+    if accessibility:
+        audit_accessibility(page, output, "kds-wall-cladding")
+    page.get_by_role("link", name="ASCE/SEI 7-22").click()
+    assert envelope.get_by_role("cell", name="+0.770 · Code minimum", exact=True).count() == 2
+    page.get_by_text("Edit design inputs", exact=True).click()
+    worksheet = page.get_by_role("textbox", name="Design worksheet (TOML)")
+    supplied = worksheet.input_value()
+    worksheet.fill(supplied.replace("least_horizontal_dimension_m = 22", "least_horizontal_dimension_m = 10"))
+    page.get_by_role("button", name="Calculate wind design").click()
+    page.get_by_role("alert").get_by_text("ASCE low-rise cladding requires mean roof height", exact=False).wait_for()
+    assert page.get_by_role("link", name="Wall cladding", exact=True).get_attribute("aria-current") == "page"
+    worksheet.fill(supplied.replace("basic_speed_m_s = 36", "basic_speed_m_s = 37"))
+    page.get_by_role("button", name="Calculate wind design").click()
+    with page.expect_download() as export:
+        page.get_by_role("button", name="Wall cladding CSV").click()
+    with export.value.path().open(newline="", encoding="utf-8") as stream:
+        rows = list(csv.DictReader(stream))
+    assert len(rows) == 4 and rows[2]["governing"] == "minimum_pressure"
+    assert float(rows[3]["design_pressure_pa"]) < -980
+    assert page.evaluate("document.documentElement.scrollWidth === innerWidth")
+    if accessibility:
+        audit_accessibility(page, output, "asce-wall-cladding")
+
+
 def check_facade_validation(page, url: str, output: Path, *, accessibility: bool) -> None:
     page.goto(url)
     page.get_by_role("link", name="Pressure validation").click()
@@ -333,6 +368,7 @@ def main() -> None:
                     if args.axe:
                         page.add_init_script(path=args.axe)
                     check_wind_design(page, url, output, accessibility=args.axe is not None)
+                    check_wall_cladding(page, url, output, accessibility=args.axe is not None)
                     check_facade_validation(page, url, output, accessibility=args.axe is not None)
                     check_tap_bands(page, url, output, accessibility=args.axe is not None)
                     check_stl_turbulence_form(page, url, output)

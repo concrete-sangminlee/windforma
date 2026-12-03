@@ -224,3 +224,5 @@ tbody tr:hover { background: #f6fbfa; }
 .design-editor textarea:focus-visible { outline: 2px solid #126457; outline-offset: 2px; }
 .wind-equation { margin-block: 0 .65rem; }
 #wind-profile-heading ~ .table-scroll meter { width: clamp(5rem, 12vw, 10rem); }
+.cladding-trace > p { margin-inline: 1rem; }
+.cladding-trace .table-scroll { border-top: 1px solid #ccd9db; }

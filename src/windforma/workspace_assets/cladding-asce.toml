@@ -1,0 +1,44 @@
+# Illustrative inputs. Confirm Chapter 30 Part 1 scope and project coefficients.
+schema_version = 1
+standard = "asce-7-22"
+wind_speed_basis = "asce-7-22"
+speed_source = "Demonstration only. Select project speed for the applicable risk category."
+basic_speed_m_s = 36
+wind_from_deg = 270
+mean_roof_height_m = 12
+
+[factors]
+exposure = "C"
+risk_category = "II"
+topographic_factor = 1.0
+ground_elevation_factor = 1.0
+
+[[levels]]
+height_m = 12
+kz = 1.04
+
+[cladding_case]
+enclosure = "enclosed"
+scope_confirmed = true
+least_horizontal_dimension_m = 22
+directionality_factor = 0.85
+
+[[cladding]]
+id = "W-01 · Field panel"
+height_m = 8
+effective_area_m2 = 4.645152
+loaded_area_m2 = 4.5
+zone = "4"
+external_positive = 0.83
+external_negative = -0.97
+external_coefficient_source = "Illustrative Fig. 30.3-1 wall inputs for 50 ft², zone 4."
+
+[[cladding]]
+id = "W-02 · Corner panel"
+height_m = 8
+effective_area_m2 = 4.645152
+loaded_area_m2 = 4.5
+zone = "5"
+external_positive = 0.83
+external_negative = -1.15
+external_coefficient_source = "Illustrative Fig. 30.3-1 wall inputs for 50 ft², zone 5."

@@ -1,0 +1,43 @@
+# Illustrative inputs. Confirm the applicability of KDS §5.4 for the actual project.
+schema_version = 1
+standard = "kds-41-12-00-2022"
+wind_speed_basis = "kds-41-12-00-2022"
+speed_source = "Demonstration only. Select project V0 under KDS §5.5.2."
+basic_speed_m_s = 36
+wind_from_deg = 270
+mean_roof_height_m = 12
+
+[factors]
+terrain = "B"
+importance_class = "1"
+directionality_speed_factor = 0.90
+topographic_speed_factor = 1.0
+
+[[levels]]
+height_m = 12
+
+[cladding_case]
+enclosure = "enclosed"
+scope_confirmed = true
+roof_type = "flat"
+least_horizontal_dimension_m = 22
+topographic_speed_factor = 1.0 # Evaluate for the terrain used for cladding.
+internal_pressure = "all_surfaces_sealed"
+
+[[cladding]]
+id = "W-01 · Field panel"
+height_m = 8
+effective_area_m2 = 4
+corner_distance_m = 6
+
+[[cladding]]
+id = "W-02 · Corner panel"
+height_m = 8
+effective_area_m2 = 4
+corner_distance_m = 0.4
+
+[[cladding]]
+id = "W-03 · Corner fixing"
+height_m = 8
+effective_area_m2 = 0.75
+corner_distance_m = 0.4
