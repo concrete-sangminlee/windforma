@@ -11,11 +11,13 @@ Windforma is an open-source OpenFOAM workbench for wind and structural engineers
 
 ## Quick start
 
-**Open the tower in your browser.** Download `windforma-tower.html` and open the saved file. Select **Minimum Cp** or **Maximum Cp**, switch between the target and surroundings, and download the original pressure CSV. The example runs offline without software installation. [Download the interactive tower](https://github.com/concrete-sangminlee/windforma/releases/download/v0.5.0/windforma-tower.html)
+**Open the tower in your browser.** Download `windforma-tower.html` and open the saved file. Select **Minimum Cp** or **Maximum Cp**, switch between the target and surroundings, and download the original pressure CSV. The example runs offline without software installation. [Download the interactive tower](https://github.com/concrete-sangminlee/windforma/releases/download/v0.6.0/windforma-tower.html)
 
-For the full workspace, install the release wheel in a Python 3.11 or later virtual environment. Run `windforma workspace --root runs` and open **Open solved example**. The release includes the wheel, source archive and SHA-256 checksums. [Engineering preview](https://github.com/concrete-sangminlee/windforma/releases/tag/v0.5.0)
+For the full workspace, install the release wheel in a Python 3.11 or later virtual environment. Run `windforma workspace --root runs` and open **Open solved example**. The release includes the wheel, source archive and SHA-256 checksums. [Engineering preview](https://github.com/concrete-sangminlee/windforma/releases/tag/v0.6.0)
 
 Share your own solved steady STL case from **Case files → Download offline pressure report**. Inspect wind and terrain inputs, locate the extreme pressure face and recover the force axis and residual torque. From the workspace home page, **Wind record** analyzes measured velocities, integral length and a selectable averaging window. [Pressure report guide](docs/user-guide.md#share-a-pressure-report) · [Wind record example](docs/wind-record.md)
+
+Study how wind adjusts to a change in terrain. Apply a projected roughness map, inspect the ground face assignments and compare sampled velocity and turbulence profiles with a uniform control. [Ground roughness experiment](docs/ground-roughness.md)
 
 To work from a checkout, use the commands below.
 

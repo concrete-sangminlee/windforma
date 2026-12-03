@@ -233,6 +233,8 @@ The audit compares velocity vectors, turbulent kinetic energy and dissipation at
 
 ## Solve an empty atmospheric boundary-layer domain
 
+For a georeferenced ground wall, reproduce the three-case check with a scalar control, uniform raster and roughness step. [Spatial roughness and downstream response](ground-roughness.md)
+
 ```bash
 windforma run-abl examples/box.toml --case runs/empty-abl \
     --foam-launcher ./scripts/openfoam-docker --require-converged
