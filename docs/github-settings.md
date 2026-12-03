@@ -2,6 +2,25 @@
 
 The default branch is `main`. Windforma uses pull requests, engineering issue forms and GitHub Actions to test the Python package, native OpenFOAM workflows and the browser. The repository owner can configure these GitHub controls.
 
+## Apply and verify the repository settings
+
+From a current checkout, use Git, Python 3.11 or newer, and GitHub CLI signed in to the account that administers Windforma. Run once to apply the repository settings and check the result.
+
+```sh
+python3 scripts/configure-github-repository.py --apply
+```
+
+Omit `--apply` for a read-only audit. Each feature reports its own result. Exit code 0 means every automated check passed, 1 means a setting or web action is pending, and 2 means an access, network or service error prevented a check. The command continues with independent settings after a failure. The Projects step needs write access to the owner's GitHub Projects. If GitHub CLI requests an additional OAuth scope for Projects, run `gh auth refresh -h github.com -s project` on the owner's computer.
+
+The command checks the required job names against runs on `main` before creating a ruleset. It preserves existing rulesets, an existing Pages publication source and a different About website. It checks the public documentation for up to two minutes before setting the About URL. If the first deployment takes longer, rerun the same command after the Pages build finishes.
+
+Complete these two actions in the GitHub web interface.
+
+1. Open the [new wiki page](https://github.com/concrete-sangminlee/windforma/wiki/_new), set the title to **Home**, and paste the [wiki home source](https://github.com/concrete-sangminlee/windforma/raw/refs/heads/main/docs/wiki-home.md). If Home already exists, add the missing guide links to it.
+2. Open [General settings](https://github.com/concrete-sangminlee/windforma/settings), upload the [1280 × 640 social preview](https://raw.githubusercontent.com/concrete-sangminlee/windforma/main/docs/images/social-preview.jpg) under **Social preview**, and inspect the crop. The audit can confirm that GitHub serves a custom image. Visual approval happens in Settings.
+
+## Settings reference
+
 | Feature | Owner settings and verification |
 | --- | --- |
 | Protect the default branch | Open **Settings → Rules → Rulesets → New branch ruleset**, set enforcement to **Active**, and target the default branch. Enable **Restrict deletions**, **Block force pushes**, **Require a pull request before merging**, and **Require status checks to pass**. A solo maintainer can select zero required approvals. Select the nine CI checks and **Build and test release artifacts** once they have run. |
