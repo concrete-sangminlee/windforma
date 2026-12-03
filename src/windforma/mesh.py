@@ -12,7 +12,6 @@ FACADE_NORMALS = {
 }
 FACADES = tuple(FACADE_NORMALS)
 OBSTACLE = (1, 1, 0)
-# (neighbour offset, outward-facing vertex order, building face opposite it)
 FACES = (
     ((-1, 0, 0), (0, 4, 7, 3), "east"),
     ((1, 0, 0), (1, 2, 6, 5), "west"),
@@ -64,7 +63,6 @@ def grading_for_first_cell(length: float, cells: int, first: float, setting: str
         return 1.0
     end = log(target) / (cells - 1)
     low, high = -max(64.0, end), end
-    # Solve 1 + r + ... + r**(cells-1) = length / first in log-r space.
     for _ in range(96):
         midpoint = (low + high) / 2
         if midpoint == 0:

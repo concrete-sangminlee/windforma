@@ -1,0 +1,17 @@
+name: Workflow improvement
+description: Propose a feature for simulation, wind design, or structural load transfer.
+body:
+  - type: textarea
+    id: workflow
+    attributes:
+      label: Engineering task
+      description: Describe the result you need and the steps you take today.
+    validations:
+      required: true
+  - type: textarea
+    id: acceptance
+    attributes:
+      label: Expected behavior
+      description: Include units, inputs, an example output, or how you would verify the result.
+    validations:
+      required: true

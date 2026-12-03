@@ -2,6 +2,14 @@
 
 Open the local workspace from the [quick start](../README.md#quick-start). It opens in your browser and reads cases from the directory supplied with `--root`.
 
+## Open a solved example
+
+Choose **Open solved example** from the workbench. The precomputed tower and neighboring building update the pressure preview as you switch views or change the pressure surface. Use **Diagnostics** to inspect the residuals and **Case files** to download solver data or the four-story structural loads CSV. The example starts without OpenFOAM and lives outside your saved cases.
+
+![Windforma workbench with case creation, STL import and a preview of solved pressures](images/workspace-workbench.jpg)
+
+The example was solved with OpenCFD OpenFOAM v2512 on the repository’s trapezoid geometry with one nearby building, a 45° wind bearing and 53,349 checked mesh cells. The case was screened for numerical quality and the exported nodal forces and couples were checked for force and moment conservation. Reproduce the case with the [surrounded-case acceptance script](../scripts/check-surrounded-case) and the geometry extra installed.
+
 ## Import an STL scene
 
 Choose **Create case**, then **Import STL**. Upload the target model and choose its source units. To include surrounding structures, upload a separate STL made in the same coordinate frame and units. Windforma keeps the originals and records the transform to its metre-scale coordinates.

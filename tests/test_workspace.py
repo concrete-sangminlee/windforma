@@ -4,7 +4,7 @@ import unittest
 from unittest.mock import patch
 
 from windforma.workspace import (
-    PAGE_SIZE, case_folders, read_report, render_case, render_numerical_checks, render_wall_layer_checks,
+    PAGE_SIZE, case_folders, is_case_file, read_report, render_case, render_numerical_checks, render_wall_layer_checks,
     render_workspace, scan_cases,
 )
 from windforma.workspace_setup import setup_job, setup_name
@@ -12,6 +12,23 @@ from windforma.workspace_view import pressure_preview
 
 
 class WorkspaceTests(unittest.TestCase):
+    def test_case_scan_skips_an_inaccessible_sibling(self):
+        with TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            readable = root / "example"
+            unreadable = root / "protected"
+            readable.mkdir()
+            unreadable.mkdir()
+            (readable / "inputs.json").write_text("{}")
+
+            def check(path):
+                if path.parent == unreadable:
+                    raise PermissionError(path)
+                return is_case_file(path)
+
+            with patch("windforma.workspace.is_case_file", side_effect=check):
+                self.assertEqual(case_folders(root), [readable])
+
     def test_case_names_support_international_letters_and_normalize_composed_forms(self):
         for name, expected in (("  Cafe\u0301-東京  ", "Café-東京"), ("दिल्ली-45", "दिल्ली-45"),
                                ("서울_270", "서울_270"), ("𠀀" * 63, "𠀀" * 63)):

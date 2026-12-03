@@ -1,4 +1,3 @@
-# Illustrative inputs. Confirm the applicability of KDS §5.4 for the actual project.
 schema_version = 1
 standard = "kds-41-12-00-2022"
 wind_speed_basis = "kds-41-12-00-2022"
@@ -21,7 +20,7 @@ enclosure = "enclosed"
 scope_confirmed = true
 roof_type = "flat"
 least_horizontal_dimension_m = 22
-topographic_speed_factor = 1.0 # Evaluate for the terrain used for cladding.
+topographic_speed_factor = 1.0
 internal_pressure = "all_surfaces_sealed"
 
 [[cladding]]

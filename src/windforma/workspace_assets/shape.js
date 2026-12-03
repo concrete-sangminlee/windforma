@@ -239,6 +239,7 @@ if (context) {
     const total = data.model_triangles.toLocaleString("en-US");
     const shapeText = triangles.length === data.model_triangles ? `${total} triangles` : `${current} of ${total} triangles shown`;
     status.textContent = [shapeText, data.context_error].filter(Boolean).join(" · ");
+    if (data.pressure_available && pressureToggle.checked) loadPressure();
     drawShape();
   }).catch(error => { status.textContent = `Unable to display the preview. ${error.message}`; });
 } else {

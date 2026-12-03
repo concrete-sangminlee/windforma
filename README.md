@@ -1,33 +1,37 @@
 # Windforma
 
-**OpenFOAM workflows for building wind engineering**
-
-Windforma is an open-source Python application with a local browser workspace and a command-line interface. Set up building geometry and atmospheric inflow, run OpenFOAM, inspect the pressure and load results, and transfer loads to structural models.
+[![Windforma, building aerodynamics and structural load transfer, with pressure samples from a 45° OpenFOAM run](docs/images/social-preview.jpg)](docs/workspace.md#open-a-solved-example)
 
 [![Continuous integration](https://github.com/concrete-sangminlee/windforma/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/concrete-sangminlee/windforma/actions/workflows/ci.yml)
+[![MIT license](https://img.shields.io/badge/License-MIT-0f6f62)](LICENSE)
 
-[Quick start](#quick-start) · [Workflow](#workflow) · [Validation](#validation) · [TPU benchmark](docs/tpu-validation.md) · [Wind design worksheets](docs/wind-design.md) · [Contributing](CONTRIBUTING.md) · [MIT license](LICENSE)
+Windforma is an open-source OpenFOAM workbench for wind and structural engineers. Import building geometry, run a wind case, inspect facade pressures, and transfer forces and moments to structural nodes. Use the local browser workspace for interactive review and the Python CLI for repeatable studies.
 
-[![Windforma workspace showing a 45° OpenFOAM case and signed pressure samples](docs/images/workspace-results.jpg)](docs/workspace.md)
+[Quick start](#quick-start) · [Screenshots](#screenshots) · [Engineering validation](#validation) · [KDS and ASCE worksheets](docs/wind-design.md) · [Contribute](CONTRIBUTING.md)
 
 ## Quick start
-
-Use Python 3.11 or later and OpenCFD OpenFOAM v2512. The Docker launcher below uses a pinned Linux amd64 image. A native v2512 installation on your shell path can run the same cases by omitting the launcher option.
 
 ```bash
 git clone https://github.com/concrete-sangminlee/windforma.git
 cd windforma
 python -m venv .venv
 source .venv/bin/activate
-python -m pip install -e '.[geometry]'
+python -m pip install .
+windforma workspace --root runs
+```
+
+Use Python 3.11 or later. Open the URL printed in the terminal and choose **Open solved example**. The bundled OpenFOAM case includes interactive target and surroundings pressures, residuals, the run summary, and a four-story structural loads CSV. You can explore it without installing OpenFOAM or Docker. [Workspace walkthrough](docs/workspace.md#open-a-solved-example)
+
+### Run a case with OpenFOAM
+
+Use native OpenCFD OpenFOAM v2512 or the pinned Linux amd64 Docker launcher. Install the geometry extra for workflows that need projected geometry. Create a rectangle or import `examples/geometry/trapezoid.stl` in metres. Review wind direction and inlet conditions, then build and check the mesh and run the solver.
+
+```bash
+python -m pip install '.[geometry]'
 windforma workspace --root runs --foam-launcher ./scripts/openfoam-docker
 ```
 
-Open the loopback URL printed in the terminal. Create a rectangular case or import `examples/geometry/trapezoid.stl` using metres. Select a wind direction, build and check the mesh, then run OpenFOAM. The case page displays loads, pressure, convergence, mesh quality and wall y+. Saved results remain in the case directory.
-
-[Workspace walkthrough](docs/workspace.md) · [Compare surroundings](docs/workspace.md#compare-the-effect-of-surroundings) · [Structural exports](docs/workspace.md#export-structural-loads)
-
-For a first run from the command line:
+The command line can run the same rectangular reference case without opening a browser.
 
 ```bash
 windforma run examples/box.toml --case runs/box-reference \
@@ -35,6 +39,20 @@ windforma run examples/box.toml --case runs/box-reference \
 ```
 
 `--require-converged` preserves the reports and returns status 2 when the numerical screening criteria require review. Generate inputs with `windforma prepare`, solve prepared rectangular cases with `windforma run-prepared`, and regenerate saved reports with `windforma report`. See the [validation guide](docs/validation.md) for executable examples and launcher settings.
+
+## Screenshots
+
+[![Windforma workbench with a solved example, rectangular case creation and STL import](docs/images/workspace-workbench.jpg)](docs/workspace.md#open-a-solved-example)
+
+| Inspect facade pressures | Compare the effect of surroundings |
+| --- | --- |
+| [![Interactive OpenFOAM case with signed surface pressure samples](docs/images/workspace-openfoam-example.jpg)](docs/workspace.md#inspect-a-solved-case) | [![Comparison of isolated and surrounded building cases](docs/images/workspace-context-comparison.jpg)](docs/workspace.md#compare-the-effect-of-surroundings) |
+| **Design wall cladding** | **Export structural loads** |
+| [![KDS wall cladding report showing inward and outward pressure envelopes](docs/images/workspace-wall-cladding.jpg)](docs/wind-design.md#exterior-wall-cladding) | [![Four story loads with force and moment conservation](docs/images/workspace-story-loads.jpg)](docs/workspace.md#export-structural-loads) |
+| **Review pressure force spectra** | **Compare pressure tap bands** |
+| [![Frequency band comparison and force diagnostic controls](docs/images/workspace-force-diagnostics.jpg)](docs/workspace.md#review-pressure-force-diagnostics) | [![CFD and TPU pressure taps by height and facade position](docs/images/workspace-tpu-tap-bands.jpg)](docs/tpu-validation.md) |
+
+[Mobile workbench](docs/images/workspace-workbench-mobile.jpg) · [Mobile STL import](docs/images/workspace-setup-mobile.jpg) · [TPU benchmark gallery](docs/tpu-validation.md)
 
 ## Workflow
 
@@ -78,4 +96,4 @@ Numerical screening checks solver residuals and load stability. Engineering use 
 python -m unittest discover -s tests -v
 ```
 
-See [Contributing](CONTRIBUTING.md) for the native OpenFOAM and browser checks used in CI. Use [CITATION.cff](CITATION.cff) to cite Windforma in research. Windforma is distributed under the [MIT license](LICENSE).
+See [Contributing](CONTRIBUTING.md) for the native OpenFOAM and browser checks used in CI. Report a problem, suggest a workflow improvement, or propose a benchmark in [GitHub Issues](https://github.com/concrete-sangminlee/windforma/issues/new/choose). If Windforma helps your work, star the repository to follow its development. Use [CITATION.cff](CITATION.cff) to cite Windforma in research. Windforma is distributed under the [MIT license](LICENSE).

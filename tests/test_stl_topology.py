@@ -25,7 +25,6 @@ class TopologyTest(unittest.TestCase):
         duplicate = shell_topology(TETRAHEDRON + [TETRAHEDRON[0]], 1)
         self.assertEqual(duplicate["nonmanifold_edges"], 3)
         self.assertEqual(duplicate["duplicate_faces"], 1)
-        # Two shells meeting at one vertex each have closed edges but form a pinched surface.
         reflected = [tuple(tuple(-value for value in point) for point in t[::-1]) for t in TETRAHEDRON]
         pinched = shell_topology(TETRAHEDRON + reflected, 1)
         self.assertEqual(pinched["open_edges"], 0)

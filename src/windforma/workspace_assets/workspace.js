@@ -29,7 +29,6 @@ if (runPanel) {
         count.textContent = `${meter.value.toLocaleString("en-US")} / ${meter.max.toLocaleString("en-US")} ${run.unit || "iterations"}`;
       }
     } catch {
-      // Keep the last visible value and retry. Refresh also works without JavaScript.
     }
     setTimeout(updateRun, 2000);
   }

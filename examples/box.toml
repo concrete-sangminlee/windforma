@@ -1,20 +1,16 @@
 [building]
-width_m = 20.0        # east–west extent
-depth_m = 15.0        # north–south extent
+width_m = 20.0
+depth_m = 15.0
 height_m = 40.0
 
 [wind]
-from_deg = 270.0     # meteorological azimuth, clockwise from North
+from_deg = 270.0
 reference_speed_m_s = 20.0
 reference_height_m = 40.0
 roughness_length_m = 0.1
-# ground_roughness_length_m = 0.3 # optional roughness of the ground within the domain
 air_density_kg_m3 = 1.225
 
 [solver]
 cells_per_height = 8
 iterations = 400
 ranks = 2
-# ground_first_cell_m = 1.0
-# roof_first_cell_m = 1.25
-# facade_first_cell_m = 1.5

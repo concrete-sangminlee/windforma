@@ -1,0 +1,322 @@
+{
+  "schema_version": 1,
+  "kind": "stl_steady_rans",
+  "solver_iteration": 400,
+  "wind_from_deg": 45.0,
+  "run": {
+    "openfoam_version": "2512",
+    "openfoam_build": "_87ed40d2-20251219",
+    "solver_architecture": "LSB;label=32;scalar=64",
+    "observed_mpi_ranks": 2
+  },
+  "mesh": {
+    "schema_version": 1,
+    "kind": "stl_fluid_mesh_report",
+    "openfoam_build": "_87ed40d2-20251219",
+    "openfoam_version": "2512",
+    "canonical_sha256": "0236596cb3e8094506420b616f4e364dabb91f508374e48bb331dad47c2ce9fe",
+    "mesh_quality": {
+      "cells": 53349,
+      "max_non_orthogonality_deg": 33.31507368,
+      "mean_non_orthogonality_deg": 2.96338268,
+      "max_aspect_ratio": 2.906357269,
+      "max_skewness": 2.121441891,
+      "min_cell_volume_m3": 16.46140664,
+      "max_cell_volume_m3": 3236.027983,
+      "total_volume_m3": 160371607.5,
+      "equivalent_cell_size_m": 14.432239692289958
+    },
+    "fluid_regions": 1,
+    "patches": {
+      "outlet": {
+        "type": "patch",
+        "faces": 1808
+      },
+      "inlet": {
+        "type": "patch",
+        "faces": 1808
+      },
+      "ground": {
+        "type": "wall",
+        "faces": 3370
+      },
+      "top": {
+        "type": "symmetry",
+        "faces": 3192
+      },
+      "building": {
+        "type": "wall",
+        "faces": 205
+      },
+      "context": {
+        "type": "wall",
+        "faces": 219
+      }
+    },
+    "wall_layer_coverage": null,
+    "mesh_check_fingerprints": {
+      "status": "verified",
+      "sha256": {
+        "system/blockMeshDict": "f757ab4b689a358710a9762cdfec41b16b37d06be7c92d819fc72ec4e5065d11",
+        "system/snappyHexMeshDict": "8d04d98198b4445cdeb4ef5dacb5fc9b31d80b8b70cdb3d68b9216e9977cf749",
+        "constant/triSurface/building.stl": "0236596cb3e8094506420b616f4e364dabb91f508374e48bb331dad47c2ce9fe",
+        "log.surfaceCheck": "e53a104ebbc263baba1283fbf84b124ed6c4bc5e6c6df94d058b77b2df6e85e6",
+        "log.blockMesh": "136285d79ecb68e57387b0aa0eac857424f73b72027f602e1460e050b337cdd9",
+        "log.snappyHexMesh": "6f2f75077922c729f066b036efd8ad712059a1ebb88659e498f9cdcce3b65cc2",
+        "log.checkMesh": "dbd20fc5ad33ba12fd37609a2ee1d71da81dcdbb658c00eb8bc9a1a0b1ca3998",
+        "mesh-stl.sh": "db75a586d332d51e45049ee62019380e513036e62e8cbf799c22ea87874b231f",
+        "constant/polyMesh/points": "3afc739fa45fc52f54fa40c77a1670f529b83c1c1ce013b1e018396eb20c18c2",
+        "constant/polyMesh/faces": "4c1c179be22cc10ee55d3d7e48e7031f3be6f4890ed04763d3d767fa09a2a2d7",
+        "constant/polyMesh/owner": "3e07b678591fc937c53bf40158419b7fedc5b7a8fa5b9053621144bf910d75fa",
+        "constant/polyMesh/neighbour": "ab455dd32cf33739b8ae624b42b8c03910bacb1fcbc0e5fcb7306473c23ada58",
+        "constant/polyMesh/boundary": "a4727ff2c2726db05042c482fe9966bb5a34394b5bbf7a33840d974ca647ee7d",
+        "constant/triSurface/context.stl": "336999112907204af72bbeca35059953c6785b6c11bd6436a5aeabc315ff1f2f",
+        "constant/triSurface/scene.stl": "dc3a6d70419c6170304e46856979ee325c38c954f1a931c94407189810f8ae15"
+      }
+    },
+    "manifest_surface_hash_checked": true,
+    "domain_volume_m3": 160392007.39368,
+    "geometry_volume_m3": 10200.0,
+    "context": {
+      "sha256": "336999112907204af72bbeca35059953c6785b6c11bd6436a5aeabc315ff1f2f",
+      "scene_sha256": "dc3a6d70419c6170304e46856979ee325c38c954f1a931c94407189810f8ae15",
+      "volume_m3": 10200.0,
+      "bounds_min_xyz_m": [
+        -55.0,
+        -7.5,
+        0.0
+      ],
+      "bounds_max_xyz_m": [
+        -35.0,
+        7.5,
+        40.0
+      ]
+    },
+    "scene_volume_m3": 20400.0,
+    "context_refinement_level": 2,
+    "removed_mesh_volume_m3": 20399.893680006266,
+    "removed_volume_error_percent": -0.0005211764398715957
+  },
+  "execution_inputs": {
+    "status": "verified",
+    "sha256": {
+      "inputs.json": "5f35ad83d3c798e7ba5bb2a4c2f85619b50bf961de17287364e4cc5d98b54d39",
+      "system/blockMeshDict": "f757ab4b689a358710a9762cdfec41b16b37d06be7c92d819fc72ec4e5065d11",
+      "system/controlDict": "95c78bad2efe1fe62beb8025362d1bad42621a49894cee6b102e615cf607ddc7",
+      "system/fvSchemes": "8091e2ed1207c39ca8453b8e5fbe582fe17ea3cb979b38bd17b4512873012284",
+      "system/fvSolution": "9cb74b160cd898ea2ea37cb4bfbb6dd4b42ce91af9c8ca82d4cef7bcb83a9b0c",
+      "system/decomposeParDict": "a97d2b44157e82b5f88a9515f22b51f738ab6507db28a936ff81dd0b751edf4f",
+      "constant/transportProperties": "280a5f3ca9037d2fcd459562f85ebe96dcdb6a3309315595b3b5f68c2684c6f3",
+      "constant/turbulenceProperties": "c1a45e43fe9430ddf570cd3f1f0abeed047db60fc22908d4c8b7cc18a68bd839",
+      "0/U": "623d265f3fe96cc7cc0901b2555c4ddfa9b96f25c2affcd29ee81fcc53e685d2",
+      "0/p": "90e557214dc075b6959bfe962f04b2d2bfbfd80c0790553688415323c43511dc",
+      "0/k": "51601737f9893aeaabbbbe78aef5f4627e3017028be5717580c85926166335c4",
+      "0/epsilon": "586654c2b3a8fab41537063a7d7793bb8fb009eea75131a830369c6181f8b62b",
+      "0/nut": "01200051eda504654eac054019694878da348603cc16289f658bb819aa4dfa0b",
+      "stl-mesh.json": "68d6d40bb10e7c37a26c142c35d5145e3c2bedda804a86f553da5f72ef3e246a",
+      "constant/triSurface/building.stl": "0236596cb3e8094506420b616f4e364dabb91f508374e48bb331dad47c2ce9fe",
+      "system/snappyHexMeshDict": "8d04d98198b4445cdeb4ef5dacb5fc9b31d80b8b70cdb3d68b9216e9977cf749",
+      "run-openfoam.sh": "688df5766c9399e9b0d187a4453c07c0c57dd2f555b2e67a603001b20c28e052",
+      "constant/polyMesh/points": "3afc739fa45fc52f54fa40c77a1670f529b83c1c1ce013b1e018396eb20c18c2",
+      "constant/polyMesh/faces": "4c1c179be22cc10ee55d3d7e48e7031f3be6f4890ed04763d3d767fa09a2a2d7",
+      "constant/polyMesh/owner": "3e07b678591fc937c53bf40158419b7fedc5b7a8fa5b9053621144bf910d75fa",
+      "constant/polyMesh/neighbour": "ab455dd32cf33739b8ae624b42b8c03910bacb1fcbc0e5fcb7306473c23ada58",
+      "constant/polyMesh/boundary": "a4727ff2c2726db05042c482fe9966bb5a34394b5bbf7a33840d974ca647ee7d",
+      "constant/triSurface/context.stl": "336999112907204af72bbeca35059953c6785b6c11bd6436a5aeabc315ff1f2f",
+      "constant/triSurface/scene.stl": "dc3a6d70419c6170304e46856979ee325c38c954f1a931c94407189810f8ae15"
+    }
+  },
+  "turbulence_model": "kEpsilon",
+  "fluid": {
+    "air_density_kg_m3": 1.225,
+    "kinematic_viscosity_m2_s": 1.5e-05,
+    "reference_reynolds_number": 53333333.33333333,
+    "reynolds_reference_speed_m_s": 20.0,
+    "reynolds_reference_length_m": 40.0
+  },
+  "simple_controls": {
+    "non_orthogonal_correctors": 1,
+    "pressure_relaxation": 0.25,
+    "velocity_relaxation": 0.55,
+    "turbulence_relaxation": 0.55
+  },
+  "inlet_audit": {
+    "surface": "ABL-VTK/case_400/boundary/inlet.vtp",
+    "iteration": 400,
+    "face_count": 1808,
+    "face_area_m2": 392402.427976376,
+    "errors": {
+      "velocity_xyz_m_s": {
+        "max_absolute": 7.132687387286411e-05,
+        "area_weighted_rmse": 3.571260162540125e-05
+      },
+      "k_m2_s2": {
+        "max_absolute": 3.2278586790113195e-06,
+        "area_weighted_rmse": 3.2278586790113195e-06
+      },
+      "epsilon_m2_s3": {
+        "max_absolute": 2.831574430817163e-06,
+        "area_weighted_rmse": 3.0277045243768834e-07
+      }
+    }
+  },
+  "pressure_integration": {
+    "schema_version": 1,
+    "patch": "building",
+    "face_count": 205,
+    "table": "building_pressure.csv",
+    "table_sha256": "4a87f0923f9fdaae5af84a07f2f26ba5819d64d4cd9422b83e1dc0acddea8d54",
+    "integrated_pressure_force_xyz_n": [
+      -188419.26056563004,
+      -182166.42060861763,
+      38794.95220209351
+    ],
+    "integrated_pressure_moment_xyz_nm": [
+      3945124.899039002,
+      -4079982.151442568,
+      -93826.45435318157
+    ],
+    "openfoam_pressure_force_xyz_n": [
+      -188419.27192,
+      -182166.4256,
+      38794.971999
+    ],
+    "openfoam_pressure_moment_xyz_nm": [
+      3945126.1074,
+      -4079981.4213,
+      -93825.530329
+    ],
+    "force_coefficient_error": 8.162406312394337e-08,
+    "moment_coefficient_error": 1.2455397314560343e-07,
+    "matches_openfoam_loads": true
+  },
+  "context_pressure_integration": {
+    "schema_version": 1,
+    "patch": "context",
+    "face_count": 219,
+    "table": "context_pressure.csv",
+    "table_sha256": "e701acebda3de9ce757f5c48aaa9eb3f98c4158a369217ff0f65526cc35e7ca2",
+    "integrated_pressure_force_xyz_n": [
+      -146259.60753856966,
+      -154180.6179488818,
+      38573.07373648407
+    ],
+    "integrated_pressure_moment_xyz_nm": [
+      3482465.341259193,
+      -1525014.9949344255,
+      6963654.138243105
+    ],
+    "openfoam_pressure_force_xyz_n": [
+      -146259.71198,
+      -154180.63627,
+      38573.207012
+    ],
+    "openfoam_pressure_moment_xyz_nm": [
+      3482468.0128,
+      -1525017.6042,
+      6963657.3209
+    ],
+    "force_coefficient_error": 5.495044960988844e-07,
+    "moment_coefficient_error": 3.280580571788929e-07,
+    "matches_openfoam_loads": true
+  },
+  "wall_y_plus": {
+    "ground": {
+      "min": 69665.522715,
+      "max": 818862.26036,
+      "mean": 660444.40703
+    },
+    "building": {
+      "min": 69665.522715,
+      "max": 514346.02357,
+      "mean": 229425.43655
+    },
+    "context": {
+      "min": 95288.95041,
+      "max": 502064.15225,
+      "mean": 227108.35905
+    }
+  },
+  "projected_bounding_box_area_m2": 989.9494936611666,
+  "force_n": {
+    "xyz": [
+      -189264.50418,
+      -182969.30626,
+      38934.056954
+    ],
+    "along_wind": 263209.0515490319,
+    "cross_wind_left": -4451.377138143449,
+    "pressure_xyz": [
+      -188419.27192,
+      -182166.4256,
+      38794.971999
+    ],
+    "viscous_xyz": [
+      -845.23226139,
+      -802.88065642,
+      139.08495522
+    ]
+  },
+  "base_moment_nm": {
+    "xyz": [
+      3969522.3084,
+      -4104286.6481,
+      -93503.404615
+    ],
+    "overturning_resultant": 5709840.299575566,
+    "torsion_z": -93503.404615,
+    "pressure_xyz": [
+      3945126.1074,
+      -4079981.4213,
+      -93825.530329
+    ],
+    "viscous_xyz": [
+      24396.200957,
+      -24305.226835,
+      322.12571464
+    ]
+  },
+  "quality": {
+    "status": "screening_checks_passed",
+    "last_initial_residuals": {
+      "Ux": 5.69297265e-06,
+      "Uy": 4.990488491e-06,
+      "Uz": 6.37170875e-05,
+      "p": 4.596563338e-05,
+      "epsilon": 4.290892773e-06,
+      "k": 3.015271133e-05
+    },
+    "residual_limit": 0.0001,
+    "load_window_samples": 20,
+    "required_load_window_samples": 20,
+    "relative_load_variation_limit": 0.01,
+    "force_coefficient_ranges_xyz": [
+      0.00019818904309095228,
+      0.00033895062540931247,
+      5.647578987595983e-05
+    ],
+    "moment_coefficient_ranges_xyz": [
+      0.00015793492803615203,
+      0.00010276875558040018,
+      9.028718910930161e-06
+    ],
+    "last_continuity_errors": {
+      "local": 3.334841358e-10,
+      "global_error": 3.998851579e-11,
+      "cumulative": -1.800268595e-07
+    },
+    "turbulence_bounding": {
+      "window_iterations": 20,
+      "fields": {
+        "k": {
+          "iterations_with_negative_minimum": 0,
+          "minimum_before_bounding": 0.0
+        },
+        "epsilon": {
+          "iterations_with_negative_minimum": 0,
+          "minimum_before_bounding": 0.0
+        }
+      }
+    }
+  }
+}

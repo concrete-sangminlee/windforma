@@ -41,7 +41,6 @@ class WallPolygon:
         normal = tuple(value / area for value in area_vector)
         dominant_axis = max(range(3), key=lambda axis: abs(normal[axis]))
         bounds = [list(axis) for axis in zip(*vertices, strict=True)]
-        # Include the in-plane interior and the original edges of warped faces.
         for vertex in vertices:
             offset = tuple(p - c for p, c in zip(vertex, center, strict=True))
             lifted = vertex[dominant_axis] - dot(offset, normal) / normal[dominant_axis]
@@ -95,7 +94,6 @@ class WallTree:
 
     def nearest(self, point, polygons: list[WallPolygon]) -> tuple:
         best = (inf, -1, point)
-        # Leave room for rounding when a tap is equidistant from two faces.
         tolerance = 1e-12 * max(1.0, *(abs(value) for value in point))
         queue = [(0.0, self)]
         while queue:

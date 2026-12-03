@@ -3,6 +3,7 @@
 from html import escape
 import json
 from math import isfinite
+from .workspace_static import static_url
 
 
 TITLE = "Pressure force diagnostics"
@@ -70,7 +71,7 @@ def spectrum_section(spectrum: dict) -> str:
       {summary_table}
       {band_table}
     </section>
-    <script src="/force-spectrum.js" defer></script>'''
+    <script src="{static_url("force-spectrum.js")}" defer></script>'''
 
 
 def duration_section(sweep: list) -> str:

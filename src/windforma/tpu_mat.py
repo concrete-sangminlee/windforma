@@ -77,8 +77,6 @@ def inspect_tpu_mat(path: Path, family: str) -> dict:
     if roof is not None and (roof.dtype.kind not in "US" or roof.size != 1 or not str(roof.item()).strip()):
         raise ValueError("Roof_type must be a single label")
 
-    # Operate in the MAT storage order and bound the temporary float64 deviations
-    # to a small group of taps. The source matrix stays in its original dtype.
     taps = []
     for start in range(0, values.shape[1], 32):
         stop = min(start + 32, values.shape[1])

@@ -46,7 +46,6 @@ def continuity_history(sections: list[str]) -> list[Continuity]:
         matches = CONTINUITY.findall(section)
         if not matches:
             raise ValueError(f"SIMPLE iteration {iteration} is missing continuity errors")
-        # The last pressure correction supplies the reported values for this iteration.
         row = Continuity(*map(float, matches[-1]))
         if not all(map(isfinite, row)) or row.local < 0:
             raise ValueError(f"SIMPLE iteration {iteration} has invalid continuity errors")

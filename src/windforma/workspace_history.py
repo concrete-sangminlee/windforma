@@ -4,6 +4,7 @@ import csv
 from html import escape
 from math import isfinite
 from pathlib import Path
+from .workspace_static import static_url
 
 
 HISTORY_FILE = "convergence.csv"
@@ -59,4 +60,4 @@ def render_residual_history(url: str, turbulence_model: str | None = None) -> st
       <canvas role="img" aria-label="OpenFOAM initial residuals by iteration on a log scale" width="640" height="260">OpenFOAM convergence history</canvas>
       <p class="shape-caption" data-history-status role="status">Loading convergence history</p>
     </section>
-    <script src="/history.js" defer></script>'''
+    <script src="{static_url("history.js")}" defer></script>'''

@@ -6,7 +6,6 @@ from functools import partial
 from hashlib import sha256
 from html import escape
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
-from importlib.resources import files
 from io import StringIO
 import json
 from math import isfinite
@@ -42,6 +41,7 @@ from .workspace_setup import (
     STL_SETUP_FIELDS, duplicate_case_form, duplicate_workspace_case, prepare_workspace_stl, setup_form, setup_job,
 )
 from .workspace_story import STORY_LIMIT, StoryExports, render_story_form
+from .workspace_static import ASSETS, STATIC_TYPES, static_asset, static_url
 from .workspace_studies import DirectionStudy, named_study, prepare_workspace_study, render_new_study, study_library
 from .workspace_tap_bands import TITLE as TAP_BANDS_TITLE, render_tap_bands
 from .workspace_taps import TAP_LIMIT, render_tap_form, tap_report
@@ -51,7 +51,8 @@ from .workspace_view import PRESSURE_FILENAME, pressure_preview, preview_surface
 from .workspace_yplus import wall_range_form
 
 
-ASSETS = files("windforma").joinpath("workspace_assets")
+EXAMPLE_ROOT = Path(__file__).with_name("workspace_assets") / "examples"
+EXAMPLE_NAME = "tower"
 REPORTS = (
     ("stl-summary.json", "STL building"),
     ("abl-summary.json", "Empty atmospheric boundary layer"),
@@ -86,6 +87,7 @@ EXPORTS = {
     "target-transform.json": "Target building transform",
     STL_MESH_REPORT: "Mesh check report",
 }
+EXAMPLE_EXPORTS = {"story-loads.csv": "Structural load transfer"}
 
 
 @dataclass(frozen=True)
@@ -123,8 +125,11 @@ def case_status(report: dict) -> str:
 
 
 def is_case_folder(folder: Path) -> bool:
-    return (not folder.name.startswith(".") and not folder.is_symlink() and folder.is_dir()
-            and is_case_file(folder / "inputs.json"))
+    try:
+        return (not folder.name.startswith(".") and not folder.is_symlink() and folder.is_dir()
+                and is_case_file(folder / "inputs.json"))
+    except PermissionError:
+        return False
 
 
 def named_case_folder(root: Path, name: str) -> Path | None:
@@ -233,7 +238,7 @@ def render_workspace(root: Path, search: str = "", status: str = "", page: int =
     elif folders:
         cases = '<p class="empty">No cases match the filters. <a href="/">Clear filters</a></p>'
     else:
-        cases = '<p class="empty">This folder has no cases. Choose a parent directory with saved cases.</p>'
+        cases = '<p class="empty">Saved runs appear here. Create a case or open the solved example above.</p>'
     filters = ""
     if folders:
         options = ['<option value="">All statuses</option>']
@@ -254,17 +259,34 @@ def render_workspace(root: Path, search: str = "", status: str = "", page: int =
                      if page < page_count else "")
         pager = (f'<nav class="pager" aria-label="Case pages">{previous}<span aria-current="page">'
                  f'{page:,} / {page_count:,} pages</span>{following}</nav>')
+    sample_image = static_url("example-scene.webp")
     return render_page("Cases", f'''
-    <div class="intro"><div><h1>Cases</h1><p class="path">{escape(str(root))}</p></div>
-      <div class="intro-actions"><a class="secondary" href="/studies">Wind direction studies</a>
-        <a class="secondary" href="/validation">Pressure validation</a>
-        <a class="secondary" href="/wind-design">Wind design</a>
-        <a class="secondary" href="/geometry">Check STL</a>
-        <a class="primary" href="/new">Create case</a></div></div>
-    {filters}
-    <p class="count">{total} cases</p>
-    <section class="panel" aria-label="Case list">{cases}</section>
-    {pager}''')
+    <section class="start-hero" aria-labelledby="workspace-heading">
+      <div class="start-copy">
+        <h1 id="workspace-heading">Building wind workbench</h1>
+        <p>Set up an OpenFOAM case, inspect facade pressures, and export loads for structural analysis.</p>
+        <div class="intro-actions">
+          <a class="primary" href="/new">Create case</a>
+          <a class="secondary" href="/new-stl">Import STL</a>
+        </div>
+      </div>
+      <a class="example-card" href="/example">
+        <img src="{sample_image}" alt="" width="720" height="400" fetchpriority="high">
+        <span><strong>Open solved example</strong><small>3D pressures, convergence and CSV exports</small></span>
+        <span class="example-arrow" aria-hidden="true"></span>
+      </a>
+    </section>
+    <section class="case-library" aria-labelledby="library-heading">
+      <div class="library-heading">
+        <div><h2 id="library-heading">Saved cases</h2><p class="path">{escape(str(root))}</p></div>
+        <div class="intro-actions"><a class="secondary" href="/studies">Wind direction studies</a>
+          <a class="secondary" href="/geometry">Check STL</a></div>
+      </div>
+      {filters}
+      <p class="count">{total} cases</p>
+      <div class="panel">{cases}</div>
+      {pager}
+    </section>''')
 
 
 def render_studies(root: Path) -> str:
@@ -614,7 +636,7 @@ def render_case_inputs(folder: Path, expanded: bool, *, transient: bool = False)
 
 
 def render_case(root: Path, name: str, runs: LocalRuns | None = None, token: str = "", error: str = "", *,
-                return_url: str = "/", study: str | None = None) -> str | None:
+                return_url: str = "/", study: str | None = None, example: bool = False) -> str | None:
     folder = named_case_folder(root, name)
     case = load_case(folder) if folder is not None else None
     if case is None:
@@ -650,14 +672,17 @@ def render_case(root: Path, name: str, runs: LocalRuns | None = None, token: str
         body = '<div class="panel"><p class="empty">This case has no displayable metrics.</p></div>'
     relative_url = case_url(name, study)
     query_base = relative_url.removeprefix("/case?")
+    if example:
+        query_base += "&example=1"
+    export_labels = {**EXPORTS, **EXAMPLE_EXPORTS} if example else EXPORTS
     exports = "".join(
         f'<li><a href="/download?{escape(query_base)}&amp;file={filename}">'
         f'{label} <span>{Path(filename).suffix.upper()[1:]}</span></a></li>'
-        for filename, label in EXPORTS.items()
+        for filename, label in export_labels.items()
         if is_case_file(folder / filename)
     )
     controls = runs.controls(folder, token, case_url(name), entry.status) if runs is not None else ""
-    preview = render_shape_preview(f"/shape?{query_base}") if preview_surface(folder) else ""
+    preview = render_shape_preview(f"/shape?{query_base}", pressure=example) if preview_surface(folder) else ""
     history = (render_residual_history(f"/history?{query_base}", report.get("turbulence_model"))
                if is_case_file(folder / HISTORY_FILE) else "")
     time_loads = (f'<a class="secondary" href="/transient-loads?{escape(query_base)}">Loads by time window</a>'
@@ -669,17 +694,17 @@ def render_case(root: Path, name: str, runs: LocalRuns | None = None, token: str
     taps = (f'<a class="secondary" href="/pressure-taps?{escape(query_base)}">Pressure taps</a>'
             if tap_geometry(report) is not None and (folder / "VTK").is_dir() else "")
     transfer = ""
-    if study is None and report.get("kind") == "stl_steady_rans":
+    if not example and study is None and report.get("kind") == "stl_steady_rans":
         url = case_url(name).replace("/case?", "/story?", 1)
         transfer = f'<a class="secondary" href="{url}">Story loads</a>'
     create_study = ""
-    if study is None and entry.geometry in ("Rectangular", "STL building"):
+    if not example and study is None and entry.geometry in ("Rectangular", "STL building"):
         url = case_url(name).replace("/case?", "/new-study?", 1)
         create_study = f'<a class="secondary" href="{url}">Create wind direction study</a>'
     duplicate = (f'<a class="secondary" href="/duplicate?{escape(query_base)}">Duplicate case</a>'
-                 if duplicate_mode(folder, entry.geometry) is not None else "")
+                 if not example and duplicate_mode(folder, entry.geometry) is not None else "")
     compare = (f'<a class="secondary" href="/compare-cases?{escape(query_base)}">Compare STL cases</a>'
-               if study is None and report.get("kind") == "stl_steady_rans" else "")
+               if not example and study is None and report.get("kind") == "stl_steady_rans" else "")
     tools = taps + time_loads + force_diagnostics + transfer + compare + create_study + duplicate
     diagnostics = "".join((render_mesh_checks(report), render_wall_layer_checks(report), render_wall_y_plus(report),
                            wall_range, render_numerical_checks(report), history))
@@ -701,10 +726,18 @@ def render_case(root: Path, name: str, runs: LocalRuns | None = None, token: str
         case_context += " · k–ω SST"
     if field(report, "plan", "kind") == LES_PLAN:
         case_context += " · Smagorinsky LES with DFSEM inflow"
-    return render_page(f'{entry.name} · Cases', f'''
+    heading = "Tower and surroundings" if example else entry.name
+    example_actions = """
+      <div class="sample-actions">
+        <p>Bundled OpenFOAM results for a 40 m tower and neighboring building under a 45° wind.</p>
+        <a class="primary" href="/new">Create your own case</a>
+        <a class="secondary" href="/download?name=tower&amp;example=1&amp;file=story-loads.csv">Download story loads</a>
+      </div>""" if example else ""
+    return render_page(f'{heading} · Cases', f'''
     <nav class="case-nav" aria-label="Case navigation"><a href="{escape(return_url)}">← {return_label}</a></nav>
-    <div class="intro detail-intro"><div><h1>{escape(entry.name)}</h1><p class="path">{case_context}</p></div>
+    <div class="intro detail-intro"><div><h1>{escape(heading)}</h1><p class="path">{case_context}</p></div>
       <div>{status_badge(entry)}</div></div>
+    {example_actions}
     {error_note}
     {controls}
     {body}
@@ -718,17 +751,27 @@ def render_case(root: Path, name: str, runs: LocalRuns | None = None, token: str
 
 
 def render_page(title: str, content: str) -> str:
+    stylesheet = static_url("workspace.css")
+    destinations = (("/", "Cases"), ("/wind-design", "Wind design"), ("/validation", "Pressure validation"))
+    navigation = []
+    for url, label in destinations:
+        current = ' aria-current="page"' if title == label else ""
+        navigation.append(f'<a href="{url}"{current}>{label}</a>')
     return f'''<!doctype html>
 <html lang="en">
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>{escape(title)} · Windforma</title>
-  <link rel="stylesheet" href="/workspace.css">
+  <link rel="stylesheet" href="{stylesheet}">
 </head>
 <body>
-  <header class="masthead"><div class="frame brand"><span aria-hidden="true"></span>Windforma</div></header>
-  <main class="frame">
+  <a class="skip-link" href="#workspace-main">Skip to content</a>
+  <header class="masthead"><div class="frame workbar">
+    <a class="brand" href="/"><span aria-hidden="true"></span>Windforma</a>
+    <nav aria-label="Workspace">{"".join(navigation)}</nav>
+  </div></header>
+  <main class="frame" id="workspace-main" tabindex="-1">
     {content}
     <p class="scope">Numerical checks describe solver behavior. Engineering design requires physical validation.</p>
   </main>
@@ -799,6 +842,13 @@ class WorkspaceHandler(BaseHTTPRequestHandler):
             return
         if route.path == "/download":
             self.download(route.query)
+            return
+        if route.path == "/example":
+            page = render_case(EXAMPLE_ROOT, EXAMPLE_NAME, example=True)
+            if page is None:
+                self.send_error(503, "The bundled example is unavailable")
+            else:
+                self.send_page(page)
             return
         if route.path in ("/new", "/new-stl"):
             imported = route.path == "/new-stl"
@@ -885,12 +935,10 @@ class WorkspaceHandler(BaseHTTPRequestHandler):
                 self.send_error(404)
                 return
             self.send_page(page)
-        elif route.path == "/workspace.css":
-            content = ASSETS.joinpath("workspace.css").read_bytes()
-            self.send_content(content, "text/css; charset=utf-8", 200)
-        elif route.path in ("/workspace.js", "/shape.js", "/history.js", "/force-spectrum.js", "/validation.js"):
-            content = ASSETS.joinpath(route.path.removeprefix("/")).read_bytes()
-            self.send_content(content, "text/javascript; charset=utf-8", 200)
+        elif (asset := route.path.removeprefix("/")) in STATIC_TYPES:
+            content, version = static_asset(asset)
+            cache_control = "public, max-age=31536000, immutable" if route.query == f"v={version}" else "no-store"
+            self.send_content(content, STATIC_TYPES[asset], 200, cache_control=cache_control)
         else:
             self.send_error(404)
 
@@ -1513,15 +1561,16 @@ class WorkspaceHandler(BaseHTTPRequestHandler):
     def send_page(self, page: str, status: int = 200) -> None:
         self.send_content(page.encode("utf-8", errors="replace"), "text/html; charset=utf-8", status)
 
-    def send_content(self, content: bytes, content_type: str, status: int, *, attachment: str | None = None) -> None:
+    def send_content(self, content: bytes, content_type: str, status: int, *, attachment: str | None = None,
+                     cache_control: str = "no-store") -> None:
         self.send_response(status)
         self.send_header("Content-Type", content_type)
         self.send_header("Content-Length", str(len(content)))
         if attachment is not None:
             self.send_header("Content-Disposition", f'attachment; filename="{attachment}"')
-        self.send_header("Content-Security-Policy", "default-src 'none'; style-src 'self'; script-src 'self'; "
+        self.send_header("Content-Security-Policy", "default-src 'none'; style-src 'self'; script-src 'self'; img-src 'self'; "
                          "connect-src 'self'; frame-ancestors 'none'; form-action 'self'")
-        self.send_header("Cache-Control", "no-store")
+        self.send_header("Cache-Control", cache_control)
         self.send_header("X-Content-Type-Options", "nosniff")
         self.end_headers()
         self.wfile.write(content)
@@ -1564,12 +1613,19 @@ class WorkspaceHandler(BaseHTTPRequestHandler):
             return render_case(folder.parent, name, return_url=return_url, study=study)
         return render_case(self.root, name, self.runs, self.token, return_url=listing_url(*listing_options(query)))
 
+    def result_folder(self, name: str, query: dict) -> Path | None:
+        if "example" in query:
+            if query["example"] == ["1"] and name == EXAMPLE_NAME and "study" not in query:
+                return named_case_folder(EXAMPLE_ROOT, EXAMPLE_NAME)
+            return None
+        return self.scoped_case(name, query)
+
     def send_shape(self, name: str, query: dict) -> None:
         layer = query.get("layer", ["geometry"])
         if layer not in (["geometry"], ["pressure"]):
             self.send_error(400)
             return
-        folder = self.scoped_case(name, query)
+        folder = self.result_folder(name, query)
         surface = preview_surface(folder) if folder is not None else None
         if surface is None:
             self.send_error(404)
@@ -1615,7 +1671,7 @@ class WorkspaceHandler(BaseHTTPRequestHandler):
         self.send_content(body, "application/json; charset=utf-8", 200)
 
     def send_history(self, name: str, query: dict) -> None:
-        folder = self.scoped_case(name, query)
+        folder = self.result_folder(name, query)
         if folder is None or not is_case_file(folder / HISTORY_FILE):
             self.send_error(404)
             return
@@ -1635,9 +1691,10 @@ class WorkspaceHandler(BaseHTTPRequestHandler):
             self.send_error(400)
             return
         names, filenames = query.get("name", []), query.get("file", [])
-        folder = self.scoped_case(names[0], query) if len(names) == 1 else None
+        folder = self.result_folder(names[0], query) if len(names) == 1 else None
         filename = filenames[0] if len(filenames) == 1 else ""
-        if folder is None or filename not in EXPORTS or not is_case_file(folder / filename):
+        public_file = filename in EXPORTS or (query.get("example") == ["1"] and filename in EXAMPLE_EXPORTS)
+        if folder is None or not public_file or not is_case_file(folder / filename):
             self.send_error(404)
             return
         try:

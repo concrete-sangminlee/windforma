@@ -1,0 +1,39 @@
+{
+  "building": {
+    "width_m": 20.0,
+    "depth_m": 15.0,
+    "height_m": 40.0
+  },
+  "wind": {
+    "from_deg": 45.0,
+    "reference_speed_m_s": 20.0,
+    "reference_height_m": 40.0,
+    "roughness_length_m": 0.1,
+    "air_density_kg_m3": 1.225,
+    "ground_roughness_length_m": null,
+    "inlet_velocity_profile": null,
+    "inlet_tke_profile": null
+  },
+  "solver": {
+    "cells_per_height": 8,
+    "iterations": 400,
+    "ranks": 2,
+    "ground_first_cell_m": null,
+    "roof_first_cell_m": null,
+    "facade_first_cell_m": null,
+    "equilibrium_abl_diffusion": false,
+    "kinematic_viscosity_m2_s": 1.5e-05,
+    "non_orthogonal_correctors": null,
+    "pressure_relaxation": 0.25,
+    "velocity_relaxation": 0.55,
+    "turbulence_relaxation": 0.55,
+    "turbulence_model": "kEpsilon",
+    "turbulence_advection": "limitedLinear"
+  },
+  "domain": {
+    "upstream_h": 5,
+    "downstream_h": 15,
+    "lateral_h": 5,
+    "above_roof_h": 5
+  }
+}

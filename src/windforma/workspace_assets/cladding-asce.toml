@@ -1,4 +1,3 @@
-# Illustrative inputs. Confirm Chapter 30 Part 1 scope and project coefficients.
 schema_version = 1
 standard = "asce-7-22"
 wind_speed_basis = "asce-7-22"

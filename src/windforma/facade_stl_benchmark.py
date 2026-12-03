@@ -97,7 +97,6 @@ def rotated_facade_summary(case, job, degrees, inputs_digest, *, inlet_reference
         if not valid:
             raise ValueError("invalid or out-of-order native building pressure face")
         vector = local(ax, ay, az)
-        # VTK face normals point out of the fluid and into the building.
         face, axis, sign = max(planes, key=lambda candidate: -candidate[2] * vector[candidate[1]])
         plane = bounds[axis][sign > 0]
         if -sign * vector[axis] < 0.75 * area or abs(local(x, y, z)[axis] - plane) > 0.1 * spans[axis]:

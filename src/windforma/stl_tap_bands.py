@@ -53,8 +53,6 @@ def benchmark_tap_bands(case: Path, observations: Path, *, rotation: float, max_
     if max_distance_m >= min(bounds):
         raise ValueError("maximum tap distance must be less than half the smaller building plan dimension")
 
-    # Any nearby declared wall can be valid for the ideal tap. The projected
-    # CFD tap must be closer to that plane than to another building face.
     for identifier, wall, point in taps:
         if wall not in WALL_AXES:
             raise ValueError("tap-band benchmarking uses the four vertical rectangular facades")
