@@ -4,6 +4,7 @@ import subprocess
 import sys
 import tempfile
 import time
+from pathlib import Path
 from urllib.error import HTTPError
 from urllib.request import urlopen
 
@@ -11,14 +12,10 @@ from urllib.request import urlopen
 OWNER = "concrete-sangminlee"
 REPO = f"{OWNER}/windforma"
 REST = f"repos/{REPO}"
-RULESET = "Windforma main"
+RULESET = json.loads((Path(__file__).resolve().parents[1] / "docs/windforma-main.ruleset.json").read_text(encoding="utf-8"))
 PROJECT = "Windforma development"
-CHECKS = {
-    "Python 3.11", "Python 3.12", "Python 3.13", "Python 3.14",
-    "OpenFOAM integration", "OpenFOAM empty-domain ABL", "OpenFOAM imported geometry",
-    "OpenFOAM surrounded geometry and case replay", "OpenFOAM browser workflow",
-    "Build and test release artifacts",
-}
+CHECKS = {check["context"] for rule in RULESET["rules"] if rule["type"] == "required_status_checks"
+          for check in rule["parameters"]["required_status_checks"]}
 ACTIONS_APP = 15368
 SOURCE = {"branch": "main", "path": "/docs"}
 PROJECT_FIELDS = """
@@ -107,27 +104,13 @@ def protection(apply):
     if not main_protected():
         require_apply(apply, "Protect main and require the ten CI and distribution checks")
         existing = api(f"{REST}/rulesets?includes_parents=true&per_page=100")
-        if any(rule["name"] == RULESET for rule in existing) or len(existing) == 100:
+        if any(rule["name"] == RULESET["name"] for rule in existing) or len(existing) == 100:
             raise NeedsAction("Review the existing rulesets before changing protection")
         runs = api(f"{REST}/commits/main/check-runs?per_page=100")["check_runs"]
         available = {run["name"] for run in runs if run["app"]["id"] == ACTIONS_APP}
         if missing := CHECKS - available:
             raise NeedsAction("Run these checks on main first: " + ", ".join(sorted(missing)))
-        api(f"{REST}/rulesets", "POST", {
-            "name": RULESET, "target": "branch", "enforcement": "active",
-            "conditions": {"ref_name": {"include": ["refs/heads/main"], "exclude": []}},
-            "rules": [
-                {"type": "deletion"}, {"type": "non_fast_forward"},
-                {"type": "pull_request", "parameters": {
-                    "required_approving_review_count": 0, "dismiss_stale_reviews_on_push": False,
-                    "require_code_owner_review": False, "require_last_push_approval": False,
-                    "required_review_thread_resolution": False}},
-                {"type": "required_status_checks", "parameters": {
-                    "strict_required_status_checks_policy": True,
-                    "required_status_checks": [{"context": name, "integration_id": ACTIONS_APP}
-                                               for name in sorted(CHECKS)]}},
-            ],
-        })
+        api(f"{REST}/rulesets", "POST", {key: value for key, value in RULESET.items() if key != "source_type"})
         if not main_protected():
             raise NeedsAction("Main branch protection is awaiting verification")
     return "Main requires pull requests and ten checks, with force pushes and deletion blocked"
@@ -258,9 +241,11 @@ def social_preview(apply):
 def main():
     parser = argparse.ArgumentParser(description=f"Verify GitHub settings for {REPO}.")
     parser.add_argument("--apply", action="store_true", help="apply missing settings with the current GitHub CLI login")
+    parser.add_argument("--main-only", action="store_true", help="only check or apply main branch protection")
     args = parser.parse_args()
     status = 0
-    for check in (protection, discussions, vulnerability_reporting, project, wiki, social_preview, pages):
+    checks = (protection,) if args.main_only else (protection, discussions, vulnerability_reporting, project, wiki, social_preview, pages)
+    for check in checks:
         try:
             print(f"VERIFIED  {check(args.apply)}", flush=True)
         except NeedsAction as error:
