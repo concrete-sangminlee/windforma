@@ -1,6 +1,6 @@
 # Wind design worksheets
 
-Use **Wind design** in the workspace or `windforma design-wind` to calculate reference velocity pressures and signed enclosed-wall strip loads. The edition-specific records trace the basic wind speed, evaluation levels, coefficients, pressure reference heights and units.
+Use **Wind design** in the workspace or `windforma design-wind` to calculate reference velocity pressures, signed enclosed-wall strip loads and [exterior wall cladding envelopes](#exterior-wall-cladding). The edition-specific records trace the basic wind speed, evaluation levels, coefficients, pressure reference heights and units.
 
 ![Windforma wind design worksheet showing the edition, velocity pressure profile and signed wall strips](images/workspace-wind-design.jpg)
 
@@ -31,6 +31,36 @@ windforma design-wind wind-design.toml --format profile-csv > pressure-profile.c
 windforma design-wind wind-design.toml --format wall-csv > wall-strips.csv
 ```
 
-The calculation record includes a SHA-256 fingerprint of the submitted worksheet. It covers one direction and the supplied wall strips. The KDS implementation was checked against the 2022 text. The ASCE implementation was cross-checked for the velocity-pressure form and directionality placement against public implementations, and the full publisher text requires access outside this environment. Check the adopted edition, local amendments, project-specific maps, minimum loads, load combinations, torsion, dynamic response, roof and cladding procedures separately.
+The calculation record includes a SHA-256 fingerprint of the submitted worksheet. It covers one direction and the supplied wall elements. Check the adopted edition, local amendments, site wind speed source, minimum main-system loads, load combinations, torsion and dynamic response for the project.
 
 The worksheet uses code-based pressure factors and coefficients. The separate [CFD validation workflow](tpu-validation.md) reports modeled mean pressures at their declared CFD reference dynamic pressure. The [story-load export](workspace.md#export-structural-loads) documents the CFD load transfer and its conservation check.
+
+## Exterior wall cladding
+
+In **Wind design**, choose **Wall cladding** and select an edition. The example opens with an inward and outward envelope. **Inspect peak coefficients and raw pressures** shows the four signed exterior and interior combinations before the pressure minimum. **Wall cladding CSV** provides one row per component and direction with both its raw governing pressure and its signed design force. The calculation JSON retains every combination, code references and the factor values used.
+
+![Windforma wall cladding worksheet with KDS design pressure peaks, corner and field components, and signed forces](images/workspace-wall-cladding.jpg)
+
+| Item | KDS 41 12 00:2022 | ASCE/SEI 7-22 |
+| --- | --- | --- |
+| Worksheet | [KDS exterior wall example](../src/windforma/workspace_assets/cladding-kds.toml) | [ASCE exterior wall example](../src/windforma/workspace_assets/cladding-asce.toml) |
+| Scope | Regular enclosed flat-roof or gable-roof buildings meeting §5.4. Enter the reference height and the least horizontal dimension | Enclosed low-rise buildings within Chapter 30 Part 1. Mean roof height must be at most 18.3 m and at most the least horizontal dimension |
+| Pressure basis | Uses `K_D = 1.0` under §5.5.3. Below 20 m, terrain A, B or C uses terrain C for cladding and terrain D retains terrain D. Supply topography for the cladding terrain | Uses the roof-height velocity pressure and the C&C directionality factor entered separately in `[cladding_case]` |
+| Exterior coefficients | Selects zones 4 and 5 and interpolates on the logarithmic area axis of Tables 5.8-1 and 5.8-2①. The end values are held below the lower break and beyond 50 m² | Enter checked zone 4 or 5, effective wind area and both peak exterior coefficients with their project source. Use Fig. 30.3-1 for the wall selection |
+| Internal coefficients | Select an enclosed leakage pattern from Table 5.8-9, or enter a checked signed pair and source with `internal_pressure = "specified"` | Uses the enclosed pair +0.18 and −0.18 from Table 26.13-1 |
+| Net pressure | Below 20 m use Eq. (5.4-3). At 20 m and above use Eqs. (5.4-1) and (5.4-2). The Table 5.7-1① height factor applies to the positive exterior term only | Uses Eq. (30.3-1), $p = K_d q_h[(GC_p) - (GC_{pi})]$ |
+| Minimum magnitude | 0.675 kPa under §5.4(2) | 0.770 kPa under §30.2.2 |
+| Signed force area | The effective area $A_C$ entered for the member | The project tributary area entered as `loaded_area_m2`. Select the exterior coefficient using `effective_area_m2` |
+
+For KDS zone selection, measure `corner_distance_m` to the closest edge of the component from the nearest vertical building corner. An element that reaches the corner zone uses the corner coefficient for the entire submitted component. Use one checked `height_m` per component up to the roof reference height and select a governing height if the element spans multiple levels. At and above 20 m, the positive exterior factor uses the boundary-layer start as its lower height and 0.8H as its upper height. Where those ranges overlap, the implementation holds the conservative boundary-layer-start value. The optional low-slope 10% wall coefficient reduction is omitted.
+
+KDS built-in internal pressure patterns use the project’s reviewed enclosure classification. `one_wall_leaky`, `opposite_walls_leaky` and `adjacent_walls_leaky` refer to the named walls with the other surfaces sealed. `three_walls_or_all_surfaces_leaky` covers three adjacent leaky walls with other surfaces sealed, or leakage on every wall and the roof. `all_walls_leaky_roof_sealed` and `all_surfaces_sealed` cover the remaining enclosed entries. Check the opening and leakage thresholds in Table 5.8-9.
+
+Set `scope_confirmed = true` after checking the applicable procedure. For KDS, that includes shape regularity, aerodynamic stability and the absence of channeling or upstream wake buffeting under §5.4. For ASCE, check Chapter 30 applicability and select coefficients and zones for the project’s actual effective wind area. The KDS values were checked against the 2022 standard. The ASCE formula and demonstration inputs were cross-checked against a public implementation. Verify the project selections against the adopted text. [Korean Construction Standards Center](https://www.kcsc.re.kr/) · [ASCE 7](https://www.asce.org/publications-and-news/asce-7) · [Public ASCE 7-22 wall coefficient implementation](https://github.com/iggalot/ASCE7-Wind-Load-Calculator/blob/HEAD/WindLoadCalculations/ASCE7/ASCE7_22/CC/Figure30_3_ASCE7_22/Figure30_3_1_ASCE7_22.cs)
+
+```bash
+windforma design-wind cladding-kds.toml --format cladding-csv > wall-cladding.csv
+windforma design-wind cladding-kds.toml > wall-cladding.json
+```
+
+Positive design pressure acts inward and negative pressure acts outward. Results are wall-local scalar forces from the supplied direction and component area. Run the applicable project directions and review the separate simultaneous pressures and combinations for the structural system. Roofs, other enclosure classes and ASCE high-rise C&C are outside the worksheet’s current scope.
