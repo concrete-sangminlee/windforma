@@ -7,10 +7,38 @@ import tomllib
 import unittest
 
 from windforma.wind_design import ASCE, KDS, calculate_wind_design, wind_design_csv
+from windforma.workspace_cladding import example_setup, setup_worksheet, worksheet_fields
 from windforma.workspace_design import calculate_worksheet, design_template, render_design
 
 
 class WindDesignTests(unittest.TestCase):
+    def test_guided_cladding_matches_canonical_worksheets_and_restores_inputs(self):
+        for standard in (KDS, ASCE):
+            with self.subTest(standard=standard):
+                values = example_setup(standard)
+                with self.assertRaisesRegex(ValueError, "Confirm the building"):
+                    setup_worksheet(standard, values)
+                values["scope_confirmed"] = "yes"
+                source = design_template(standard, cladding=True)
+                generated = setup_worksheet(standard, values)
+                self.assertEqual(tomllib.loads(generated), tomllib.loads(source))
+                self.assertEqual(setup_worksheet(standard, worksheet_fields(generated, standard=standard)), generated)
+                self.assertEqual(wind_design_csv(calculate_worksheet(generated), cladding_loads=True),
+                                 wind_design_csv(calculate_worksheet(source), cladding_loads=True))
+
+    def test_guided_kds_keeps_project_supplied_internal_coefficients_and_unicode(self):
+        values = example_setup(KDS)
+        values.update({"scope_confirmed": "yes", "case.internal_pressure": "specified", "case.internal_positive": "0.2",
+                       "case.internal_negative": "-0.4", "case.internal_coefficient_source": '현장 "A" 🏙',
+                       "component.0.id": "외장재 A"})
+        record = calculate_worksheet(setup_worksheet(KDS, values))["wall_cladding"]
+        self.assertEqual(record["internal_positive"], 0.2)
+        self.assertEqual(record["internal_coefficient_source"], '현장 "A" 🏙')
+        self.assertEqual(record["components"][0]["id"], "외장재 A")
+        values["wind_from_deg"] = "NaN"
+        with self.assertRaisesRegex(ValueError, "finite number for Wind from north"):
+            setup_worksheet(KDS, values)
+
     def test_kds_uses_speed_factors_before_squaring_and_roof_q_for_walls(self):
         config = tomllib.loads(design_template(KDS))
         config["factors"].update(directionality_speed_factor=0.85, topographic_speed_factor=1.1,

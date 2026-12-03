@@ -32,7 +32,13 @@ from .transient_force_benchmark import FORCE_DIAGNOSTICS_FILE
 from .transient_loads import export_load_series, load_window
 from .workspace_compare import MODES, comparison_form, context_pressure_form
 from .wind_design import KDS, STANDARDS, wind_design_csv
-from .workspace_design import DESIGN_LIMIT, TITLE as DESIGN_TITLE, calculate_worksheet, design_template, render_design
+from .workspace_cladding import (
+    COMPONENT_LIMIT, FIELD_LIMIT, SETUP_TITLE, component_indices, example_setup, render_cladding_setup,
+    setup_worksheet, worksheet_fields,
+)
+from .workspace_design import (
+    CLADDING_SETUP_PATH, DESIGN_LIMIT, TITLE as DESIGN_TITLE, calculate_worksheet, design_template, render_design,
+)
 from .workspace_force import TITLE as FORCE_DIAGNOSTICS_TITLE, render_force_report
 from .workspace_geometry import STL_LIMIT, geometry_upload, inspect_geometry, multipart_upload, render_geometry_form
 from .workspace_history import HISTORY_FILE, render_residual_history, residual_history_preview
@@ -822,6 +828,20 @@ class WorkspaceHandler(BaseHTTPRequestHandler):
         if route.path == "/tap-validation":
             self.show_tap_bands(route.query)
             return
+        if route.path == CLADDING_SETUP_PATH:
+            try:
+                query = parse_qs(route.query, max_num_fields=2)
+                selected = query.get("standard", [KDS])
+                example = query.get("example", ["0"])
+                if len(selected) != 1 or selected[0] not in STANDARDS or example not in (["0"], ["1"]):
+                    raise ValueError("invalid cladding setup options")
+            except ValueError:
+                self.send_error(400)
+                return
+            standard = selected[0]
+            values = example_setup(standard) if example == ["1"] else {}
+            self.send_page(render_page(SETUP_TITLE, render_cladding_setup(standard, self.token, values)))
+            return
         if route.path == "/wind-design":
             try:
                 query = parse_qs(route.query, max_num_fields=2)
@@ -959,18 +979,19 @@ class WorkspaceHandler(BaseHTTPRequestHandler):
             self.compare_pressure_taps()
             return
         run_routes = ("/solve", "/mesh", "/solve-stl")
-        if self.path not in ("/new", "/new-study", "/run-study", "/duplicate", "/wind-design", *run_routes):
+        if self.path not in ("/new", "/new-study", "/run-study", "/duplicate", "/wind-design", CLADDING_SETUP_PATH, *run_routes):
             self.send_error(404)
             return
         if self.headers.get_content_type() != "application/x-www-form-urlencoded":
             self.send_error(415)
             return
         try:
-            limit = 3 * DESIGN_LIMIT + 8192 if self.path == "/wind-design" else 8192
+            limit = 3 * DESIGN_LIMIT + 8192 if self.path in ("/wind-design", CLADDING_SETUP_PATH) else 8192
             body = self.read_post_body(limit)
             if body is None:
                 return
-            query = parse_qs(body.decode("utf-8"), errors="strict", max_num_fields=24 if self.path == "/new" else 16,
+            fields = {"/new": 24, CLADDING_SETUP_PATH: FIELD_LIMIT}.get(self.path, 16)
+            query = parse_qs(body.decode("utf-8"), errors="strict", max_num_fields=fields,
                              keep_blank_values=True)
             if any(len(items) != 1 for items in query.values()):
                 raise ValueError("duplicate form field")
@@ -986,6 +1007,9 @@ class WorkspaceHandler(BaseHTTPRequestHandler):
             return
         if self.path == "/wind-design":
             self.calculate_design(values)
+            return
+        if self.path == CLADDING_SETUP_PATH:
+            self.submit_cladding_setup(values)
             return
         if self.path in run_routes:
             self.start_run(values.get("name", ""), self.path.removeprefix("/"))
@@ -1127,7 +1151,7 @@ class WorkspaceHandler(BaseHTTPRequestHandler):
             standard = report["standard"]
             if output in ("profile-csv", "wall-csv", "cladding-csv"):
                 raw = wind_design_csv(report, wall_loads=output == "wall-csv", cladding_loads=output == "cladding-csv")
-            elif output not in ("html", "json"):
+            elif output not in ("html", "json", "toml"):
                 raise ValueError("Choose a supported output format.")
         except (ValueError, OverflowError, RecursionError) as error:
             self.send_page(render_page(DESIGN_TITLE, render_design(standard, text, self.token, error=str(error),
@@ -1139,8 +1163,48 @@ class WorkspaceHandler(BaseHTTPRequestHandler):
         elif output == "json":
             raw = (json.dumps(report, indent=2, ensure_ascii=False, allow_nan=False) + "\n").encode("utf-8")
             self.send_content(raw, "application/json", 200, attachment="wind-design.json")
+        elif output == "toml":
+            self.send_content(text.encode("utf-8"), "application/toml", 200, attachment="wind-design.toml")
         else:
             self.send_content(raw, "text/csv; charset=utf-8", 200, attachment=f"wind-design-{output[:-4]}.csv")
+
+    def submit_cladding_setup(self, values: dict) -> None:
+        standard = values.get("standard")
+        if standard not in STANDARDS:
+            self.send_error(400)
+            return
+        try:
+            indices = component_indices(values)
+        except ValueError:
+            self.send_error(400)
+            return
+        output = values.get("format", "html")
+        remove = values.get("remove_component")
+        status, message = 200, ""
+        try:
+            if output == "edit":
+                text = values.get("worksheet", "").replace("\r\n", "\n")
+                values = worksheet_fields(text, standard=standard)
+            elif remove is not None:
+                if len(indices) < 2 or remove not in {str(index) for index in indices}:
+                    raise ValueError("Keep at least one wall component.")
+                values = {key: value for key, value in values.items() if not key.startswith(f"component.{remove}.")}
+            elif output == "add":
+                if len(indices) >= COMPONENT_LIMIT:
+                    raise ValueError(f"Use the TOML editor for more than {COMPONENT_LIMIT} components.")
+                index = next(number for number in range(COMPONENT_LIMIT) if number not in indices)
+                values[f"component.{index}.id"] = ""
+            elif output == "html":
+                text = setup_worksheet(standard, values)
+                report = calculate_worksheet(text)
+                self.send_page(render_page(DESIGN_TITLE, render_design(standard, text, self.token, report,
+                                                                    cladding=True, guided=True)))
+                return
+            else:
+                raise ValueError("Choose a supported form action.")
+        except (ValueError, OverflowError, RecursionError) as error:
+            status, message = 422, str(error)
+        self.send_page(render_page(SETUP_TITLE, render_cladding_setup(standard, self.token, values, message)), status)
 
     def show_validation(self, route: str, query_string: str) -> None:
         back = '<nav class="case-nav" aria-label="Validation navigation"><a href="/">← Cases</a></nav>'

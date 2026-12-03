@@ -13,6 +13,7 @@ from playwright.sync_api import sync_playwright
 from windforma.config import Job
 from windforma.stl import decode_stl
 from windforma.stl_transform import ascii_surface
+from windforma.workspace_design import calculate_worksheet
 
 
 REPOSITORY = Path(__file__).resolve().parents[1]
@@ -125,6 +126,50 @@ def check_wall_cladding(page, url: str, output: Path, *, accessibility: bool) ->
     assert page.evaluate("document.documentElement.scrollWidth === innerWidth")
     if accessibility:
         audit_accessibility(page, output, "asce-wall-cladding")
+
+
+def check_guided_cladding(page, url: str, output: Path, *, accessibility: bool) -> None:
+    page.goto(f"{url}/wind-design?view=cladding")
+    page.get_by_role("link", name="Create wall cladding worksheet").click()
+    page.get_by_role("heading", name="Create wall cladding worksheet").wait_for()
+    page.get_by_role("link", name="Load example inputs").click()
+    scope = page.get_by_role("checkbox", name="I verified the enclosure")
+    assert not scope.is_checked()
+    component = page.get_by_role("group", name="Component 1", exact=True)
+    component.get_by_role("textbox", name="Component ID").fill("Facade-A")
+    page.get_by_role("button", name="Add component").click()
+    page.get_by_role("group", name="Component 4", exact=True).wait_for()
+    assert component.get_by_role("textbox", name="Component ID").input_value() == "Facade-A"
+    page.get_by_role("button", name="Remove component 4").click()
+    assert page.get_by_role("group", name="Component 4", exact=True).count() == 0
+    scope.check()
+    if accessibility:
+        audit_accessibility(page, output, "guided-kds")
+    page.get_by_role("button", name="Calculate cladding pressures").click()
+    page.get_by_role("rowheader", name="Facade-A").wait_for()
+    with page.expect_download() as worksheet:
+        page.get_by_role("button", name="Worksheet TOML").click()
+    preview = calculate_worksheet(Path(worksheet.value.path()).read_text(encoding="utf-8"))
+    with page.expect_download() as record:
+        page.get_by_role("button", name="Calculation JSON").click()
+    assert json.loads(record.value.path().read_bytes()) == json.loads(json.dumps(preview))
+    page.get_by_role("button", name="Edit in form").click()
+    assert component.get_by_role("textbox", name="Component ID").input_value() == "Facade-A"
+
+    page.get_by_role("link", name="ASCE/SEI 7-22").click()
+    page.get_by_role("link", name="Load example inputs").click()
+    width = page.get_by_role("spinbutton", name="Least horizontal dimension (m)")
+    width.fill("10")
+    scope.check()
+    page.get_by_role("button", name="Calculate cladding pressures").click()
+    page.get_by_role("alert").get_by_text("ASCE low-rise cladding requires mean roof height", exact=False).wait_for()
+    assert width.input_value() == "10"
+    assert page.evaluate("document.documentElement.scrollWidth === innerWidth")
+    if accessibility:
+        audit_accessibility(page, output, "guided-asce")
+    width.fill("22")
+    page.get_by_role("button", name="Calculate cladding pressures").click()
+    assert page.get_by_role("cell", name="+0.770 · Code minimum", exact=True).count() == 2
 
 
 def check_facade_validation(page, url: str, output: Path, *, accessibility: bool) -> None:
@@ -404,6 +449,7 @@ def main() -> None:
                     check_solved_example(page, url, output, accessibility=args.axe is not None)
                     check_wind_design(page, url, output, accessibility=args.axe is not None)
                     check_wall_cladding(page, url, output, accessibility=args.axe is not None)
+                    check_guided_cladding(page, url, output, accessibility=args.axe is not None)
                     check_facade_validation(page, url, output, accessibility=args.axe is not None)
                     check_tap_bands(page, url, output, accessibility=args.axe is not None)
                     check_stl_turbulence_form(page, url, output)

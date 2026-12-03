@@ -1,8 +1,27 @@
 # Roadmap
 
-Windforma supports rectangular and STL geometry, optional surrounding structures, directional wind studies, mesh and solver diagnostics, and equilibrium-checked structural exports. The repository records the current numerical and experimental evidence. [Validation guide](validation.md)
+Windforma focuses on building wind engineering from geometry and site inputs to reproducible CFD, code-based pressures and structural loads. The workspace can already open a solved OpenFOAM case, compare surrounding buildings, calculate supported KDS and ASCE wall pressures, and export loads checked for force and moment conservation. [Workspace](workspace.md) · [Wind design](wind-design.md) · [Validation](validation.md)
 
-- **Pressure validation.** Add primary wind-tunnel pressure tap and time-series datasets with traceable reference pressures, geometry, and scale.
-- **Mesh and inlet qualification.** Evaluate domain blockage, wall resolution, turbulence treatment, and sensitivity across more building types and terrain conditions.
-- **Unsteady wind loading.** Use the UF force spectra and peak-duration checks to assess fluctuating inflow and turbulence models. Add replicated records for peak uncertainty and validate structural response.
-- **Workflow coverage.** Keep improving browser accessibility and performance on large case inventories and validate exports with independent structural-analysis workflows.
+## 1. First engineering project
+
+- **Delivered.** Wall cladding inputs are editable in the browser, including the wind speed basis, component locations and areas, and coefficient sources. The form and the CLI use the same calculation and exports. [Wind design](wind-design.md#exterior-wall-cladding)
+- Guide one reference project from geometry and wind input through mesh checks, solver progress, review and export. Preserve project inputs when recovering from a failed step.
+- Verify the first-time workflow on desktop and mobile, with keyboard use and a clean install. Compare guided and CLI outputs for the same inputs. Measure time to first result, user actions and input failures.
+
+## 2. Design coverage and structural review
+
+- Add KDS roof cladding with explicit roof type, zone geometry, effective area and documented applicability limits. Cross-check the ASCE workflow against the adopted text before extending its automatic coefficient coverage.
+- Add main-system minimum loads and load combinations with edition-specific equations and traceable controlling cases. Validate the treatment of coupled or simultaneous cases before adding code-based cross-wind, torsional or dynamic design procedures.
+- Add an independent structural import example and check each story force, base shear and overturning moment against the source pressure field. Ship an auditable calculation example with each supported code procedure.
+
+## 3. Physical validation and performance
+
+- Reproduce at least one reference case with documented geometry, inflow, pressure reference and measurement coordinates. Expand through the AIJ mean-flow and UF pressure-force data already used by the project. Use primary TPU records when access and redistribution terms permit.
+- Track facade-level pressure bias, three-grid sensitivity and peak error along with residuals. Keep measured and assumed turbulence input distinct and record the uncertainty of time-window and peak estimates. [TPU benchmark](tpu-validation.md) · [CFD validation](validation.md)
+- Benchmark matched project workflows with setup, meshing, solving and export times reported separately. Record hardware, mesh, solver controls and accuracy. Publish a comparison with Fluent or STAR-CCM+ only where a comparable run and its evidence are available. [Performance checks](performance.md)
+
+## 4. Open-source release
+
+- Publish a versioned preview with an installable wheel, a sample project, the validated scope, a changelog and a short gallery that leads to the first result.
+- Verify clean installation, supported Python versions and the documented OpenFOAM version before each release. Package only data that may be redistributed and identify the sources needed to reproduce the rest.
+- Maintain the README, issue forms, contribution guide and repository metadata. Track install and example completion through reproducible feedback, benchmark contributions and public issues.
