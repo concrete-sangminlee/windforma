@@ -2,6 +2,12 @@
 
 The default branch is `main`. Windforma uses pull requests, engineering issue forms and GitHub Actions to test the Python package, native OpenFOAM workflows and the browser. The repository owner can configure these GitHub controls.
 
+## Protect main
+
+Download the [Windforma main ruleset](https://github.com/concrete-sangminlee/windforma/raw/refs/heads/main/docs/windforma-main.ruleset.json). In [repository rulesets](https://github.com/concrete-sangminlee/windforma/settings/rules), choose **New ruleset → Import a ruleset** and select the downloaded JSON file. Confirm **Enforcement status** is **Active** and save. The preset blocks deletion and force pushes, requires a pull request and ten passing GitHub Actions checks, and permits a solo maintainer to merge with zero required approvals. It applies only to `refs/heads/main`.
+
+Alternatively, run `python3 scripts/configure-github-repository.py --main-only --apply` from a checkout with the owner's GitHub CLI login. To verify the effective rules using either method, run `python3 scripts/configure-github-repository.py --main-only`.
+
 ## Apply and verify the repository settings
 
 From a current checkout, use Git, Python 3.11 or newer, and GitHub CLI signed in to the account that administers Windforma. Run once to apply the repository settings and check the result.

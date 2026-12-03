@@ -13,6 +13,21 @@ PAGES = {"source": settings.SOURCE, "build_type": "legacy", "html_url": SITE}
 
 
 class GitHubSettingsTests(unittest.TestCase):
+    def test_cli_applies_the_same_protection_as_the_importable_main_ruleset(self):
+        preset = settings.RULESET
+        self.assertEqual(preset["conditions"]["ref_name"], {"include": ["refs/heads/main"], "exclude": []})
+        self.assertEqual(preset["enforcement"], "active")
+        self.assertEqual(preset["bypass_actors"], [])
+        self.assertEqual(len(settings.CHECKS), 10)
+        self.assertTrue(settings.rules_sufficient(preset["rules"]))
+        jobs = [{"name": name, "app": {"id": settings.ACTIONS_APP}} for name in settings.CHECKS]
+        with patch.object(settings, "main_protected", side_effect=[False, True]), \
+                patch.object(settings, "api", side_effect=[[], {"check_runs": jobs}, {}]) as api:
+            settings.protection(True)
+        route, method, body = api.call_args.args
+        self.assertEqual((route, method), (f"{settings.REST}/rulesets", "POST"))
+        self.assertEqual({**body, "source_type": "Repository"}, preset)
+
     def test_pages_preserves_existing_publication_source(self):
         with patch.object(settings, "api", side_effect=[
             {"has_pages": True}, {**PAGES, "source": {"branch": "site", "path": "/"}},
