@@ -54,7 +54,7 @@ from .workspace_story import STORY_LIMIT, StoryExports, render_story_form, rende
 from .workspace_story_directions import render_direction, selected_csv
 from .workspace_static import ASSETS, STATIC_TYPES, static_asset, static_url
 from .workspace_structural import TITLE as IMPORT_TITLE, render_structural_import, run_structural_import
-from .workspace_studies import DirectionStudy, named_study, prepare_workspace_study, render_new_study, study_library
+from .workspace_studies import DirectionStudy, named_study, prepare_workspace_study, read_study, render_new_study, study_library
 from .workspace_tap_bands import TITLE as TAP_BANDS_TITLE, render_tap_bands
 from .workspace_taps import TAP_LIMIT, render_tap_form, tap_report
 from .workspace_transient import model_time_form, requested_window
@@ -1861,8 +1861,21 @@ class WorkspaceHandler(BaseHTTPRequestHandler):
             return
         self.send_page(render_page("Wind record", record_form(self.token, fields, report)))
 
+    def pressure_report_folder(self, name: str, query: dict) -> Path | None:
+        if "example" in query:
+            if query["example"] != ["1"] or name != EXAMPLE_NAME or "study" in query:
+                return None
+            return named_case_folder(EXAMPLE_ROOT, EXAMPLE_NAME)
+        root = self.root
+        if "study" in query:
+            study = next((read_study(entry) for entry in root.iterdir() if [entry.name] == query["study"]), None)
+            if study is None or not any(case == name for case, _ in study.cases):
+                return None
+            root = study.directory
+        return next((entry for entry in root.iterdir() if entry.name == name and is_case_folder(entry)), None)
+
     def send_pressure_report(self, name: str, query: dict) -> None:
-        folder = self.result_folder(name, query)
+        folder = self.pressure_report_folder(name, query)
         case = load_case(folder) if folder is not None else None
         if case is None or case[1].get("kind") != "stl_steady_rans":
             self.send_error(404, "A solved steady STL case is required")
@@ -1876,7 +1889,7 @@ class WorkspaceHandler(BaseHTTPRequestHandler):
         except (KeyError, TypeError, AttributeError, OverflowError, RecursionError):
             self.send_error(422, "The case summary is incomplete or invalid")
             return
-        label = "".join(c for c in name[:63] if c.isalnum() or c in "-_") or "case"
+        label = "".join(c for c in folder.name[:63] if c.isalnum() or c in "-_") or "case"
         self.send_content(page.encode("utf-8"), "text/html; charset=utf-8", 200, attachment=f"{label}-pressure-report.html")
 
     def send_shape(self, name: str, query: dict) -> None:

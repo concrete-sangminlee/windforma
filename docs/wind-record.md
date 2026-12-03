@@ -23,3 +23,17 @@ The trace marks the maximizing window and preserves the minimum and maximum velo
 - **Turbulence intensity** is the population standard deviation of the along-wind component divided by its record mean. The UI displays a percentage and JSON stores a fraction.
 - **Integral time** uses the zero-padded FFT autocorrelation of the demeaned signal, normalized by its zero-lag energy. Windforma integrates with trapezoids to the first interpolated zero within one quarter of the record. Under Taylor’s frozen-turbulence hypothesis, the longitudinal length is the integral time times the record mean. A constant signal or a record without a resolved crossing produces a reason and empty length fields.
 - **Maximum window mean** is the largest moving average actually observed in this record. The JSON identifies the first attaining window and its ratio to the full-record mean. Estimating an annual exceedance probability or a design return level requires a separate wind-climate analysis.
+
+## Reproduce the external example
+
+Cheynet’s published example contains simulated velocities at 20 points on a horizontal line at a height of 60 m. Each point has 36,001 samples at 10 Hz. The example specifies a target longitudinal length of 200 m. Applying Windforma separately to each along-wind component gave a median of **193.26 m**, with node estimates from **157.72 to 290.44 m**. These are 20 spatially related realizations of a synthetic wind field. They illustrate record-to-record variation. [Upstream example](https://github.com/ECheynet/TurbulenceLengthScales/blob/84f03713e32e25cacb03505c869df01283c596ba/Example_integral_length_scales.mlx)
+
+The verification script checks every node against direct time-domain sums for integral time, length and turbulence intensity, and an independent convolution for the maximum 3 s mean. The relative tolerance is 10⁻⁹ with absolute tolerance 10⁻¹⁰. Windforma subtracts the record mean and interpolates the zero crossing. The upstream MATLAB estimator also removes a linear trend, so its sample estimates can differ.
+
+From the tagged source checkout, install the optional SciPy dependency and run the following commands. The script verifies the external file checksum before reading its arrays.
+
+```sh
+python -m pip install '.[tpu]'
+curl -fL https://raw.githubusercontent.com/ECheynet/TurbulenceLengthScales/84f03713e32e25cacb03505c869df01283c596ba/data.mat -o wind-reference.mat
+OPENBLAS_NUM_THREADS=1 python scripts/check-wind-record-reference.py wind-reference.mat
+```
