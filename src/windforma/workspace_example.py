@@ -1,0 +1,64 @@
+"""Prepare a local run from the bundled tower geometry and wind inputs."""
+
+from functools import cache
+from hashlib import sha256
+from itertools import count
+from pathlib import Path
+
+from .config import Job
+from .workspace_setup import AIR_FIELDS, DOMAIN_FIELDS, SOLVER_FIELDS, WIND_FIELDS, prepare_workspace_stl
+
+
+EXAMPLE_ROOT = Path(__file__).with_name("workspace_assets") / "examples"
+EXAMPLE_NAME = "tower"
+TOWER = EXAMPLE_ROOT / EXAMPLE_NAME
+SURFACES = TOWER / "constant/triSurface"
+EXAMPLE_SCHEDULE = TOWER / "trapezoid-stories.csv"
+
+
+def tower_setup_values(root: Path) -> dict[str, str]:
+    job = Job.read_case(TOWER)
+    base = "tower-45"
+    name = base
+    for number in count(2):
+        if not (root / name).exists() and not (root / name).is_symlink():
+            break
+        name = f"{base}-{number}"
+    values = {"name": name, "scene": "surrounded", "turbulence_model": job.solver.turbulence_model,
+              "turbulence_advection": job.solver.turbulence_advection}
+    for section, fields in ((job.wind, WIND_FIELDS + AIR_FIELDS), (job.solver, SOLVER_FIELDS),
+                            (job.domain, DOMAIN_FIELDS)):
+        for key, _, _ in fields:
+            value = getattr(section, key)
+            values[key] = "" if value is None else format(value, "g")
+    return values
+
+
+def prepare_tower_case(root: Path, values: dict[str, str]) -> str:
+    scene = values.get("scene")
+    if scene not in ("surrounded", "isolated"):
+        raise ValueError("Choose the tower alone or the tower with the neighboring building.")
+    surroundings = ("context.stl", (SURFACES / "context.stl").read_bytes()) if scene == "surrounded" else None
+    return prepare_workspace_stl(root, "building.stl", "m", (SURFACES / "building.stl").read_bytes(),
+                                 values, surroundings)
+
+
+@cache
+def tower_reference_surface() -> tuple[bytes, str]:
+    surface = (SURFACES / "building.stl").read_bytes()
+    return surface, sha256(surface).hexdigest()
+
+
+def matches_tower_surface(case: Path, report_hash: str | None) -> bool:
+    surface, expected_hash = tower_reference_surface()
+    directory = case / "constant/triSurface"
+    path = directory / "building.stl"
+    if report_hash != expected_hash or directory.parent.is_symlink() or directory.is_symlink() or path.is_symlink():
+        return False
+    try:
+        if not path.is_file():
+            return False
+        with path.open("rb") as stream:
+            return stream.read(len(surface) + 1) == surface
+    except OSError:
+        return False

@@ -138,6 +138,17 @@ tbody tr:hover { background: #f6fbfa; }
 .inlet-setup textarea { width: 100%; resize: vertical; font-family: ui-monospace, monospace; font-size: 1rem; }
 .geometry-submit { margin-top: .85rem; }
 .context-upload { margin-top: .95rem; }
+.tower-scene { display: grid; grid-template-columns: minmax(0, .9fr) minmax(0, 1fr);
+  align-items: center; gap: 1rem; }
+.tower-scene img { display: block; width: 100%; height: auto; border-radius: 7px; }
+.tower-scene figure { margin: 0; }
+.tower-scene figcaption { text-align: center; color: #495d64; font-size: .8rem; }
+.tower-schedule { margin: 0 0 .8rem; border-left: 4px solid #267e70; }
+.tower-schedule h2 { margin: 0; font-size: 1.15rem; }
+.tower-schedule p { margin: .35rem 0 .85rem; }
+@media (max-width: 36rem) {
+  .tower-scene { grid-template-columns: 1fr; }
+}
 .setup-types { display: flex; gap: .45rem; flex-wrap: wrap; margin-bottom: .75rem; }
 .setup-types a { display: inline-flex; align-items: center; min-height: 2.75rem; padding-inline: .7rem; }
 .setup-types a[aria-current="page"] { font-weight: 750; background: #e4f6ef; border-radius: 7px; }

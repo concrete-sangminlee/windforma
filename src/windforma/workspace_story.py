@@ -50,7 +50,7 @@ class StoryExports:
 
 def render_story_form(name: str, return_url: str, token: str, *, report: dict | None = None,
                       exports: dict[str, str] | None = None, schedule_name: str = "", error: str = "",
-                      study: bool = False) -> str:
+                      study: bool = False, tower: bool = False) -> str:
     error_note = f'<p class="form-error" role="alert">{escape(error)}</p>' if error else ""
     result = ""
     if report is not None:
@@ -59,16 +59,24 @@ def render_story_form(name: str, return_url: str, token: str, *, report: dict | 
     heading = "Structural loads by direction" if study else "Story loads"
     label = "Wind direction studies" if study else "Case results"
     action = "/study-story" if study else "/story"
+    example_form = f'''
+      <form class="setup panel tower-schedule" action="/story" method="post" enctype="multipart/form-data">
+        <input type="hidden" name="token" value="{escape(token)}">
+        <input type="hidden" name="name" value="{escape(name)}">
+        <h2>Example story schedule</h2>
+        <p>Transfer pressures from this run to four nodes at 5, 15, 25 and 38 m on the example tower.</p>
+        <button class="primary" name="tower_schedule" value="1">Use four-story example schedule</button>
+      </form>''' if tower else ""
     form = f'''
       <form class="setup{' panel' if report is None else ''}" action="{action}" method="post" enctype="multipart/form-data">
         <input type="hidden" name="token" value="{escape(token)}">
         <input type="hidden" name="name" value="{escape(name)}">
-        {error_note}
         <label>Story intervals and structural nodes CSV<input name="schedule" type="file" accept=".csv" required aria-describedby="story-format"></label>
         <p id="story-format" class="path">Use contiguous story intervals in Windforma model coordinates. The CSV limit is 1 MiB.</p>
         <p class="path csv-columns"><code>id,z_min_m,z_max_m,node_x_m,node_y_m,node_z_m</code></p>
         <button class="primary geometry-submit" type="submit">Calculate story loads</button>
       </form>'''
+    form = example_form + form
     if report is not None:
         form = f'<details class="case-inputs panel"><summary>Calculate with a different schedule</summary>{form}</details>'
     schedule = f'<p class="path">Schedule · {escape(schedule_name)}</p>' if schedule_name else ""
@@ -76,6 +84,7 @@ def render_story_form(name: str, return_url: str, token: str, *, report: dict | 
       <nav class="case-nav" aria-label="Case navigation"><a href="{escape(return_url)}">← {label}</a></nav>
       <div class="intro detail-intro"><div><h1>{heading}</h1><p class="path">{escape(name)}</p>{schedule}</div></div>
       {result}
+      {error_note}
       {form}'''
 
 

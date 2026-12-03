@@ -39,6 +39,9 @@ from .workspace_cladding import (
 from .workspace_design import (
     CLADDING_SETUP_PATH, DESIGN_LIMIT, TITLE as DESIGN_TITLE, calculate_worksheet, design_template, render_design,
 )
+from .workspace_example import (
+    EXAMPLE_NAME, EXAMPLE_ROOT, EXAMPLE_SCHEDULE, matches_tower_surface, prepare_tower_case, tower_setup_values,
+)
 from .workspace_force import TITLE as FORCE_DIAGNOSTICS_TITLE, render_force_report
 from .workspace_geometry import STL_LIMIT, geometry_upload, inspect_geometry, multipart_upload, render_geometry_form
 from .workspace_history import HISTORY_FILE, render_residual_history, residual_history_preview
@@ -57,8 +60,6 @@ from .workspace_view import PRESSURE_FILENAME, pressure_preview, preview_surface
 from .workspace_yplus import wall_range_form
 
 
-EXAMPLE_ROOT = Path(__file__).with_name("workspace_assets") / "examples"
-EXAMPLE_NAME = "tower"
 REPORTS = (
     ("stl-summary.json", "STL building"),
     ("abl-summary.json", "Empty atmospheric boundary layer"),
@@ -736,7 +737,7 @@ def render_case(root: Path, name: str, runs: LocalRuns | None = None, token: str
     example_actions = """
       <div class="sample-actions">
         <p>Bundled OpenFOAM results for a 40 m tower and neighboring building under a 45° wind.</p>
-        <a class="primary" href="/new">Create your own case</a>
+        <a class="primary" href="/new-tower">Run this example</a>
         <a class="secondary" href="/download?name=tower&amp;example=1&amp;file=story-loads.csv">Download story loads</a>
       </div>""" if example else ""
     return render_page(f'{heading} · Cases', f'''
@@ -796,7 +797,7 @@ def tap_geometry(report: dict) -> bool | None:
 def duplicate_mode(case: Path, geometry: str) -> bool | None:
     if geometry == "Rectangular":
         return False
-    if geometry == "STL building" and all(is_case_file(case / file) for file in (STL_PREPARATION, "stl-checked-mesh.json")):
+    if geometry == "STL building" and is_case_file(case / STL_PREPARATION) and not (case / "stl-checked-mesh.json").is_symlink():
         return True
     return None
 
@@ -874,6 +875,8 @@ class WorkspaceHandler(BaseHTTPRequestHandler):
             imported = route.path == "/new-stl"
             title = "Create STL case" if imported else "Create rectangular case"
             self.send_page(render_page(title, setup_form(self.token, imported=imported)))
+        elif route.path == "/new-tower":
+            self.send_page(render_page("Run the tower example", setup_form(self.token, tower_setup_values(self.root), tower=True)))
         elif route.path == "/geometry":
             self.send_page(render_page("Check STL geometry", render_geometry_form(self.token)))
         elif route.path in ("/", "/case", "/solve-status", "/shape", "/history", "/story", "/study-story",
@@ -979,7 +982,7 @@ class WorkspaceHandler(BaseHTTPRequestHandler):
             self.compare_pressure_taps()
             return
         run_routes = ("/solve", "/mesh", "/solve-stl")
-        if self.path not in ("/new", "/new-study", "/run-study", "/duplicate", "/wind-design", CLADDING_SETUP_PATH, *run_routes):
+        if self.path not in ("/new", "/new-tower", "/new-study", "/run-study", "/duplicate", "/wind-design", CLADDING_SETUP_PATH, *run_routes):
             self.send_error(404)
             return
         if self.headers.get_content_type() != "application/x-www-form-urlencoded":
@@ -987,10 +990,12 @@ class WorkspaceHandler(BaseHTTPRequestHandler):
             return
         try:
             limit = 3 * DESIGN_LIMIT + 8192 if self.path in ("/wind-design", CLADDING_SETUP_PATH) else 8192
+            if self.path == "/new-tower":
+                limit = 32768
             body = self.read_post_body(limit)
             if body is None:
                 return
-            fields = {"/new": 24, CLADDING_SETUP_PATH: FIELD_LIMIT}.get(self.path, 16)
+            fields = {"/new": 24, "/new-tower": len(STL_SETUP_FIELDS) + 2, CLADDING_SETUP_PATH: FIELD_LIMIT}.get(self.path, 16)
             query = parse_qs(body.decode("utf-8"), errors="strict", max_num_fields=fields,
                              keep_blank_values=True)
             if any(len(items) != 1 for items in query.values()):
@@ -1024,10 +1029,13 @@ class WorkspaceHandler(BaseHTTPRequestHandler):
             self.duplicate_case(values)
             return
         try:
-            name, job = setup_job(values)
-            folder = self.root / name
-            prepare_case(job, folder)
-            record_workspace_box(folder)
+            if self.path == "/new-tower":
+                name = prepare_tower_case(self.root, values)
+            else:
+                name, job = setup_job(values)
+                folder = self.root / name
+                prepare_case(job, folder)
+                record_workspace_box(folder)
         except FileExistsError:
             self.send_setup_error(values, "A case or folder already has that name. Enter a different name.", 409)
             return
@@ -1372,7 +1380,8 @@ class WorkspaceHandler(BaseHTTPRequestHandler):
             self.send_error(404)
             return
         study = query.get("study", [None])[0]
-        body = duplicate_case_form(source, case_url(source, study), self.token, study, name, error, imported=target[1])
+        body = duplicate_case_form(source, case_url(source, study), self.token, study, name, error, imported=target[1],
+                                   checked=target[1] and is_case_file(target[0] / "stl-checked-mesh.json"))
         self.send_page(render_page("Duplicate case", body), status)
 
     def duplicate_case(self, values: dict[str, str]) -> None:
@@ -1559,15 +1568,21 @@ class WorkspaceHandler(BaseHTTPRequestHandler):
 
     def show_story(self, name: str, *, report: dict | None = None, exports: dict[str, str] | None = None,
                    schedule_name: str = "", error: str = "", status: int = 200, study: bool = False) -> None:
-        if self.story_target(name, study) is None:
+        folder = self.story_target(name, study)
+        if folder is None:
             self.send_error(404)
             return
         return_url = case_url(name)
         if study:
             return_url = return_url.replace("/case?", "/study?", 1)
         form = render_story_form(name, return_url, self.token, report=report, exports=exports, schedule_name=schedule_name,
-                                 error=error, study=study)
+                                 error=error, study=study, tower=not study and self.has_tower_schedule(folder))
         self.send_page(render_page("Structural loads by direction" if study else "Story loads", form), status)
+
+    @staticmethod
+    def has_tower_schedule(folder: Path) -> bool:
+        summary = read_report(folder / "stl-summary.json")
+        return matches_tower_surface(folder, field(summary, "mesh", "canonical_sha256"))
 
     def transfer_story(self, *, study: bool) -> None:
         if self.headers.get_content_type() != "multipart/form-data":
@@ -1577,7 +1592,7 @@ class WorkspaceHandler(BaseHTTPRequestHandler):
             body = self.read_post_body(STORY_LIMIT + 8192)
             if body is None:
                 return
-            values, names = multipart_upload(self.headers["Content-Type"], body, self.token, ("name", "schedule"))
+            values, names = multipart_upload(self.headers["Content-Type"], body, self.token, ("name", "schedule", "tower_schedule"))
             name = values.get("name", b"").decode("utf-8")
         except PermissionError:
             self.send_error(403)
@@ -1594,6 +1609,13 @@ class WorkspaceHandler(BaseHTTPRequestHandler):
             return
         schedule = values.get("schedule", b"")
         schedule_name = names.get("schedule") or ""
+        if "tower_schedule" in values:
+            if values["tower_schedule"] != b"1" or study or schedule or schedule_name or not self.has_tower_schedule(folder):
+                self.show_story(name, error="The example schedule requires the matching tower geometry and no uploaded CSV.",
+                                status=422, study=study)
+                return
+            schedule = EXAMPLE_SCHEDULE.read_bytes()
+            schedule_name = EXAMPLE_SCHEDULE.name
         if not schedule_name.lower().endswith(".csv") or not 0 < len(schedule) <= STORY_LIMIT:
             self.show_story(name, error="Choose a story and node CSV up to 1 MiB.", status=422, study=study)
             return
@@ -1620,7 +1642,9 @@ class WorkspaceHandler(BaseHTTPRequestHandler):
         self.send_content(data, content_types[extension], 200, attachment=f"story-loads.{extension}")
 
     def send_setup_error(self, values: dict[str, str], error: str, status: int) -> None:
-        self.send_page(render_page("Create rectangular case", setup_form(self.token, values, error)), status)
+        tower = self.path == "/new-tower"
+        title = "Run the tower example" if tower else "Create rectangular case"
+        self.send_page(render_page(title, setup_form(self.token, values, error, tower=tower)), status)
 
     def send_page(self, page: str, status: int = 200) -> None:
         self.send_content(page.encode("utf-8", errors="replace"), "text/html; charset=utf-8", status)

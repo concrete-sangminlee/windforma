@@ -19,6 +19,7 @@ if (runPanel) {
         count.textContent = "";
         message.textContent = run.message || (run.state === "finished" ? "Results are ready." :
           "Run status changed. Refresh the page.");
+        if (run.link_label) runPanel.querySelector("a").textContent = run.link_label;
         return;
       }
       if (run.message && run.message !== message.textContent) message.textContent = run.message;

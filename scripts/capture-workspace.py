@@ -53,6 +53,11 @@ def main() -> None:
                         page.screenshot(path=args.output / "workspace-context-comparison.jpg", quality=94,
                                         animations="disabled", full_page=True)
 
+                    page.set_viewport_size({"width": 860, "height": 1180})
+                    page.goto(f"{url}/new-tower")
+                    page.locator(".tower-scene img").evaluate("image => image.decode()")
+                    page.screenshot(path=args.output / "workspace-tower-setup.jpg", quality=92, animations="disabled")
+
                     page.set_viewport_size({"width": 390, "height": 860})
                     page.goto(f"{url}/new-stl")
                     page.get_by_role("heading", name="Create STL case", exact=True).wait_for()

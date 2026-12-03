@@ -4,6 +4,7 @@ from hashlib import sha256
 from html import escape
 import json
 from pathlib import Path
+from shutil import copyfile
 from tempfile import TemporaryDirectory
 from unicodedata import category, normalize
 
@@ -17,7 +18,11 @@ from .stl_mesh import NearWallRefinement, WallLayers, prepare_stl_mesh
 from .stl_mesh_report import stl_mesh_report
 from .stl_transform import normalize_stl, normalize_stl_context
 from .workspace_geometry import UNIT_SCALES, geometry_fields
-from .workspace_runs import STL_MESH_REPORT, STL_PREPARATION, record_workspace_box, record_workspace_stl, verify_workspace_stl_solve
+from .workspace_static import static_url
+from .workspace_runs import (
+    STL_MESH_REPORT, STL_PREPARATION, record_workspace_box, record_workspace_stl, verify_workspace_stl_mesh,
+    verify_workspace_stl_solve, workspace_stl_inputs,
+)
 
 
 BUILDING_FIELDS = (
@@ -174,6 +179,18 @@ def duplicate_checked_stl(source: Path, prepared: Path) -> None:
     (prepared / STL_MESH_REPORT).write_text(json.dumps(report, indent=2) + "\n", encoding="utf-8")
 
 
+def duplicate_stl_inputs(source: Path, prepared: Path) -> None:
+    for filename in (*workspace_stl_inputs(source), STL_PREPARATION):
+        relative = Path(filename)
+        path = source / relative
+        if not path.is_file() or any((source / part).is_symlink() for part in (relative, *relative.parents)):
+            raise ValueError(f"Unable to recover the original STL input {filename}.")
+        target = prepared / filename
+        target.parent.mkdir(parents=True, exist_ok=True)
+        copyfile(path, target)
+    verify_workspace_stl_mesh(prepared)
+
+
 def duplicate_workspace_case(root: Path, source: Path, values: dict[str, str], *, imported: bool) -> str:
     name = setup_name(values)
     destination = root / name
@@ -181,8 +198,10 @@ def duplicate_workspace_case(root: Path, source: Path, values: dict[str, str], *
         raise FileExistsError(destination)
     with TemporaryDirectory(prefix=".windforma-copy-", dir=root) as folder:
         prepared = Path(folder) / "case"
-        if imported:
+        if imported and (source / "stl-checked-mesh.json").is_file():
             duplicate_checked_stl(source, prepared)
+        elif imported:
+            duplicate_stl_inputs(source, prepared)
         else:
             prepare_case(Job.read_case(source), prepared)
             record_workspace_box(prepared)
@@ -191,10 +210,15 @@ def duplicate_workspace_case(root: Path, source: Path, values: dict[str, str], *
 
 
 def duplicate_case_form(source: str, back: str, token: str, study: str | None,
-                        name: str = "", error: str = "", *, imported: bool) -> str:
+                        name: str = "", error: str = "", *, imported: bool, checked: bool = False) -> str:
     alert = f'<p class="form-error" role="alert">{escape(error)}</p>' if error else ""
     scope = f'<input type="hidden" name="study" value="{escape(study)}">' if study else ""
-    description = "Prepare a new case using the original inputs and checked STL mesh." if imported else "Prepare a new OpenFOAM case using the original inputs."
+    if checked:
+        description = "Prepare a new case using the original inputs and checked STL mesh."
+    elif imported:
+        description = "Copy the verified geometry, wind and mesh settings into a new case to build a fresh mesh."
+    else:
+        description = "Prepare a new OpenFOAM case using the original inputs."
     return f'''
     <nav class="case-nav" aria-label="Case navigation"><a href="{escape(back)}">← Source case</a></nav>
     <div class="intro detail-intro"><div><h1>Duplicate case</h1><p class="path">{escape(source)}</p></div></div>
@@ -275,8 +299,10 @@ def prepare_workspace_stl(root: Path, filename: str, unit: str, data: bytes, val
     return name
 
 
-def setup_form(token: str, values: dict[str, str] | None = None, error: str = "", *, imported: bool = False) -> str:
+def setup_form(token: str, values: dict[str, str] | None = None, error: str = "", *, imported: bool = False,
+               tower: bool = False) -> str:
     values = {} if values is None else values
+    imported = imported or tower
 
     def fields(items, *, constraints: str = 'required step="any"'):
         return "".join(f'<label>{label}<input type="number" {constraints} name="{key}" '
@@ -290,12 +316,27 @@ def setup_form(token: str, values: dict[str, str] | None = None, error: str = ""
                   else "Edit the example values to prepare OpenFOAM inputs.")
     geometry = (f'<fieldset><legend>Building STL</legend>{geometry_fields(values.get("unit", "m"), context=True)}</fieldset>' if imported
                 else f'<fieldset><legend>Building dimensions</legend><div class="setup-fields">{fields(BUILDING_FIELDS)}</div></fieldset>')
+    if tower:
+        heading, action, enctype = "Run the tower example", "/new-tower", ""
+        setup_hint = "Save a case with the example inputs, then build its mesh and run OpenFOAM."
+        isolated = ' selected' if values.get("scene") == "isolated" else ""
+        geometry = f'''
+        <fieldset><legend>Building geometry</legend>
+          <div class="tower-scene"><figure><img src="{static_url('example-scene.webp')}" alt="Tower and its western neighbor">
+            <figcaption>Solved reference at 45°</figcaption></figure>
+            <div><label>Scene<select name="scene">
+              <option value="surrounded">Tower with neighboring building</option>
+              <option value="isolated"{isolated}>Isolated tower</option></select></label>
+              <p class="path">40 m tower on a 20 × 15 m footprint. The optional neighbor is 45 m west of the tower.</p>
+            </div></div>
+        </fieldset>'''
     inlet_csv = values.get("inlet_csv", "")
     profile_open = " open" if inlet_csv else ""
     air_open = " open" if any(values.get(key, initial) not in ("", initial) for key, _, initial in AIR_FIELDS) else ""
     solver_fields = SOLVER_FIELDS + (STL_GRID_FIELDS if imported else ())
     selected_model = values.get("turbulence_model", "kEpsilon")
-    solver_changed = any(values.get(key, initial) not in ("", initial) for key, _, initial in solver_fields)
+    solver_changed = any(values.get(key, initial) not in ("", "2" if tower and key == "ranks" else initial)
+                         for key, _, initial in solver_fields)
     selected_transport = values.get("turbulence_advection", "limitedLinear")
     solver_open = " open" if solver_changed or selected_model != "kEpsilon" or selected_transport != "limitedLinear" else ""
     model_control = ""
@@ -333,11 +374,12 @@ def setup_form(token: str, values: dict[str, str] | None = None, error: str = ""
         <p class="path">Add prism layers to the target walls. The default expansion ratio is 1.25.</p>
       </details>''' if imported else ""
     return f'''
-    <nav class="case-nav" aria-label="Case navigation"><a href="/">← Cases</a></nav>
+    <nav class="case-nav" aria-label="Case navigation">{'<a href="/example">← Solved example</a>' if tower else '<a href="/">← Cases</a>'}</nav>
     <div class="intro detail-intro"><div><h1>{heading}</h1><p class="path">{setup_hint}</p></div></div>
     <nav class="setup-types" aria-label="Building geometry">
       <a href="/new"{' aria-current="page"' if not imported else ''}>Rectangular</a>
-      <a href="/new-stl"{' aria-current="page"' if imported else ''}>Import STL</a>
+      <a href="/new-stl"{' aria-current="page"' if imported and not tower else ''}>Import STL</a>
+      <a href="/new-tower"{' aria-current="page"' if tower else ''}>Tower example</a>
     </nav>
     <form action="{action}" method="post"{enctype} class="setup panel">
       <input type="hidden" name="token" value="{escape(token)}">
