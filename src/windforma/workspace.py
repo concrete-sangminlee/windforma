@@ -61,6 +61,8 @@ from .workspace_transient import model_time_form, requested_window
 from .workspace_validation import TITLE as VALIDATION_TITLE, render_validation, validation_csv
 from .workspace_view import PRESSURE_FILENAME, pressure_preview, preview_surface, render_shape_preview, shape_preview
 from .wind_record import MAX_BYTES as WIND_RECORD_LIMIT, analyze_wind_record
+from .wind_coherence import analyze_coherence
+from .workspace_coherence import coherence_form
 from .workspace_wind_record import record_form
 from .workspace_yplus import wall_range_form
 
@@ -841,6 +843,13 @@ class WorkspaceHandler(BaseHTTPRequestHandler):
         if route.path in ("/validation", "/validation.json", "/validation.csv"):
             self.show_validation(route.path, route.query)
             return
+        if route.path == "/wind-coherence":
+            report = None
+            if route.query == "example=1":
+                report = analyze_coherence(static_asset("wind-probe-a.csv")[0], static_asset("wind-probe-b.csv")[0],
+                                           "Quarter-period delay", "synthetic", 10, "longitudinal", 32)
+            self.send_page(render_page("Paired wind probes", coherence_form(self.token, {}, report)))
+            return
         if route.path == "/wind-record":
             report = None
             if route.query == "example=1":
@@ -1012,6 +1021,9 @@ class WorkspaceHandler(BaseHTTPRequestHandler):
             return
         if self.path in ("/story", "/study-story"):
             self.transfer_story(study=self.path == "/study-story")
+            return
+        if self.path == "/wind-coherence":
+            self.calculate_coherence()
             return
         if self.path == "/wind-record":
             self.calculate_wind_record()
@@ -1832,6 +1844,36 @@ class WorkspaceHandler(BaseHTTPRequestHandler):
                 return named_case_folder(EXAMPLE_ROOT, EXAMPLE_NAME)
             return None
         return self.scoped_case(name, query)
+
+    def calculate_coherence(self) -> None:
+        if self.headers.get_content_type() != "multipart/form-data":
+            self.send_error(415)
+            return
+        fields = {}
+        try:
+            body = self.read_post_body(2 * WIND_RECORD_LIMIT + 8192)
+            if body is None:
+                return
+            keys = ("source", "kind", "separation", "orientation", "segment")
+            values, names = multipart_upload(self.headers["Content-Type"], body, self.token, ("probe_a", "probe_b", *keys))
+            if any(len(values.get(key, b"")) > 1200 for key in keys):
+                raise ValueError("Instrument metadata is too long.")
+            fields = {key: values.get(key, b"").decode("utf-8") for key in keys}
+            if not all(names.get(key) for key in ("probe_a", "probe_b")) or len(fields["source"]) > 300:
+                raise ValueError("Choose both CSV files and provide a source of up to 300 characters.")
+            report = analyze_coherence(values["probe_a"], values["probe_b"], fields["source"], fields["kind"],
+                                       float(fields["separation"]), fields["orientation"],
+                                       int(fields["segment"]) if fields["segment"] else None)
+        except PermissionError:
+            self.send_error(403)
+            return
+        except TimeoutError:
+            self.send_error(408)
+            return
+        except (ValueError, csv.Error, OverflowError) as error:
+            self.send_page(render_page("Paired wind probes", coherence_form(self.token, fields, error=str(error))), 422)
+            return
+        self.send_page(render_page("Paired wind probes", coherence_form(self.token, fields, report)))
 
     def calculate_wind_record(self) -> None:
         if self.headers.get_content_type() != "multipart/form-data":

@@ -11,9 +11,9 @@ Windforma is an open-source OpenFOAM workbench for wind and structural engineers
 
 ## Quick start
 
-**Open the tower in your browser.** Download `windforma-tower.html` and open the saved file. Select **Minimum Cp** or **Maximum Cp**, switch between the target and surroundings, and download the original pressure CSV. The example runs offline without software installation. [Download the interactive tower](https://github.com/concrete-sangminlee/windforma/releases/download/v0.4.0/windforma-tower.html)
+**Open the tower in your browser.** Download `windforma-tower.html` and open the saved file. Select **Minimum Cp** or **Maximum Cp**, switch between the target and surroundings, and download the original pressure CSV. The example runs offline without software installation. [Download the interactive tower](https://github.com/concrete-sangminlee/windforma/releases/download/v0.5.0/windforma-tower.html)
 
-For the full workspace, install the release wheel in a Python 3.11 or later virtual environment. Run `windforma workspace --root runs` and open **Open solved example**. The release includes the wheel, source archive and SHA-256 checksums. [Engineering preview](https://github.com/concrete-sangminlee/windforma/releases/tag/v0.4.0)
+For the full workspace, install the release wheel in a Python 3.11 or later virtual environment. Run `windforma workspace --root runs` and open **Open solved example**. The release includes the wheel, source archive and SHA-256 checksums. [Engineering preview](https://github.com/concrete-sangminlee/windforma/releases/tag/v0.5.0)
 
 Share your own solved steady STL case from **Case files → Download offline pressure report**. Inspect wind and terrain inputs, locate the extreme pressure face and recover the force axis and residual torque. From the workspace home page, **Wind record** analyzes measured velocities, integral length and a selectable averaging window. [Pressure report guide](docs/user-guide.md#share-a-pressure-report) · [Wind record example](docs/wind-record.md)
 
@@ -74,7 +74,7 @@ windforma run examples/box.toml --case runs/box-reference \
 | --- | --- |
 | Geometry and site | Rectangular buildings, STL with explicit units, a common coordinate frame for surrounding structures, and import topology checks |
 | Wind and mesh | Meteorological wind bearings, neutral or tabulated inlet profiles, independent wall roughness, domain margins, targeted wake refinement, and prism layers |
-| Measured wind | [Wind-record analyzer and example](docs/wind-record.md) with turbulence intensity, integral length, and the maximum observed moving average |
+| Measured wind | [Single-record turbulence and moving averages](docs/wind-record.md) and [paired-probe coherence and phase](docs/wind-coherence.md) |
 | Calculate | Steady incompressible k–ε RANS, k–ω SST for imported STL cases, serial and MPI execution, directional studies, and fixed-step URANS experiments |
 | Design worksheets | KDS 41 12 00:2022 and ASCE/SEI 7-22 velocity pressures, enclosed-wall strips and [exterior wall cladding envelopes](docs/wind-design.md#exterior-wall-cladding) |
 | Diagnose | Solver histories, mesh diagnostics, wall y+ and area coverage, pressure taps, observed Cp comparisons, and side-by-side scene results |

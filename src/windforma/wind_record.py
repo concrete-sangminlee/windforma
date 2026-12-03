@@ -41,9 +41,7 @@ def wind_record(path: Path, source: str, kind: str, height: float, window: float
     return analyze_wind_record(raw, source, kind, height, window)
 
 
-def analyze_wind_record(raw: bytes, source: str, kind: str, height: float, window: float | None, *, preview: bool = False) -> dict:
-    if not source.strip() or kind not in DATASET_KINDS or not isfinite(height) or height <= 0:
-        raise ValueError("Provide the source, dataset kind and positive measurement height in metres.")
+def read_velocity_samples(raw: bytes) -> tuple[list[float], list[float], float]:
     if len(raw) > MAX_BYTES:
         raise ValueError("The wind record exceeds 16 MiB.")
     table = csv.DictReader(StringIO(raw.decode("utf-8-sig"), newline=""))
@@ -68,6 +66,14 @@ def analyze_wind_record(raw: bytes, source: str, kind: str, height: float, windo
     dt = (times[-1] - times[0]) / (n - 1)
     if not isfinite(dt) or any(not isclose(b - a, dt, rel_tol=1e-5) for a, b in pairwise(times)):
         raise ValueError("Wind record times must be uniformly spaced. Check for missing observations.")
+    return times, speeds, dt
+
+
+def analyze_wind_record(raw: bytes, source: str, kind: str, height: float, window: float | None, *, preview: bool = False) -> dict:
+    if not source.strip() or kind not in DATASET_KINDS or not isfinite(height) or height <= 0:
+        raise ValueError("Provide the source, dataset kind and positive measurement height in metres.")
+    times, speeds, dt = read_velocity_samples(raw)
+    n = len(times)
     mean = fmean(speeds)
     if mean <= 0:
         raise ValueError("The along-wind component must have a positive record mean.")

@@ -23,10 +23,10 @@ Windforma focuses on building wind engineering from geometry and site inputs to 
 - Track facade-level pressure bias, three-grid sensitivity and peak error along with residuals. Keep measured and assumed turbulence input distinct and record the uncertainty of time-window and peak estimates. [TPU benchmark](tpu-validation.md) · [CFD validation](validation.md)
 - Benchmark matched project workflows with setup, meshing, solving and export times reported separately. Record hardware, mesh, solver controls and accuracy. Publish a comparison with Fluent or STAR-CCM+ only where a comparable run and its evidence are available. [Performance checks](performance.md)
 
-The related-project review records verification criteria for spatial ground roughness, multi-point coherence, structural response and ML surrogate evaluation. [Engineering project comparison](wind-engineering-projects.md)
+Paired-probe coherence is available with analytical, synthetic and measured-record checks. The related-project review records criteria for spatial ground roughness, structural response and ML surrogate evaluation. [Paired-probe validation](wind-coherence.md#external-checks) [Engineering project comparison](wind-engineering-projects.md)
 
 ## 4. Open-source release
 
-- The 0.4.0 preview ships offline project pressure reports and a wind-record analyzer alongside the CLI, solved cases, validation evidence and gallery. Version tags build and test the release archives and publish the CLI container. [Releases](https://github.com/concrete-sangminlee/windforma/releases) · [Documentation](index.md)
+- The 0.5.0 preview ships paired-probe coherence, offline project pressure reports and a wind-record analyzer alongside the CLI, solved cases, validation evidence and gallery. Version tags build and test the release archives and publish the CLI container. [Releases](https://github.com/concrete-sangminlee/windforma/releases) · [Documentation](index.md)
 - Verify clean installation, supported Python versions and the documented OpenFOAM version before each release. Package only data that may be redistributed and identify the sources needed to reproduce the rest.
 - Maintain the README, issue forms, contribution guide and repository metadata. Track install and example completion through reproducible feedback, benchmark contributions and public issues.

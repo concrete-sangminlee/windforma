@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.5.0 engineering preview
+
+- Compare synchronized wind probes in the browser or CLI. Inspect frequency, signed co-coherence, quadrature, magnitude squared and phase. Export every bin and the analysis settings. [Paired-probe guide](docs/wind-coherence.md)
+- Reproduce independent spectral checks on measured NWTC M5 data and a 10 Hz synthetic wind field. [External comparisons](docs/wind-coherence.md#external-checks)
+
 ## 0.4.0 engineering preview
 
 - Export a solved steady STL case or study direction as an offline HTML report with original pressure CSVs, numerical screening, prescribed wind inputs and per-surface pressure resultants. [User guide](docs/user-guide.md#share-a-pressure-report)

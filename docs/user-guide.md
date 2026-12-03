@@ -1,12 +1,12 @@
 # Windforma user guide
 
-**Version 0.4.0 · Engineering preview**
+**Version 0.5.0 · Engineering preview**
 
 Windforma helps wind engineers find the pressures on a building and structural engineers recover the forces and moments those pressures apply at floor nodes. Start with the saved 40 m tower to learn how to trace a result to its source. Then run the same workflow with your own geometry.
 
 | What do you want to do? | Where to start | What you need |
 | --- | --- | --- |
-| Find a pressure on the solved tower | [Offline tower viewer](https://github.com/concrete-sangminlee/windforma/releases/download/v0.4.0/windforma-tower.html) | A browser with JavaScript |
+| Find a pressure on the solved tower | [Offline tower viewer](https://github.com/concrete-sangminlee/windforma/releases/download/v0.5.0/windforma-tower.html) | A browser with JavaScript |
 | Review solved results, export the example loads, or calculate code pressures | [Local workspace](#start-the-local-workspace) | Python 3.11+ and the release wheel |
 | Compute a new flow field for your building | [Run a building](#run-a-building) | The workspace and OpenCFD OpenFOAM v2512, or the pinned Docker launcher |
 
@@ -31,10 +31,10 @@ Cp is gauge pressure divided by the reference dynamic pressure. Here, ½ × 1.22
 
 ## Start the local workspace
 
-Download the wheel from the release assets. In a Python 3.11+ virtual environment, open a terminal in the folder containing the wheel and run the two commands below. The server creates the `runs` directory in the current folder. Give `--root` an absolute path to store projects elsewhere. [Release files](https://github.com/concrete-sangminlee/windforma/releases/tag/v0.4.0)
+Download the wheel from the release assets. In a Python 3.11+ virtual environment, open a terminal in the folder containing the wheel and run the two commands below. The server creates the `runs` directory in the current folder. Give `--root` an absolute path to store projects elsewhere. [Release files](https://github.com/concrete-sangminlee/windforma/releases/tag/v0.5.0)
 
 ```sh
-python -m pip install ./windforma-0.4.0-py3-none-any.whl
+python -m pip install ./windforma-0.5.0-py3-none-any.whl
 windforma workspace --root runs
 ```
 
@@ -45,7 +45,7 @@ Open the `http://127.0.0.1:…` address printed in the terminal. Keep the termin
 The following commands use a shell with Git, Python and Docker available. Start in a Python virtual environment. The tagged checkout supplies the launcher and example geometry. The pinned OpenFOAM image runs on Linux amd64 or with amd64 emulation and requires network access on its first pull. The release's separate Windforma CLI image contains the Python tools.
 
 ```sh
-git clone --branch v0.4.0 https://github.com/concrete-sangminlee/windforma.git
+git clone --branch v0.5.0 https://github.com/concrete-sangminlee/windforma.git
 cd windforma
 python -m pip install '.[geometry]'
 windforma workspace --root runs --foam-launcher ./scripts/openfoam-docker
@@ -83,7 +83,7 @@ Open a solved steady STL case, or choose a solved direction inside a study. Unde
 
 Check the numerical screening label. Windforma compares each included input, geometry and CSV with the solve's SHA-256 digest when available. A changed file with a recorded digest blocks export. Older reports identify missing digest coverage. Each STL is limited to 32 MiB and each pressure CSV to 16 MiB. Surface previews sample the geometry and retain both pressure extremes. The embedded CSV keeps every original row.
 
-To characterize a measured approach wind before setting the CFD inputs, open **Wind record** from the home page. [Velocity record walkthrough](wind-record.md)
+To characterize a measured approach wind before setting the CFD inputs, open **Wind record** from the home page. For two synchronized instruments choose **Compare paired probes** to inspect how their fluctuations relate at each frequency. [Single-record walkthrough](wind-record.md) · [Paired-probe guide](wind-coherence.md)
 
 ## Give loads to a structural engineer
 
