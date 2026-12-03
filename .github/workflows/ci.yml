@@ -41,6 +41,7 @@ jobs:
           bash -n scripts/openfoam-docker
           bash -n src/windforma/templates/run-openfoam.sh
           windforma --help
+          windforma design-wind src/windforma/workspace_assets/design-asce.toml --format wall-csv
           windforma prepare examples/box.toml --case runs/ci-prepare
           bash -n runs/ci-prepare/run-openfoam.sh
 

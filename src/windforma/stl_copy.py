@@ -8,6 +8,7 @@ import shutil
 
 from .case import write_fv_schemes
 from .config import Job
+from .inlet_table import HeightTable
 from .stl_context import context_case_files
 from .stl_mesh_report import stl_mesh_report
 from .stl_provenance import MESH_SNAPSHOT
@@ -23,7 +24,8 @@ FILES = (
 def copy_stl_mesh(source: Path, destination: Path, *, iterations: int | None = None,
                   ranks: int | None = None, turbulence_model: str | None = None, turbulence_advection: str | None = None,
                   inlet_roughness_length_m: float | None = None,
-                  ground_roughness_length_m: float | None = None) -> dict:
+                  ground_roughness_length_m: float | None = None,
+                  inlet_velocity_profile: HeightTable | None = None) -> dict:
     report = stl_mesh_report(source)
     job = Job.read_case(source)
     solver = {name: value for name, value in (
@@ -32,6 +34,7 @@ def copy_stl_mesh(source: Path, destination: Path, *, iterations: int | None = N
     ) if value is not None}
     wind = {name: value for name, value in (
         ("roughness_length_m", inlet_roughness_length_m), ("ground_roughness_length_m", ground_roughness_length_m),
+        ("inlet_velocity_profile", inlet_velocity_profile),
     ) if value is not None}
     if inlet_roughness_length_m is not None and ground_roughness_length_m is None:
         wind["ground_roughness_length_m"] = job.wind.effective_ground_roughness_length_m

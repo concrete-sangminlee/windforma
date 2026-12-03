@@ -31,6 +31,33 @@ def audit_accessibility(page, output: Path, stage: str) -> None:
     assert not violations, f"{stage} accessibility violations: {violations}"
 
 
+def check_wind_design(page, url: str, output: Path, *, accessibility: bool) -> None:
+    page.goto(url)
+    page.get_by_role("link", name="Wind design", exact=True).click()
+    page.get_by_role("heading", name="Wind design", exact=True).wait_for()
+    assert page.get_by_text("10-minute mean at 10 m", exact=False).is_visible()
+    assert page.get_by_role("cell", name="1.371", exact=True).is_visible()
+    page.get_by_role("link", name="ASCE/SEI 7-22").click()
+    assert page.get_by_text("3-second gust at 10 m", exact=False).is_visible()
+    page.get_by_text("Edit design inputs", exact=True).click()
+    worksheet = page.get_by_role("textbox", name="Design worksheet (TOML)")
+    edited = worksheet.input_value().replace("basic_speed_m_s = 50", "basic_speed_m_s = 51")
+    worksheet.fill(edited.replace('wind_speed_basis = "asce-7-22"', 'wind_speed_basis = "kds-41-12-00-2022"'))
+    page.get_by_role("button", name="Calculate wind design").click()
+    page.get_by_role("alert").get_by_text("confirm the basic wind speed basis", exact=False).wait_for()
+    worksheet.fill(edited)
+    page.get_by_role("button", name="Calculate wind design").click()
+    assert page.get_by_role("heading", name="Enclosed wall strips").is_visible()
+    with page.expect_download() as export:
+        page.get_by_role("button", name="Calculation JSON").click()
+    result = json.loads(export.value.path().read_bytes())
+    assert result["basic_speed_m_s"] == 51 and len(result["wall_strip_loads"]) == 4
+    assert result["wall_strip_loads"][0]["load_case"] == "positive_internal"
+    assert page.evaluate("document.documentElement.scrollWidth === innerWidth")
+    if accessibility:
+        audit_accessibility(page, output, "wind-design")
+
+
 def check_facade_validation(page, url: str, output: Path, *, accessibility: bool) -> None:
     page.goto(url)
     page.get_by_role("link", name="Pressure validation").click()
@@ -63,6 +90,22 @@ def check_facade_validation(page, url: str, output: Path, *, accessibility: bool
     page.get_by_text("Both runs have identical OpenFOAM mesh fingerprints.").wait_for()
     if accessibility:
         audit_accessibility(page, output, "pressure-validation")
+
+
+def check_tap_bands(page, url: str, output: Path, *, accessibility: bool) -> None:
+    page.goto(f"{url}/validation")
+    page.get_by_role("link", name="Pressure tap validation", exact=True).click()
+    page.get_by_role("heading", name="North facade by elevation").wait_for()
+    assert page.get_by_role("region", name="Pressure taps by elevation").get_by_role("row").count() == 5
+    assert page.get_by_role("region", name="Pressure taps by horizontal span").get_by_role("row").count() == 6
+    page.get_by_label("OpenFOAM run").select_option(label="SST · 117,987 cells · logarithmic inlet")
+    page.get_by_role("combobox", name="Facade", exact=True).select_option("south")
+    page.get_by_role("button", name="Show facade").click()
+    page.get_by_role("heading", name="South facade by span").wait_for()
+    assert page.get_by_text("0.0248", exact=False).is_visible()
+    assert page.evaluate("document.documentElement.scrollWidth === innerWidth")
+    if accessibility:
+        audit_accessibility(page, output, "tap-bands")
 
 
 def check_inlet_form(page, url: str, output: Path) -> None:
@@ -289,7 +332,9 @@ def main() -> None:
                     page = browser.new_page(viewport={"width": 390, "height": 840}, accept_downloads=True)
                     if args.axe:
                         page.add_init_script(path=args.axe)
+                    check_wind_design(page, url, output, accessibility=args.axe is not None)
                     check_facade_validation(page, url, output, accessibility=args.axe is not None)
+                    check_tap_bands(page, url, output, accessibility=args.axe is not None)
                     check_stl_turbulence_form(page, url, output)
                     check_inlet_form(page, url, output)
                     check_flow(page, url, output, accessibility=args.axe is not None)

@@ -12,7 +12,7 @@ from .abl_audit import audit_inlet
 from .abl_comparison import compare_profiles
 from .abl_drift import audit_profile_drift
 from .abl_flux import audit_inlet_flux
-from .abl_observations import benchmark_inlet, fit_inlet_roughness
+from .abl_observations import benchmark_inlet, fit_inlet_roughness, read_inlet_observations
 from .abl_probes import sample_empty_abl
 from .abl_profile import inlet_profile
 from .boundary_flux import audit_open_boundary_flux
@@ -60,6 +60,7 @@ from .stl_sections import stl_section_envelope, stl_section_loads
 from .stl_solver import solve_stl, summarize_stl
 from .stl_story_loads import compare_context_story_loads, export_story_load_cases, transfer_story_loads
 from .stl_tap_transform import normalize_stl_taps
+from .stl_tap_bands import benchmark_tap_bands
 from .stl_taps import benchmark_stl_taps, sample_stl_taps
 from .stl_wind_climate import evaluate_stl_wind_climate
 from .stl_yplus import audit_stl_yplus
@@ -71,6 +72,7 @@ from .transient_comparison import compare_time_steps
 from .transient_courant import courant_report
 from .transient_force_benchmark import FORCE_DIAGNOSTICS_FILE, benchmark_transient_force
 from .transient_loads import export_load_series, load_window
+from .wind_design import read_wind_design, wind_design_csv
 from .workspace import serve_workspace
 
 
@@ -198,6 +200,9 @@ def main(argv=None) -> int:
     benchmark = commands.add_parser("benchmark-pressure", help="compare CFD pressure coefficients with observations")
     benchmark.add_argument("case", type=Path, help="existing solved Windforma case")
     benchmark.add_argument("observations", type=Path, help="tap CSV with an observed_cp column")
+    design = commands.add_parser("design-wind", help="calculate edition-specific wind pressure and enclosed-wall strip loads")
+    design.add_argument("inputs", type=Path, help="Windforma wind design TOML")
+    design.add_argument("--format", choices=("json", "profile-csv", "wall-csv"), default="json")
     facade_benchmark = commands.add_parser("benchmark-facade-means", help="compare facade-area mean Cp with observations")
     facade_benchmark.add_argument("case", type=Path, help="solved rectangular building case")
     facade_benchmark.add_argument("observations", type=Path, help="CSV with facade and observed_area_mean_cp")
@@ -389,6 +394,14 @@ def main(argv=None) -> int:
     cad_taps.add_argument("case", type=Path)
     cad_taps.add_argument("taps", type=Path, help="CSV with id, x_m, y_m, z_m")
     cad_taps.add_argument("--max-distance-m", type=float, required=True)
+    tap_bands = commands.add_parser("benchmark-stl-tap-bands", help="localize rectangular facade Cp errors by height")
+    tap_bands.add_argument("case", type=Path)
+    tap_bands.add_argument("observations", type=Path, help="CSV with facade, ID, observed_cp and coordinates in the mesh frame")
+    tap_bands.add_argument("--source", required=True)
+    tap_bands.add_argument("--max-distance-m", type=float, required=True)
+    tap_bands.add_argument("--building-frame-rotation-deg", type=float, required=True)
+    tap_bands.add_argument("--pressure-reference", choices=("outlet-gauge", "inlet-centerline"), required=True)
+    tap_bands.add_argument("--foam-launcher", default=os.environ.get("WINDFORMA_FOAM_LAUNCHER"))
     flow_probes = commands.add_parser("sample-stl-flow", help="probe imported-building flow inside the domain")
     flow_probes.add_argument("case", type=Path)
     flow_probes.add_argument("points", type=Path, help="CSV with id, x_m, y_m, z_m")
@@ -442,6 +455,7 @@ def main(argv=None) -> int:
     cad_copy.add_argument("--turbulence-advection", choices=STL_TURBULENCE_ADVECTION)
     cad_copy.add_argument("--inlet-roughness-length-m", type=float, help="override inlet z0 and retain the ground z0")
     cad_copy.add_argument("--ground-roughness-length-m", type=float, help="override ground z0")
+    cad_copy.add_argument("--inlet-velocity-profile", type=Path, help="CSV of height_m and mean_speed_m_s")
     cad_coeff = commands.add_parser("stl-coefficients", help="compute imported load coefficients with a reference area")
     cad_coeff.add_argument("case", type=Path)
     area_choice = cad_coeff.add_mutually_exclusive_group(required=True)
@@ -543,6 +557,13 @@ def main(argv=None) -> int:
         if args.action == "benchmark-pressure":
             result = benchmark_taps(args.case.resolve(), args.observations)
             print(json.dumps(result, indent=2, allow_nan=False))
+            return 0
+        if args.action == "design-wind":
+            report = read_wind_design(args.inputs)
+            if args.format == "json":
+                print(json.dumps(report, indent=2, ensure_ascii=False, allow_nan=False))
+            else:
+                sys.stdout.write(wind_design_csv(report, wall_loads=args.format == "wall-csv").decode("utf-8"))
             return 0
         if args.action == "benchmark-facade-means":
             result = benchmark_facades(
@@ -753,6 +774,14 @@ def main(argv=None) -> int:
             result = sample_stl_taps(args.case.resolve(), args.taps, args.max_distance_m)
             print(json.dumps(result, indent=2, allow_nan=False))
             return 0
+        if args.action == "benchmark-stl-tap-bands":
+            report = benchmark_tap_bands(
+                args.case.resolve(), args.observations, rotation=args.building_frame_rotation_deg,
+                max_distance_m=args.max_distance_m, source=args.source,
+                inlet_reference=args.pressure_reference == "inlet-centerline", launcher=args.foam_launcher,
+            )
+            print(json.dumps(report, indent=2, allow_nan=False))
+            return 0
         if args.action == "sample-stl-flow":
             result = sample_stl_flow(args.case.resolve(), args.points, args.foam_launcher)
             print(json.dumps(result, indent=2, allow_nan=False))
@@ -815,11 +844,13 @@ def main(argv=None) -> int:
             conserved = result["conservation"]["matches_pressure_audit"]
             return 2 if not conserved or (args.require_converged and not result["both_screening_passed"]) else 0
         if args.action == "copy-stl-mesh":
+            profile = (tuple((height, speed) for height, speed, _ in read_inlet_observations(args.inlet_velocity_profile.read_bytes()))
+                       if args.inlet_velocity_profile else None)
             result = copy_stl_mesh(
                 args.source.resolve(), args.case.resolve(), iterations=args.iterations, ranks=args.ranks,
                 turbulence_model=args.turbulence_model, inlet_roughness_length_m=args.inlet_roughness_length_m,
                 ground_roughness_length_m=args.ground_roughness_length_m,
-                turbulence_advection=args.turbulence_advection,
+                turbulence_advection=args.turbulence_advection, inlet_velocity_profile=profile,
             )
             print(json.dumps(result, indent=2, allow_nan=False))
             return 0

@@ -6,7 +6,7 @@ Windforma is an open-source Python application with a local browser workspace an
 
 [![Continuous integration](https://github.com/concrete-sangminlee/windforma/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/concrete-sangminlee/windforma/actions/workflows/ci.yml)
 
-[Quick start](#quick-start) · [Workflow](#workflow) · [Validation](#validation) · [TPU benchmark](docs/tpu-validation.md) · [Contributing](CONTRIBUTING.md) · [MIT license](LICENSE)
+[Quick start](#quick-start) · [Workflow](#workflow) · [Validation](#validation) · [TPU benchmark](docs/tpu-validation.md) · [Wind design worksheets](docs/wind-design.md) · [Contributing](CONTRIBUTING.md) · [MIT license](LICENSE)
 
 [![Windforma workspace showing a 45° OpenFOAM case and signed pressure samples](docs/images/workspace-results.jpg)](docs/workspace.md)
 
@@ -43,6 +43,7 @@ windforma run examples/box.toml --case runs/box-reference \
 | Geometry and site | Rectangular buildings, STL with explicit units, a common coordinate frame for surrounding structures, and import topology checks |
 | Wind and mesh | Meteorological wind bearings, neutral or tabulated inlet profiles, independent wall roughness, domain margins, targeted wake refinement, and prism layers |
 | Calculate | Steady incompressible k–ε RANS, k–ω SST for imported STL cases, serial and MPI execution, directional studies, and fixed-step URANS experiments |
+| Design worksheets | KDS 41 12 00:2022 and ASCE/SEI 7-22 velocity pressures and signed enclosed-wall strips |
 | Diagnose | Solver histories, mesh diagnostics, wall y+ and area coverage, pressure taps, observed Cp comparisons, and side-by-side scene results |
 | Export | Pressure, force and moment histories, directional envelopes, and story loads in SI units with equilibrium checks and source fingerprints |
 

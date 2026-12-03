@@ -24,7 +24,7 @@ The pilot reduced RMSE by 16.1% against the fine oblique box with 97.2% fewer ce
 
 The published CFD table gives equal-wall RMSE of 0.180–0.224 across six standard k–ε meshes, 0.157–0.190 across six realizable k–ε meshes, and 0.115–0.153 across five k–ω meshes. Those results use the publication's grids, solver controls and reference-pressure treatment. They provide leads for a turbulence-model comparison. [Published methods and pressure convention](https://github.com/Olajide-Badejo/openfoam-cfd-validation/blob/ff8ac14bb1edc1d38ccdc204ddfa89523561daf2/cases/tpu_case_realiz_mesh1/report/main.tex)
 
-The bundled workspace compares native mean wall pressures relative to the outlet gauge. As a pressure-reference sensitivity check, OpenFOAM sampled inlet-centerline pressure 0.5 mm inside the boundary at 13 heights from 0.002 to 0.400 m. Subtracting the interpolated inlet pressure at each wall face center gave RMSE 0.3761 for the pilot and 0.4215 for the refined case. The pilot's north coefficient shifted to −0.0233 against −0.6301. Use `benchmark-facade-means --building-frame-rotation-deg 30 --inlet-reference` with the OpenFOAM launcher to repeat the sensitivity check. The report saves the inlet probe line and sampled Cp profile. Comparison rejects mixtures of outlet-gauge and inlet-centerline results. The four matched observations support a facade-mean pilot only. Tap distributions, correlation, peaks, spectra, load histories and uncertainty remain open.
+The bundled workspace compares native mean wall pressures relative to the outlet gauge. As a pressure-reference sensitivity check, OpenFOAM sampled inlet-centerline pressure 0.5 mm inside the boundary at 13 heights from 0.002 to 0.400 m. Subtracting the interpolated inlet pressure at each wall face center gave RMSE 0.3761 for the pilot and 0.4215 for the refined case. The pilot's north coefficient shifted to −0.0233 against −0.6301. Use `benchmark-facade-means --building-frame-rotation-deg 30 --inlet-reference` with the OpenFOAM launcher to repeat the sensitivity check. The report saves the inlet probe line and sampled Cp profile. Comparison rejects mixtures of outlet-gauge and inlet-centerline results. The four matched observations support a facade-mean pilot only. The earlier area-mean comparison leaves tap distributions open. The tap study below adds the published mean fields. Correlation, peaks, spectra, load histories and uncertainty remain open.
 
 ### Same-mesh turbulence and roughness sensitivity
 
@@ -78,6 +78,42 @@ windforma run-stl runs/tpu-sst --foam-launcher ./scripts/openfoam-docker
 ```
 
 In the input TOML, the corresponding `[solver]` keys are `turbulence_model` and `turbulence_advection`. Steady imported STL summaries flag negative turbulence values before bounding during the final 20 iterations. In the workspace, open **Compare model settings** to see the two selected setups and whether the mesh fingerprints match.
+
+## Compare the 400 published pressure taps
+
+The pinned comparison includes a secondary table of 400 mean Cp values and associated coordinates, with 100 taps per vertical wall. Recomputing the four observed means reproduces the earlier published values to their displayed precision. The source reports a height-dependent freestream pressure reference. Windforma samples the checked OpenFOAM wall nearest each tap and subtracts its interpolated inlet-centerline pressure at the tap height. The distance limit is 5 mm at model scale. [Published coordinate and pressure table](https://github.com/Olajide-Badejo/openfoam-cfd-validation/blob/ff8ac14bb1edc1d38ccdc204ddfa89523561daf2/cases/tpu_case_mesh1/tap_locations_3D.csv)
+
+| SST upwind run | Cells | 400-tap RMSE | North tap RMSE | Maximum mesh projection offset |
+| --- | ---: | ---: | ---: | ---: |
+| Logarithmic inlet, pilot mesh | 21,255 | 0.3799 | 0.6114 | 2.422 mm |
+| Power-law inlet, pilot mesh | 21,255 | 0.3752 | 0.6132 | 2.422 mm |
+| Logarithmic inlet, refined mesh | 117,987 | 0.3696 | 0.6169 | 0.025 mm |
+| Power-law inlet, refined mesh | 117,987 | 0.3664 | 0.6196 | 0.025 mm |
+
+The power-law profile uses the published exponent 1/4, roof speed 10.998 m/s at 0.40 m and the unchanged neutral turbulence inlet. The best 400-tap RMSE fell 3.6% relative to the logarithmic pilot. On the refined power-law run, the north tap mean was −0.017 against −0.630 observed. Refinement reduced the maximum tap offset about 98-fold and slightly reduced the overall tap error. On the refined logarithmic run, north mean error remained positive in all height quarters (+0.534 to +0.673 Cp) and span strips (+0.538 to +0.704 Cp). The pilot's CFD north tap mean was −0.049 and its wall-area mean was −0.097. Both use the same reference method. Reporting both estimands keeps the tap layout and the full wall integration visible in the results.
+
+![Pressure tap validation in Windforma showing north facade errors by elevation](images/workspace-tpu-tap-bands.jpg)
+
+Download the cited CSV to `published-taps.csv` and keep the original coordinates. The converter checks the source SHA-256 and maps the face names to the Windforma frame. The example records aggregate results in the workspace package.
+
+```bash
+python scripts/prepare-tpu-tap-observations.py published-taps.csv > observations.csv
+windforma benchmark-stl-tap-bands runs/tpu-sst observations.csv \
+  --building-frame-rotation-deg 30 --max-distance-m 0.005 \
+  --pressure-reference inlet-centerline --source 'Published TPU T114_4 tap means, 30 degrees' \
+  --foam-launcher ./scripts/openfoam-docker > runs/tap-validation.json
+```
+
+To rerun the power-law case, start with the checked aligned pilot or refined mesh and use the velocity profile above.
+
+```bash
+windforma copy-stl-mesh runs/tpu-aligned-fine/case --case runs/tpu-sst-fine-power \
+  --turbulence-model kOmegaSST --turbulence-advection upwind \
+  --inlet-velocity-profile examples/benchmarks/tpu-t114-4-power-law.csv
+windforma run-stl runs/tpu-sst-fine-power --foam-launcher ./scripts/openfoam-docker
+```
+
+Open **Pressure validation → Pressure tap validation**. The bundled examples show errors by wall height and span. To browse another comparison, save its JSON as `tap-validation.json` in the workspace root and choose **Open workspace report**.
 
 ## Low-rise evidence inventory
 

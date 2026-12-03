@@ -24,6 +24,10 @@ Open **Compare STL cases** from the isolated case, select the case with surround
 
 In this example, the along-wind target force changed from 251.687 to 263.209 kN. The candidate included one neighbouring building, and both cases passed numerical screening. The comparison describes this geometry and wind direction.
 
+## Calculate code wind pressures
+
+Open **Wind design** and select the edition. The example worksheet shows the basic wind speed basis, evaluation levels and signed enclosed-wall cases. Open **Edit design inputs** to enter a project worksheet. Use the JSON and CSV downloads to document the calculation. [Wind design input and scope](wind-design.md)
+
 ## Export structural loads
 
 From a solved STL case, open **Story loads** and upload a contiguous story schedule with node coordinates. The [trapezoid example schedule](../examples/geometry/trapezoid-stories.csv) defines four attachment nodes. Check the conservation status, then download **Structural loads CSV** and the **Verification record JSON**. Apply the force and moment together at each node in your structural model.
@@ -38,7 +42,7 @@ Run the [force benchmark](validation.md#diagnose-fluctuation-bands-and-peak-dura
 
 ## Compare experimental pressure results
 
-From **Cases**, open **Pressure validation**. Select the baseline, candidate and chart, then choose **Compare runs**. The workbench shows matched facade values, signed discrepancies, RMSE and numerical checks. Open **Compare model settings** to inspect turbulence models, transport schemes, roughness lengths and mesh identity. Export the selected pair as CSV or download the complete comparison JSON with fingerprints. Put a report from `compare-facade-means` in the workspace root as `facade-validation.json` to browse your own experiments. The bundled TPU report opens with an empty workspace.
+From **Cases**, open **Pressure validation**. Select the baseline, candidate and chart, then choose **Compare runs**. The workbench shows matched facade values, signed discrepancies, RMSE and numerical checks. Open **Compare model settings** to inspect turbulence models, transport schemes, roughness lengths and mesh identity. Export the selected pair as CSV or download the complete comparison JSON with fingerprints. Put a report from `compare-facade-means` in the workspace root as `facade-validation.json` to browse your own experiments. The bundled TPU report opens with an empty workspace. Open **Pressure tap validation** to inspect the observed and modeled means and signed errors by elevation and span.
 
 ![TPU T114_4 pressure validation workbench showing four measured facade means and two OpenFOAM runs](images/workspace-tpu-validation.jpg)
 

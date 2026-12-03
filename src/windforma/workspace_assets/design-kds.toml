@@ -1,0 +1,46 @@
+schema_version = 1
+standard = "kds-41-12-00-2022"
+wind_speed_basis = "kds-41-12-00-2022"
+basic_speed_m_s = 40
+wind_from_deg = 270
+mean_roof_height_m = 30
+speed_source = "Demonstration input, no project site assigned"
+
+[factors]
+terrain = "C"
+importance_class = "1"
+directionality_speed_factor = 1.0
+topographic_speed_factor = 1.0
+
+[[levels]]
+height_m = 5
+
+[[levels]]
+height_m = 10
+
+[[levels]]
+height_m = 20
+
+[[levels]]
+height_m = 30
+
+[wall_case]
+enclosure = "enclosed"
+gust_effect_factor = 1.8
+internal_positive = 0.0
+internal_negative = -0.20
+coefficient_source = "Demonstration coefficients for the wall-strip arithmetic"
+
+[[walls]]
+id = "W-02"
+role = "windward"
+height_m = 10
+tributary_area_m2 = 12
+external_cp = 0.7
+
+[[walls]]
+id = "L-02"
+role = "leeward"
+height_m = 10
+tributary_area_m2 = 12
+external_cp = -0.5
