@@ -8,7 +8,6 @@ from pathlib import Path
 
 HISTORY_FILE = "convergence.csv"
 HISTORY_LIMIT = 16 * 1024 * 1024
-RESIDUAL_GROUPS = (("Ux", "Uy", "Uz"), ("p",), ("k", "epsilon"))
 
 
 def residual_history_preview(path: Path) -> dict:
@@ -17,13 +16,15 @@ def residual_history_preview(path: Path) -> dict:
     samples = []
     with path.open(encoding="utf-8-sig", newline="") as stream:
         reader = csv.DictReader(stream)
-        needed = {"iteration", *(f"{name}_initial_residual" for group in RESIDUAL_GROUPS for name in group)}
+        dissipation = "omega" if "omega_initial_residual" in (reader.fieldnames or ()) else "epsilon"
+        residual_groups = (("Ux", "Uy", "Uz"), ("p",), ("k", dissipation))
+        needed = {"iteration", *(f"{name}_initial_residual" for group in residual_groups for name in group)}
         if not needed.issubset(reader.fieldnames or ()):
             raise ValueError("The convergence history is missing iterations or residuals.")
         for row in reader:
             try:
                 index = int(row["iteration"])
-                groups = [tuple(float(row[f"{name}_initial_residual"]) for name in group) for group in RESIDUAL_GROUPS]
+                groups = [tuple(float(row[f"{name}_initial_residual"]) for name in group) for group in residual_groups]
             except (TypeError, ValueError) as error:
                 raise ValueError(f"Unable to read convergence history row {reader.line_num}.") from error
             if (index <= (samples[-1][0] if samples else 0)
@@ -44,14 +45,15 @@ def residual_history_preview(path: Path) -> dict:
     return {"samples": samples, "total_iterations": total, "last": last}
 
 
-def render_residual_history(url: str) -> str:
+def render_residual_history(url: str, turbulence_model: str | None = None) -> str:
+    dissipation = "ω" if turbulence_model == "kOmegaSST" else "ε"
     return f'''
     <section class="history panel" aria-labelledby="history-heading" data-history-url="{escape(url)}">
       <div class="shape-bar"><h2 id="history-heading">Residuals by iteration</h2>
         <div class="history-legend" role="group" aria-label="Residual series">
           <label><input type="checkbox" data-series="0" checked>Velocity U</label>
           <label><input type="checkbox" data-series="1" checked>Pressure p</label>
-          <label><input type="checkbox" data-series="2" checked>Turbulence k·ε</label>
+          <label><input type="checkbox" data-series="2" checked>Turbulence k·{dissipation}</label>
         </div>
       </div>
       <canvas role="img" aria-label="OpenFOAM initial residuals by iteration on a log scale" width="640" height="260">OpenFOAM convergence history</canvas>

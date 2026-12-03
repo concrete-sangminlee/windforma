@@ -179,6 +179,7 @@ tbody tr:hover { background: #f6fbfa; }
 .validation-controls label:first-child { max-width: none; }
 .validation-sign-note { font-size: .9rem; color: #704612; margin: .65rem 0; }
 .validation-metrics dd { font-variant-numeric: tabular-nums; }
+.validation-metrics .validation-screening { font-size: .75rem; font-weight: 600; }
 .validation-chart + .table-scroll { margin-top: .75rem; }
 .validation-chart { padding: 1rem 1.2rem .7rem; margin: .75rem 0; }
 .validation-chart figcaption { font-weight: 700; }
@@ -210,3 +211,6 @@ tbody tr:hover { background: #f6fbfa; }
   .validation-controls button { min-height: 2.75rem; }
   .validation-chart { padding-inline: .65rem; }
 }
+
+.validation-settings { padding: .35rem .75rem .75rem; }
+.validation-settings .path { margin: 0 0 .55rem .25rem; }

@@ -3,7 +3,7 @@
 from math import dist, fsum, sqrt
 from pathlib import Path
 
-from .abl_profile import inlet_sample
+from .abl_profile import inlet_omega, inlet_sample
 from .config import Job
 from .surface import rectangular_surface, surface_field
 
@@ -17,15 +17,18 @@ def audit_inlet(case: Path, surface: Path, job: Job | None = None) -> dict:
     count = len(geometry)
     velocity = surface_field(piece, "U", count, 3, surface)
     k = surface_field(piece, "k", count, 1, surface)
-    epsilon = surface_field(piece, "epsilon", count, 1, surface)
-    errors = {"velocity_xyz_m_s": [], "k_m2_s2": [], "epsilon_m2_s3": []}
+    dissipation = job.solver.dissipation_field
+    key = "omega_per_s" if dissipation == "omega" else "epsilon_m2_s3"
+    values = surface_field(piece, dissipation, count, 1, surface)
+    errors = {"velocity_xyz_m_s": [], "k_m2_s2": [], key: []}
     areas = []
     for i, (center, _, area) in enumerate(geometry):
         predicted = inlet_sample(job.wind, center[2])
         areas.append(area)
         errors["velocity_xyz_m_s"].append(dist(velocity[3 * i:3 * i + 3], predicted["velocity_xyz_m_s"]))
         errors["k_m2_s2"].append(abs(k[i] - predicted["k_m2_s2"]))
-        errors["epsilon_m2_s3"].append(abs(epsilon[i] - predicted["epsilon_m2_s3"]))
+        expected = inlet_omega(job.wind, center[2]) if dissipation == "omega" else predicted[key]
+        errors[key].append(abs(values[i] - expected))
 
     total = fsum(areas)
     return {

@@ -44,6 +44,7 @@ def compare_stl_solves(baseline: Path, candidate: Path, *, context_experiment: b
             "schema_version": 1, "kind": "stl_solve_comparison",
             "canonical_surface_sha256": first_mesh["canonical_sha256"],
             "summary_sha256": {"baseline": first_digest, "candidate": second_digest},
+            "turbulence_model": {"baseline": before.solver.turbulence_model, "candidate": after.solver.turbulence_model},
             "screening_status": {"baseline": statuses[0], "candidate": statuses[1]},
             "both_screening_passed": all(status == "screening_checks_passed" for status in statuses),
             "context": context,

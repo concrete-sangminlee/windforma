@@ -10,20 +10,25 @@ from zipfile import BadZipFile, ZIP_DEFLATED, ZipFile, ZipInfo
 
 from .config import Job
 from .stl_context import context_case_files
-from .stl_provenance import SOLVE_FILES, SNAPSHOT, MESH_SNAPSHOT, verify_checked_mesh
+from .stl_provenance import SNAPSHOT, MESH_SNAPSHOT, solve_files, verify_checked_mesh
 from .stl_summary import read_stl_summary
 
 
 ARCHIVE_MANIFEST = "windforma-archive.json"
-ARCHIVE_INPUTS = (*SOLVE_FILES, "stl-summary.json", "log.simpleFoam", "log.checkMesh",
-                  "log.snappyHexMesh", "log.foamToVTK", "postProcessing/buildingLoads/0/force.dat",
-                  "postProcessing/buildingLoads/0/moment.dat")
-FINAL_FIELDS = ("U", "p", "k", "epsilon", "nut", "phi")
+ARCHIVE_REPORTS = (
+    "stl-summary.json", "log.simpleFoam", "log.checkMesh", "log.snappyHexMesh", "log.foamToVTK",
+    "postProcessing/buildingLoads/0/force.dat", "postProcessing/buildingLoads/0/moment.dat",
+)
 
 
-def archive_files(case: Path, iteration: int) -> list[Path]:
-    required = {case / name for name in (*ARCHIVE_INPUTS, *context_case_files(case))}
-    fields = {case / str(iteration) / name for name in FINAL_FIELDS}
+def final_fields(job: Job) -> tuple[str, ...]:
+    return ("U", "p", "k", job.solver.dissipation_field, "nut", "phi")
+
+
+def archive_files(case: Path, job: Job) -> list[Path]:
+    iteration = job.solver.iterations
+    required = {case / name for name in (*solve_files(job.solver.dissipation_field), *ARCHIVE_REPORTS, *context_case_files(case))}
+    fields = {case / str(iteration) / name for name in final_fields(job)}
     surface = list((case / "VTK").rglob("building.vtp"))
     if len(surface) != 1 or not all(path.is_file() for path in required | fields):
         raise ValueError("imported archive needs a complete solved case and its input files")
@@ -43,7 +48,7 @@ def archive_stl_case(case: Path, output: Path) -> dict:
     job = Job.read_case(case)
     report, digest = read_stl_summary(case, job)
     verify_checked_mesh(case)
-    paths = archive_files(case, job.solver.iterations)
+    paths = archive_files(case, job)
     manifest = {
         "schema_version": 1, "kind": "stl_case_archive", "solver_iteration": job.solver.iterations,
         "wind_from_deg": job.wind.from_deg, "source_summary_sha256": digest, "files": {},
@@ -82,10 +87,14 @@ def verify_stl_archive(path: Path) -> dict:
                     or manifest.get("kind") != "stl_case_archive" or not isinstance(manifest.get("files"), dict)):
                 raise ValueError("invalid imported case archive manifest")
             inventory = manifest["files"]
-            if inventory.keys() != set(members) - {ARCHIVE_MANIFEST} or not set(ARCHIVE_INPUTS).issubset(inventory):
-                raise ValueError("archive inventory differs from its manifest or is missing required case files")
+            if inventory.keys() != set(members) - {ARCHIVE_MANIFEST} or "inputs.json" not in inventory:
+                raise ValueError("archive inventory differs from its manifest or is missing case inputs")
+            job = Job.from_mapping(json.loads(archive.read("inputs.json")))
+            if not set((*solve_files(job.solver.dissipation_field), *ARCHIVE_REPORTS)).issubset(inventory):
+                raise ValueError("archive is missing required case files")
             iteration = manifest.get("solver_iteration")
-            if type(iteration) is not int or iteration <= 0 or any(f"{iteration}/{name}" not in inventory for name in FINAL_FIELDS):
+            if (type(iteration) is not int or iteration != job.solver.iterations
+                    or any(f"{iteration}/{name}" not in inventory for name in final_fields(job))):
                 raise ValueError("archive is missing required final solver fields")
             walls = [name for name in inventory if name.startswith("VTK/") and name.endswith("/building.vtp")]
             if len(walls) != 1:

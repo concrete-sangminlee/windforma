@@ -73,10 +73,10 @@ def pressures(path: Path, iteration: int, density: float, q_ref: float):
         yield face
 
 
-def screening(log: str, forces, moments, force_scale: float, moment_scale: float):
+def screening(log: str, forces, moments, force_scale: float, moment_scale: float, fields: tuple = FIELDS):
     last_iteration = log.rsplit("\nTime = ", 1)[-1]
     residuals = {name: float(value) for name, value in RESIDUAL.findall(last_iteration)}
-    expected = set(FIELDS)
+    expected = set(fields)
     if set(residuals) != expected or not all(map(isfinite, residuals.values())):
         raise ValueError("final SIMPLE iteration is missing finite residuals")
     window = min(len(forces), LOAD_WINDOW)

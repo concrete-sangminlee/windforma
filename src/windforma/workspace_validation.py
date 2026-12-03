@@ -15,6 +15,7 @@ from .observation_stats import error_statistics
 TITLE = "Pressure validation"
 STATUS = {"screening_checks_passed": ("passed", "Passed"), "review_required": ("review", "Review")}
 GEOMETRY = {"rectangular_block_mesh": "Oblique box", "rotated_rectangular_stl": "Wind-aligned STL"}
+MODEL_NAMES = {"kEpsilon": "k–ε", "kOmegaSST": "k–ω SST"}
 
 
 def comparison_data(report: dict, query: dict) -> tuple:
@@ -91,6 +92,43 @@ def render_chart(observed, base, candidate, mode):
       </figure>'''
 
 
+def render_model_settings(baseline: dict, candidate: dict) -> str:
+    first, second = baseline["model"], candidate["model"]
+    rows = []
+    for field, label in (
+        ("turbulence_model", "Turbulence model"), ("turbulence_advection", "Turbulence transport"),
+        ("inlet_roughness_length_m", "Inlet roughness length"),
+        ("ground_roughness_length_m", "Ground roughness length"), ("iterations", "SIMPLE iterations"),
+    ):
+        values = []
+        for model in (first, second):
+            value = model.get(field)
+            if field == "turbulence_model":
+                values.append(MODEL_NAMES.get(value, "—"))
+            elif field == "turbulence_advection":
+                values.append({"limitedLinear": "Limited linear", "upwind": "Upwind"}.get(value, "—"))
+            elif value is None:
+                values.append("—")
+            elif field == "iterations":
+                values.append(f"{number(value):,.0f}")
+            else:
+                values.append(f"{number(value):.5g} m")
+        rows.append(f'<tr><th scope="row">{label}</th><td>{values[0]}</td><td>{values[1]}</td></tr>')
+    same_mesh = first.get("poly_mesh_sha256") and first["poly_mesh_sha256"] == second.get("poly_mesh_sha256")
+    evidence = '<p class="path">Both runs have identical OpenFOAM mesh fingerprints.</p>' if same_mesh else ""
+    return f"""
+      <details class="panel case-inputs">
+        <summary>Compare model settings</summary>
+        <div class="validation-settings">
+          {evidence}
+          <div class="table-scroll force-table-compact" role="region" aria-label="Selected model settings" tabindex="0">
+            <table><thead><tr><th scope="col">Setting</th><th scope="col">Baseline</th>
+              <th scope="col">Candidate</th></tr></thead><tbody>{"".join(rows)}</tbody></table>
+          </div>
+        </div>
+      </details>"""
+
+
 def render_validation(report, query, local):
     observed, models, baseline, candidate, mode = comparison_data(report, query)
     source = report["observation"]
@@ -100,6 +138,7 @@ def render_validation(report, query, local):
     measure = "Mean Cp" if mode == "cp" else "Signed error (ΔCp)"
     baseline_model, candidate_model = models[baseline], models[candidate]
     left, right = (model["modeled_area_mean_cp"] for model in (baseline_model, candidate_model))
+    candidate_state, candidate_status = STATUS.get(candidate_model["screening_status"], ("", "Unavailable"))
     reduction = baseline_model["metrics"]["rmse_cp"] - candidate_model["metrics"]["rmse_cp"]
     change = f"{signed(-reduction)} Cp" if baseline != candidate else "—"
     worst = max(observed, key=lambda face: abs(right[face] - observed[face]))
@@ -161,7 +200,8 @@ def render_validation(report, query, local):
         <button type="submit">Compare runs</button>
       </form>
       <dl class="metrics validation-metrics">
-        <div><dt>Candidate RMSE</dt><dd>{candidate_model["metrics"]["rmse_cp"]:.3f}<small>Cp</small></dd></div>
+        <div><dt>Candidate RMSE</dt><dd>{candidate_model["metrics"]["rmse_cp"]:.3f}<small>Cp</small></dd>
+          <dd class="validation-screening"><span class="status {candidate_state}">Numerical checks · {candidate_status}</span></dd></div>
         <div><dt>Change from baseline</dt><dd>{change}</dd></div>
         <div><dt>Largest candidate error</dt><dd>{signed(right[worst] - observed[worst])}<small>Cp · {worst.title()}</small></dd></div>
         <div><dt>Facades compared</dt><dd>{len(observed)}</dd></div>
@@ -176,6 +216,7 @@ def render_validation(report, query, local):
             <tbody>{facade_rows}</tbody></table>
         </div>
       </section>
+      {render_model_settings(baseline_model, candidate_model)}
       <section class="diagnostics" aria-labelledby="validation-runs">
         <h2 id="validation-runs">All runs</h2>
         <div class="panel table-scroll" role="region" aria-label="Runs ordered by RMSE" tabindex="0">

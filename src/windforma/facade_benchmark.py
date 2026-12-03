@@ -67,6 +67,12 @@ def benchmark_facades(case: Path, observations: Path, source: str, kind: str,
         report, summary, building, pressures, model = rotated_facade_summary(
             case, job, rotation, input_digest, inlet_reference=inlet_reference, launcher=launcher,
         )
+    model.update({
+        "turbulence_model": job.solver.turbulence_model,
+        "turbulence_advection": job.solver.turbulence_advection,
+        "inlet_roughness_length_m": job.wind.roughness_length_m,
+        "ground_roughness_length_m": job.wind.effective_ground_roughness_length_m,
+    })
     rows = []
     if not isinstance(pressures, dict):
         raise ValueError("invalid facade pressure statistics")

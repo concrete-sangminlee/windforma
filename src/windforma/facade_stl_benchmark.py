@@ -13,6 +13,7 @@ from .config import Building
 from .domain_diagnostics import domain_bounds
 from .inlet_table import interpolate
 from .mesh import FACADE_NORMALS
+from .provenance import MESH_FILES
 from .stl import decode_stl
 from .stl_provenance import verify_stl_inputs
 
@@ -118,7 +119,9 @@ def rotated_facade_summary(case, job, degrees, inputs_digest, *, inlet_reference
                            "area_fraction_of_ideal": coverage}
     if fsum(rejected_area) > 0.01 * fsum(ideal.values()):
         raise ValueError("more than 1% of the nominal rectangular area could not be assigned")
+    mesh_hashes = [snapshot["sha256"][f"constant/polyMesh/{name}"] for name in MESH_FILES]
     model = {
+        "poly_mesh_sha256": sha256("".join(mesh_hashes).encode("ascii")).hexdigest(),
         "geometry": "rotated_rectangular_stl", "building_frame_rotation_deg": degrees,
         "mesh_cells": report["mesh"]["mesh_quality"]["cells"], "iterations": report["solver_iteration"],
         "unassigned_patch_area_m2": fsum(rejected_area), "pressure_export_sha256": raw_digest,

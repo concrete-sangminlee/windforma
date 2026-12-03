@@ -43,9 +43,13 @@
       "model": {
         "geometry": "rectangular_block_mesh",
         "mesh_cells": 748732,
-        "iterations": 850
+        "iterations": 850,
+        "turbulence_model": "kEpsilon",
+        "turbulence_advection": "limitedLinear",
+        "inlet_roughness_length_m": 0.00125,
+        "ground_roughness_length_m": 0.00125
       },
-      "report_sha256": "a44fe7c7801cc6a2013a0f9068758fb208b7a3606b2b725bf13ba77f30ae1199",
+      "report_sha256": "ca43b3feff5400b8bf4dd02160e20e484a20cd9653f7b124491de987cbe1c121",
       "solver_summary_sha256": "a8b633d44385306ef6942658b36f630b0af522e769e0ed29c819ba4cf096addc",
       "inputs_sha256": "36b9e6656819d347a0160d1600bf10a801bc60ff7d10cb035ba9a5f1b06d3439"
     },
@@ -67,9 +71,13 @@
       "model": {
         "geometry": "rectangular_block_mesh",
         "mesh_cells": 92910,
-        "iterations": 650
+        "iterations": 650,
+        "turbulence_model": "kEpsilon",
+        "turbulence_advection": "limitedLinear",
+        "inlet_roughness_length_m": 0.00125,
+        "ground_roughness_length_m": 0.00125
       },
-      "report_sha256": "04e361a07f4b3408bfc94a97acdb38c76c37ba683f8a534ac92af77dd2161c19",
+      "report_sha256": "98cfc6f2496da150acc57f4b7592439b1a98b0bd3f330340c8887c81493234b5",
       "solver_summary_sha256": "3d86c1a7389933920ed5fe4b6c2995b3028493c0d7b9070a4045bb4f8bcead7f",
       "inputs_sha256": "c2b0acd21e4719d3aada8d7aec7df197bd7b5116d78c058055de8d7d33fda3d6"
     },
@@ -89,14 +97,19 @@
       },
       "screening_status": "screening_checks_passed",
       "model": {
+        "poly_mesh_sha256": "17c7dd79d9fe0ec073f21d16c28a2c8f2978238c2433a6fd1523102dd1ff4a3a",
         "geometry": "rotated_rectangular_stl",
         "building_frame_rotation_deg": 30.0,
         "mesh_cells": 21255,
         "iterations": 750,
         "unassigned_patch_area_m2": 0.0,
-        "pressure_export_sha256": "215d3edf5b08f96cb2051d06660d9bf6868f65b48427136049c4aaa42734546b"
+        "pressure_export_sha256": "215d3edf5b08f96cb2051d06660d9bf6868f65b48427136049c4aaa42734546b",
+        "turbulence_model": "kEpsilon",
+        "turbulence_advection": "limitedLinear",
+        "inlet_roughness_length_m": 0.00125,
+        "ground_roughness_length_m": 0.00125
       },
-      "report_sha256": "46a4df05425374ca969b9863b608b2ed261bfdaffd878c00b5d65905233b18dc",
+      "report_sha256": "41f1cbe05eeca2a019e6faa8de722a4a78e8c919e1c32b5d262c92f11cb75a52",
       "solver_summary_sha256": "47c26a6b61566dcf6a8e8529638ab3c895ab8e9588f42050272a1dfc2f99001e",
       "inputs_sha256": "b0bb9b5022a7da9ebb6c308a69290b34bc488c0269a3b48bb50efd988aa34c5f"
     },
@@ -116,16 +129,149 @@
       },
       "screening_status": "review_required",
       "model": {
+        "poly_mesh_sha256": "ddce84f565da17affe7c7b598dbbbbb5d154898c9aed47e894b11ff447fdfe5a",
         "geometry": "rotated_rectangular_stl",
         "building_frame_rotation_deg": 30.0,
         "mesh_cells": 117987,
         "iterations": 750,
         "unassigned_patch_area_m2": 0.0,
-        "pressure_export_sha256": "86104d3cb51b61364f1f0d68dac2e65a8de19a3dc659e2bad69cf6b3eb237446"
+        "pressure_export_sha256": "86104d3cb51b61364f1f0d68dac2e65a8de19a3dc659e2bad69cf6b3eb237446",
+        "turbulence_model": "kEpsilon",
+        "turbulence_advection": "limitedLinear",
+        "inlet_roughness_length_m": 0.00125,
+        "ground_roughness_length_m": 0.00125
       },
-      "report_sha256": "974b2b5f3b38e0c3a3df79cf89b28de5a49b91ac993b62528adeb4ed4218f1d2",
+      "report_sha256": "43254fe405692e4cb5c72735f722f45f84690e1c4036ea12ddad140cce805db5",
       "solver_summary_sha256": "cff95f7cb4d84ca16dee2c0c5b9daa3813721f6d106ba4a0a667c3f2a4609c66",
       "inputs_sha256": "2d33bb44f020d884819b1aa3b86cf47237e20a53b25e99789deaf14a978e80fd"
+    },
+    {
+      "label": "Ground roughness halved",
+      "modeled_area_mean_cp": {
+        "east": -0.43882110380251727,
+        "west": 0.6725882943819448,
+        "north": 0.014353596258565101,
+        "south": -0.48298252946117953
+      },
+      "metrics": {
+        "bias_cp": 0.15448456434420327,
+        "mae_cp": 0.33567582907479304,
+        "rmse_cp": 0.38979482995898407,
+        "max_absolute_error_cp": 0.6444535962585651
+      },
+      "screening_status": "screening_checks_passed",
+      "model": {
+        "poly_mesh_sha256": "17c7dd79d9fe0ec073f21d16c28a2c8f2978238c2433a6fd1523102dd1ff4a3a",
+        "geometry": "rotated_rectangular_stl",
+        "building_frame_rotation_deg": 30.0,
+        "mesh_cells": 21255,
+        "iterations": 750,
+        "unassigned_patch_area_m2": 0.0,
+        "pressure_export_sha256": "f34b30daa4bc48755b6f419052027ae5ce743e24983f271296d81165095f1cc4",
+        "turbulence_model": "kEpsilon",
+        "turbulence_advection": "limitedLinear",
+        "inlet_roughness_length_m": 0.00125,
+        "ground_roughness_length_m": 0.000625
+      },
+      "report_sha256": "5c9ee2deebd844100f8ffe8454ce2458fabc61637de4e619ec942e874513ec00",
+      "solver_summary_sha256": "abf7c4e4b49c87a779b06728cc2228a957a82b1fd36b35657b8531cca1143892",
+      "inputs_sha256": "241b586b1e9db98c95fda3d95c24edf6a1db7abf1d7d119278bb3ed28d361bc8"
+    },
+    {
+      "label": "Inlet roughness halved",
+      "modeled_area_mean_cp": {
+        "east": -0.4258246807596888,
+        "west": 0.6813048847656308,
+        "north": 0.02093289200234874,
+        "south": -0.4682956462163721
+      },
+      "metrics": {
+        "bias_cp": 0.16522936244797964,
+        "mae_cp": 0.3390771855561657,
+        "rmse_cp": 0.39146409609727867,
+        "max_absolute_error_cp": 0.6510328920023487
+      },
+      "screening_status": "screening_checks_passed",
+      "model": {
+        "poly_mesh_sha256": "17c7dd79d9fe0ec073f21d16c28a2c8f2978238c2433a6fd1523102dd1ff4a3a",
+        "geometry": "rotated_rectangular_stl",
+        "building_frame_rotation_deg": 30.0,
+        "mesh_cells": 21255,
+        "iterations": 750,
+        "unassigned_patch_area_m2": 0.0,
+        "pressure_export_sha256": "3f1d7b912fffc0b8705ff1be02eb98b4e32e09b348dba7c4349fa170886c5416",
+        "turbulence_model": "kEpsilon",
+        "turbulence_advection": "limitedLinear",
+        "inlet_roughness_length_m": 0.000625,
+        "ground_roughness_length_m": 0.00125
+      },
+      "report_sha256": "78d6b8a7faf7be84204f73cfe382371c660f1c82b47e59b27f45066e8424a437",
+      "solver_summary_sha256": "527a4064fcdab418bf7dfc450a10ac2c5b61537cd79826ed3e465c6a36401f5b",
+      "inputs_sha256": "24834fb35070a4578705f20ff71e5771f93f0d2b45be328eced056f754644ba6"
+    },
+    {
+      "label": "Wind-aligned STL \u00b7 SST",
+      "modeled_area_mean_cp": {
+        "east": -0.41420856801778805,
+        "west": 0.5402878161486,
+        "north": -0.05084847701909235,
+        "south": -0.4457547876809279
+      },
+      "metrics": {
+        "bias_cp": 0.12056899585769792,
+        "mae_cp": 0.28314638969816186,
+        "rmse_cp": 0.34244674173500644,
+        "max_absolute_error_cp": 0.5792515229809077
+      },
+      "screening_status": "review_required",
+      "model": {
+        "poly_mesh_sha256": "17c7dd79d9fe0ec073f21d16c28a2c8f2978238c2433a6fd1523102dd1ff4a3a",
+        "geometry": "rotated_rectangular_stl",
+        "building_frame_rotation_deg": 30.0,
+        "mesh_cells": 21255,
+        "iterations": 750,
+        "unassigned_patch_area_m2": 0.0,
+        "pressure_export_sha256": "2acfb2c34f037fcd98bf5d780d9f868c143f6246dcd6985d4fe335b5ed8baba5",
+        "turbulence_model": "kOmegaSST",
+        "turbulence_advection": "limitedLinear",
+        "inlet_roughness_length_m": 0.00125,
+        "ground_roughness_length_m": 0.00125
+      },
+      "report_sha256": "943c273809aecbef0cc824cc9ae731c04e7df5ff05de57d6f181dac96a7c1b15",
+      "solver_summary_sha256": "4489abf244556229ffc8e7e809b5d46084a1c2e49fa0609e69a17725e3ea173f",
+      "inputs_sha256": "8e55128758b356f97cc552dfef7cc2f40dcf1da47021fe309e1d88395366014d"
+    },
+    {
+      "label": "Wind-aligned STL \u00b7 SST upwind",
+      "modeled_area_mean_cp": {
+        "east": -0.4090091079312377,
+        "west": 0.5420862002131068,
+        "north": -0.05046152788247477,
+        "south": -0.44031633713044555
+      },
+      "metrics": {
+        "bias_cp": 0.1237748068172372,
+        "mae_cp": 0.28363297538245996,
+        "rmse_cp": 0.3419981153055559,
+        "max_absolute_error_cp": 0.5796384721175252
+      },
+      "screening_status": "screening_checks_passed",
+      "model": {
+        "poly_mesh_sha256": "17c7dd79d9fe0ec073f21d16c28a2c8f2978238c2433a6fd1523102dd1ff4a3a",
+        "geometry": "rotated_rectangular_stl",
+        "building_frame_rotation_deg": 30.0,
+        "mesh_cells": 21255,
+        "iterations": 750,
+        "unassigned_patch_area_m2": 0.0,
+        "pressure_export_sha256": "68a149bfd10b087e4b5b0ebcd3d55f3a215c00e20fb767f24305b7e1a63525fe",
+        "turbulence_model": "kOmegaSST",
+        "turbulence_advection": "upwind",
+        "inlet_roughness_length_m": 0.00125,
+        "ground_roughness_length_m": 0.00125
+      },
+      "report_sha256": "c7aaf97a5eff3ccfc9649647d37237dcedc19fafc85ed80460b12ba99495f828",
+      "solver_summary_sha256": "63fde4bb614d12bf1588ab3fe2a8e82cd86178d68bd043488c32ed9ecd2bf47f",
+      "inputs_sha256": "30d764e44cb2d814f77f1a3b7feda2ac289b0b13383dd67048edaa87f6389e69"
     }
   ]
 }

@@ -416,6 +416,17 @@ def render_numerical_checks(report: dict) -> str:
         state, badge = ("passed", "Pass") if passed else ("review", "Review")
         rows.append(f'<tr><th scope="row">{label}</th><td>{actual:{precision}}</td>'
                     f'<td>{comparison} {limit:{precision}}</td><td><span class="status {state}">{badge}</span></td></tr>')
+    bounding = field(quality, "turbulence_bounding", "fields")
+    window = field(quality, "turbulence_bounding", "window_iterations")
+    if isinstance(bounding, dict) and type(window) is int and window > 0:
+        for variable, name in (("k", "k"), ("epsilon", "ε"), ("omega", "ω")):
+            count = field(bounding, variable, "iterations_with_negative_minimum")
+            if type(count) is not int or not 0 <= count <= window:
+                continue
+            state, badge = ("review", "Review") if count else ("passed", "Pass")
+            rows.append(f'<tr><th scope="row">Negative {name} before solver bounding</th>'
+                        f'<td>{count} of {window} iterations</td><td>0 iterations</td>'
+                        f'<td><span class="status {state}">{badge}</span></td></tr>')
     if not rows:
         return ""
     return f'''
@@ -643,7 +654,7 @@ def render_case(root: Path, name: str, runs: LocalRuns | None = None, token: str
     )
     controls = runs.controls(folder, token, case_url(name), entry.status) if runs is not None else ""
     preview = render_shape_preview(f"/shape?{query_base}") if preview_surface(folder) else ""
-    history = (render_residual_history(f"/history?{query_base}")
+    history = (render_residual_history(f"/history?{query_base}", report.get("turbulence_model"))
                if is_case_file(folder / HISTORY_FILE) else "")
     time_loads = (f'<a class="secondary" href="/transient-loads?{escape(query_base)}">Loads by time window</a>'
                   if entry.status == "transient_complete" else "")
@@ -682,6 +693,8 @@ def render_case(root: Path, name: str, runs: LocalRuns | None = None, token: str
     error_note = f'<p class="form-error" role="alert">{escape(error)}</p>' if error else ""
     return_label = "Wind direction studies" if study is not None else "Cases"
     case_context = f"{escape(study)} · {entry.geometry}" if study is not None else entry.geometry
+    if report.get("turbulence_model") == "kOmegaSST":
+        case_context += " · k–ω SST"
     if field(report, "plan", "kind") == LES_PLAN:
         case_context += " · Smagorinsky LES with DFSEM inflow"
     return render_page(f'{entry.name} · Cases', f'''

@@ -48,7 +48,7 @@ class FacadeComparisonTests(unittest.TestCase):
 
     def test_bundled_reports_render_and_reject_invalid_selection(self):
         report = json.loads(files("windforma").joinpath("workspace_assets/tpu-facade-validation.json").read_bytes())
-        markup = render_validation(report, {"metric": ["error"]}, local=False)
+        markup = render_validation(report, {"candidate": ["2"], "metric": ["error"]}, local=False)
         self.assertIn("Signed error (ΔCp) by facade", markup)
         self.assertIn("Candidate pressure has the opposite sign on North.", markup)
         self.assertIn(b"north,-0.6301,", validation_csv(report, {}))
