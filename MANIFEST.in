@@ -1,0 +1,6 @@
+graft examples
+graft scripts
+graft docs
+include CITATION.cff CONTRIBUTING.md CODE_OF_CONDUCT.md SECURITY.md CHANGELOG.md Dockerfile .dockerignore
+global-exclude *.py[cod]
+prune scripts/__pycache__

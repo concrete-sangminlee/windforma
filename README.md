@@ -7,9 +7,13 @@
 
 Windforma is an open-source OpenFOAM workbench for wind and structural engineers. Import building geometry, run a wind case, inspect facade pressures, and transfer forces and moments to structural nodes. Use the local browser workspace for interactive review and the Python CLI for repeatable studies.
 
-[Quick start](#quick-start) · [Screenshots](#screenshots) · [Engineering validation](#validation) · [KDS and ASCE worksheets](docs/wind-design.md) · [Contribute](CONTRIBUTING.md)
+[Releases](https://github.com/concrete-sangminlee/windforma/releases) · [Documentation](docs/index.md) · [Quick start](#quick-start) · [Screenshots](#screenshots) · [Engineering validation](#validation) · [KDS and ASCE worksheets](docs/wind-design.md) · [Contribute](CONTRIBUTING.md)
 
 ## Quick start
+
+To use the packaged preview, download the wheel from the GitHub release and install it in your Python virtual environment. Run `windforma workspace --root runs` and open **Open solved example**. The release contains the source archive, installation wheel and SHA-256 checksums. [Engineering preview](https://github.com/concrete-sangminlee/windforma/releases/tag/v0.2.0)
+
+To work from a checkout, use the commands below.
 
 ```bash
 git clone https://github.com/concrete-sangminlee/windforma.git

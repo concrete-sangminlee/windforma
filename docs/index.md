@@ -1,0 +1,33 @@
+---
+title: Windforma
+---
+
+# Building wind engineering with Windforma
+
+![Windforma and its reference tower](images/windforma-cover.png)
+
+Run OpenFOAM, inspect building pressures and transfer loads to structural nodes from a local Python workbench. Start by opening the solved 40 m tower and its surroundings. You can explore the packaged results without installing a CFD solver.
+
+[Get the preview](https://github.com/concrete-sangminlee/windforma/releases) · [Open the solved tower](workspace.md#open-a-solved-example) · [Browse the source](https://github.com/concrete-sangminlee/windforma)
+
+| Engineering task | Guide |
+| --- | --- |
+| Import geometry, run a case and review pressures | [Workspace walkthrough](workspace.md) |
+| Find governing winds and export simultaneous nodal loads | [Directional story loads](workspace.md#find-governing-winds-by-story) |
+| Check base shear and overturning in OpenSees | [Structural import](structural-import.md) |
+| Compute KDS and ASCE design pressures | [Wind design worksheets](wind-design.md) |
+| Compare CFD with experiments and review known discrepancies | [Validation](validation.md) · [TPU evidence](tpu-validation.md) |
+
+![Sampled wind cases governing the reference tower story forces and moments](images/workspace-story-directions.jpg)
+
+## Python CLI container
+
+The versioned GitHub Container Registry image includes the Python CLI and solved examples. On a Linux amd64 host or a Docker installation with amd64 emulation, run the following command to see the available workflows.
+
+```sh
+docker run --rm ghcr.io/concrete-sangminlee/windforma:0.2.0 --help
+```
+
+Use the pinned OpenFOAM launcher in a checkout for fresh CFD solves. [Workspace instructions](workspace.md)
+
+[Contribution guide](https://github.com/concrete-sangminlee/windforma/blob/main/CONTRIBUTING.md) · [Report a problem](https://github.com/concrete-sangminlee/windforma/issues/new/choose) · [Development roadmap](roadmap.md)

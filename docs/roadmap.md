@@ -25,6 +25,6 @@ Windforma focuses on building wind engineering from geometry and site inputs to 
 
 ## 4. Open-source release
 
-- Publish a versioned preview with an installable wheel, a sample project, the validated scope, a changelog and a short gallery that leads to the first result.
+- The 0.2.0 preview packages the CLI, a solved example, its validated scope, a changelog and a gallery. Version tags build and test the release archives and publish the CLI container. [Releases](https://github.com/concrete-sangminlee/windforma/releases) · [Documentation](index.md)
 - Verify clean installation, supported Python versions and the documented OpenFOAM version before each release. Package only data that may be redistributed and identify the sources needed to reproduce the rest.
 - Maintain the README, issue forms, contribution guide and repository metadata. Track install and example completion through reproducible feedback, benchmark contributions and public issues.

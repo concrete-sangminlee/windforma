@@ -1,5 +1,6 @@
 name: Workflow improvement
 description: Propose a feature for simulation, wind design, or structural load transfer.
+labels: ["enhancement"]
 body:
   - type: textarea
     id: workflow
