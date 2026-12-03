@@ -43,6 +43,9 @@ def verify_pair(t, a, b, separation, orientation, segment, source, kind) -> dict
     for key, expected in (("co_coherence", coherency.real), ("quadrature_coherence", coherency.imag),
                           ("magnitude_squared_coherence", abs(coherency)**2)):
         np.testing.assert_allclose([row[key] for row in bins], expected, rtol=1e-9, atol=1e-10)
+    phases = np.deg2rad([row["phase_deg"] for row in bins])
+    angle_error = np.angle(np.exp(1j * (phases - np.angle(coherency))))
+    np.testing.assert_allclose(angle_error, 0, atol=1e-10)
     return report
 
 

@@ -27,12 +27,14 @@ Each CSV is limited to 16 MiB and 131,072 samples. A time gap, different timesta
 
 ## External checks
 
-The reference script uses SciPy's `csd` and `welch` independently. It compares frequency, co-coherence, quadrature and magnitude squared at **all 272 positive frequency bins** in these two pairs, using absolute tolerance 10⁻¹⁰ and relative tolerance 10⁻⁹ for the normalized spectra.
+The reference script uses SciPy's `csd` and `welch` independently. It compares frequency, co-coherence, quadrature, magnitude squared and wrapped phase at **all 272 positive frequency bins** in these two pairs, using absolute tolerance 10⁻¹⁰ and relative tolerance 10⁻⁹ for the normalized spectra.
 
 | Pair | Input and interpretation | One checked frequency |
 | --- | --- | --- |
 | NWTC M5 field observations | First 128 ten-minute records on December 1, 2012, from 00:00 through 21:10 MST. Sonic speeds and wind directions at 74 and 119 m are projected onto the common mean horizontal flow axis. Nominal vertical spacing is 45 m. Seven 32-sample segments give 16 bins. These averages resolve low-frequency variation on this day. Turbulent fluctuations within each ten-minute interval are unavailable. [Source data](https://github.com/NatLabRockies/MetMastVis/blob/0c3dd87540471c061eb491c871fdb32e6dabd31b/example_data/2012_December.csv) | At 0.000104167 Hz, co-coherence is 0.994300 and quadrature is −0.009987. |
 | Cheynet simulated wind field | The original 10 Hz longitudinal signals from nodes N1 and N2 at 60 m height, separated laterally by approximately 26.32 m. Each channel has 36,001 samples. 139 segments of 512 samples give 256 bins. [Source and generation example](https://github.com/ECheynet/TurbulenceLengthScales/blob/84f03713e32e25cacb03505c869df01283c596ba/Example_integral_length_scales.mlx) | At 0.0390625 Hz, co-coherence is 0.713099 and quadrature is 0.013660. |
+
+![Measured M5 mast spectrum with co-coherence and quadrature for the 74 m and 119 m probes](images/workspace-m5-coherence.png)
 
 To reproduce both checks from the tagged checkout, fetch the two public files. The script verifies their hashes before reading the records.
 
