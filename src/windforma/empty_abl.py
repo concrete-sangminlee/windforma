@@ -7,6 +7,7 @@ from pathlib import Path
 from .abl_audit import case_inlet_audit
 from .case import prepare_case
 from .config import Job
+from .ground_map import GroundMap, MAP_FILE, MAP_LIMIT, map_ground
 from .history import continuity_history, iteration_sections, residual_history
 from .mesh_quality import read_mesh_quality
 from .provenance import observe_run
@@ -14,9 +15,20 @@ from .results import RESIDUAL_LIMIT
 from .runner import run_openfoam
 
 
-def solve_empty_abl(job: Job, case: Path, launcher: str | None) -> dict:
-    count = prepare_case(job, case, obstacle=False)
-    run_openfoam(case, job.solver.ranks, launcher)
+def solve_empty_abl(job: Job, case: Path, launcher: str | None, *, ground_map: Path | None = None) -> dict:
+    terrain = None
+    if ground_map is None:
+        count = prepare_case(job, case, obstacle=False)
+        run_openfoam(case, job.solver.ranks, launcher)
+    else:
+        with ground_map.open("rb") as stream:
+            raw = stream.read(MAP_LIMIT + 1)
+        grid = GroundMap.parse(raw)
+        count = prepare_case(job, case, obstacle=False, mapped_ground=True)
+        (case / MAP_FILE).write_bytes(raw)
+        run_openfoam(case, job.solver.ranks, launcher, stage="map-ground")
+        terrain = map_ground(case, grid, raw)
+        run_openfoam(case, job.solver.ranks, launcher, stage="solve-mapped")
     check = (case / "log.checkMesh").read_text(encoding="utf-8")
     solver = (case / "log.simpleFoam").read_text(encoding="utf-8")
     export = (case / "log.foamToVTK.inlet").read_text(encoding="utf-8")
@@ -36,6 +48,8 @@ def solve_empty_abl(job: Job, case: Path, launcher: str | None) -> dict:
         "final_continuity_errors": continuity._asdict(),
         "screening_status": "screening_checks_passed" if passed else "review_required",
     }
+    if terrain is not None:
+        report["ground_roughness"] = terrain
     (case / "abl-summary.json").write_text(
         json.dumps(report, indent=2, allow_nan=False) + "\n", encoding="utf-8"
     )

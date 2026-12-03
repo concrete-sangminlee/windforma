@@ -7,6 +7,7 @@ from pathlib import Path
 
 from .abl_profile import inlet_sample
 from .config import Job
+from .ground_map import terrain_identity
 
 
 def audit_profile_drift(case: Path, probes: Path, limit_percent: float | None = None) -> dict:
@@ -23,6 +24,8 @@ def audit_profile_drift(case: Path, probes: Path, limit_percent: float | None = 
         raise ValueError("probe report does not match the solved case inputs")
     if not isinstance(summary, dict) or summary.get("kind") != "empty_abl":
         raise ValueError("profile audit requires a solved empty-domain case")
+    if terrain_identity(case, summary) != data.get("ground_roughness_identity"):
+        raise ValueError("Probe report does not match the solved ground roughness.")
     rows = data.get("samples")
     if not isinstance(rows, list) or not rows:
         raise ValueError("probe report contains no samples")
@@ -79,4 +82,5 @@ def audit_profile_drift(case: Path, probes: Path, limit_percent: float | None = 
         "velocity_error_limit_percent": limit_percent,
         "velocity_error_limit_passed": None if limit_percent is None else maximum <= limit_percent,
         "stations": profiles,
+        **({"ground_roughness": summary["ground_roughness"]} if "ground_roughness" in summary else {}),
     }

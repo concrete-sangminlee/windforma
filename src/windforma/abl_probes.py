@@ -1,6 +1,7 @@
 """Sample the solved empty-domain ABL at wind-aligned vertical stations."""
 
 from hashlib import sha256
+import json
 from math import isfinite
 from pathlib import Path
 import subprocess
@@ -9,6 +10,7 @@ import tempfile
 from .case import write_foam
 from .config import Job
 from .domain_diagnostics import domain_bounds
+from .ground_map import terrain_identity
 from .mesh import foam_vector
 from .runner import foam_command
 
@@ -96,6 +98,7 @@ def sample_empty_abl(case: Path, fractions: list[float], heights: list[float],
     if not (case / ".windforma-empty-abl").is_file():
         raise ValueError("ABL sampling requires a case created by run-abl")
     job = Job.read_case(case)
+    identity = terrain_identity(case, json.loads((case / "abl-summary.json").read_bytes()))
     iteration = job.solver.iterations
     bounds = domain_bounds((case / "log.checkMesh").read_text(encoding="utf-8"))
     locations = probe_locations(job, bounds, fractions, heights)
@@ -114,6 +117,7 @@ def sample_empty_abl(case: Path, fractions: list[float], heights: list[float],
     return {
         "schema_version": 1, "kind": "empty_abl_probes",
         "iteration": iteration, "raw_output": output,
+        **({"ground_roughness_identity": identity} if identity else {}),
         "inputs_sha256": sha256((case / "inputs.json").read_bytes()).hexdigest(),
         "samples": samples,
     }

@@ -12,13 +12,18 @@ run_logged() {
     fi
 }
 
-if [[ ! -f stl-mesh.json ]]; then
+if [[ ! -f stl-mesh.json && ${2:-} != solve-mapped ]]; then
     run_logged blockMesh blockMesh
     run_logged checkMesh checkMesh
     if ! grep -Fxq 'Mesh OK.' log.checkMesh; then
         tail -n 35 log.checkMesh >&2
         exit 1
     fi
+fi
+if [[ ${2:-} == map-ground ]]; then
+    run_logged groundCentres postProcess -time 0 -func writeCellCentres
+    foamDictionary -precision 17 0/C -entry boundaryField.ground.value -value > ground-centres.foam
+    exit 0
 fi
 if (( ranks > 1 )); then
     run_logged decomposePar decomposePar
