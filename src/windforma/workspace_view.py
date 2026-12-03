@@ -7,6 +7,7 @@ from os import fstat
 from pathlib import Path
 
 from .stl import decode_stl, vertex_bounds
+from .workspace_static import static_url
 
 
 PREVIEW_LIMIT = 32 * 1024 * 1024
@@ -59,33 +60,42 @@ def pressure_preview(path: Path, center: tuple, scale: float) -> dict:
         header = next(records, ())
         if not set(columns).issubset(header):
             raise ValueError("Unable to read face centres and Cp from the pressure file.")
+        indices_by_column = {key: index for index, key in enumerate(header)}
+        x_col, y_col, z_col, nx_col, ny_col, nz_col, cp_col = (indices_by_column[key] for key in columns)
         total = sum(bool(record) for record in records)
         if not total:
             raise ValueError("The pressure file contains no samples to display.")
         count = min(total, PREVIEW_TRIANGLES)
         indices = {index * total // count for index in range(count)}
         stream.seek(0)
-        reader = csv.DictReader(stream)
-        if reader.fieldnames != header:
+        reader = csv.reader(stream)
+        if next(reader, None) != header:
             raise ValueError("The pressure file changed while reading. Reload the preview.")
+        cx, cy, cz = center
         samples = {}
         low = high = None
         seen = 0
-        for index, row in enumerate(reader):
+        for row in reader:
+            if not row:
+                continue
+            index = seen
             seen += 1
             try:
-                x, y, z, nx, ny, nz, cp = (float(row[key]) for key in columns)
-            except (TypeError, ValueError) as error:
+                x = (float(row[x_col]) - cx) / scale
+                y = (float(row[y_col]) - cy) / scale
+                z = (float(row[z_col]) - cz) / scale
+                nx, ny, nz = float(row[nx_col]), float(row[ny_col]), float(row[nz_col])
+                cp = float(row[cp_col])
+            except (IndexError, ValueError) as error:
                 raise ValueError(f"Unable to read pressure row {reader.line_num}.") from error
             normal = hypot(nx, ny, nz)
-            point = tuple((value - origin) / scale for value, origin in zip((x, y, z), center, strict=True))
-            if not all(map(isfinite, (*point, cp, normal))) or normal <= 0:
+            if not all(map(isfinite, (x, y, z, cp, normal))) or normal <= 0:
                 raise ValueError(f"Invalid face data in pressure row {reader.line_num}.")
             is_low = low is None or cp < low[1][-1]
             is_high = high is None or cp > high[1][-1]
             keep = index in indices
             if keep or is_low or is_high:
-                coordinates = (*point, nx / normal, ny / normal, nz / normal)
+                coordinates = (x, y, z, nx / normal, ny / normal, nz / normal)
                 sample = (*(round(value, 5) for value in coordinates), cp)
                 if keep:
                     samples[index] = sample
@@ -101,7 +111,8 @@ def pressure_preview(path: Path, center: tuple, scale: float) -> dict:
             "samples": [samples[index] for index in sorted(samples)]}
 
 
-def render_shape_preview(url: str) -> str:
+def render_shape_preview(url: str, *, pressure: bool = False) -> str:
+    checked = " checked" if pressure else ""
     return f'''
     <section class="shape-preview panel" aria-labelledby="shape-heading" id="case-geometry" tabindex="-1" data-shape-url="{escape(url)}">
       <div class="shape-bar"><h2 id="shape-heading">Building geometry</h2>
@@ -118,7 +129,7 @@ def render_shape_preview(url: str) -> str:
         <span>Teal target building · grey surroundings</span>
       </div>
       <div class="shape-pressure" data-shape-pressure hidden>
-        <label><input type="checkbox" data-pressure-layer>Surface Cp samples</label>
+        <label><input type="checkbox" data-pressure-layer{checked}>Surface Cp samples</label>
         <label data-pressure-surface-control hidden>Pressure surface<select data-pressure-surface>
           <option value="target">Target building</option><option value="context">Surroundings</option>
         </select></label>
@@ -133,4 +144,4 @@ def render_shape_preview(url: str) -> str:
       <p class="shape-caption" data-shape-status role="status">Loading geometry</p>
       <noscript><p class="empty">The geometry preview requires JavaScript.</p></noscript>
     </section>
-    <script src="/shape.js" defer></script>'''
+    <script src="{static_url("shape.js")}" defer></script>'''

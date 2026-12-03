@@ -31,6 +31,40 @@ def audit_accessibility(page, output: Path, stage: str) -> None:
     assert not violations, f"{stage} accessibility violations: {violations}"
 
 
+def check_solved_example(page, url: str, output: Path, *, accessibility: bool) -> None:
+    page.goto(url)
+    page.get_by_role("heading", name="Building wind workbench").wait_for()
+    page.locator(".example-card img").evaluate("image => image.decode()")
+    assert page.evaluate("document.documentElement.scrollWidth === innerWidth")
+    style = page.locator('link[rel="stylesheet"]').get_attribute("href")
+    assert "immutable" in page.request.get(f"{url}{style}").headers["cache-control"]
+    assert page.request.get(f"{url}/workspace.css").headers["cache-control"] == "no-store"
+    if accessibility:
+        audit_accessibility(page, output, "workbench")
+    page.screenshot(path=output / "workbench-mobile.png")
+
+    example = page.get_by_role("link", name="Open solved example")
+    example.focus()
+    page.keyboard.press("Enter")
+    page.get_by_role("heading", name="Tower and surroundings").wait_for()
+    page.get_by_role("group", name="Pressure coefficient colour scale").wait_for()
+    assert page.get_by_role("checkbox", name="Surface Cp samples").is_checked()
+    page.get_by_role("button", name="Plan", exact=True).click()
+    assert page.get_by_role("button", name="Plan", exact=True).get_attribute("aria-pressed") == "true"
+    assert page.get_by_role("combobox", name="Pressure surface").is_visible()
+    page.get_by_role("combobox", name="Pressure surface").select_option("context")
+    page.get_by_role("link", name="Case files", exact=True).click()
+    with page.expect_download() as download:
+        page.get_by_role("link", name="Structural load transfer CSV").click()
+    rows = list(csv.DictReader(StringIO(download.value.path().read_text())))
+    assert len(rows) == 4 and all(row["wind_from_deg"] == "45.0" for row in rows)
+    assert page.evaluate("document.documentElement.scrollWidth === innerWidth")
+    assert page.request.get(f"{url}/case?name=tower").status == 404
+    assert page.request.get(f"{url}/download?name=tower&file=story-loads.csv").status == 404
+    if accessibility:
+        audit_accessibility(page, output, "solved-example")
+
+
 def check_wind_design(page, url: str, output: Path, *, accessibility: bool) -> None:
     page.goto(url)
     page.get_by_role("link", name="Wind design", exact=True).click()
@@ -367,6 +401,7 @@ def main() -> None:
                     page = browser.new_page(viewport={"width": 390, "height": 840}, accept_downloads=True)
                     if args.axe:
                         page.add_init_script(path=args.axe)
+                    check_solved_example(page, url, output, accessibility=args.axe is not None)
                     check_wind_design(page, url, output, accessibility=args.axe is not None)
                     check_wall_cladding(page, url, output, accessibility=args.axe is not None)
                     check_facade_validation(page, url, output, accessibility=args.axe is not None)

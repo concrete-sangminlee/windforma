@@ -20,6 +20,7 @@ from .stl_native import surface_check_diagnostic
 from .stl_provenance import CHECKED_MESH_FILES, MESH_SNAPSHOT, record_snapshot, verify_checked_mesh, verify_snapshot
 from .stl_solver import STL_SOLVE_MARKER, solve_stl
 from .workspace_study_runner import STUDY_SOURCE, run_workspace_study, verify_study_preparation
+from .workspace_static import static_url
 
 
 BOX_SNAPSHOT = ".windforma-workspace-box.json"
@@ -227,7 +228,7 @@ class LocalRuns:
               <progress aria-label="Wind study progress" max="{total}" value="{reported}"></progress>
               <span class="iteration-count" data-run-count></span>
             </div>
-            <script src="/workspace.js" defer></script>'''
+            <script src="{static_url("workspace.js")}" defer></script>'''
         if status["state"] == "failed":
             return f'<p class="form-error" role="alert">{escape(status["message"])}</p>'
         if status["state"] == "finished" or not (directory / STUDY_SOURCE).is_file():
@@ -256,7 +257,7 @@ class LocalRuns:
               <progress aria-label="OpenFOAM iteration progress" max="1" hidden></progress>
               <span class="iteration-count" data-run-count></span>
             </div>
-            <script src="/workspace.js" defer></script>'''
+            <script src="{static_url("workspace.js")}" defer></script>'''
         if error:
             return f'<p class="form-error" role="alert">{escape(error)}</p>'
         imported = (case / STL_PREPARATION).is_file()

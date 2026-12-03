@@ -1,0 +1,2 @@
+src/windforma/workspace_assets/examples/tower/** -text
+src/windforma/workspace_assets/examples/tower/*.csv whitespace=cr-at-eol

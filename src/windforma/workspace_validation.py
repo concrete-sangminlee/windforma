@@ -10,6 +10,7 @@ from .facade_comparison import MAX_MODELS, number
 from .facade_stl_benchmark import INLET_CP_DEFINITION
 from .mesh import FACADES
 from .observation_stats import error_statistics
+from .workspace_static import static_url
 
 
 TITLE = "Pressure validation"
@@ -238,7 +239,7 @@ def render_validation(report, query, local):
           <a class="secondary" href="/validation.json?source={"local" if local else "example"}">Full comparison JSON</a>
         </div>
       </section>
-      <script src="/validation.js" defer></script>'''
+      <script src="{static_url("validation.js")}" defer></script>'''
 
 
 def validation_csv(report, query):
