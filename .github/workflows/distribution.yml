@@ -1,0 +1,104 @@
+name: Distribution
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+    tags: ['v*']
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    name: Build and test release artifacts
+    runs-on: ubuntu-24.04
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0
+        with:
+          python-version: '3.12'
+      - name: Build source and wheel distributions
+        run: |
+          python -m pip install build
+          export SOURCE_DATE_EPOCH=$(git log -1 --format=%ct)
+          python -m build
+          cd dist
+          sha256sum *.whl *.tar.gz > SHA256SUMS
+          sha256sum -c SHA256SUMS
+      - name: Check the wheel, source archive and unprivileged CLI container
+        run: |
+          python -m pip install --no-deps dist/*.whl
+          python -m unittest discover -s tests -p test_story_envelopes.py -v
+          tar -tzf dist/*.tar.gz > "$RUNNER_TEMP/source-contents"
+          grep -E '/examples/box.toml$' "$RUNNER_TEMP/source-contents"
+          grep -E '/scripts/openfoam-docker$' "$RUNNER_TEMP/source-contents"
+          docker build -t windforma:check .
+          docker run --rm --network none windforma:check --help
+          docker run --rm --network none --entrypoint python windforma:check -c 'import json, os; from windforma.workspace_example import TOWER; assert os.getuid() != 0 and json.loads((TOWER/"structural-import.json").read_bytes())["verified"]'
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: windforma-distribution
+          path: dist/
+          if-no-files-found: error
+          retention-days: 14
+
+  release:
+    name: Publish engineering preview
+    needs: build
+    if: startsWith(github.ref, 'refs/tags/v')
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@018cc2cf5baa6db3ef3c5f8a56943fffe632ef53
+        with:
+          name: windforma-distribution
+          path: dist
+      - name: Publish the checked archives and checksums
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          version=$(python -c 'import tomllib; print(tomllib.load(open("pyproject.toml", "rb"))["project"]["version"])')
+          test "$GITHUB_REF_NAME" = "v$version"
+          (cd dist && sha256sum -c SHA256SUMS)
+          gh release create "$GITHUB_REF_NAME" dist/* --verify-tag --prerelease \
+            --title "Windforma $version engineering preview" --notes-file "docs/releases/$version.md"
+
+  registry:
+    name: Publish CLI image
+    needs: build
+    if: startsWith(github.ref, 'refs/tags/v')
+    runs-on: ubuntu-24.04
+    timeout-minutes: 8
+    permissions:
+      contents: read
+      packages: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@018cc2cf5baa6db3ef3c5f8a56943fffe632ef53
+        with:
+          name: windforma-distribution
+          path: dist
+      - name: Publish the versioned OCI image
+        env:
+          REGISTRY_TOKEN: ${{ github.token }}
+        run: |
+          version=$(python -c 'import tomllib; print(tomllib.load(open("pyproject.toml", "rb"))["project"]["version"])')
+          test "$GITHUB_REF_NAME" = "v$version"
+          (cd dist && sha256sum -c SHA256SUMS)
+          image="ghcr.io/${GITHUB_REPOSITORY,,}:$version"
+          docker build --label "org.opencontainers.image.revision=$GITHUB_SHA" --label "org.opencontainers.image.version=$version" -t "$image" .
+          docker run --rm --network none "$image" --help
+          printf '%s' "$REGISTRY_TOKEN" | docker login ghcr.io --username "$GITHUB_ACTOR" --password-stdin
+          docker push "$image"

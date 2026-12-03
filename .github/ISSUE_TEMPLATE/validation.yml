@@ -1,5 +1,6 @@
 name: CFD validation
 description: Propose a reproducible benchmark or report a discrepancy with reference data.
+labels: ["validation"]
 body:
   - type: textarea
     id: reference
