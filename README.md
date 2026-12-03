@@ -1,6 +1,6 @@
 # Windforma
 
-[![Windforma, building aerodynamics and structural load transfer, with pressure samples from a 45° OpenFOAM run](docs/images/social-preview.jpg)](docs/workspace.md#open-a-solved-example)
+[![Windforma, open-source building wind engineering. An illustration of wind flowing past a tower and surrounding buildings.](docs/images/windforma-cover.png)](docs/workspace.md#open-a-solved-example)
 
 [![Continuous integration](https://github.com/concrete-sangminlee/windforma/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/concrete-sangminlee/windforma/actions/workflows/ci.yml)
 [![MIT license](https://img.shields.io/badge/License-MIT-0f6f62)](LICENSE)
@@ -52,7 +52,7 @@ windforma run examples/box.toml --case runs/box-reference \
 | **Review pressure force spectra** | **Compare pressure tap bands** |
 | [![Frequency band comparison and force diagnostic controls](docs/images/workspace-force-diagnostics.jpg)](docs/workspace.md#review-pressure-force-diagnostics) | [![CFD and TPU pressure taps by height and facade position](docs/images/workspace-tpu-tap-bands.jpg)](docs/tpu-validation.md) |
 
-[Mobile workbench](docs/images/workspace-workbench-mobile.jpg) · [Mobile STL import](docs/images/workspace-setup-mobile.jpg) · [TPU benchmark gallery](docs/tpu-validation.md)
+[OpenFOAM case preview](docs/images/social-preview.jpg) · [Mobile workbench](docs/images/workspace-workbench-mobile.jpg) · [Mobile STL import](docs/images/workspace-setup-mobile.jpg) · [TPU benchmark gallery](docs/tpu-validation.md)
 
 ## Workflow
 
