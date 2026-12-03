@@ -4,7 +4,8 @@ title: Windforma
 type: software
 authors:
   - name: Windforma contributors
-license: MIT
+license: Apache-2.0
+version: 0.2.0
 repository-code: https://github.com/concrete-sangminlee/windforma
 keywords:
   - OpenFOAM

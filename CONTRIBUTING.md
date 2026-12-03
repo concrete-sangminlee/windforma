@@ -25,7 +25,7 @@ Write code without explanatory comments. Document numerical assumptions, convent
 The browser acceptance script starts the installed application, imports a target and surroundings, executes OpenFOAM, and checks structural exports. It captures the mobile and desktop result screens in a new output directory.
 
 ```bash
-python -m pip install 'playwright==1.62.0'
+python -m pip install '.[structural]' 'playwright==1.62.0'
 python -m playwright install chromium
 python scripts/check-workspace-browser.py runs/browser-acceptance
 ```
@@ -35,5 +35,7 @@ Include a screenshot when a pull request changes navigation or presentation. Che
 ## Share a benchmark
 
 Record the reference source, geometry, units, inflow conditions, mesh and solver versions. Mark synthetic data and short numerical exercises explicitly. Cite the original authors and follow the dataset license. For a published study, cite the [software](CITATION.cff) and include the exact Windforma commit you ran.
+
+Unless explicitly stated otherwise, contributions intentionally submitted for inclusion in Windforma are covered by section 5 of the Apache License, Version 2.0. [Project license](LICENSE)
 
 Read the [code of conduct](CODE_OF_CONDUCT.md) before participating in project discussions.
