@@ -105,10 +105,10 @@ def render_design_report(report: dict) -> str:
 
 
 def render_design(standard: str, text: str, token: str, report=None, error="", *, demo=False) -> str:
-    links = "".join(
-        f'<a href="/wind-design?standard={key}"{" aria-current=\x22page\x22" if key == standard else ""}>{value["title"]}</a>'
-        for key, value in STANDARDS.items()
-    )
+    links = []
+    for key, value in STANDARDS.items():
+        current = ' aria-current="page"' if key == standard else ""
+        links.append(f'<a href="/wind-design?standard={key}"{current}>{value["title"]}</a>')
     status = f'<p class="form-error" role="alert">{escape(error)}</p>' if error else ""
     result = render_design_report(report) if report else ""
     open_attr = "" if report else " open"
@@ -116,7 +116,7 @@ def render_design(standard: str, text: str, token: str, report=None, error="", *
     return f'''
       <nav class="case-nav" aria-label="Wind design navigation"><a href="/">← Cases</a></nav>
       <div class="intro detail-intro"><div><p class="path">{context}</p><h1>{TITLE}</h1></div></div>
-      <nav class="setup-types" aria-label="Example design standard">{links}</nav>
+      <nav class="setup-types" aria-label="Example design standard">{"".join(links)}</nav>
       {status}
       <form class="design-form" id="design-input" action="/wind-design" method="post">
         <input type="hidden" name="token" value="{escape(token)}">
