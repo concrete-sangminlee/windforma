@@ -316,3 +316,12 @@ tbody tr:hover { background: #f6fbfa; }
   .roof-overview { grid-template-columns: 1fr; }
   .roof-metrics { grid-template-columns: repeat(2, minmax(0, 1fr)); }
 }
+
+.wind-trace { margin: 1.25rem 0; }
+.wind-trace canvas { display: block; width: 100%; height: 200px; margin-top: .6rem; background: #f4f8f7; border-radius: .5rem; }
+.wind-trace figcaption { line-height: 1.5; color: #344c52; }
+.wind-record-results, .record-form { max-width: none; }
+.wind-record-results h2 { margin: 0; }
+.wind-record-results + .record-form { margin-top: 1.25rem; }
+.record-form .setup-fields { grid-template-columns: repeat(auto-fit, minmax(min(100%, 13rem), 1fr)); align-items: start; }
+.record-form .intro-actions { margin-top: 1rem; }

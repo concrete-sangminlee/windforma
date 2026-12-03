@@ -35,11 +35,11 @@ def audit_accessibility(page, output: Path, stage: str) -> None:
     assert not violations, f"{stage} accessibility violations: {violations}"
 
 
-def check_pressure_face(page, filename: str, *, minimum: bool) -> None:
+def check_pressure_face(page, filename: str, *, minimum: bool, source: Path = TOWER) -> None:
     with page.expect_download() as download:
         page.get_by_role("link", name="Source pressure CSV").click()
     assert download.value.suggested_filename == filename
-    assert download.value.path().read_bytes() == (TOWER / filename).read_bytes()
+    assert download.value.path().read_bytes() == (source / filename).read_bytes()
     with download.value.path().open(newline="", encoding="utf-8") as source:
         rows = list(csv.DictReader(source))
     index, row = (min if minimum else max)(enumerate(rows, 1), key=lambda item: float(item[1]["cp"]))
@@ -54,6 +54,10 @@ def check_pressure_face(page, filename: str, *, minimum: bool) -> None:
 def check_offline_tower(browser, output: Path, axe: Path | None) -> None:
     snapshot = output / "windforma-tower.html"
     subprocess.run([sys.executable, str(REPOSITORY / "scripts/build-tower-preview.py"), str(snapshot)], check=True)
+    check_offline_report(browser, snapshot, TOWER, output, axe)
+
+
+def check_offline_report(browser, snapshot: Path, case: Path, output: Path, axe: Path | None) -> None:
     context = browser.new_context(offline=True, viewport={"width": 390, "height": 840}, accept_downloads=True)
     try:
         page = context.new_page()
@@ -64,25 +68,69 @@ def check_offline_tower(browser, output: Path, axe: Path | None) -> None:
         if axe:
             page.add_init_script(path=axe)
         page.goto(snapshot.resolve().as_uri())
+        page.get_by_role("heading", name=case.name, exact=True).wait_for()
         page.get_by_role("button", name="Minimum Cp").focus()
         page.keyboard.press("Enter")
-        check_pressure_face(page, "building_pressure.csv", minimum=True)
+        check_pressure_face(page, "building_pressure.csv", minimum=True, source=case)
         page.get_by_role("button", name="Maximum Cp").click()
-        check_pressure_face(page, "building_pressure.csv", minimum=False)
-        page.get_by_role("combobox", name="Pressure surface").select_option("context")
-        check_pressure_face(page, "context_pressure.csv", minimum=False)
-        page.get_by_role("button", name="Minimum Cp").click()
-        check_pressure_face(page, "context_pressure.csv", minimum=True)
+        check_pressure_face(page, "building_pressure.csv", minimum=False, source=case)
+        selector = page.get_by_role("combobox", name="Pressure surface")
+        if (case / "context_pressure.csv").is_file():
+            selector.select_option("context")
+            check_pressure_face(page, "context_pressure.csv", minimum=False, source=case)
+            page.get_by_role("button", name="Minimum Cp").click()
+            check_pressure_face(page, "context_pressure.csv", minimum=True, source=case)
+        else:
+            assert not selector.is_visible()
+        page.get_by_text("Wind and terrain inputs", exact=True).click()
+        page.get_by_text("Pressure forces and moments", exact=True).click()
         page.get_by_role("button", name="Plan", exact=True).click()
         assert page.get_by_role("button", name="Plan", exact=True).get_attribute("aria-pressed") == "true"
         assert page.evaluate("document.documentElement.scrollWidth === innerWidth")
         if axe:
-            audit_accessibility(page, output, "offline-tower")
+            audit_accessibility(page, output, f"offline-{case.name}")
         assert not [url for url in requests if url.startswith(("http:", "https:"))], requests
         assert not errors, errors
-        page.screenshot(path=output / "offline-tower-mobile.png", full_page=True)
+        page.screenshot(path=output / f"offline-{case.name}-mobile.png", full_page=True)
     finally:
         context.close()
+
+
+def check_downloaded_report(page, case: Path, output: Path) -> None:
+    with page.expect_download() as download:
+        page.get_by_role("link", name="Download offline pressure report").click()
+    assert download.value.suggested_filename == f"{case.name}-pressure-report.html"
+    snapshot = output / download.value.suggested_filename
+    download.value.save_as(snapshot)
+    check_offline_report(page.context.browser, snapshot, case, output, None)
+
+
+def check_wind_record(page, url: str, output: Path, *, accessibility: bool) -> None:
+    page.goto(url)
+    page.get_by_role("link", name="Wind record", exact=True).click()
+    page.get_by_role("link", name="Explore a synthetic record").click()
+    page.get_by_text("12.247%", exact=True).wait_for()
+    with page.expect_download() as download:
+        page.get_by_role("link", name="Download example CSV").click()
+    sample = output / "wind-record.csv"
+    download.value.save_as(sample)
+    upload = page.get_by_label("Velocity CSV")
+    upload.set_input_files(sample)
+    page.get_by_label("Dataset type").select_option("synthetic")
+    page.get_by_label("Source or station").fill("Acceptance series")
+    page.get_by_label("Measurement height").fill("10")
+    page.get_by_label("Averaging window").fill("3")
+    page.get_by_role("button", name="Analyze wind record").click()
+    page.get_by_text("Synthetic data · Acceptance series · 10 m above ground", exact=True).wait_for()
+    assert page.evaluate("document.documentElement.scrollWidth === innerWidth")
+    if accessibility:
+        audit_accessibility(page, output, "wind-record")
+    with page.expect_download() as download:
+        page.get_by_role("link", name="Download analysis JSON").click()
+    data = json.loads(download.value.path().read_bytes())
+    cli = subprocess.check_output([sys.executable, "-m", "windforma", "wind-record", str(sample), "--kind", "synthetic",
+                                   "--source", "Acceptance series", "--height-m", "10", "--window-s", "3"])
+    assert data == json.loads(cli)
 
 
 def check_solved_example(page, url: str, output: Path, *, accessibility: bool) -> None:
@@ -462,6 +510,7 @@ def check_flow(page, url: str, output: Path, *, accessibility: bool) -> None:
     page.on("request", lambda request: pressure_requests.append(request.url) if "layer=pressure" in request.url else None)
     timings = solve_stl_case(page, CASE_NAME)
     case = output / "cases" / CASE_NAME
+    check_downloaded_report(page, case, output)
     assert Job.read_case(case) == Job.read_case(TOWER)
     page.get_by_text("Final iteration 400", exact=False).wait_for()
     pressure = page.get_by_role("checkbox", name="Surface Cp samples")
@@ -566,6 +615,7 @@ def check_scene_comparison(page, url: str, output: Path, *, accessibility: bool)
     page.get_by_text("Mesh and solver settings", exact=True).click()
     page.get_by_role("spinbutton", name="MPI ranks").fill("2")
     solve_stl_case(page, ISOLATED_NAME)
+    check_downloaded_report(page, output / "cases" / ISOLATED_NAME, output)
     page.get_by_text("Numerical checks passed", exact=True).wait_for()
     page.get_by_role("link", name="Compare STL cases").click()
     page.get_by_label("Candidate case").select_option(CASE_NAME)
@@ -637,6 +687,7 @@ def main() -> None:
                         page.add_init_script(path=args.axe)
                     check_solved_example(page, url, output, accessibility=args.axe is not None)
                     check_story_directions(page, url, output, accessibility=args.axe is not None)
+                    check_wind_record(page, url, output, accessibility=args.axe is not None)
                     check_wind_design(page, url, output, accessibility=args.axe is not None)
                     check_wall_cladding(page, url, output, accessibility=args.axe is not None)
                     check_guided_cladding(page, url, output, accessibility=args.axe is not None)

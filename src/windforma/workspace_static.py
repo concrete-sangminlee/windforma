@@ -5,6 +5,8 @@ from importlib.resources import files
 
 ASSETS = files("windforma").joinpath("workspace_assets")
 STATIC_TYPES = {
+    "wind-record.js": "text/javascript; charset=utf-8",
+    "wind-record.csv": "text/csv; charset=utf-8",
     "workspace.css": "text/css; charset=utf-8",
     "workspace.js": "text/javascript; charset=utf-8",
     "shape.js": "text/javascript; charset=utf-8",

@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.4.0 engineering preview
+
+- Export a solved steady STL case or study direction as an offline HTML report with original pressure CSVs, numerical screening, prescribed wind inputs and per-surface pressure resultants. [User guide](docs/user-guide.md#share-a-pressure-report)
+- Analyze a uniformly sampled longitudinal wind record in the browser or CLI. Recover turbulence intensity, integral time and length, and a moving-average maximum with its source window. [Wind record example](docs/wind-record.md)
+- Review ten related open-source projects and the evidence needed for future extensions. [Comparison](docs/wind-engineering-projects.md)
+
 ## 0.3.0 engineering preview
 
 - Open the bundled tower pressure viewer offline from a single HTML file with both original surface pressure tables. [Download the interactive example](https://github.com/concrete-sangminlee/windforma/releases/download/v0.3.0/windforma-tower.html)
