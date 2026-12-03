@@ -16,6 +16,7 @@ from .runner import run_openfoam
 
 
 def solve_empty_abl(job: Job, case: Path, launcher: str | None, *, ground_map: Path | None = None) -> dict:
+    case = case.resolve()
     terrain = None
     if ground_map is None:
         count = prepare_case(job, case, obstacle=False)

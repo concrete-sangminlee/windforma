@@ -618,20 +618,26 @@ def render_ground_roughness(report: dict) -> str:
             and isinstance(grid, list) and 0 < len(grid) <= 24 and isinstance(grid[0], list)
             and 0 < len(grid[0]) <= 24):
         return ""
-    rows = []
-    for row in reversed(grid):
+    height, width, stride = (terrain.get(k) for k in ("rows", "columns", "preview_stride_cells"))
+    if (not all(type(v) is int and 0 < v <= 1_000_000 for v in (height, width, stride))
+            or (height + stride - 1) // stride != len(grid) or (width + stride - 1) // stride != len(grid[0])):
+        return ""
+    tiles = []
+    for index, row in enumerate(grid):
         if not isinstance(row, list) or len(row) != len(grid[0]):
             return ""
-        cells = []
-        for value in row:
+        tile_h = min(stride, height - index * stride)
+        y = height - index * stride - tile_h
+        for col, value in enumerate(row):
             if value is None:
-                cells.append('<td class="terrain-empty" title="No sampled face"></td>')
                 continue
             if not is_finite_number(value) or not low <= value <= high:
                 return ""
             band = round(4 * ((value - low) / (high - low))) if high > low else 0
-            cells.append(f'<td class="terrain-z{band}" title="{value:g} m"></td>')
-        rows.append("<tr>" + "".join(cells) + "</tr>")
+            x = col * stride
+            tile_w = min(stride, width - x)
+            tiles.append(f'<rect class="terrain-z{band}" x="{x}" y="{y}" width="{tile_w}" height="{tile_h}">'
+                         f'<title>Maximum z₀ {value:g} m</title></rect>')
     details = []
     for key, label, unit in (("source", "Source", ""), ("version", "Map version", ""), ("crs", "Projected CRS", ""),
                              ("cell_size_m", "Raster cell width", " m"), ("case_to_grid_deg", "Case rotation", "°"),
@@ -643,17 +649,17 @@ def render_ground_roughness(report: dict) -> str:
         pair = terrain.get(key)
         if isinstance(pair, list) and len(pair) == 2 and all(map(is_finite_number, pair)):
             details.append(f"<div><dt>{label}</dt><dd>{pair[0]:,.2f}, {pair[1]:,.2f} m</dd></div>")
-    stride = terrain.get("preview_stride_cells")
-    if type(stride) is not int or stride < 1:
-        return ""
     key = (f'<span><i class="terrain-z0"></i>{low:g} m</span>' +
            (f'<span><i class="terrain-z4"></i>{high:g} m</span>' if low < high else "") +
            '<span><i class="terrain-empty"></i>No sampled face</span>')
     return f'''<section class="diagnostics terrain" id="case-terrain" aria-labelledby="terrain-heading" tabindex="-1">
       <h2 id="terrain-heading">Ground roughness</h2><div class="terrain-layout"><figure>
-      <div class="terrain-axis">North ↑</div><table class="terrain-grid" role="img"
+      <div class="terrain-axis">North ↑</div><svg class="terrain-grid" viewBox="0 0 {width} {height}" role="img"
         aria-label="Mapped ground roughness, north up, ranging from {low:g} to {high:g} metres">
-        <tbody>{"".join(rows)}</tbody></table><div class="terrain-key">{key}</div>
+        <defs><pattern id="terrain-mask" width="6" height="6" patternUnits="userSpaceOnUse"
+          patternTransform="scale({max(width,height)/400:g})"><rect width="6" height="6" fill="#f6f7f8"/>
+          <path d="M-1 1L1 -1M0 6L6 0M5 7L7 5" stroke="#d8dcde" fill="none"/></pattern></defs>
+        <rect width="{width}" height="{height}" fill="url(#terrain-mask)"/>{"".join(tiles)}</svg><div class="terrain-key">{key}</div>
       <figcaption>Maximum assigned z₀ per block of up to {stride} × {stride} raster cells.
       The face mapping CSV gives each native wall value.</figcaption></figure>
       <dl class="terrain-facts">{"".join(details)}</dl></div></section>'''

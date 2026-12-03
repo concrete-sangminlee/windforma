@@ -334,13 +334,13 @@ tbody tr:hover { background: #f6fbfa; }
 .terrain figure, .terrain-facts { margin: 0; min-width: 0; }
 .terrain-axis, .terrain figcaption, .terrain-key { font-size: .85rem; }
 .terrain-axis { margin-bottom: .4rem; font-weight: 650; }
-.terrain-grid { width: 100%; table-layout: fixed; border-collapse: separate; border-spacing: 1px; }
-.terrain-grid td { height: 1.3rem; padding: 0; }
-.terrain-z0 { background: #c5e8dd; }
-.terrain-z1 { background: #8ccbbd; }
-.terrain-z2 { background: #55ad9e; }
-.terrain-z3 { background: #2c827a; }
-.terrain-z4 { background: #115456; }
+.terrain-grid { width: 100%; height: auto; max-height: 18rem; display: block; }
+.terrain-grid rect[class] { stroke: white; stroke-width: 1px; vector-effect: non-scaling-stroke; }
+.terrain-z0 { background: #c5e8dd; fill: #c5e8dd; }
+.terrain-z1 { background: #8ccbbd; fill: #8ccbbd; }
+.terrain-z2 { background: #55ad9e; fill: #55ad9e; }
+.terrain-z3 { background: #2c827a; fill: #2c827a; }
+.terrain-z4 { background: #115456; fill: #115456; }
 .terrain-empty { background: repeating-linear-gradient(135deg,#f6f7f8 0 3px,#d8dcde 3px 4px); }
 .terrain-key { display: flex; flex-wrap: wrap; gap: .75rem; margin: .7rem 0; }
 .terrain-key i { display: inline-block; width: .85rem; height: .85rem; margin-right: .3rem; vertical-align: -.12rem; }

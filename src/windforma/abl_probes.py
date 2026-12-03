@@ -95,6 +95,7 @@ functions
 
 def sample_empty_abl(case: Path, fractions: list[float], heights: list[float],
                      launcher: str | None) -> dict:
+    case = case.resolve()
     if not (case / ".windforma-empty-abl").is_file():
         raise ValueError("ABL sampling requires a case created by run-abl")
     job = Job.read_case(case)
