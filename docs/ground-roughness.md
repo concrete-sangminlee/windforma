@@ -2,6 +2,22 @@
 
 Use this experiment to check what happens when a neutral atmospheric boundary layer crosses a sharp change in aerodynamic roughness length (z₀). The example sends a west wind across level ground. The inlet uses z₀ = 0.10 m throughout. At case x = 0 the ground changes from 0.10 m to 0.45 m. The projected coordinates are illustrative, and the land cover is synthetic.
 
+## Reference result
+
+At 5 m above ground, the speed difference grew with distance across the rougher surface. At x = 405 m it reached −2.62 m/s (−20.6%). At that same station the difference was −0.62 m/s at 20 m height and +0.20 m/s at 80 m.
+
+| Station relative to the roughness change | Uniform ground, m/s | Stepped ground, m/s | Change at 5 m height, m/s |
+| --- | ---: | ---: | ---: |
+| 128 m upstream | 12.678 | 12.665 | −0.013 |
+| 118 m downstream | 12.658 | 10.588 | −2.070 |
+| 405 m downstream | 12.701 | 10.082 | −2.619 |
+
+![Along-wind profiles and signed changes at three stations. The largest reduction occurs at 5 m height at the downstream station.](images/ground-roughness-profiles.png)
+
+The two-rank OpenFOAM v2512 run used 34,713 cells and 400 SIMPLE iterations. Of the 1,653 ground faces, 435 received z₀ = 0.10 m and 1,218 received z₀ = 0.45 m. The separate uniform-raster control reproduced the scalar boundary at all 15 probe positions. Maximum absolute differences were 1.03 × 10⁻⁹ m/s or less for any velocity component, 4.01 × 10⁻⁹ m²/s² or less for k, and 9.81 × 10⁻⁹ m²/s³ or less for ε.
+
+Across the five heights at x = 405 m, the largest vector departure from the prescribed inlet was 2.09% of reference speed for uniform ground and 15.18% for stepped ground. This comparison includes the modeled flow adjustment across the surface transition. It is separate from the solver residual check and from comparison with field measurements. [Machine-readable comparison with all heights and both turbulence fields](../examples/benchmarks/ground-roughness-reference.json)
+
 ## Run the mapped case
 
 From a Windforma checkout with the package installed and Docker running, use a fresh case directory.
@@ -17,6 +33,8 @@ windforma workspace --root runs
 ```
 
 Open **rough-step → Ground roughness**. Read the source, version and projected coordinate system beside the north-up coverage grid. The grid displays the maximum assigned z₀ in each displayed block. Hatching marks blocks without sampled faces. Under **Case files**, download **Ground face mapping** to inspect each wall face or **Source roughness raster** to recover the exact input.
+
+![Windforma case view showing the eight occupied raster cells, the two roughness lengths and the projected coordinates.](images/ground-roughness-workspace.png)
 
 ## Supply a raster
 
