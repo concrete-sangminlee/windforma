@@ -350,10 +350,12 @@ jobs:
           python-version: '3.12'
       - name: Install Windforma and the browser test runner
         run: |
-          python -m pip install . 'playwright==1.62.0'
+          python -m pip install '.[structural]' 'playwright==1.62.0'
           python -m playwright install --with-deps chromium
           npm install --prefix "$RUNNER_TEMP/windforma-axe" --ignore-scripts --no-audit --no-fund axe-core@4.14.1
-      - name: Solve matched scenes, compare pressures, and export structural loads through the browser
+      - name: Check the reference frame and detect compensating story errors
+        run: python -m unittest discover -s tests -p test_structural_import.py -v
+      - name: Solve matched scenes and verify exported structural loads in OpenSees through the browser
         run: |
           python scripts/check-workspace-browser.py runs/ci-workspace \
             --axe "$RUNNER_TEMP/windforma-axe/node_modules/axe-core/axe.min.js"

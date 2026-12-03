@@ -19,14 +19,17 @@ class StoryExports:
         self.lock = Lock()
         self.items: OrderedDict[str, tuple[str, dict[str, bytes]]] = OrderedDict()
 
-    def save(self, name: str, report: dict) -> dict[str, str]:
+    def save(self, name: str, report: dict, schedule: bytes | None = None) -> dict[str, str]:
         csv_data = story_load_csv([(name, report)]) if report["conservation"]["matches_pressure_audit"] else None
-        return self.save_files(name, report, csv_data)
+        return self.save_files(name, report, csv_data, schedule=schedule)
 
-    def save_files(self, name: str, report: dict, csv_data: bytes | None) -> dict[str, str]:
-        files = {"json": (json.dumps(report, indent=2, ensure_ascii=False, allow_nan=False) + "\n").encode("utf-8")}
+    def save_files(self, name: str, report: dict, csv_data: bytes | None, *,
+                   schedule: bytes | None = None, record_type: str = "json") -> dict[str, str]:
+        files = {record_type: (json.dumps(report, indent=2, ensure_ascii=False, allow_nan=False) + "\n").encode("utf-8")}
         if csv_data is not None:
             files["csv"] = csv_data
+            if schedule is not None:
+                files["schedule"] = schedule
         size = sum(map(len, files.values()))
         if size > EXPORT_CACHE_BYTES:
             return {}
@@ -36,8 +39,11 @@ class StoryExports:
                                                        for data in saved.values()) > EXPORT_CACHE_BYTES):
                 self.items.popitem(last=False)
             self.items[key] = name, files
-        return {extension: "/story-export?" + urlencode({"name": name, "key": key, "format": extension})
-                for extension in files}
+        urls = {extension: "/story-export?" + urlencode({"name": name, "key": key, "format": extension})
+                for extension in files if extension != "schedule"}
+        if "schedule" in files:
+            urls["verify_key"] = key
+        return urls
 
     def get(self, name: str, key: str, extension: str) -> bytes | None:
         with self.lock:
@@ -56,6 +62,13 @@ def render_story_form(name: str, return_url: str, token: str, *, report: dict | 
     if report is not None:
         renderer = render_study_story_result if study else render_story_result
         result = renderer(report, exports or {})
+    if exports and "verify_key" in exports:
+        result += f'''<form method="post" action="/structural-import" class="panel setup">
+        <input type="hidden" name="token" value="{escape(token)}"><input type="hidden" name="name" value="{escape(name)}">
+        <input type="hidden" name="key" value="{escape(exports["verify_key"])}">
+        <h2>Independent structural check</h2><p>Import this CSV into a fixed-base frame and compare each story and support
+        reaction with the native pressure field. Install the solver from your Windforma checkout with <code>python -m pip install '.[structural]'</code>.</p>
+        <button class="secondary" type="submit">Verify in OpenSees</button></form>'''
     heading = "Structural loads by direction" if study else "Story loads"
     label = "Wind direction studies" if study else "Case results"
     action = "/study-story" if study else "/story"

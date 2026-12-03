@@ -436,6 +436,11 @@ def main(argv=None) -> int:
     stories.add_argument("case", type=Path)
     stories.add_argument("schedule", type=Path)
     stories.add_argument("--require-converged", action="store_true")
+    verify = commands.add_parser("verify-story-import", help="check a structural load CSV in OpenSees against native pressures")
+    verify.add_argument("case", type=Path)
+    verify.add_argument("loads", type=Path)
+    verify.add_argument("schedule", type=Path)
+    verify.add_argument("--load-case", help="select a named load case from a directional export")
     structural_csv = commands.add_parser("export-stl-story-loads", help="write one structural load case per direction")
     structural_csv.add_argument("study", type=Path)
     structural_csv.add_argument("schedule", type=Path)
@@ -835,6 +840,15 @@ def main(argv=None) -> int:
             print(json.dumps(result, indent=2, allow_nan=False))
             screened = result["screening_status"] == "screening_checks_passed"
             return 2 if not result["conservation"]["matches_pressure_audit"] or (args.require_converged and not screened) else 0
+        if args.action == "verify-story-import":
+            from .structural_import import verify_story_import
+
+            try:
+                result = verify_story_import(args.case.resolve(), args.loads.read_bytes(), args.schedule.read_bytes(), args.load_case)
+            except (KeyError, TypeError, IndexError) as error:
+                raise ValueError(f"incomplete structural verification input ({error})") from error
+            print(json.dumps(result, indent=2, allow_nan=False))
+            return 0 if result["verified"] else 2
         if args.action == "export-stl-story-loads":
             directory = args.output
             result = export_story_load_cases(args.study.resolve(), args.schedule, args.output, args.require_converged)

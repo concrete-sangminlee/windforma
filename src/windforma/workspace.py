@@ -51,6 +51,7 @@ from .workspace_setup import (
 )
 from .workspace_story import STORY_LIMIT, StoryExports, render_story_form
 from .workspace_static import ASSETS, STATIC_TYPES, static_asset, static_url
+from .workspace_structural import TITLE as IMPORT_TITLE, render_structural_import, run_structural_import
 from .workspace_studies import DirectionStudy, named_study, prepare_workspace_study, render_new_study, study_library
 from .workspace_tap_bands import TITLE as TAP_BANDS_TITLE, render_tap_bands
 from .workspace_taps import TAP_LIMIT, render_tap_form, tap_report
@@ -94,7 +95,8 @@ EXPORTS = {
     "target-transform.json": "Target building transform",
     STL_MESH_REPORT: "Mesh check report",
 }
-EXAMPLE_EXPORTS = {"story-loads.csv": "Structural load transfer"}
+EXAMPLE_EXPORTS = {"story-loads.csv": "Structural load transfer", "structural-import.json": "OpenSees import verification",
+                   "trapezoid-stories.csv": "Node schedule"}
 
 
 @dataclass(frozen=True)
@@ -738,6 +740,7 @@ def render_case(root: Path, name: str, runs: LocalRuns | None = None, token: str
       <div class="sample-actions">
         <p>Bundled OpenFOAM results for a 40 m tower and neighboring building under a 45° wind.</p>
         <a class="primary" href="/new-tower">Run this example</a>
+        <a class="secondary" href="/example/structural-import">OpenSees verification</a>
         <a class="secondary" href="/download?name=tower&amp;example=1&amp;file=story-loads.csv">Download story loads</a>
       </div>""" if example else ""
     return render_page(f'{heading} · Cases', f'''
@@ -866,6 +869,14 @@ class WorkspaceHandler(BaseHTTPRequestHandler):
         if route.path == "/download":
             self.download(route.query)
             return
+        if route.path == "/example/structural-import":
+            report = read_report(EXAMPLE_ROOT / EXAMPLE_NAME / "structural-import.json")
+            if not report:
+                self.send_error(503, "The bundled structural check is unavailable")
+                return
+            download = "/download?name=tower&example=1&file=structural-import.json"
+            self.send_page(render_page(IMPORT_TITLE, render_structural_import(report, download, "/example")))
+            return
         if route.path == "/example":
             page = render_case(EXAMPLE_ROOT, EXAMPLE_NAME, example=True)
             if page is None:
@@ -984,7 +995,7 @@ class WorkspaceHandler(BaseHTTPRequestHandler):
             self.compare_pressure_taps()
             return
         run_routes = ("/solve", "/mesh", "/solve-stl")
-        if self.path not in ("/new", "/new-tower", "/new-study", "/run-study", "/duplicate", "/wind-design", CLADDING_SETUP_PATH, ROOF_SETUP_PATH, *run_routes):
+        if self.path not in ("/structural-import", "/new", "/new-tower", "/new-study", "/run-study", "/duplicate", "/wind-design", CLADDING_SETUP_PATH, ROOF_SETUP_PATH, *run_routes):
             self.send_error(404)
             return
         if self.headers.get_content_type() != "application/x-www-form-urlencoded":
@@ -1011,6 +1022,9 @@ class WorkspaceHandler(BaseHTTPRequestHandler):
         values = {key: items[0] for key, items in query.items()}
         if not compare_digest(values.get("token", "").encode("utf-8"), self.token.encode("ascii")):
             self.send_error(403)
+            return
+        if self.path == "/structural-import":
+            self.check_structural_import(values)
             return
         if self.path == "/wind-design":
             self.calculate_design(values)
@@ -1632,21 +1646,44 @@ class WorkspaceHandler(BaseHTTPRequestHandler):
                 exports = self.story_exports.save_files(name, report, data)
             else:
                 report = transfer_story_loads_data(folder, schedule)
-                exports = self.story_exports.save(name, report)
+                exports = self.story_exports.save(name, report, schedule)
         except (OSError, ValueError, OverflowError, csv.Error) as error:
             self.show_story(name, error=str(error), status=422, study=study)
             return
         self.show_story(name, report=report, exports=exports, schedule_name=schedule_name, study=study)
 
+    def check_structural_import(self, values: dict[str, str]) -> None:
+        name, key = values.get("name", ""), values.get("key", "")
+        folder = self.story_target(name, False)
+        if folder is None:
+            self.send_error(404)
+            return
+        loads, schedule, record = (self.story_exports.get(name, key, part) for part in ("csv", "schedule", "json"))
+        if loads is None or schedule is None or record is None:
+            self.show_story(name, error="The export has expired. Calculate the story loads again.", status=410)
+            return
+        try:
+            report = run_structural_import(folder, loads, schedule)
+            if report["sha256"]["source_summary"] != json.loads(record)["source_summary_sha256"]:
+                raise ValueError("The pressure case has changed. Calculate the story loads again.")
+        except (OSError, ValueError) as error:
+            self.show_story(name, error=str(error), status=422)
+            return
+        urls = self.story_exports.save_files(name, report, None, record_type="opensees")
+        body = render_structural_import(report, urls.get("opensees", ""), case_url(name))
+        self.send_page(render_page(IMPORT_TITLE, body))
+
     def send_story_export(self, name: str, query: dict) -> None:
         extension = query.get("format", [""])[0]
         key = query.get("key", [""])[0]
-        content_types = {"csv": "text/csv; charset=utf-8", "json": "application/json; charset=utf-8"}
+        content_types = {"csv": "text/csv; charset=utf-8", "json": "application/json; charset=utf-8",
+                         "opensees": "application/json; charset=utf-8"}
         data = self.story_exports.get(name, key, extension) if extension in content_types else None
         if data is None:
             self.send_error(404)
             return
-        self.send_content(data, content_types[extension], 200, attachment=f"story-loads.{extension}")
+        filename = "structural-import.json" if extension == "opensees" else f"story-loads.{extension}"
+        self.send_content(data, content_types[extension], 200, attachment=filename)
 
     def send_setup_error(self, values: dict[str, str], error: str, status: int) -> None:
         tower = self.path == "/new-tower"

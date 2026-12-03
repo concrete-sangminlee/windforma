@@ -67,6 +67,12 @@ def check_solved_example(page, url: str, output: Path, *, accessibility: bool) -
     assert page.request.get(f"{url}/download?name=tower&file=story-loads.csv").status == 404
     if accessibility:
         audit_accessibility(page, output, "solved-example")
+    page.get_by_role("link", name="OpenSees verification", exact=True).click()
+    page.get_by_text("Import verified", exact=True).wait_for()
+    assert page.get_by_role("region", name="Signed story actions").locator("tbody tr").count() == 4
+    assert page.evaluate("document.documentElement.scrollWidth === innerWidth")
+    if accessibility:
+        audit_accessibility(page, output, "example-structural-import")
 
 
 def check_wind_design(page, url: str, output: Path, *, accessibility: bool) -> None:
@@ -434,6 +440,19 @@ def check_flow(page, url: str, output: Path, *, accessibility: bool) -> None:
         assert tuple(float(row[f"couple_{axis}_nm"]) for axis in "xyz") == tuple(story["couple_xyz_nm"])
     page.set_viewport_size({"width": 1440, "height": 900})
     page.screenshot(path=output / "structural-desktop.png", full_page=True)
+    start = perf_counter()
+    page.get_by_role("button", name="Verify in OpenSees").click()
+    page.get_by_text("Import verified", exact=True).wait_for()
+    timings["structural_verification_seconds"] = round(perf_counter() - start, 2)
+    with page.expect_download() as receipt:
+        page.get_by_role("link", name="Download OpenSees record JSON").click()
+    receipt.value.save_as(output / "structural-import.json")
+    record = json.loads((output / "structural-import.json").read_bytes())
+    independent = subprocess.check_output([sys.executable, "-m", "windforma", "verify-story-import",
+                                           case, output / "story-loads.csv", SCHEDULE])
+    assert record == json.loads(independent) and all(record["checks"].values())
+    assert record["sha256"]["source_summary"] == exported["source_summary_sha256"]
+    assert len(record["stories"]) == len(exported["stories"])
     evidence = {"wind_from_deg": exported["wind_from_deg"], "mesh_cells": solver["mesh"]["mesh_quality"]["cells"],
                 "solver_build": solver["run"]["openfoam_build"], "story_count": len(exported["stories"]),
                 "solver_summary_sha256": exported["source_summary_sha256"], "browser_wall_seconds": timings}

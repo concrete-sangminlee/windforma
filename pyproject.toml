@@ -18,6 +18,7 @@ Documentation = "https://github.com/concrete-sangminlee/windforma/tree/main/docs
 Issues = "https://github.com/concrete-sangminlee/windforma/issues"
 
 [project.optional-dependencies]
+structural = ["numpy>=1.26,<3", "openseespy==3.8.0.0", "openseespylinux==3.8.0.0; sys_platform == 'linux'"]
 geometry = ["shapely>=2.0,<3"]
 tpu = ["scipy>=1.11,<2"]
 

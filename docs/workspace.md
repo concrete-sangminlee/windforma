@@ -56,6 +56,8 @@ From a solved STL case, open **Story loads** and upload a contiguous story sched
 
 ![Structural export for four attachment nodes, with force and moment conservation verified](images/workspace-story-loads.jpg)
 
+With the structural extra installed, choose **Verify in OpenSees** to compare all six forces and moments at each node and recover the support reaction. The solved example also includes a recorded check under **OpenSees verification**. [Independent structural import and tolerances](structural-import.md)
+
 ## Review pressure-force diagnostics
 
 Run the [force benchmark](validation.md#diagnose-fluctuation-bands-and-peak-duration) with `--save-diagnostics`. Open the solved case and choose **Pressure force diagnostics**. Use **Frequency range** to focus the spectrum and compare integrated power and signed peaks. The tables show model and reference values, including the number of complete peak blocks and any omitted tail samples. Download **Diagnostics JSON** for the full frequency bins and source fingerprints.
@@ -75,7 +77,7 @@ From **Cases**, open **Pressure validation**. Select the baseline, candidate and
 The browser acceptance script solves the example with and without surroundings in OpenFOAM. The capture script opens the saved results and takes the desktop, mobile, comparison and structural export screenshots in a new directory.
 
 ```bash
-python -m pip install 'playwright==1.62.0'
+python -m pip install '.[structural]' 'playwright==1.62.0'
 python -m playwright install chromium
 python scripts/check-workspace-browser.py runs/browser-acceptance
 python scripts/capture-workspace.py runs/browser-acceptance/cases browser-stl-45 runs/workspace-images \

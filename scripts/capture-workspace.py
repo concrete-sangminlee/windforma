@@ -54,6 +54,10 @@ def main() -> None:
                                         animations="disabled", full_page=True)
 
                     page.set_viewport_size({"width": 1280, "height": 1040})
+                    page.goto(f"{url}/example/structural-import")
+                    page.get_by_text("Import verified", exact=True).wait_for()
+                    page.screenshot(path=args.output / "workspace-structural-import.jpg", quality=93, animations="disabled")
+
                     page.goto(f"{url}/wind-design?view=roof")
                     page.get_by_role("region", name="Roof panel uplift results").wait_for()
                     page.screenshot(path=args.output / "workspace-roof-uplift.jpg", quality=92, animations="disabled")
