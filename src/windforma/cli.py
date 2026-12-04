@@ -2,12 +2,14 @@ import argparse
 import csv
 import json
 import os
+import shutil
 from pathlib import Path
 import subprocess
 import sys
 from tempfile import TemporaryDirectory
 from xml.etree.ElementTree import ParseError
 
+from . import pressure_benchmark
 from .abl_audit import audit_inlet
 from .abl_comparison import compare_profiles
 from .abl_drift import audit_profile_drift
@@ -123,6 +125,11 @@ def stl_mesh_options(args):
 def main(argv=None) -> int:
     parser = argparse.ArgumentParser(prog="windforma")
     commands = parser.add_subparsers(dest="action", required=True)
+    benchmark = commands.add_parser("pressure-benchmark", help="score held-out mean and extreme facade Cp")
+    modes = benchmark.add_mutually_exclusive_group()
+    modes.add_argument("--predictions", type=Path, help="score a CSV containing all held-out predictions")
+    modes.add_argument("--baseline-csv", action="store_true", help="write the reference predictions as a submission CSV")
+    modes.add_argument("--export-data", type=Path, help="copy the frozen split, native face tables and receipts into a new directory")
     workspace = commands.add_parser("workspace", help="open the local case browser")
     workspace.add_argument("--root", type=Path, default=Path("runs"), help="directory containing case folders")
     workspace.add_argument("--port", type=int, default=8765, help="local HTTP port")
@@ -518,6 +525,15 @@ def main(argv=None) -> int:
     args = parser.parse_args(argv)
     directory = getattr(args, "case", getattr(args, "study", getattr(args, "output", None)))
     try:
+        if args.action == "pressure-benchmark":
+            if args.export_data:
+                shutil.copytree(pressure_benchmark.DATA, args.export_data)
+            elif args.baseline_csv:
+                sys.stdout.write(pressure_benchmark.prediction_csv(pressure_benchmark.baseline_predictions()))
+            else:
+                result = pressure_benchmark.evaluate(predictions=args.predictions)
+                print(json.dumps(result, indent=2, allow_nan=False))
+            return 0
         if args.action == "workspace":
             serve_workspace(args.root, args.port, args.foam_launcher)
             return 0
