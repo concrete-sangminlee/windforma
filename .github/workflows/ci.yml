@@ -70,6 +70,8 @@ jobs:
           python-version: '3.12'
       - name: Install Windforma
         run: python -m pip install .
+      - name: Reproduce a held-out native pressure field
+        run: python scripts/check-pressure-reference.py runs/ci-pressure-holdout --foam-launcher ./scripts/openfoam-docker
       - name: Run the building case through OpenFOAM
         run: |
           windforma run examples/box.toml --case runs/ci-box \

@@ -1,0 +1,151 @@
+{
+  "schema_version": 1,
+  "license": "Apache-2.0",
+  "image": "opencfd/openfoam-default@sha256:1cf4efd92bfc8d5429bb924e7992e6fe481cdd7ee5974dd49ec36313cdb6cfc1",
+  "split_sha256": "e0b19da2c987fcfe7fa4e82ec3ad07995290be397f83a12dfe55d38f4efb65c4",
+  "cases": {
+    "a-000": {
+      "faces_sha256": "953e2387566ff83c249a6201185d5e870b91a5dc976cbf1f65e424c649aaad5b",
+      "inputs_sha256": "05e9d191b41a2e6fde64d4baab067e25507d435044693230a68dc0811e2194ba",
+      "build": "_87ed40d2-20251219",
+      "version": "2512",
+      "cells": 15420,
+      "screening_status": "screening_checks_passed",
+      "residual_max": 9.707216604e-10,
+      "max_force_range": 4.205612245082222e-18,
+      "max_moment_range": 6.250000140975544e-19
+    },
+    "a-450": {
+      "faces_sha256": "9738586019f9bbfdd5c516fac371d4c0a36b1a08f07bc53bc014c355bfd4d885",
+      "inputs_sha256": "283352d6d6a757e5b9d667b7b3103a6f01d03b7590f913b44f99329b4a9ec30e",
+      "build": "_87ed40d2-20251219",
+      "version": "2512",
+      "cells": 28860,
+      "screening_status": "screening_checks_passed",
+      "residual_max": 1.018805522e-07,
+      "max_force_range": 5.696137957116756e-08,
+      "max_moment_range": 2.712780694832149e-08
+    },
+    "a-900": {
+      "faces_sha256": "951aea31f3d007d813a1d35530fbb4b90f170d5ab9a668ad26740e6675d91883",
+      "inputs_sha256": "510b1decac2dae787752b61cd7010eb71dcac82228deadef110918a13dc58d17",
+      "build": "_87ed40d2-20251219",
+      "version": "2512",
+      "cells": 15100,
+      "screening_status": "screening_checks_passed",
+      "residual_max": 4.706559312e-09,
+      "max_force_range": 1.68552655070153e-09,
+      "max_moment_range": 9.197832806122448e-10
+    },
+    "b-000": {
+      "faces_sha256": "f63870110a592d427f6871afde133788ff97dc968f8d3bd0102e8d82c1c7303c",
+      "inputs_sha256": "fdfd819636affdef80ec2798419f0281a6b663c43fe63e447c8803076de5eb45",
+      "build": "_87ed40d2-20251219",
+      "version": "2512",
+      "cells": 17480,
+      "screening_status": "screening_checks_passed",
+      "residual_max": 4.347459802e-06,
+      "max_force_range": 9.557823131157637e-08,
+      "max_moment_range": 5.7100340150626126e-08
+    },
+    "b-450": {
+      "faces_sha256": "fe4d25fa8073df330e9368003395e87ea61cd8009d3db6ad9e5ce66d1b048e5e",
+      "inputs_sha256": "d62d1cff3a0ba4e4fccf17c6c16e4f9650c2e240145a744638c1e86b2bac1251",
+      "build": "_87ed40d2-20251219",
+      "version": "2512",
+      "cells": 31560,
+      "screening_status": "screening_checks_passed",
+      "residual_max": 9.453873891e-05,
+      "max_force_range": 5.330733715854438e-05,
+      "max_moment_range": 2.61737980181346e-05
+    },
+    "b-900": {
+      "faces_sha256": "ac57e4a12c8eb7755477d26eba3a09736d19a37d609f88cacaa92a7d75efc46d",
+      "inputs_sha256": "2af7101e9e043608bc19ac26cf3fb83c56c2e7665c0b9436d7bff67fad32302e",
+      "build": "_87ed40d2-20251219",
+      "version": "2512",
+      "cells": 17160,
+      "screening_status": "screening_checks_passed",
+      "residual_max": 5.917262159e-06,
+      "max_force_range": 2.8107993203361015e-07,
+      "max_moment_range": 8.975340134217117e-08
+    },
+    "c-000": {
+      "faces_sha256": "41884aa1e19cee1371bd2e4b59de4317474dab4fb40d2ffee28fb6ef28a57f48",
+      "inputs_sha256": "4bacaf9265e342ae93920cd47d517cef3ad73d4f7a1844f6c25ae5063aac2438",
+      "build": "_87ed40d2-20251219",
+      "version": "2512",
+      "cells": 17520,
+      "screening_status": "screening_checks_passed",
+      "residual_max": 1.025998779e-05,
+      "max_force_range": 3.704810496166812e-07,
+      "max_moment_range": 1.1488702623363659e-07
+    },
+    "c-450": {
+      "faces_sha256": "bbe51b96d3fa13682ce4cb25e023981ad8a031910bcda6084cca3f9ea10020e0",
+      "inputs_sha256": "36af5422775764cb6399e52dde95081a7b3be9245ad19453b32176b5fcce0f09",
+      "build": "_87ed40d2-20251219",
+      "version": "2512",
+      "cells": 32240,
+      "screening_status": "screening_checks_passed",
+      "residual_max": 3.407955912e-07,
+      "max_force_range": 1.0203389569308188e-07,
+      "max_moment_range": 4.839076345568024e-08
+    },
+    "c-900": {
+      "faces_sha256": "4231a2bf170d497f228cf01f2cb5c71f8f60855e577f2d3bc71d9e1ef10d487a",
+      "inputs_sha256": "bf06562f4904b45f17c3a3b83c0d8365edc36b71c764928640ba1814b60b0992",
+      "build": "_87ed40d2-20251219",
+      "version": "2512",
+      "cells": 18160,
+      "screening_status": "screening_checks_passed",
+      "residual_max": 1.641536353e-06,
+      "max_force_range": 8.66836734883468e-08,
+      "max_moment_range": 3.035714284383825e-08
+    },
+    "d-225": {
+      "faces_sha256": "014e5ce8b30cc2bd79840db10ffe5e80d6133e9ead876db7edea8a3188359273",
+      "inputs_sha256": "61f2a780f61cc069515efbbc9b319d1a0a2013c65f742ba5ce03fa553204166d",
+      "build": "_87ed40d2-20251219",
+      "version": "2512",
+      "cells": 30200,
+      "screening_status": "screening_checks_passed",
+      "residual_max": 6.357735223e-08,
+      "max_force_range": 7.45823055596364e-09,
+      "max_moment_range": 4.219437209770763e-09
+    },
+    "d-675": {
+      "faces_sha256": "6f90f6fb0ff6644668d946cad45b8713f5c9e21ce962391b7ca657738b5955d4",
+      "inputs_sha256": "a47954b95426bd9b143dd2b4b36463d40312f965cda4b2d4861ded7276aab6c4",
+      "build": "_87ed40d2-20251219",
+      "version": "2512",
+      "cells": 30200,
+      "screening_status": "screening_checks_passed",
+      "residual_max": 4.480835391e-08,
+      "max_force_range": 1.8499591756870954e-08,
+      "max_moment_range": 7.944450894359923e-09
+    },
+    "e-225": {
+      "faces_sha256": "5cd0de4b9d747944e692713c77935d4300bce06afb3f38f6893db34b7afaa029",
+      "inputs_sha256": "9269699a42ee994bbd8ff4edd8d24470755828d7c3829746d7b41a0da8ec5b93",
+      "build": "_87ed40d2-20251219",
+      "version": "2512",
+      "cells": 31560,
+      "screening_status": "screening_checks_passed",
+      "residual_max": 7.335191923e-08,
+      "max_force_range": 9.398663984424693e-09,
+      "max_moment_range": 4.654998662106219e-09
+    },
+    "e-675": {
+      "faces_sha256": "c60b56d64e0906515672a244d2fc04feb4f2bb430208e607de4b3296ff9a3721",
+      "inputs_sha256": "1a2f988743637b6c6ece64db1cb89fdf1e3a4c28721a5e070b9aefbe747750e8",
+      "build": "_87ed40d2-20251219",
+      "version": "2512",
+      "cells": 31560,
+      "screening_status": "screening_checks_passed",
+      "residual_max": 2.557604385e-07,
+      "max_force_range": 1.699765701169355e-07,
+      "max_moment_range": 7.389790954638889e-08
+    }
+  }
+}

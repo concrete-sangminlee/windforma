@@ -4,7 +4,7 @@ Open the local workspace from the [quick start](../README.md#quick-start). It op
 
 ## Open a solved example
 
-To explore pressures immediately, download `windforma-tower.html` and open it in your browser. Both building surfaces and their source CSVs travel with the file. To prepare new cases or review structural loads, use the full workspace below. [Download the offline tower](https://github.com/concrete-sangminlee/windforma/releases/download/v0.6.0/windforma-tower.html)
+To explore pressures immediately, download `windforma-tower.html` and open it in your browser. Both building surfaces and their source CSVs travel with the file. To prepare new cases or review structural loads, use the full workspace below. [Download the offline tower](https://github.com/concrete-sangminlee/windforma/releases/download/v0.7.0/windforma-tower.html)
 
 Choose **Open solved example** from the workbench. The precomputed tower and neighboring building update the pressure preview as you switch views or change the pressure surface. Use **Diagnostics** to inspect the residuals and **Case files** to download solver data or the four-story structural loads CSV. The example starts without OpenFOAM and lives outside your saved cases.
 

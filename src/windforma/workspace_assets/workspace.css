@@ -347,3 +347,15 @@ tbody tr:hover { background: #f6fbfa; }
 .terrain-facts div { display: flex; justify-content: space-between; gap: .8rem; padding: .3rem 0; border-bottom: 1px solid #cdd6d5; }
 .terrain-facts dd { margin: 0; text-align: right; overflow-wrap: anywhere; font-weight: 600; }
 @media (max-width: 680px) { .terrain-layout { grid-template-columns: 1fr; gap: 1rem; } }
+
+.bench-panel { padding: 1rem; }
+.bench-panel table { font-variant-numeric: tabular-nums; width: 100%; }
+.bench-panel caption { text-align: left; padding: .7rem 0; }
+.bench-chart { display: block; width: 100%; max-width: 44rem; height: auto; }
+.bench-chart text { fill: #233e45; font-size: 12px; }
+.bench-grid { stroke: #cbd9da; }
+.bench-gap { stroke: #718b90; stroke-width: 2; }
+.bench-native { fill: #07585d; }
+.bench-predicted { fill: white; stroke: #8d410f; stroke-width: 2; }
+.bench-key { display: flex; gap: 1rem; font-weight: 600; color: #07585d; }
+.bench-key span + span { color: #8d410f; }

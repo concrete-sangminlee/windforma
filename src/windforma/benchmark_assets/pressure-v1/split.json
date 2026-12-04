@@ -1,0 +1,119 @@
+{
+  "schema_version": 1,
+  "name": "Windforma rectangular pressure benchmark v1",
+  "license": "Apache-2.0",
+  "building_height_m": 40.0,
+  "wind": {
+    "reference_speed_m_s": 20.0,
+    "reference_height_m": 40.0,
+    "roughness_length_m": 0.1,
+    "air_density_kg_m3": 1.225
+  },
+  "solver": {
+    "cells_per_height": 6,
+    "iterations": 800,
+    "ranks": 1
+  },
+  "geometries": {
+    "a": {
+      "width_m": 20,
+      "depth_m": 16
+    },
+    "b": {
+      "width_m": 36,
+      "depth_m": 24
+    },
+    "c": {
+      "width_m": 28,
+      "depth_m": 40
+    },
+    "d": {
+      "width_m": 24,
+      "depth_m": 22
+    },
+    "e": {
+      "width_m": 32,
+      "depth_m": 28
+    }
+  },
+  "cases": [
+    {
+      "id": "a-000",
+      "geometry": "a",
+      "from_deg": 0,
+      "split": "train"
+    },
+    {
+      "id": "a-450",
+      "geometry": "a",
+      "from_deg": 45,
+      "split": "train"
+    },
+    {
+      "id": "a-900",
+      "geometry": "a",
+      "from_deg": 90,
+      "split": "train"
+    },
+    {
+      "id": "b-000",
+      "geometry": "b",
+      "from_deg": 0,
+      "split": "train"
+    },
+    {
+      "id": "b-450",
+      "geometry": "b",
+      "from_deg": 45,
+      "split": "train"
+    },
+    {
+      "id": "b-900",
+      "geometry": "b",
+      "from_deg": 90,
+      "split": "train"
+    },
+    {
+      "id": "c-000",
+      "geometry": "c",
+      "from_deg": 0,
+      "split": "train"
+    },
+    {
+      "id": "c-450",
+      "geometry": "c",
+      "from_deg": 45,
+      "split": "train"
+    },
+    {
+      "id": "c-900",
+      "geometry": "c",
+      "from_deg": 90,
+      "split": "train"
+    },
+    {
+      "id": "d-225",
+      "geometry": "d",
+      "from_deg": 22.5,
+      "split": "test"
+    },
+    {
+      "id": "d-675",
+      "geometry": "d",
+      "from_deg": 67.5,
+      "split": "test"
+    },
+    {
+      "id": "e-225",
+      "geometry": "e",
+      "from_deg": 22.5,
+      "split": "test"
+    },
+    {
+      "id": "e-675",
+      "geometry": "e",
+      "from_deg": 67.5,
+      "split": "test"
+    }
+  ]
+}
