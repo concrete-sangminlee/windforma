@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.7.0 engineering preview
+
+- Explore a redistributable facade pressure benchmark in the workspace and score custom predictions from the CLI. The fixed holdout contains previously unseen building geometries and wind directions. Raw native faces, signed errors and same-hardware process measurements ship with the wheel. [Guide](docs/pressure-benchmark.md)
+
 ## 0.6.0 engineering preview
 
 - Assign georeferenced roughness lengths to native ground faces in an empty-domain OpenFOAM run. Inspect sampled coverage in the workspace and download the source raster and face mapping.

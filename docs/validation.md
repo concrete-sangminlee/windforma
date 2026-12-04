@@ -17,6 +17,8 @@ windforma run runs/box-refined.toml --case runs/box-refined \
 windforma compare runs/box-reference runs/box-refined
 ```
 
+The public pressure surrogate benchmark uses Windforma-generated CFD labels with fixed joint geometry and angle holdouts. [Native field reproduction and surrogate error](pressure-benchmark.md)
+
 ## Recorded example
 
 OpenCFD OpenFOAM v2512, two MPI ranks, 20 × 15 × 40 m building, 270° wind, reference speed 20 m/s at 40 m, roughness length 0.1 m, and density 1.225 kg/m³.
