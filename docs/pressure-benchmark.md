@@ -2,6 +2,8 @@
 
 Can a model recover the pressure on a building shape and wind direction that were both absent from its training set? Windforma v1 supplies native OpenFOAM surface pressures for that comparison. The inputs are five isolated, flat-roof rectangular prisms, all 40 m tall, on level ground with the same atmospheric inlet. Windforma generated the inputs and results for redistribution under Apache-2.0.
 
+[Download the standalone dataset ZIP](https://github.com/concrete-sangminlee/windforma/releases/download/v0.7.0/windforma-pressure-benchmark-v1.zip)
+
 ## Try the benchmark
 
 Install Windforma and run `windforma workspace --root runs`. Open **Pressure benchmark**, choose a held-out case and pressure metric, then select **Compare**. Each line joins the native and predicted value for one surface. The table gives the signed difference. Download the native face table for the selected building and wind, the reference prediction CSV, or the scores with all native targets. The packaged dataset works offline and requires no solver to inspect.
