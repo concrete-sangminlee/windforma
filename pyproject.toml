@@ -26,4 +26,4 @@ tpu = ["scipy>=1.11,<2"]
 windforma = "windforma.cli:main"
 
 [tool.setuptools.package-data]
-windforma = ["benchmark_assets/pressure-v1/*.json", "benchmark_assets/pressure-v1/faces/*.csv", "templates/*", "workspace_assets/*", "workspace_assets/examples/tower/*", "workspace_assets/examples/tower/constant/triSurface/*"]
+windforma = ["benchmark_assets/pressure-v1/LICENSE", "benchmark_assets/pressure-v1/README.md", "benchmark_assets/pressure-v1/*.json", "benchmark_assets/pressure-v1/faces/*.csv", "templates/*", "workspace_assets/*", "workspace_assets/examples/tower/*", "workspace_assets/examples/tower/constant/triSurface/*"]

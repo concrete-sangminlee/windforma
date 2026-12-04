@@ -39,7 +39,8 @@ def native_runs(spec, work):
 
 def collect(spec, work, output):
     output.mkdir()
-    shutil.copyfile(DATA / "split.json", output / "split.json")
+    for name in ("split.json", "LICENSE", "README.md"):
+        shutil.copyfile(DATA / name, output / name)
     faces = output / "faces"
     faces.mkdir()
     records = {}

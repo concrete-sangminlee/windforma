@@ -19,6 +19,8 @@ class PressureBenchmarkTests(unittest.TestCase):
 
     def test_case_partition_and_whole_geometry_direction_holdout(self):
         spec = read_split()
+        self.assertIn("Apache License", (DATA / "LICENSE").read_text())
+        self.assertIn("case_id", (DATA / "README.md").read_text())
         self.assertEqual([c["id"] for c in spec["cases"] if c["split"] == "test"], ["d-225", "d-675", "e-225", "e-675"])
         self.assertEqual(len([c for c in spec["cases"] if c["split"] == "train"]), 9)
         for change in ("geometry", "rotated", "angle", "duplicate"):
