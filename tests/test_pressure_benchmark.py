@@ -75,6 +75,9 @@ class PressureBenchmarkTests(unittest.TestCase):
         path.write_text(prediction_csv(exact))
         self.assertTrue(all(v == 0 for metric in evaluate(predictions=path)["metrics"].values() for v in metric.values()))
         self.assertEqual(len(report["rows"]), 20)
+        for target, expected in (("cp_area_weighted", 0.03145508232807529), ("cp_min", 0.08766150824603429),
+                                 ("cp_max", 0.06950859932859588)):
+            self.assertAlmostEqual(report["metrics"][target]["mae"], expected, places=10)
 
     def test_reject_invalid_or_incomplete_prediction_csv(self):
         content = prediction_csv(baseline_predictions()).splitlines()

@@ -1,0 +1,202 @@
+{
+  "schema_version": 1,
+  "split_sha256": "e0b19da2c987fcfe7fa4e82ec3ad07995290be397f83a12dfe55d38f4efb65c4",
+  "cpu_model": "AMD EPYC 9V74 80-Core Processor",
+  "logical_cpu": 0,
+  "architecture": "x86_64",
+  "linux_kernel": "6.18.64",
+  "python": "3.12.14",
+  "native": {
+    "a-000": {
+      "wall_s": 28.376122587,
+      "peak_rss_kib": 105104,
+      "cpu": 0
+    },
+    "a-450": {
+      "wall_s": 55.881163473,
+      "peak_rss_kib": 125144,
+      "cpu": 0
+    },
+    "a-900": {
+      "wall_s": 26.842764424,
+      "peak_rss_kib": 109120,
+      "cpu": 0
+    },
+    "b-000": {
+      "wall_s": 31.340425223,
+      "peak_rss_kib": 112864,
+      "cpu": 0
+    },
+    "b-450": {
+      "wall_s": 60.554299361,
+      "peak_rss_kib": 130616,
+      "cpu": 0
+    },
+    "b-900": {
+      "wall_s": 34.4508397,
+      "peak_rss_kib": 114320,
+      "cpu": 0
+    },
+    "c-000": {
+      "wall_s": 33.414344998,
+      "peak_rss_kib": 108868,
+      "cpu": 0
+    },
+    "c-450": {
+      "wall_s": 59.673524338,
+      "peak_rss_kib": 129084,
+      "cpu": 0
+    },
+    "c-900": {
+      "wall_s": 35.311491735,
+      "peak_rss_kib": 112288,
+      "cpu": 0
+    },
+    "d-225": {
+      "wall_s": 57.311355586,
+      "peak_rss_kib": 129752,
+      "cpu": 0
+    },
+    "d-675": {
+      "wall_s": 54.505197901,
+      "peak_rss_kib": 131880,
+      "cpu": 0
+    },
+    "e-225": {
+      "wall_s": 60.416769627,
+      "peak_rss_kib": 130280,
+      "cpu": 0
+    },
+    "e-675": {
+      "wall_s": 58.681543368,
+      "peak_rss_kib": 129240,
+      "cpu": 0
+    }
+  },
+  "baseline": {
+    "d-225": {
+      "runs": [
+        {
+          "wall_s": 0.113474866,
+          "peak_rss_kib": 15744,
+          "cpu": 0
+        },
+        {
+          "wall_s": 0.096412985,
+          "peak_rss_kib": 15744,
+          "cpu": 0
+        },
+        {
+          "wall_s": 0.067267597,
+          "peak_rss_kib": 15744,
+          "cpu": 0
+        },
+        {
+          "wall_s": 0.068977722,
+          "peak_rss_kib": 15744,
+          "cpu": 0
+        },
+        {
+          "wall_s": 0.074343183,
+          "peak_rss_kib": 15744,
+          "cpu": 0
+        }
+      ],
+      "median_wall_s": 0.074343183,
+      "median_peak_rss_kib": 15744
+    },
+    "d-675": {
+      "runs": [
+        {
+          "wall_s": 0.075395597,
+          "peak_rss_kib": 15744,
+          "cpu": 0
+        },
+        {
+          "wall_s": 0.06845197,
+          "peak_rss_kib": 15744,
+          "cpu": 0
+        },
+        {
+          "wall_s": 0.073121713,
+          "peak_rss_kib": 15744,
+          "cpu": 0
+        },
+        {
+          "wall_s": 0.069475101,
+          "peak_rss_kib": 15744,
+          "cpu": 0
+        },
+        {
+          "wall_s": 0.070498613,
+          "peak_rss_kib": 15744,
+          "cpu": 0
+        }
+      ],
+      "median_wall_s": 0.070498613,
+      "median_peak_rss_kib": 15744
+    },
+    "e-225": {
+      "runs": [
+        {
+          "wall_s": 0.078037686,
+          "peak_rss_kib": 15744,
+          "cpu": 0
+        },
+        {
+          "wall_s": 0.07714372,
+          "peak_rss_kib": 15744,
+          "cpu": 0
+        },
+        {
+          "wall_s": 0.07559305,
+          "peak_rss_kib": 15744,
+          "cpu": 0
+        },
+        {
+          "wall_s": 0.083183526,
+          "peak_rss_kib": 15744,
+          "cpu": 0
+        },
+        {
+          "wall_s": 0.071532159,
+          "peak_rss_kib": 15744,
+          "cpu": 0
+        }
+      ],
+      "median_wall_s": 0.07714372,
+      "median_peak_rss_kib": 15744
+    },
+    "e-675": {
+      "runs": [
+        {
+          "wall_s": 0.088660124,
+          "peak_rss_kib": 15744,
+          "cpu": 0
+        },
+        {
+          "wall_s": 0.451327755,
+          "peak_rss_kib": 15744,
+          "cpu": 0
+        },
+        {
+          "wall_s": 0.090544322,
+          "peak_rss_kib": 15744,
+          "cpu": 0
+        },
+        {
+          "wall_s": 0.064936246,
+          "peak_rss_kib": 15744,
+          "cpu": 0
+        },
+        {
+          "wall_s": 0.073158559,
+          "peak_rss_kib": 15744,
+          "cpu": 0
+        }
+      ],
+      "median_wall_s": 0.088660124,
+      "median_peak_rss_kib": 15744
+    }
+  }
+}
