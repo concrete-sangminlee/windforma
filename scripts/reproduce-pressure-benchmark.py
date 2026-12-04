@@ -3,7 +3,6 @@
 import argparse
 from hashlib import sha256
 import json
-import os
 from pathlib import Path
 import platform
 import shutil
@@ -13,7 +12,7 @@ import sys
 
 from windforma.case import prepare_case
 from windforma.config import Job
-from windforma.pressure_benchmark import DATA, baseline_predictions, read_split, surface_targets, TARGETS
+from windforma.pressure_benchmark import DATA, case_job, baseline_predictions, read_split, surface_targets, TARGETS
 from windforma.results import summarize
 
 
@@ -25,17 +24,15 @@ def write_json(path, data):
     path.write_text(json.dumps(data, indent=2, allow_nan=False) + "\n", encoding="utf-8")
 
 
-def case_job(spec, case):
-    return Job.from_mapping({"building": {"height_m": spec["building_height_m"], **spec["geometries"][case["geometry"]]},
-                             "wind": {**spec["wind"], "from_deg": case["from_deg"]}, "solver": spec["solver"]})
-
-
 def native_runs(spec, work):
     ids = []
     for case in spec["cases"]:
         ids.append(case["id"])
         prepare_case(case_job(spec, case), work / case["id"])
-    command = ('for id do (cd "$id" && ../measure native-cost.json bash run-openfoam.sh 1 >native.log 2>&1); '
+    command = ("cat /proc/sys/kernel/random/boot_id > native-boot-id; uname -m > native-architecture; "
+               "uname -r > native-kernel; sed -n 's/^model name[[:space:]]*:[[:space:]]*//p' /proc/cpuinfo "
+               "| head -1 > native-cpu; "
+               'for id do (cd "$id" && ../measure native-cost.json bash run-openfoam.sh 1 >native.log 2>&1); '
                'echo "$id"; done')
     subprocess.run([REPO / "scripts/openfoam-docker", work, "bash", "-ec", command, "windforma", *ids], check=True)
 
@@ -74,6 +71,13 @@ def collect(spec, work, output):
 
 
 def profile(spec, work, output):
+    model = next((s.split(":", 1)[1].strip() for s in Path("/proc/cpuinfo").read_text().splitlines()
+                  if s.startswith("model name")), platform.machine())
+    if ((work / "native-boot-id").read_bytes() != Path("/proc/sys/kernel/random/boot_id").read_bytes()
+            or (work / "native-cpu").read_text().strip() != model
+            or (work / "native-architecture").read_text().strip() != platform.machine()
+            or (work / "native-kernel").read_text().strip() != platform.release()):
+        raise ValueError("Measure the native solver and Python surrogate on the same booted Linux host")
     native = {c["id"]: json.loads((work / c["id"] / "native-cost.json").read_bytes()) for c in spec["cases"]}
     measured = {}
     for case in spec["cases"]:
@@ -93,8 +97,6 @@ def profile(spec, work, output):
     cpu_ids = {r["cpu"] for r in native.values()} | {r["cpu"] for m in measured.values() for r in m["runs"]}
     if len(cpu_ids) != 1:
         raise ValueError("Native and surrogate runs used different CPU affinities")
-    model = next((s.split(":", 1)[1].strip() for s in Path("/proc/cpuinfo").read_text().splitlines()
-                  if s.startswith("model name")), platform.machine())
     write_json(output / "cost.json", {"schema_version": 1, "split_sha256": sha256((output / "split.json").read_bytes()).hexdigest(),
                "cpu_model": model, "logical_cpu": cpu_ids.pop(), "architecture": platform.machine(),
                "linux_kernel": platform.release(), "python": platform.python_version(), "native": native, "baseline": measured})

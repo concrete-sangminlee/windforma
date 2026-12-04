@@ -9,6 +9,7 @@ from pathlib import Path
 import re
 from statistics import fmean
 
+from .config import Job
 from .mesh import FACADES
 
 
@@ -34,7 +35,7 @@ def read_split(root=DATA):
                 or not isfinite(angle) or not 0 <= angle < 360 or (dims, angle) in seen):
             raise ValueError("Invalid benchmark geometry, direction or split")
         seen.add((dims, angle))
-        groups[case["split"]][0].add(dims)
+        groups[case["split"]][0].add(tuple(sorted(dims)))
         groups[case["split"]][1].add(angle)
     for train, test in zip(groups["train"], groups["test"], strict=True):
         if not train or not test or not train.isdisjoint(test):
@@ -60,6 +61,11 @@ def surface_targets(root, case_id, receipt):
         areas, values = zip(*rows)
         outputs[patch] = dict(zip(TARGETS, (fsum(a * v for a, v in rows) / fsum(areas), min(values), max(values)), strict=True))
     return outputs
+
+
+def case_job(spec, case):
+    return Job.from_mapping({"building": {"height_m": spec["building_height_m"], **spec["geometries"][case["geometry"]]},
+                             "wind": {**spec["wind"], "from_deg": case["from_deg"]}, "solver": spec["solver"]})
 
 
 def features(spec, case):
@@ -145,8 +151,9 @@ def evaluate(root=DATA, predictions=None):
     native = native_receipt(root)
     train = [c["id"] for c in spec["cases"] if c["split"] == "train"]
     test = [c for c in spec["cases"] if c["split"] == "test"]
+    model = fit_baseline(spec, root, native["cases"])
+    constant = {patch: {key: fmean(labels[patch][key] for _, _, labels in model) for key in TARGETS} for patch in FACADES}
     if predictions is None:
-        model = fit_baseline(spec, root, native["cases"])
         predicted = {c["id"]: predict_case(model, spec, c) for c in test}
     else:
         predicted = read_predictions(predictions, [c["id"] for c in test])
@@ -159,5 +166,6 @@ def evaluate(root=DATA, predictions=None):
     return {"schema_version": 1, "benchmark": spec["name"], "split_sha256": native["split_sha256"],
             "model": "four-neighbor inverse-square distance" if predictions is None else "submitted predictions",
             "train_ids": train, "test_ids": [c["id"] for c in test], "metrics": errors(rows),
+            "training_mean_metrics": errors([{**r, "predicted": constant[r["facade"]]} for r in rows]),
             "by_case": {c["id"]: errors([r for r in rows if r["case_id"] == c["id"]]) for c in test},
             "rows": rows}

@@ -15,6 +15,8 @@ from secrets import compare_digest, token_urlsafe
 from urllib.parse import parse_qs, quote, urlencode, urlsplit
 from xml.etree.ElementTree import ParseError
 
+from . import pressure_benchmark
+from .workspace_benchmark import benchmark_view
 from .abl_profile import inlet_profile
 from .case import prepare_case
 from .config import Job, Wind
@@ -298,6 +300,7 @@ def render_workspace(root: Path, search: str = "", status: str = "", page: int =
       <div class="library-heading">
         <div><h2 id="library-heading">Saved cases</h2><p class="path">{escape(str(root))}</p></div>
         <div class="intro-actions"><a class="secondary" href="/studies">Wind direction studies</a>
+          <a class="secondary" href="/pressure-benchmark">Pressure benchmark</a>
           <a class="secondary" href="/geometry">Check STL</a>
           <a class="secondary" href="/wind-record">Wind record</a></div>
       </div>
@@ -901,6 +904,37 @@ class WorkspaceHandler(BaseHTTPRequestHandler):
             route = urlsplit(self.path)
         except ValueError:
             self.send_error(400)
+            return
+        if route.path == "/pressure-benchmark":
+            try:
+                page = benchmark_view(route.query)
+            except ValueError as error:
+                self.send_error(400, str(error))
+                return
+            self.send_page(render_page("Facade pressure benchmark", page))
+            return
+        if route.path == "/pressure-native.csv":
+            try:
+                query = parse_qs(route.query, max_num_fields=1, keep_blank_values=True)
+                selected = query.get("case", [])
+                cases = {c["id"]: c for c in pressure_benchmark.read_split()["cases"]}
+                if len(selected) != 1 or selected[0] not in cases:
+                    raise ValueError("Choose a benchmark case")
+                filename = cases[selected[0]]["id"] + ".csv"
+            except ValueError as error:
+                self.send_error(400, str(error))
+                return
+            content = (pressure_benchmark.DATA / "faces" / filename).read_bytes()
+            self.send_content(content, "text/csv", 200, attachment=filename)
+            return
+        if route.path == "/pressure-benchmark.csv":
+            rows = pressure_benchmark.baseline_predictions()
+            self.send_content(pressure_benchmark.prediction_csv(rows).encode(), "text/csv", 200,
+                              attachment="pressure-predictions.csv")
+            return
+        if route.path == "/pressure-benchmark.json":
+            self.send_content(json.dumps(pressure_benchmark.evaluate(), allow_nan=False).encode(), "application/json", 200,
+                              attachment="pressure-benchmark.json")
             return
         if route.path in ("/validation", "/validation.json", "/validation.csv"):
             self.show_validation(route.path, route.query)
