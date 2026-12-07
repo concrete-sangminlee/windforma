@@ -12,22 +12,22 @@
 
 **Explore without installing anything.** Open the downloaded `windforma-tower.html` in a browser, choose **Target building → Minimum Cp**, then **Source pressure CSV**. On the 45° example, the selected roof face has Cp = −1.051 and gauge pressure −257.54 Pa. The viewer and both source tables work offline. [Download the viewer](https://github.com/concrete-sangminlee/windforma/releases/download/v0.8.0/windforma-tower.html) · [Follow the example](docs/user-guide.md#your-first-result)
 
-**Start the full workspace.** In a Python 3.11+ virtual environment, install the published wheel and launch Windforma. Open the local address printed in the terminal and choose **Open solved example**. The solved tower, pressure data and structural results come with the wheel.
+**Start the full workspace.** Download the wheel and open a terminal in its folder. In a Python 3.11+ virtual environment, run the commands below. Open the local address printed in the terminal and choose **Open solved example**. The solved tower, pressure data and structural results come with the wheel. [Download the Python wheel](https://github.com/concrete-sangminlee/windforma/releases/download/v0.8.0/windforma-0.8.0-py3-none-any.whl)
 
 ```sh
-python -m pip install https://github.com/concrete-sangminlee/windforma/releases/download/v0.8.0/windforma-0.8.0-py3-none-any.whl
+python -m pip install \
+  ./windforma-0.8.0-py3-none-any.whl
 windforma workspace --root runs
 ```
 
 ### Run a case with OpenFOAM
 
-For a fresh solve, install the geometry extra from a checkout and start the pinned OpenFOAM v2512 Docker launcher. Choose **Run this example** for the reference tower or **Import STL** for your own building. [Setup and prerequisites](docs/user-guide.md#run-a-building) · [CLI example](docs/validation.md)
+For a fresh solve, open a terminal at the root of a v0.8.0 checkout. Install the geometry extra and start the pinned OpenFOAM v2512 Docker launcher. Choose **Run this example** for the reference tower or **Import STL** for your own building. [Get the tagged source](https://github.com/concrete-sangminlee/windforma/tree/v0.8.0) · [Setup and prerequisites](docs/user-guide.md#run-a-building) · [CLI example](docs/validation.md)
 
 ```sh
-git clone --branch v0.8.0 https://github.com/concrete-sangminlee/windforma.git
-cd windforma
 python -m pip install '.[geometry]'
-windforma workspace --root runs --foam-launcher ./scripts/openfoam-docker
+windforma workspace --root runs \
+  --foam-launcher ./scripts/openfoam-docker
 ```
 
 ## Screenshots
