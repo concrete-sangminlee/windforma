@@ -460,6 +460,13 @@ def main(argv=None) -> int:
     stories.add_argument("case", type=Path)
     stories.add_argument("schedule", type=Path)
     stories.add_argument("--require-converged", action="store_true")
+    response = commands.add_parser("verify-building-response", help="compare a simultaneous wind load response to cantilever theory and OpenSees")
+    response.add_argument("--case", type=Path, help="solved STL case (default: bundled 45-degree tower)")
+    response.add_argument("--loads", type=Path, help="simultaneous structural load CSV")
+    response.add_argument("--schedule", type=Path, help="node schedule CSV")
+    response.add_argument("--model", type=Path, help="cantilever mass, stiffness, damping and timing JSON")
+    response.add_argument("--load-case", help="select a single case from the loads CSV")
+    response.add_argument("--format", choices=("json", "history-csv"), default="json")
     verify = commands.add_parser("verify-story-import", help="check a structural load CSV in OpenSees against native pressures")
     verify.add_argument("case", type=Path)
     verify.add_argument("loads", type=Path)
@@ -883,6 +890,20 @@ def main(argv=None) -> int:
             print(json.dumps(result, indent=2, allow_nan=False))
             screened = result["screening_status"] == "screening_checks_passed"
             return 2 if not result["conservation"]["matches_pressure_audit"] or (args.require_converged and not screened) else 0
+        if args.action == "verify-building-response":
+            from .building_response import response_csv, verify_response
+            from .workspace_example import EXAMPLE_SCHEDULE, TOWER
+
+            if args.case is not None and not all((args.loads, args.schedule, args.model)):
+                raise ValueError("For a project case, supply --loads, --schedule and --model")
+            report = verify_response(args.case or TOWER, (args.loads or TOWER / "story-loads.csv").read_bytes(),
+                                     (args.schedule or EXAMPLE_SCHEDULE).read_bytes(),
+                                     (args.model or TOWER / "response-model.json").read_bytes(), args.load_case)
+            if args.format == "json":
+                print(json.dumps(report, allow_nan=False, separators=(",", ":")))
+            else:
+                sys.stdout.write(response_csv(report))
+            return 0 if report["verified"] else 2
         if args.action == "verify-story-import":
             from .structural_import import verify_story_import
 
