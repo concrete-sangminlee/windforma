@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.11.0 engineering preview
+
+- Share the selected structural response chart, both bending planes, model inputs and original source records in one printable HTML file. Export from the workspace or the base CLI and open the worked 45° example offline. [Report guide and download](docs/building-response.md#share-an-offline-comparison)
+
 ## 0.10.0 engineering preview
 
 - Copy a saved structural model, vary its properties and compare OpenSees displacement and drift under matched loads. Reproduce the browser comparison offline using two verification records and the base CLI. [Guide and worked stiffness change](docs/building-response.md#compare-two-structural-models)

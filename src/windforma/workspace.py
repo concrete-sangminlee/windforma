@@ -19,6 +19,7 @@ from . import pressure_benchmark, workspace_project_response as project_response
 from .workspace_benchmark import benchmark_view
 from .abl_profile import inlet_profile
 from .case import prepare_case
+from .comparison_report import comparison_report
 from .config import Job, Wind
 from .directional_envelope import directional_envelope
 from .facade_comparison import COMPARISON_FILE
@@ -1865,7 +1866,7 @@ class WorkspaceHandler(BaseHTTPRequestHandler):
 
     def compare_project_responses(self, query_string: str) -> None:
         try:
-            query = parse_qs(query_string, max_num_fields=6, keep_blank_values=True)
+            query = parse_qs(query_string, max_num_fields=7, keep_blank_values=True)
             if not {"name", "baseline", "candidate"} <= query.keys() or any(len(v) != 1 for v in query.values()):
                 raise ValueError("Select two saved models.")
             name, baseline, candidate = (query.pop(k)[0] for k in ("name", "baseline", "candidate"))
@@ -1873,10 +1874,11 @@ class WorkspaceHandler(BaseHTTPRequestHandler):
             if case is None or not is_case_file(case / "stl-summary.json"):
                 self.send_error(404)
                 return
-            records = []
+            raw = []
             for key in (baseline, candidate):
                 saved = project_response.saved_folder(case, key)
-                records.append(read_record(project_response.read_saved_file(saved / project_response.RECORD, key)))
+                raw.append(project_response.read_saved_file(saved / project_response.RECORD, key))
+            records = [read_record(data) for data in raw]
             result = compare_responses(*records, baseline, candidate)
             if query == {"file": ["json"]}:
                 content = (json.dumps(result, indent=2, allow_nan=False) + "\n").encode()
@@ -1884,7 +1886,15 @@ class WorkspaceHandler(BaseHTTPRequestHandler):
                 return
             current = sha256((case / "stl-summary.json").read_bytes()).hexdigest()
             changed = any(current != rec["sha256"]["source_summary"] for rec in records)
-            body = comparison_view(name, result, records, {k: v[0] for k, v in query.items()}, changed)
+            form = query.pop("file", None)
+            options = {k: v[0] for k, v in query.items()}
+            if form == ["html"]:
+                report = comparison_report(result, records, raw, options, source_changed=changed)
+                self.send_content(report.encode("utf-8"), "text/html; charset=utf-8", 200, attachment="response-comparison.html")
+                return
+            if form is not None:
+                raise ValueError("Unknown comparison export.")
+            body = comparison_view(name, result, records, options, changed)
         except FileNotFoundError:
             self.send_error(404, "Saved response unavailable")
             return

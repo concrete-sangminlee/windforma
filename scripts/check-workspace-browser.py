@@ -345,6 +345,14 @@ def check_model_comparison(page, url: str, case: Path, output: Path, *, accessib
     assert page.evaluate("document.documentElement.scrollWidth <= innerWidth")
     if accessibility:
         audit_accessibility(page, output, "compare-models")
+    with page.expect_download() as receipt:
+        page.get_by_role("link", name="Download offline report").click()
+    assert receipt.value.suggested_filename == "response-comparison.html"
+    snapshot = output / "model-comparison.html"
+    receipt.value.save_as(snapshot)
+    args = [sys.executable, "-m", "windforma", "compare-building-responses", *inputs, "--format", "html",
+            "--axis", "x", "--story", "middle", "--quantity", "drift"]
+    assert snapshot.read_bytes() == subprocess.check_output(args)
     page.get_by_role("link", name="Swap models").click()
     page.get_by_role("heading", name="Node-to-node drift · middle · X").wait_for()
     page.get_by_role("link", name="← " + case.name, exact=True).click()
@@ -354,6 +362,35 @@ def check_model_comparison(page, url: str, case: Path, output: Path, *, accessib
     page.get_by_role("heading", name="Lateral displacement · roof · Y").wait_for()
     page.set_viewport_size({"width": 1024, "height": 820})
     page.locator("main").screenshot(path=output / "response-model-comparison.png")
+
+
+def check_offline_comparison(browser, case: Path, output: Path) -> None:
+    context = browser.new_context(offline=True, java_script_enabled=False, viewport={"width": 390, "height": 840})
+    try:
+        page = context.new_page()
+        requests = []
+        page.on("request", lambda request: requests.append(request.url))
+        page.goto((output / "model-comparison.html").resolve().as_uri())
+        page.get_by_role("heading", name="Node-to-node drift · middle · X").wait_for()
+        assert page.get_by_role("img", name="Time history in %.", exact=False).count() == 1
+        assert page.evaluate("document.documentElement.scrollWidth === innerWidth")
+        raw = (output / "model-comparison.json").read_bytes()
+        result = json.loads(raw)
+        for role in ("Baseline", "Candidate", "Comparison"):
+            with page.expect_download() as receipt:
+                page.get_by_role("link", name=f"{role} JSON").click()
+            assert receipt.value.suggested_filename == f"{role.lower()}.json"
+            expected = raw if role == "Comparison" else (
+                case / "building-responses" / result[f"{role.lower()}_sha256"] / "building-response.json").read_bytes()
+            assert receipt.value.path().read_bytes() == expected
+        page.set_viewport_size({"width": 1060, "height": 900})
+        page.emulate_media(media="print")
+        assert page.get_by_role("heading", name="Global Y results").is_visible()
+        assert page.get_by_role("table", name="SHA-256 fingerprints").is_visible()
+        assert page.pdf(format="A4").startswith(b"%PDF-")
+        assert not any(u.startswith(("http:", "https:")) for u in requests)
+    finally:
+        context.close()
 
 
 def check_story_directions(page, url: str, output: Path, *, accessibility: bool) -> None:
@@ -868,6 +905,7 @@ def main() -> None:
                     check_flow(page, url, output, accessibility=args.axe is not None)
                     check_project_response(page, url, output / "cases" / CASE_NAME, output, accessibility=args.axe is not None)
                     check_model_comparison(page, url, output / "cases" / CASE_NAME, output, accessibility=args.axe is not None)
+                    check_offline_comparison(browser, output / "cases" / CASE_NAME, output)
                     check_scene_comparison(page, url, output, accessibility=args.axe is not None)
                 finally:
                     browser.close()

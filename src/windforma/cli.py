@@ -463,6 +463,10 @@ def main(argv=None) -> int:
     comparison = commands.add_parser("compare-building-responses", help="compare two saved structural response records")
     comparison.add_argument("baseline", type=Path)
     comparison.add_argument("candidate", type=Path)
+    comparison.add_argument("--format", choices=("json", "html"), default="json", help="machine-readable result or offline report")
+    comparison.add_argument("--axis", choices=("x", "y"), help="axis for the HTML chart (default: y)")
+    comparison.add_argument("--story", help="attachment ID for the HTML chart (default: highest)")
+    comparison.add_argument("--quantity", choices=("displacement", "drift"), help="HTML chart quantity (default: displacement)")
     response = commands.add_parser("verify-building-response", help="compare a simultaneous wind load response to cantilever theory and OpenSees")
     response.add_argument("--case", type=Path, help="solved STL case (default: bundled 45-degree tower)")
     response.add_argument("--loads", type=Path, help="simultaneous structural load CSV")
@@ -894,10 +898,19 @@ def main(argv=None) -> int:
             screened = result["screening_status"] == "screening_checks_passed"
             return 2 if not result["conservation"]["matches_pressure_audit"] or (args.require_converged and not screened) else 0
         if args.action == "compare-building-responses":
-            from .response_comparison import compare_records
+            from .response_comparison import read_comparison
 
-            comparison = compare_records(args.baseline.read_bytes(), args.candidate.read_bytes())
-            print(json.dumps(comparison, indent=2, allow_nan=False))
+            options = {k: getattr(args, k) for k in ("axis", "quantity", "story") if getattr(args, k) is not None}
+            if options and args.format != "html":
+                raise ValueError("Chart selections require --format html.")
+            raw = args.baseline.read_bytes(), args.candidate.read_bytes()
+            comparison, records = read_comparison(*raw)
+            if args.format == "html":
+                from .comparison_report import comparison_report
+
+                sys.stdout.buffer.write(comparison_report(comparison, records, raw, options).encode("utf-8"))
+            else:
+                print(json.dumps(comparison, indent=2, allow_nan=False))
             return 0 if comparison["comparable"] else 2
         if args.action == "verify-building-response":
             from .building_response import response_csv, verify_response
