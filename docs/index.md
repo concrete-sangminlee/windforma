@@ -8,7 +8,7 @@ title: Windforma
 
 Start with a solved 40 m tower. You can inspect the pressure on a roof face, follow the forces into four structural nodes and compare the resulting motion with an analytical cantilever.
 
-**[Take the visual tour](gallery.md)** · **[Download the offline pressure viewer](https://github.com/concrete-sangminlee/windforma/releases/download/v0.8.0/windforma-tower.html)** · **[Install the workspace](user-guide.md#start-the-local-workspace)**
+**[Take the visual tour](gallery.md)** · **[Download the offline pressure viewer](https://github.com/concrete-sangminlee/windforma/releases/download/v0.9.0/windforma-tower.html)** · **[Install the workspace](user-guide.md#start-the-local-workspace)**
 
 ## Run and inspect a building
 
@@ -26,7 +26,7 @@ Start with a solved 40 m tower. You can inspect the pressure on a roof face, fol
 | Calculate supported KDS and ASCE design pressures | [Wind load worksheets and assumptions](wind-design.md) |
 | Find a governing wind direction and export one complete load case | [Directional story loads](workspace.md#find-governing-winds-by-story) |
 | Check node forces, support shear and overturning in OpenSees | [Pressure load transfer](structural-import.md) |
-| Compare natural frequencies, displacement histories and signed drift | [Building response verification](building-response.md) |
+| Compare natural frequencies, displacement histories and signed drift | [Saved reference](building-response.md) · [Calculate a project response](building-response.md#verify-your-projects-response-in-the-workspace) |
 
 ## Evaluate the evidence
 
@@ -38,10 +38,10 @@ Start with a solved 40 m tower. You can inspect the pressure on a roof face, fol
 
 ## Python CLI container
 
-The release includes a Linux amd64 CLI image, wheel, source distribution, pressure benchmark, structural response data and offline viewer. On a Linux amd64 host or with amd64 emulation, list the CLI workflows with the following command. [Release files](https://github.com/concrete-sangminlee/windforma/releases/tag/v0.8.0)
+The release includes a Linux amd64 CLI image, wheel, source distribution, pressure benchmark, structural response data and offline viewer. On a Linux amd64 host or with amd64 emulation, list the CLI workflows with the following command. [Release files](https://github.com/concrete-sangminlee/windforma/releases/tag/v0.9.0)
 
 ```sh
-docker run --rm ghcr.io/concrete-sangminlee/windforma:0.8.0 --help
+docker run --rm ghcr.io/concrete-sangminlee/windforma:0.9.0 --help
 ```
 
 [Get help](https://github.com/concrete-sangminlee/windforma/blob/main/SUPPORT.md) · [Contribute](https://github.com/concrete-sangminlee/windforma/blob/main/CONTRIBUTING.md) · [Roadmap](roadmap.md) · [Source repository](https://github.com/concrete-sangminlee/windforma)

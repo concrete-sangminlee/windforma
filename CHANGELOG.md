@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.9.0 engineering preview
+
+- Calculate static and transient response directly from a screened project's simultaneous pressure loads. Enter stiffness, mass, damping and timing in the browser, review both bending axes, and reopen or export the saved calculation. [Project walkthrough](docs/building-response.md#verify-your-projects-response-in-the-workspace)
+
 ## 0.8.0 engineering preview
 
 - Trace a simultaneous tower pressure case to static and transient response. Compare four bending frequencies per axis, signed displacements and node-to-node drift against an independently assembled OpenSees frame. Explore the recorded histories in the workspace or rerun the pressure-verified calculation from the release ZIP. [Guide and results](docs/building-response.md)

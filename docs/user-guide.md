@@ -1,6 +1,6 @@
 # Windforma user guide
 
-**Version 0.8.0 · Engineering preview**
+**Version 0.9.0 · Engineering preview**
 
 Windforma helps wind engineers find the pressures on a building and structural engineers recover the forces and moments those pressures apply at floor nodes. Start with the saved 40 m tower to learn how to trace a result to its source. Then run the same workflow with your own geometry.
 
@@ -8,9 +8,9 @@ For a screen-by-screen look before installing, explore the tower pressures, stru
 
 | What do you want to do? | Where to start | What you need |
 | --- | --- | --- |
-| Find a pressure on the solved tower | [Offline tower viewer](https://github.com/concrete-sangminlee/windforma/releases/download/v0.8.0/windforma-tower.html) | A browser with JavaScript |
+| Find a pressure on the solved tower | [Offline tower viewer](https://github.com/concrete-sangminlee/windforma/releases/download/v0.9.0/windforma-tower.html) | A browser with JavaScript |
 | Review solved results, export the example loads, or calculate code pressures | [Local workspace](#start-the-local-workspace) | Python 3.11+ and the release wheel |
-| Trace tower pressures to displacement and drift | [Building response](building-response.md) | Base workspace for the saved result, structural extra to rerun |
+| Calculate signed displacement and drift for your own solved case | [Project response walkthrough](building-response.md#verify-your-projects-response-in-the-workspace) | Screened steady STL case and the structural extra for computation. The base workspace can reopen saved results. |
 | Compare a surrogate against native CFD pressure | [Pressure benchmark](pressure-benchmark.md) | Python 3.11+ and the release wheel |
 | Test how terrain roughness changes a wind profile | [Ground roughness walkthrough](ground-roughness.md) | A projected raster of roughness lengths and OpenFOAM v2512 |
 | Compute a new flow field for your building | [Run a building](#run-a-building) | The workspace and OpenCFD OpenFOAM v2512, or the pinned Docker launcher |
@@ -36,10 +36,10 @@ Cp is gauge pressure divided by the reference dynamic pressure. Here, ½ × 1.22
 
 ## Start the local workspace
 
-Download the wheel from the release assets. In a Python 3.11+ virtual environment, open a terminal in the folder containing the wheel and run the two commands below. The server creates the `runs` directory in the current folder. Give `--root` an absolute path to store projects elsewhere. [Release files](https://github.com/concrete-sangminlee/windforma/releases/tag/v0.8.0)
+Download the wheel from the release assets. In a Python 3.11+ virtual environment, open a terminal in the folder containing the wheel and run the two commands below. The server creates the `runs` directory in the current folder. Give `--root` an absolute path to store projects elsewhere. [Release files](https://github.com/concrete-sangminlee/windforma/releases/tag/v0.9.0)
 
 ```sh
-python -m pip install ./windforma-0.8.0-py3-none-any.whl
+python -m pip install ./windforma-0.9.0-py3-none-any.whl
 windforma workspace --root runs
 ```
 
@@ -50,7 +50,7 @@ Open the `http://127.0.0.1:…` address printed in the terminal. Keep the termin
 The following commands use a shell with Git, Python and Docker available. Start in a Python virtual environment. The tagged checkout supplies the launcher and example geometry. The pinned OpenFOAM image runs on Linux amd64 or with amd64 emulation and requires network access on its first pull. The release's separate Windforma CLI image contains the Python tools.
 
 ```sh
-git clone --branch v0.8.0 https://github.com/concrete-sangminlee/windforma.git
+git clone --branch v0.9.0 https://github.com/concrete-sangminlee/windforma.git
 cd windforma
 python -m pip install '.[geometry]'
 windforma workspace --root runs --foam-launcher ./scripts/openfoam-docker
@@ -98,6 +98,8 @@ To characterize a measured approach wind before setting the CFD inputs, open **W
 4. For the bundled 45° case, the recorded OpenSees check recovers a horizontal base shear magnitude of **262.081 kN** and an overturning magnitude of **5.675409 MN·m** about the model origin. These values check load transfer. Designing members, checking drift and combining loads require the project's structural model. [Structural import and tolerances](structural-import.md)
 
 ![Structural import check showing story forces and moments](images/workspace-structural-import.jpg)
+
+For a screened project, the story-loads page also accepts your beam stiffness, attachment masses and load timing. Calculate and save the response, compare it with OpenSees, then reopen it from the case page. [Project response walkthrough](building-response.md#verify-your-projects-response-in-the-workspace)
 
 ## Use a design standard or compare with measurements
 
