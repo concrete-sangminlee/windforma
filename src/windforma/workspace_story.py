@@ -7,7 +7,9 @@ from secrets import token_urlsafe
 from threading import Lock
 from urllib.parse import urlencode
 
+from .building_response import check_attachment_line
 from .stl_story_loads import story_load_csv
+from . import workspace_project_response as project_response
 from .workspace_story_directions import case_url as direction_url, render_envelopes
 
 
@@ -76,6 +78,16 @@ def render_story_form(name: str, return_url: str, token: str, *, report: dict | 
         <h2>Independent structural check</h2><p>Import this CSV into a fixed-base frame and compare each story and support
         reaction with the native pressure field. Install the solver from your Windforma checkout with <code>python -m pip install '.[structural]'</code>.</p>
         <button class="secondary" type="submit">Verify in OpenSees</button></form>'''
+        if report and not study and report["screening_status"] == "screening_checks_passed":
+            try:
+                check_attachment_line(report["stories"])
+            except ValueError as reason:
+                result += f'<p class="path">{escape(str(reason))}.</p>'
+            else:
+                if len(report["stories"]) <= project_response.MAX_NODES:
+                    result += project_response.setup_form(name, exports["verify_key"], token, report["stories"])
+                else:
+                    result += '<p class="path">Use the response CLI for models with more than 128 nodes.</p>'
     heading = "Structural loads by direction" if study else "Story loads"
     label = "Wind direction studies" if study else "Case results"
     action = "/study-story" if study else "/story"

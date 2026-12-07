@@ -4,25 +4,25 @@
 
 **Trace wind on a building from facade pressure to structural drift.** Windforma is a Python and OpenFOAM workbench for wind and structural engineers. Use the local browser workspace to inspect a solved case, or run repeatable studies from the command line.
 
-**[Download the interactive tower](https://github.com/concrete-sangminlee/windforma/releases/download/v0.8.0/windforma-tower.html)** · **[Take the visual tour](docs/gallery.md)** · **[Read the user guide](docs/user-guide.md)**
+**[Download the interactive tower](https://github.com/concrete-sangminlee/windforma/releases/download/v0.9.0/windforma-tower.html)** · **[Take the visual tour](docs/gallery.md)** · **[Read the user guide](docs/user-guide.md)**
 
-[![CI on main](https://github.com/concrete-sangminlee/windforma/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/concrete-sangminlee/windforma/actions/workflows/ci.yml) · [v0.8.0 engineering preview](https://github.com/concrete-sangminlee/windforma/releases/tag/v0.8.0) · [Apache 2.0](LICENSE) · [Cite Windforma](CITATION.cff)
+[![CI on main](https://github.com/concrete-sangminlee/windforma/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/concrete-sangminlee/windforma/actions/workflows/ci.yml) · [v0.9.0 engineering preview](https://github.com/concrete-sangminlee/windforma/releases/tag/v0.9.0) · [Apache 2.0](LICENSE) · [Cite Windforma](CITATION.cff)
 
 ## Quick start
 
-**Explore without installing anything.** Open the downloaded `windforma-tower.html` in a browser, choose **Target building → Minimum Cp**, then **Source pressure CSV**. On the 45° example, the selected roof face has Cp = −1.051 and gauge pressure −257.54 Pa. The viewer and both source tables work offline. [Download the viewer](https://github.com/concrete-sangminlee/windforma/releases/download/v0.8.0/windforma-tower.html) · [Follow the example](docs/user-guide.md#your-first-result)
+**Explore without installing anything.** Open the downloaded `windforma-tower.html` in a browser, choose **Target building → Minimum Cp**, then **Source pressure CSV**. On the 45° example, the selected roof face has Cp = −1.051 and gauge pressure −257.54 Pa. The viewer and both source tables work offline. [Download the viewer](https://github.com/concrete-sangminlee/windforma/releases/download/v0.9.0/windforma-tower.html) · [Follow the example](docs/user-guide.md#your-first-result)
 
-**Start the full workspace.** Download the wheel and open a terminal in its folder. In a Python 3.11+ virtual environment, run the commands below. Open the local address printed in the terminal and choose **Open solved example**. The solved tower, pressure data and structural results come with the wheel. [Download the Python wheel](https://github.com/concrete-sangminlee/windforma/releases/download/v0.8.0/windforma-0.8.0-py3-none-any.whl)
+**Start the full workspace.** Download the wheel and open a terminal in its folder. In a Python 3.11+ virtual environment, run the commands below. Open the local address printed in the terminal and choose **Open solved example**. The solved tower, pressure data and structural results come with the wheel. [Download the Python wheel](https://github.com/concrete-sangminlee/windforma/releases/download/v0.9.0/windforma-0.9.0-py3-none-any.whl)
 
 ```sh
 python -m pip install \
-  ./windforma-0.8.0-py3-none-any.whl
+  ./windforma-0.9.0-py3-none-any.whl
 windforma workspace --root runs
 ```
 
 ### Run a case with OpenFOAM
 
-For a fresh solve, open a terminal at the root of a v0.8.0 checkout. Install the geometry extra and start the pinned OpenFOAM v2512 Docker launcher. Choose **Run this example** for the reference tower or **Import STL** for your own building. [Get the tagged source](https://github.com/concrete-sangminlee/windforma/tree/v0.8.0) · [Setup and prerequisites](docs/user-guide.md#run-a-building) · [CLI example](docs/validation.md)
+For a fresh solve, open a terminal at the root of a v0.9.0 checkout. Install the geometry extra and start the pinned OpenFOAM v2512 Docker launcher. Choose **Run this example** for the reference tower or **Import STL** for your own building. [Get the tagged source](https://github.com/concrete-sangminlee/windforma/tree/v0.9.0) · [Setup and prerequisites](docs/user-guide.md#run-a-building) · [CLI example](docs/validation.md)
 
 ```sh
 python -m pip install '.[geometry]'
@@ -36,7 +36,7 @@ windforma workspace --root runs \
 
 [![A marker on the tower identifies the minimum-Cp face and its row in the source pressure CSV](docs/images/workspace-pressure-face.jpg)](docs/workspace.md#locate-the-minimum-or-maximum-surface-cp)
 
-**Follow that wind direction into a structural model.** Across four attachment nodes, the same 45° pressure field drives two independent bending calculations. The first plot shows their Y displacement at 38 m. The second shows where the largest signed drift occurs for each axis. [Model, assumptions and results](docs/building-response.md) · [Download the inputs and time histories](https://github.com/concrete-sangminlee/windforma/releases/download/v0.8.0/windforma-tower-response-v1.zip)
+**Follow that wind direction into a structural model.** Across four attachment nodes, the same 45° pressure field drives two independent bending calculations. The first plot shows their Y displacement at 38 m. The second shows where the largest signed drift occurs for each axis. [Model, assumptions and results](docs/building-response.md) · [Download the inputs and time histories](https://github.com/concrete-sangminlee/windforma/releases/download/v0.9.0/windforma-tower-response-v1.zip)
 
 [![Analytical and OpenSees displacement histories overlap at the highest attachment. Peak drift grows in magnitude with height in both bending planes.](docs/images/tower-response-verification.png)](docs/building-response.md)
 
@@ -48,6 +48,7 @@ windforma workspace --root runs \
 | --- | --- |
 | Import a building and surroundings, solve the flow and compare directions | [Workspace walkthrough](docs/workspace.md) |
 | Recover simultaneous story loads and check base shear and overturning | [Directional story loads](docs/workspace.md#find-governing-winds-by-story) · [OpenSees import](docs/structural-import.md) |
+| Calculate displacement and drift for a solved project using your masses, stiffness and timing | [Project response and CLI replay](docs/building-response.md#verify-your-projects-response-in-the-workspace) |
 | Calculate supported KDS 41 12 00:2022 and ASCE/SEI 7-22 wind loads | [Design worksheets, inputs and scope](docs/wind-design.md) |
 | Inspect a measured wind record or compare synchronized probes | [Turbulence and gust windows](docs/wind-record.md) · [Coherence and phase](docs/wind-coherence.md) |
 | Test a terrain roughness map or a facade pressure surrogate | [Mapped ground experiment](docs/ground-roughness.md) · [Held-out pressure benchmark](docs/pressure-benchmark.md) |

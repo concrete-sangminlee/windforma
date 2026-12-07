@@ -377,7 +377,9 @@ jobs:
       - name: Check the reference frame and detect compensating story errors
         run: python -m unittest discover -s tests -p test_structural_import.py -v
       - name: Reproduce the cantilever response against OpenSees
-        run: python -m unittest discover -s tests -p test_building_response.py -v
+        run: |
+          python -m unittest discover -s tests -p test_building_response.py -v
+          python -m unittest discover -s tests -p test_workspace_project_response.py -v
       - name: Solve matched scenes and verify exported structural loads in OpenSees through the browser
         run: |
           python scripts/check-workspace-browser.py runs/ci-workspace \

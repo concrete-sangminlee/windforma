@@ -176,6 +176,15 @@ def check_axis(ops, axis, stories, z, mass, loads, model, times):
             "checks": checks, "time_step_comparison": comparisons, "stories": results}
 
 
+def check_attachment_line(stories):
+    nodes = [s["node_xyz_m"] for s in stories]
+    previous_z = 0.
+    for x, y, z in nodes:
+        if (x, y) != tuple(nodes[0][:2]) or z <= previous_z:
+            raise ValueError("The reference beam requires collinear nodes at increasing heights above its fixed base")
+        previous_z = z
+
+
 def verify_response(case: Path, loads_raw: bytes, schedule_raw: bytes, model_raw: bytes, selection=None):
     transfer = verify_story_import(case, loads_raw, schedule_raw, selection)
     if not transfer["verified"] or transfer["numerical_screening"] != "screening_checks_passed":
@@ -185,10 +194,8 @@ def verify_response(case: Path, loads_raw: bytes, schedule_raw: bytes, model_raw
 
     stories = transfer["stories"]
     model = read_model(model_raw, [s["id"] for s in stories])
-    coords = np.array([s["node_xyz_m"] for s in stories])
-    z = coords[:, 2]
-    if np.any(coords[:, :2] != coords[0, :2]) or np.any(np.diff(z, prepend=0.) <= 0):
-        raise ValueError("The reference beam requires collinear nodes at increasing heights above its fixed base")
+    check_attachment_line(stories)
+    z = np.array([s["node_xyz_m"][2] for s in stories])
     mass = np.array([model["mass_kg_by_story"][s["id"]] for s in stories])
     loads = np.array([s["imported_at_node"] for s in stories])
     times = np.linspace(0., model["duration_s"], 2 * model["coarse_steps"] + 1)

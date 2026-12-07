@@ -2,9 +2,32 @@
 
 Open **Open solved example → Building response** in the Windforma workspace. Select **Global Y**, **roof · 38 m** and **Lateral displacement**, then choose **Show response**. Under the prescribed load, the top attachment moves 12.535 mm toward negative Y at 0.660 s. Change the quantity to **Node-to-node drift** to inspect the differential movement between the upper two attachments.
 
-The saved example opens with the base Python installation. **Download time histories** exports all 801 times for each of four attachments and both bending planes. Each row contains the applied load factor, both signed displacements in metres and both dimensionless drift ratios. **Model inputs** gives the stiffness, masses and timing used to produce the curves. [Download all inputs and outputs](https://github.com/concrete-sangminlee/windforma/releases/download/v0.8.0/windforma-tower-response-v1.zip)
+The saved example opens with the base Python installation. **Download time histories** exports all 801 times for each of four attachments and both bending planes. Each row contains the applied load factor, both signed displacements in metres and both dimensionless drift ratios. **Model inputs** gives the stiffness, masses and timing used to produce the curves. [Download all inputs and outputs](https://github.com/concrete-sangminlee/windforma/releases/download/v0.9.0/windforma-tower-response-v1.zip)
 
 ![Building response workspace showing the selectable axis, attachment node, signed time history and time-step comparison](images/tower-response-workspace.png)
+
+## Verify your project's response in the workspace
+
+Use a solved, top-level steady STL case with passing numerical screening. Install the structural extra in the Python environment that runs the workspace. Linux x86-64 with CPython 3.12 is exercised in CI.
+
+1. Open **Case results → Story loads**. Upload the CSV containing the tributary intervals and attachment coordinates, then choose **Calculate story loads**. A conserved export supplies the simultaneous forces and couples to the model. The fixed-base reference requires the nodes to lie on a single vertical line at increasing elevations.
+2. Under **Building response model**, enter Young's modulus in GPa, second moments about the global X and Y axes in m⁴, and a translational mass in metric tonnes for each named attachment. Enter first-mode damping as a percentage, the time to full load and the record duration in seconds, and the coarse step count. The refined calculation uses twice as many steps. The workspace carries forward valid entries when a field needs correction.
+3. Choose **Calculate building response**. Inspect each axis and attachment. The plot and CSV retain the sign of the motion. The table shows both time steps, including results outside the tolerance. **Verification JSON** contains the input fingerprints and the limits used for every check.
+4. Return to the case and open **Saved building responses** to revisit a calculation. Its bookmark opens the same immutable record after restarting Windforma with the same workspace root. A changed case summary is flagged on the saved result. Download the record, model, node schedule, simultaneous loads and time histories for your review.
+
+![Project form with a 32 GPa beam, independent section inertias, load timing and four user-entered attachment masses](images/project-response-inputs.png)
+
+For example, a 135° solved tower case used masses of 140, 145, 150 and 115 t, E = 32 GPa, Iₓ = 5.5 m⁴ and Iᵧ = 7.25 m⁴. The model used 1.5% first-mode damping and a 0.7 s ramp to full load over a 3.5 s record. With 700 coarse steps and 1,400 refined steps, the largest Y displacement at 38 m was **+10.117 mm at 0.770 s**. The positive sign means north in this model. All 11,208 CSV rows were reproduced from the same case and downloaded inputs using the CLI. These are results for a prescribed load and illustrative stiffness and masses.
+
+![Project-specific Y displacement history for the 135-degree case, with modal frequencies, step comparison and input downloads](images/project-response-view.png)
+
+To replay a project from its downloads, run the following in the download folder. Supply the original solved case directory. The web form supports up to 128 attachments and 64,000 attachment-time samples per axis. For larger models use the CLI.
+
+```sh
+windforma verify-building-response --case /path/to/solved-case \
+  --loads story-loads.csv --schedule node-schedule.csv \
+  --model response-model.json > replay.json
+```
 
 ## What drives the motion
 
@@ -43,10 +66,10 @@ The frequency tolerance is one part per million for every mode. Static displacem
 
 ## Reproduce the verification
 
-To inspect the saved result, install the release wheel and run `windforma workspace --root runs`. For a fresh solve, install the structural extra in a Linux x86-64 CPython 3.12 environment. From the directory containing the release wheel, run the following commands. [Release files](https://github.com/concrete-sangminlee/windforma/releases/tag/v0.8.0)
+To inspect the saved result, install the release wheel and run `windforma workspace --root runs`. For a fresh solve, install the structural extra in a Linux x86-64 CPython 3.12 environment. From the directory containing the release wheel, run the following commands. [Release files](https://github.com/concrete-sangminlee/windforma/releases/tag/v0.9.0)
 
 ```sh
-python -m pip install './windforma-0.8.0-py3-none-any.whl[structural]'
+python -m pip install './windforma-0.9.0-py3-none-any.whl[structural]'
 windforma verify-building-response > result.json
 windforma verify-building-response --format history-csv > response-history.csv
 ```

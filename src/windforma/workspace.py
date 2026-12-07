@@ -15,7 +15,7 @@ from secrets import compare_digest, token_urlsafe
 from urllib.parse import parse_qs, quote, urlencode, urlsplit
 from xml.etree.ElementTree import ParseError
 
-from . import pressure_benchmark
+from . import pressure_benchmark, workspace_project_response as project_response
 from .workspace_benchmark import benchmark_view
 from .abl_profile import inlet_profile
 from .case import prepare_case
@@ -720,7 +720,7 @@ def render_case_inputs(folder: Path, expanded: bool, *, transient: bool = False)
 
 
 def render_case(root: Path, name: str, runs: LocalRuns | None = None, token: str = "", error: str = "", *,
-                return_url: str = "/", study: str | None = None, example: bool = False) -> str | None:
+                return_url: str = "/", study: str | None = None, example: bool = False, saved_responses: str = "") -> str | None:
     folder = named_case_folder(root, name)
     case = load_case(folder) if folder is not None else None
     if case is None:
@@ -838,6 +838,7 @@ def render_case(root: Path, name: str, runs: LocalRuns | None = None, token: str
     {terrain}
     {render_facade_pressures(report)}
     {tools_section}
+    {saved_responses}
     {render_case_inputs(folder, entry.status in ('prepared', 'meshed', 'transient_pending'), transient=transient)}
     {diagnostic_section}
     {files_section}''')
@@ -997,6 +998,9 @@ class WorkspaceHandler(BaseHTTPRequestHandler):
         if route.path == "/download":
             self.download(route.query)
             return
+        if route.path == "/building-response":
+            self.show_project_response(route.query)
+            return
         if route.path in ("/example/building-response", "/example/building-response.csv"):
             report = read_report(EXAMPLE_ROOT / EXAMPLE_NAME / "building-response.json")
             if report.get("kind") != "cantilever_pressure_response":
@@ -1150,7 +1154,7 @@ class WorkspaceHandler(BaseHTTPRequestHandler):
             self.compare_pressure_taps()
             return
         run_routes = ("/solve", "/mesh", "/solve-stl")
-        if self.path not in ("/structural-import", "/new", "/new-tower", "/new-study", "/run-study", "/duplicate", "/wind-design", CLADDING_SETUP_PATH, ROOF_SETUP_PATH, *run_routes):
+        if self.path not in ("/building-response", "/structural-import", "/new", "/new-tower", "/new-study", "/run-study", "/duplicate", "/wind-design", CLADDING_SETUP_PATH, ROOF_SETUP_PATH, *run_routes):
             self.send_error(404)
             return
         if self.headers.get_content_type() != "application/x-www-form-urlencoded":
@@ -1158,12 +1162,12 @@ class WorkspaceHandler(BaseHTTPRequestHandler):
             return
         try:
             limit = 3 * DESIGN_LIMIT + 8192 if self.path in ("/wind-design", CLADDING_SETUP_PATH, ROOF_SETUP_PATH) else 8192
-            if self.path == "/new-tower":
+            if self.path in ("/new-tower", "/building-response"):
                 limit = 32768
             body = self.read_post_body(limit)
             if body is None:
                 return
-            fields = {"/new": 24, "/new-tower": len(STL_SETUP_FIELDS) + 2, CLADDING_SETUP_PATH: FIELD_LIMIT, ROOF_SETUP_PATH: FIELD_LIMIT}.get(self.path, 16)
+            fields = {"/building-response": project_response.MAX_NODES + 10, "/new": 24, "/new-tower": len(STL_SETUP_FIELDS) + 2, CLADDING_SETUP_PATH: FIELD_LIMIT, ROOF_SETUP_PATH: FIELD_LIMIT}.get(self.path, 16)
             query = parse_qs(body.decode("utf-8"), errors="strict", max_num_fields=fields,
                              keep_blank_values=True)
             if any(len(items) != 1 for items in query.values()):
@@ -1177,6 +1181,9 @@ class WorkspaceHandler(BaseHTTPRequestHandler):
         values = {key: items[0] for key, items in query.items()}
         if not compare_digest(values.get("token", "").encode("utf-8"), self.token.encode("ascii")):
             self.send_error(403)
+            return
+        if self.path == "/building-response":
+            self.calculate_project_response(values)
             return
         if self.path == "/structural-import":
             self.check_structural_import(values)
@@ -1807,6 +1814,70 @@ class WorkspaceHandler(BaseHTTPRequestHandler):
             return
         self.show_story(name, report=report, exports=exports, schedule_name=schedule_name, study=study)
 
+    def calculate_project_response(self, values: dict[str, str]) -> None:
+        name, key = values.get("name", ""), values.get("key", "")
+        folder = self.stored_case_folder(name, {})
+        if folder is None or not is_case_file(folder / "stl-summary.json"):
+            self.send_error(404)
+            return
+        loads, schedule, record = (self.story_exports.get(name, key, part) for part in ("csv", "schedule", "json"))
+        if loads is None or schedule is None or record is None:
+            self.show_story(name, error="The export has expired. Calculate the story loads again.", status=410)
+            return
+        source = json.loads(record)
+        try:
+            if source["screening_status"] != "screening_checks_passed":
+                raise ValueError("Building response requires a screened pressure case.")
+            model = project_response.model_bytes(values, source["stories"])
+            result = project_response.run_project_response(folder, loads, schedule, model, source["source_summary_sha256"])
+        except (OSError, ValueError) as error:
+            form = project_response.setup_form(name, key, self.token, source["stories"], values, str(error))
+            back = escape(case_url(name))
+            intro = f'<nav class="case-nav"><a href="{back}">← Case results</a></nav><h1>Review response inputs</h1>'
+            self.send_page(render_page("Review response inputs", intro + form), 422)
+            return
+        self.redirect_page(project_response.response_url(name, result))
+
+    def show_project_response(self, query_string: str) -> None:
+        try:
+            query = parse_qs(query_string, max_num_fields=5, keep_blank_values=True)
+            if not {"name", "result"} <= query.keys() or any(len(v) != 1 for v in query.values()):
+                raise ValueError("Choose a case and a saved result.")
+            name, key = query.pop("name")[0], query.pop("result")[0]
+            case = self.stored_case_folder(name, {})
+            if case is None or not is_case_file(case / "stl-summary.json"):
+                self.send_error(404)
+                return
+            folder = project_response.saved_folder(case, key)
+            raw = project_response.read_saved_file(folder / project_response.RECORD, key)
+            report = json.loads(raw)
+            if "file" in query:
+                if len(query) != 1:
+                    raise ValueError("Choose one response file.")
+                filename = query["file"][0]
+                if filename == project_response.HISTORY:
+                    data = response_csv(report).encode()
+                elif filename == project_response.RECORD:
+                    data = raw
+                elif filename in project_response.INPUT_HASHES:
+                    saved_name = next(k for k in project_response.INPUT_HASHES if k == filename)
+                    digest = report["sha256"][project_response.INPUT_HASHES[saved_name]]
+                    data = project_response.read_saved_file(folder / saved_name, digest)
+                else:
+                    raise ValueError("Unknown response file.")
+                mime = "text/csv" if filename.endswith(".csv") else "application/json"
+                self.send_content(data, mime + "; charset=utf-8", 200, attachment=filename)
+                return
+            changed = sha256((case / "stl-summary.json").read_bytes()).hexdigest() != report["sha256"]["source_summary"]
+            body = response_view(report, urlencode(query, doseq=True), project=(name, key), source_changed=changed)
+        except FileNotFoundError:
+            self.send_error(404, "Saved response unavailable")
+            return
+        except (ValueError, OSError, KeyError, TypeError):
+            self.send_error(400, "Invalid saved response request")
+            return
+        self.send_page(render_page("Building response", body))
+
     def check_structural_import(self, values: dict[str, str]) -> None:
         name, key = values.get("name", ""), values.get("key", "")
         folder = self.story_target(name, False)
@@ -1943,7 +2014,7 @@ class WorkspaceHandler(BaseHTTPRequestHandler):
         return named_case_folder(study.directory, name)
 
     def case_page(self, name: str, query: dict) -> str | None:
-        folder = self.scoped_case(name, query)
+        folder = self.stored_case_folder(name, {"study": query["study"]} if "study" in query else {})
         if folder is None:
             return None
         studies = query.get("study", [])
@@ -1951,7 +2022,11 @@ class WorkspaceHandler(BaseHTTPRequestHandler):
             study = studies[0]
             return_url = case_url(study).replace("/case?", "/study?", 1)
             return render_case(folder.parent, name, return_url=return_url, study=study)
-        return render_case(self.root, name, self.runs, self.token, return_url=listing_url(*listing_options(query)))
+        try:
+            saved = project_response.saved_links(folder, name)
+        except (ValueError, OSError):
+            saved = '<p class="form-error">Saved building responses are unavailable.</p>'
+        return render_case(self.root, name, self.runs, self.token, return_url=listing_url(*listing_options(query)), saved_responses=saved)
 
     def result_folder(self, name: str, query: dict) -> Path | None:
         if "example" in query:
@@ -2018,7 +2093,7 @@ class WorkspaceHandler(BaseHTTPRequestHandler):
             return
         self.send_page(render_page("Wind record", record_form(self.token, fields, report)))
 
-    def pressure_report_folder(self, name: str, query: dict) -> Path | None:
+    def stored_case_folder(self, name: str, query: dict) -> Path | None:
         if "example" in query:
             if query["example"] != ["1"] or name != EXAMPLE_NAME or "study" in query:
                 return None
@@ -2032,7 +2107,7 @@ class WorkspaceHandler(BaseHTTPRequestHandler):
         return next((entry for entry in root.iterdir() if entry.name == name and is_case_folder(entry)), None)
 
     def send_pressure_report(self, name: str, query: dict) -> None:
-        folder = self.pressure_report_folder(name, query)
+        folder = self.stored_case_folder(name, query)
         case = load_case(folder) if folder is not None else None
         if case is None or case[1].get("kind") != "stl_steady_rans":
             self.send_error(404, "A solved steady STL case is required")

@@ -256,6 +256,62 @@ def check_building_response(page, url: str, output: Path, *, accessibility: bool
         audit_accessibility(page, output, "building-response")
 
 
+def check_project_response(page, url: str, case: Path, output: Path, *, accessibility: bool) -> None:
+    page.set_viewport_size({"width": 390, "height": 840})
+    page.goto(f"{url}/case?name={case.name}")
+    page.get_by_role("link", name="Story loads", exact=True).click()
+    page.locator('input[name="schedule"]').set_input_files(SCHEDULE)
+    page.get_by_role("button", name="Calculate story loads").click()
+    form = page.locator('form[action="/building-response"]')
+    fields = {"young": "32", "ix": "5.5", "iy": "7.25", "damping": "1.5", "ramp": "0.7",
+              "duration": "3.5", "steps": "700", "mass_0": "140", "mass_1": "145", "mass_2": "150", "mass_3": "115"}
+    for name, value in fields.items():
+        form.locator(f'input[name="{name}"]').fill(value)
+    if accessibility:
+        audit_accessibility(page, output, "project-response-inputs")
+    page.set_viewport_size({"width": 980, "height": 900})
+    form.screenshot(path=output / "project-response-inputs.png")
+    page.set_viewport_size({"width": 390, "height": 840})
+    form.locator('input[name="duration"]').fill("0.1")
+    with page.expect_response(lambda r: r.request.method == "POST" and r.url.endswith("/building-response")) as invalid:
+        form.get_by_role("button", name="Calculate building response").click()
+    assert invalid.value.status == 422 and form.locator('input[name="mass_0"]').input_value() == "140"
+    form.locator('input[name="duration"]').fill(fields["duration"])
+    form.get_by_role("button", name="Calculate building response").click()
+    page.get_by_role("heading", name="Building response", exact=True).wait_for()
+    base = page.url
+    page.get_by_label("Axis", exact=True).select_option("y")
+    page.get_by_label("Quantity").select_option("displacement")
+    page.get_by_role("button", name="Show response").click()
+    page.get_by_role("heading", name="Lateral displacement · roof · Y").wait_for()
+    assert page.evaluate("document.documentElement.scrollWidth <= innerWidth")
+    for label, filename in (("Verification JSON", "building-response.json"), ("Model inputs", "response-model.json"),
+                            ("Download time histories", "response-history.csv"), ("Simultaneous loads", "story-loads.csv"),
+                            ("Node schedule", "node-schedule.csv")):
+        with page.expect_download() as receipt:
+            page.get_by_role("link", name=label, exact=True).click()
+        assert receipt.value.suggested_filename == filename
+        receipt.value.save_as(output / ("project-" + filename))
+    args = [sys.executable, "-m", "windforma", "verify-building-response", "--case", case,
+            "--loads", output / "project-story-loads.csv", "--model", output / "project-response-model.json",
+            "--schedule", output / "project-node-schedule.csv"]
+    raw = (output / "project-building-response.json").read_bytes()
+    assert subprocess.check_output(args) == raw
+    assert subprocess.check_output([*args, "--format", "history-csv"]) == (output / "project-response-history.csv").read_bytes()
+    record = json.loads(raw)
+    assert record["verified"] and record["load_case"] == case.name
+    assert record["wind_from_deg"] == json.loads((case / "inputs.json").read_bytes())["wind"]["from_deg"]
+    assert sum(record["model"]["mass_kg_by_story"].values()) == 550000
+    if accessibility:
+        audit_accessibility(page, output, "project-response-results")
+    page.set_viewport_size({"width": 980, "height": 900})
+    page.locator("main").screenshot(path=output / "project-response-view.png")
+    page.get_by_role("link", name="← " + case.name, exact=True).click()
+    page.get_by_role("heading", name="Saved building responses").wait_for()
+    page.locator(f'a[href="{base.removeprefix(url)}"]').click()
+    page.get_by_role("heading", name="Building response", exact=True).wait_for()
+
+
 def check_story_directions(page, url: str, output: Path, *, accessibility: bool) -> None:
     page.goto(f"{url}/studies")
     page.get_by_role("link", name="Explore the solved tower wind directions").click()
@@ -766,6 +822,7 @@ def main() -> None:
                     check_stl_turbulence_form(page, url, output)
                     check_inlet_form(page, url, output)
                     check_flow(page, url, output, accessibility=args.axe is not None)
+                    check_project_response(page, url, output / "cases" / CASE_NAME, output, accessibility=args.axe is not None)
                     check_scene_comparison(page, url, output, accessibility=args.axe is not None)
                 finally:
                     browser.close()

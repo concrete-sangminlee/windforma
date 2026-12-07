@@ -2,7 +2,7 @@
 
 | What happened? | Where to go |
 | --- | --- |
-| I want to try Windforma on a solved case | [Download the offline tower](https://github.com/concrete-sangminlee/windforma/releases/download/v0.8.0/windforma-tower.html) · [Visual tour](docs/gallery.md) |
+| I want to try Windforma on a solved case | [Download the offline tower](https://github.com/concrete-sangminlee/windforma/releases/download/v0.9.0/windforma-tower.html) · [Visual tour](docs/gallery.md) |
 | I need help installing the workspace or running OpenFOAM | [Setup and first run](docs/user-guide.md#start-the-local-workspace) · [Troubleshooting](docs/user-guide.md#if-your-result-looks-wrong) |
 | The browser, CLI or solver gave an unexpected result | [Report a workflow defect](https://github.com/concrete-sangminlee/windforma/issues/new?template=bug.yml) |
 | A pressure, load or response differs from a reference | [Submit an engineering comparison](https://github.com/concrete-sangminlee/windforma/issues/new?template=validation.yml) |
