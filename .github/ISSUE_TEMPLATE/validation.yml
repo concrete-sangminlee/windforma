@@ -1,4 +1,4 @@
-name: CFD validation
+name: Engineering benchmark or discrepancy
 description: Propose a reproducible benchmark or report a discrepancy with reference data.
 labels: ["validation"]
 body:
@@ -6,13 +6,13 @@ body:
     id: reference
     attributes:
       label: Reference data
-      description: Include the source, geometry, inflow profile, and mean or peak quantities reported.
+      description: Link the experiment, published reference or analytical example. Identify the quantity, units and sign convention.
     validations:
       required: true
   - type: textarea
     id: comparison
     attributes:
       label: Comparison
-      description: Describe the case inputs, mesh levels, reference quantities and units, and any observed discrepancies.
+      description: Give the expected and observed values. For CFD include geometry, inflow and mesh. For loads or structural response include the load case, coordinates, stiffness, masses and timing as applicable.
     validations:
       required: true

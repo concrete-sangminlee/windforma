@@ -2,6 +2,18 @@
 
 The default branch is `main`. Windforma uses pull requests, engineering issue forms and GitHub Actions to test the Python package, native OpenFOAM workflows and the browser. The repository owner can configure these GitHub controls.
 
+## About and social preview
+
+On the repository home page, use the gear beside **About**. The following description and topics describe the current release and its engineering scope.
+
+> Open-source Python and OpenFOAM workbench for building wind engineering. Explore facade pressures, check KDS and ASCE wind loads, and verify structural response in OpenSees.
+
+```text
+wind-engineering openfoam python cfd computational-fluid-dynamics building-aerodynamics wind-loads structural-engineering opensees openseespy structural-analysis structural-dynamics building-design wind-tunnel atmospheric-boundary-layer pressure-coefficient
+```
+
+Set the website field after verifying the published documentation address. The repository cover is in the README, and GitHub provides a separate social-preview setting for shared links. Open **Settings → General → Social preview** to upload and inspect the prepared image. [Preview image](images/social-preview.jpg)
+
 ## Protect main
 
 Download the [Windforma main ruleset](https://github.com/concrete-sangminlee/windforma/raw/refs/heads/main/docs/windforma-main.ruleset.json). In [repository rulesets](https://github.com/concrete-sangminlee/windforma/settings/rules), choose **New ruleset → Import a ruleset** and select the downloaded JSON file. Confirm **Enforcement status** is **Active** and save. The preset blocks deletion and force pushes, requires a pull request and ten passing GitHub Actions checks, and permits a solo maintainer to merge with zero required approvals. It applies only to `refs/heads/main`.

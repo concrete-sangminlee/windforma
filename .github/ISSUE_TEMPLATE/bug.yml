@@ -6,7 +6,7 @@ body:
     id: reproduce
     attributes:
       label: Steps to reproduce
-      description: Include the Windforma command and a minimal TOML case.
+      description: For the workspace, give the page, case, selected controls and last action. For the CLI, include the command and the smallest shareable input.
     validations:
       required: true
   - type: textarea
