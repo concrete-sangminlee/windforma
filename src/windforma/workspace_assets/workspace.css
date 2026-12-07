@@ -359,3 +359,9 @@ tbody tr:hover { background: #f6fbfa; }
 .bench-predicted { fill: white; stroke: #8d410f; stroke-width: 2; }
 .bench-key { display: flex; gap: 1rem; font-weight: 600; color: #07585d; }
 .bench-key span + span { color: #8d410f; }
+
+.response-chart { width: 100%; max-width: 58rem; height: auto; display: block; }
+.response-chart text { fill: #233e45; font-size: 13px; }
+.response-tables { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 20rem), 1fr)); gap: 1.2rem; align-items: start; }
+.response-tables caption { text-align: left; padding: .6rem 0; }
+.response-tables table { font-variant-numeric: tabular-nums; }

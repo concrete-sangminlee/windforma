@@ -896,9 +896,16 @@ def main(argv=None) -> int:
 
             if args.case is not None and not all((args.loads, args.schedule, args.model)):
                 raise ValueError("For a project case, supply --loads, --schedule and --model")
-            report = verify_response(args.case or TOWER, (args.loads or TOWER / "story-loads.csv").read_bytes(),
-                                     (args.schedule or EXAMPLE_SCHEDULE).read_bytes(),
-                                     (args.model or TOWER / "response-model.json").read_bytes(), args.load_case)
+            try:
+                report = verify_response(
+                    args.case or TOWER,
+                    (args.loads or TOWER / "story-loads.csv").read_bytes(),
+                    (args.schedule or EXAMPLE_SCHEDULE).read_bytes(),
+                    (args.model or TOWER / "response-model.json").read_bytes(),
+                    args.load_case,
+                )
+            except (KeyError, TypeError, IndexError) as error:
+                raise ValueError(f"incomplete structural response input ({error})") from error
             if args.format == "json":
                 print(json.dumps(report, allow_nan=False, separators=(",", ":")))
             else:

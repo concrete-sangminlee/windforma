@@ -30,6 +30,7 @@ jobs:
           python -m pip install --no-deps dist/*.whl
           python scripts/build-tower-preview.py dist/windforma-tower.html
           python scripts/build-pressure-archive.py dist/windforma-pressure-benchmark-v1.zip
+          python scripts/build-response-archive.py dist/windforma-tower-response-v1.zip
           cd dist
           sha256sum *.whl *.tar.gz *.zip windforma-tower.html > SHA256SUMS
           sha256sum -c SHA256SUMS

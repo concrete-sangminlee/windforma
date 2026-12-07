@@ -73,10 +73,10 @@ def opensees_plane(ops, z, mass, young, inertia, forces, moments, model, steps, 
         ops.node(1, 0., 0.)
         ops.fix(1, 1, 1, 1)
         ops.geomTransf("Linear", 1)
-        for i, (height, weight) in enumerate(zip(z, mass, strict=True), 2):
+        for i, (height, lumped_mass) in enumerate(zip(z, mass, strict=True), 2):
             ops.node(i, float(height), 0.)
             ops.fix(i, 1, 0, 0)
-            ops.mass(i, 0., float(weight), 0.)
+            ops.mass(i, 0., float(lumped_mass), 0.)
             ops.element("elasticBeamColumn", i-1, i-1, i, 1., young, inertia, 1)
         if static:
             ops.timeSeries("Linear", 1)
@@ -141,8 +141,8 @@ def check_axis(ops, axis, stories, z, mass, loads, model, times):
     else:
         inertia, forces, moments = model["inertia_about_x_m4"], loads[:, 1], -loads[:, 3]
     young = model["youngs_modulus_pa"]
-    omega, static, reference = cantilever_reference(z, mass, young * inertia, forces, moments,
-        model["first_mode_damping_ratio"], model["ramp_s"], times)
+    omega, static, reference = cantilever_reference(
+        z, mass, young * inertia, forces, moments, model["first_mode_damping_ratio"], model["ramp_s"], times)
     args = (ops, z, mass, young, inertia, forces, moments, model)
     steps = model["coarse_steps"]
     native_static = opensees_plane(*args, steps, static=True)
@@ -193,11 +193,13 @@ def verify_response(case: Path, loads_raw: bytes, schedule_raw: bytes, model_raw
     loads = np.array([s["imported_at_node"] for s in stories])
     times = np.linspace(0., model["duration_s"], 2 * model["coarse_steps"] + 1)
     axes = {axis: check_axis(ops, axis, stories, z, mass, loads, model, times) for axis in ("x", "y")}
+    hashes = {**transfer["sha256"], "case_inputs": sha256((case / "inputs.json").read_bytes()).hexdigest(),
+              "model": sha256(model_raw).hexdigest()}
     return {"schema_version": 1, "kind": "cantilever_pressure_response",
             "verified": all(all(a["checks"].values()) for a in axes.values()), "load_case": transfer["load_case"],
             "wind_from_deg": transfer["wind_from_deg"], "openfoam_build": transfer["openfoam_build"],
             "opensees_version": transfer["opensees_version"], "numerical_screening": transfer["numerical_screening"],
-            "pressure_transfer_checks": transfer["checks"], "sha256": {**transfer["sha256"], "model": sha256(model_raw).hexdigest()},
+            "pressure_transfer_checks": transfer["checks"], "sha256": hashes,
             "base_xyz_m": transfer["frame"]["base_xyz_m"], "model": model, "tolerances": LIMITS,
             "load_history": "All story forces and couples rise linearly from zero to full load, then remain constant.",
             "time_s": times.tolist(), "axes": axes}
