@@ -720,7 +720,7 @@ def render_case_inputs(folder: Path, expanded: bool, *, transient: bool = False)
 
 
 def render_case(root: Path, name: str, runs: LocalRuns | None = None, token: str = "", error: str = "", *,
-                return_url: str = "/", study: str | None = None, example: bool = False) -> str | None:
+                return_url: str = "/", study: str | None = None, example: bool = False, saved_responses: str = "") -> str | None:
     folder = named_case_folder(root, name)
     case = load_case(folder) if folder is not None else None
     if case is None:
@@ -803,12 +803,6 @@ def render_case(root: Path, name: str, runs: LocalRuns | None = None, token: str
         (diagnostics, "case-diagnostics", "Diagnostics"), (exports, "case-files", "Case files"),
     ) if content)
     navigation = f'<nav class="case-jumps" aria-label="On this page">{jump_links}</nav>' if jump_links else ""
-    saved_responses = ""
-    if not example and study is None and report.get("kind") == "stl_steady_rans":
-        try:
-            saved_responses = project_response.saved_links(folder, name)
-        except (ValueError, OSError):
-            saved_responses = '<p class="form-error">Saved building responses are unavailable.</p>'
     tools_section = f'''<section class="diagnostics" aria-labelledby="tools-heading" tabindex="-1" id="case-tools">
       <h2 id="tools-heading">Case tools</h2><div class="intro-actions">{tools}</div></section>''' if tools else ""
     diagnostic_section = (f'<div id="case-diagnostics" role="group" aria-label="Case diagnostics" tabindex="-1">'
@@ -1822,8 +1816,8 @@ class WorkspaceHandler(BaseHTTPRequestHandler):
 
     def calculate_project_response(self, values: dict[str, str]) -> None:
         name, key = values.get("name", ""), values.get("key", "")
-        folder = self.story_target(name, False)
-        if folder is None:
+        folder = self.stored_case_folder(name, {})
+        if folder is None or not is_case_file(folder / "stl-summary.json"):
             self.send_error(404)
             return
         loads, schedule, record = (self.story_exports.get(name, key, part) for part in ("csv", "schedule", "json"))
@@ -1850,8 +1844,8 @@ class WorkspaceHandler(BaseHTTPRequestHandler):
             if not {"name", "result"} <= query.keys() or any(len(v) != 1 for v in query.values()):
                 raise ValueError("Choose a case and a saved result.")
             name, key = query.pop("name")[0], query.pop("result")[0]
-            case = self.story_target(name, False)
-            if case is None:
+            case = self.stored_case_folder(name, {})
+            if case is None or not is_case_file(case / "stl-summary.json"):
                 self.send_error(404)
                 return
             folder = project_response.saved_folder(case, key)
@@ -1866,8 +1860,9 @@ class WorkspaceHandler(BaseHTTPRequestHandler):
                 elif filename == project_response.RECORD:
                     data = raw
                 elif filename in project_response.INPUT_HASHES:
-                    digest = report["sha256"][project_response.INPUT_HASHES[filename]]
-                    data = project_response.read_saved_file(folder / filename, digest)
+                    saved_name = next(k for k in project_response.INPUT_HASHES if k == filename)
+                    digest = report["sha256"][project_response.INPUT_HASHES[saved_name]]
+                    data = project_response.read_saved_file(folder / saved_name, digest)
                 else:
                     raise ValueError("Unknown response file.")
                 mime = "text/csv" if filename.endswith(".csv") else "application/json"
@@ -2019,7 +2014,7 @@ class WorkspaceHandler(BaseHTTPRequestHandler):
         return named_case_folder(study.directory, name)
 
     def case_page(self, name: str, query: dict) -> str | None:
-        folder = self.scoped_case(name, query)
+        folder = self.stored_case_folder(name, {"study": query["study"]} if "study" in query else {})
         if folder is None:
             return None
         studies = query.get("study", [])
@@ -2027,7 +2022,11 @@ class WorkspaceHandler(BaseHTTPRequestHandler):
             study = studies[0]
             return_url = case_url(study).replace("/case?", "/study?", 1)
             return render_case(folder.parent, name, return_url=return_url, study=study)
-        return render_case(self.root, name, self.runs, self.token, return_url=listing_url(*listing_options(query)))
+        try:
+            saved = project_response.saved_links(folder, name)
+        except (ValueError, OSError):
+            saved = '<p class="form-error">Saved building responses are unavailable.</p>'
+        return render_case(self.root, name, self.runs, self.token, return_url=listing_url(*listing_options(query)), saved_responses=saved)
 
     def result_folder(self, name: str, query: dict) -> Path | None:
         if "example" in query:
@@ -2094,7 +2093,7 @@ class WorkspaceHandler(BaseHTTPRequestHandler):
             return
         self.send_page(render_page("Wind record", record_form(self.token, fields, report)))
 
-    def pressure_report_folder(self, name: str, query: dict) -> Path | None:
+    def stored_case_folder(self, name: str, query: dict) -> Path | None:
         if "example" in query:
             if query["example"] != ["1"] or name != EXAMPLE_NAME or "study" in query:
                 return None
@@ -2108,7 +2107,7 @@ class WorkspaceHandler(BaseHTTPRequestHandler):
         return next((entry for entry in root.iterdir() if entry.name == name and is_case_folder(entry)), None)
 
     def send_pressure_report(self, name: str, query: dict) -> None:
-        folder = self.pressure_report_folder(name, query)
+        folder = self.stored_case_folder(name, query)
         case = load_case(folder) if folder is not None else None
         if case is None or case[1].get("kind") != "stl_steady_rans":
             self.send_error(404, "A solved steady STL case is required")

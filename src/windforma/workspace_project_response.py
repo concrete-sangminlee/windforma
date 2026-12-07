@@ -90,8 +90,9 @@ def saved_root(case):
 def saved_folder(case, key):
     if not re.fullmatch(r"[0-9a-f]{64}", key):
         raise ValueError("Unknown response record.")
-    path = saved_root(case) / key
-    if path.is_symlink() or not path.is_dir():
+    root = saved_root(case)
+    path = next((entry for entry in root.iterdir() if entry.name == key), None)
+    if path is None or path.is_symlink() or not path.is_dir():
         raise FileNotFoundError("This saved response is unavailable.")
     return path
 
