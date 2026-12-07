@@ -2,7 +2,7 @@
 
 Open **Open solved example → Building response** in the Windforma workspace. Select **Global Y**, **roof · 38 m** and **Lateral displacement**, then choose **Show response**. Under the prescribed load, the top attachment moves 12.535 mm toward negative Y at 0.660 s. Change the quantity to **Node-to-node drift** to inspect the differential movement between the upper two attachments.
 
-The saved example opens with the base Python installation. **Download time histories** exports all 801 times for each of four attachments and both bending planes. Each row contains the applied load factor, both signed displacements in metres and both dimensionless drift ratios. **Model inputs** gives the stiffness, masses and timing used to produce the curves. [Download all inputs and outputs](https://github.com/concrete-sangminlee/windforma/releases/download/v0.11.0/windforma-tower-response-v1.zip)
+The saved example opens with the base Python installation. **Download time histories** exports all 801 times for each of four attachments and both bending planes. Each row contains the applied load factor, both signed displacements in metres and both dimensionless drift ratios. **Model inputs** gives the stiffness, masses and timing used to produce the curves. [Download all inputs and outputs](https://github.com/concrete-sangminlee/windforma/releases/download/v0.12.0/windforma-tower-response-v1.zip)
 
 ![Building response workspace showing the selectable axis, attachment node, signed time history and time-step comparison](images/tower-response-workspace.png)
 
@@ -62,13 +62,39 @@ windforma compare-building-responses baseline.json candidate.json > comparison.j
 2. Open the file in a browser. The chart captures your selected view. **Global X** and **Global Y** list all attachments, static displacements, first-mode frequencies, signed peaks and peak times. Use the browser’s **Print** command for paper or PDF. The report and downloads work offline with JavaScript disabled.
 3. Choose **Source records** and save **Baseline JSON**, **Candidate JSON** and **Comparison JSON**. Compare their contents with the archived model assumptions and input fingerprints. The two original JSON files contain the full time histories. Matching and verification gates also apply to HTML exports. A report with **Review required** lists the differences and includes the records for investigation.
 
-The downloadable example uses the **45° tower** with Iₓ increased from 6 to 7.5 m⁴. Under the prescribed 0.5 s ramp, its signed roof Y peak changes from **−12.535 mm at 0.660 s** to **−9.390 mm at 0.620 s**. The peak magnitude falls by 25.09%. These results describe the illustrative model and applied loading. [Download the worked comparison](https://github.com/concrete-sangminlee/windforma/releases/download/v0.11.0/windforma-response-comparison.html)
+The downloadable example uses the **45° tower** with Iₓ increased from 6 to 7.5 m⁴. Under the prescribed 0.5 s ramp, its signed roof Y peak changes from **−12.535 mm at 0.660 s** to **−9.390 mm at 0.620 s**. The peak magnitude falls by 25.09%. These results describe the illustrative model and applied loading. [Download the worked comparison](https://github.com/concrete-sangminlee/windforma/releases/download/v0.12.0/windforma-response-comparison.html)
 
 To export another view from the same two records, use the base Windforma CLI. The default view shows the highest attachment’s Y displacement. The workspace also records a warning if the current case summary differs from the archived source at export.
 
 ```sh
 windforma compare-building-responses baseline.json candidate.json --format html \
   --axis x --story middle --quantity drift > middle-x-drift.html
+```
+
+## Check a project drift limit
+
+On the comparison page, choose **Project drift check**. Enter a positive **Drift limit (%)** from the project criteria, then choose **Check drift**. A limit of 1/500 is entered as `0.2` because 100/500 = 0.2%. The field starts empty. **Clear limit** removes the assessment. Changing the chart or swapping the records preserves the entered limit.
+
+For each attachment interval, Windforma computes relative displacement divided by vertical spacing at each recorded time. The first interval starts at the fixed base. Each model and axis uses the signed sample with the largest magnitude. Utilization is **100 × |peak drift in percent| / limit in percent**. Equality meets the limit. Status uses the unrounded values. The cards show the governing interval, axis, signed drift, sample time and number of component checks above the limit. **View candidate governing history** opens its trace alongside the baseline. When several intervals tie, the card reports the tie count and opens the first maximum in X-then-Y, ascending-elevation order.
+
+The 45° worked report uses **0.04%** as an illustrative criterion. The 25–38 m interval governs in Y for both models. The baseline reaches **−0.044864% at 0.660 s** and uses **112.16%** of the limit. Increasing Iₓ from 6 to 7.5 m⁴ gives **−0.033588% at 0.620 s** and **83.97%** utilization. One of eight component checks exceeds the example limit in the baseline. All eight in the candidate meet it.
+
+![Project drift check comparing the governing Y drift and utilization of all eight component checks](images/project-drift-check.png)
+
+The check applies separately to X and Y for the selected simultaneous load case and its prescribed timing. A project engineer supplies the applicable serviceability limit, load combination and analysis assumptions. Classification against KDS or ASCE provisions requires identifying the applicable project criteria. A comparison that requires verification review retains the entered limit and records its assessment as `not_evaluated`.
+
+Download the comparison JSON or offline HTML to keep the criterion and all per-component results. The JSON adds a `drift_check` object only when you supply a limit. From the report’s **Source records**, save the two original JSON files and run the following to reproduce the worked HTML.
+
+```sh
+windforma compare-building-responses baseline.json candidate.json \
+  --drift-limit-pct 0.04 --format html > report.html
+```
+
+For an automated candidate acceptance check, the command below writes the comparison JSON, including any exceedances. Exit status 0 means the records are comparable and the candidate meets the limit. Status 2 indicates a comparison requiring review or an exceeded candidate limit. Status 1 indicates invalid records or a rejected limit. Without the acceptance flag, comparable records return 0 and retain the engineering result in the output.
+
+```sh
+windforma compare-building-responses baseline.json candidate.json \
+  --drift-limit-pct 0.04 --require-candidate-within-limit > comparison.json
 ```
 
 ## What drives the motion
@@ -108,10 +134,10 @@ The frequency tolerance is one part per million for every mode. Static displacem
 
 ## Reproduce the verification
 
-To inspect the saved result, install the release wheel and run `windforma workspace --root runs`. For a fresh solve, install the structural extra in a Linux x86-64 CPython 3.12 environment. From the directory containing the release wheel, run the following commands. [Release files](https://github.com/concrete-sangminlee/windforma/releases/tag/v0.11.0)
+To inspect the saved result, install the release wheel and run `windforma workspace --root runs`. For a fresh solve, install the structural extra in a Linux x86-64 CPython 3.12 environment. From the directory containing the release wheel, run the following commands. [Release files](https://github.com/concrete-sangminlee/windforma/releases/tag/v0.12.0)
 
 ```sh
-python -m pip install './windforma-0.11.0-py3-none-any.whl[structural]'
+python -m pip install './windforma-0.12.0-py3-none-any.whl[structural]'
 windforma verify-building-response > result.json
 windforma verify-building-response --format history-csv > response-history.csv
 ```

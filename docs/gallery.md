@@ -1,6 +1,6 @@
 # Windforma visual tour
 
-Follow the solved 40 m tower from surface pressure to the structural response of four attachment nodes. The first three views use the 45° wind case. The design worksheets, atmospheric examples and pressure benchmark have their own inputs and references. [Download the offline tower](https://github.com/concrete-sangminlee/windforma/releases/download/v0.11.0/windforma-tower.html) · [Start the workspace](user-guide.md#start-the-local-workspace)
+Follow the solved 40 m tower from surface pressure to the structural response of four attachment nodes. The first three views use the 45° wind case. The design worksheets, atmospheric examples and pressure benchmark have their own inputs and references. [Download the offline tower](https://github.com/concrete-sangminlee/windforma/releases/download/v0.12.0/windforma-tower.html) · [Start the workspace](user-guide.md#start-the-local-workspace)
 
 ## Inspect a pressure face
 
@@ -26,9 +26,15 @@ To see how changing the section stiffness affects drift, overlay the baseline an
 
 ## Review a stiffness change offline
 
-The 45° tower reaches its largest negative Y displacement at 0.66 s in the baseline model and 0.62 s in the stiffer candidate. The report keeps each peak with its own time and puts both axes and their source records in the same file. [Download the report](https://github.com/concrete-sangminlee/windforma/releases/download/v0.11.0/windforma-response-comparison.html) · [Export your own](building-response.md#share-an-offline-comparison)
+The 45° tower reaches its largest negative Y displacement at 0.66 s in the baseline model and 0.62 s in the stiffer candidate. The report keeps each peak with its own time and puts both axes and their source records in the same file. [Download the report](https://github.com/concrete-sangminlee/windforma/releases/download/v0.12.0/windforma-response-comparison.html) · [Export your own](building-response.md#share-an-offline-comparison)
 
 ![45-degree comparison report showing both signed roof peaks, their times and the plotted histories](images/offline-response-comparison.png)
+
+## Find the governing drift interval
+
+In **Project drift check**, each card identifies the interval and global direction that use the greatest share of the entered limit. The table carries both models down to the base. The worked example uses a 0.04% criterion. [Read the drift calculation](building-response.md#check-a-project-drift-limit)
+
+![Baseline and candidate results for the governing 25–38 m interval and eight component checks](images/project-drift-check.png)
 
 ## Check a roof panel
 
@@ -59,4 +65,4 @@ A uniform ground map and a stepped map use the same empty-domain mesh. Their dow
 | Inspect unsteady forces | [Force spectra](images/workspace-force-diagnostics.jpg) | [Force diagnostics](workspace.md#review-pressure-force-diagnostics) |
 | Analyze field measurements | [Wind record](images/workspace-wind-record.jpg) · [Measured coherence](images/workspace-m5-coherence.png) | [Wind record guide](wind-record.md) |
 
-[Documentation index](index.md) · [User guide](user-guide.md) · [Download the engineering preview](https://github.com/concrete-sangminlee/windforma/releases/tag/v0.11.0)
+[Documentation index](index.md) · [User guide](user-guide.md) · [Download the engineering preview](https://github.com/concrete-sangminlee/windforma/releases/tag/v0.12.0)

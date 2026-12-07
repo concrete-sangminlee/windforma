@@ -1,0 +1,29 @@
+.drift-panel { margin-block: 1.4rem; padding: clamp(1rem, 3vw, 2rem); border: 1px solid #c6d6d0; border-radius: .7rem; background: white; color: #193638; scroll-margin-top: 1rem; }
+.drift-panel h2, .drift-panel h3 { margin: 0; }
+.drift-panel p { margin: .65rem 0 0; }
+.drift-panel .drift-cards { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: .9rem; margin: 1rem 0; }
+.drift-card { padding: .9rem 1.1rem; background: #eff6f2; border-left: .25rem solid #23705b; border-radius: .3rem; overflow-wrap: anywhere; }
+.drift-card h3 { font-size: 1rem; }
+.drift-card .drift-status { color: #19523f; font-weight: 650; }
+.drift-exceeds { background: #fff3e9; border-color: #a64719; }
+.drift-exceeds .drift-status, .drift-cell-exceeds { color: #853a17; font-weight: 700; }
+.drift-at_limit { border-color: #80650f; background: #faf6e6; }
+.drift-at_limit .drift-status { color: #66500e; }
+.drift-card .drift-number { margin-top: .2rem; font-size: clamp(1.65rem, 4vw, 2.5rem); line-height: 1.2; letter-spacing: -.04em; font-weight: 700; font-variant-numeric: tabular-nums; }
+.drift-number small { font-size: .83rem; font-weight: 500; letter-spacing: normal; white-space: nowrap; }
+.drift-card a { display: inline-block; margin-top: .7rem; }
+.drift-panel .table-wrap table { width: 100%; min-width: 0; table-layout: fixed; font-variant-numeric: tabular-nums; }
+.drift-panel caption { font-size: 1rem; font-weight: 650; text-align: left; padding-block: .8rem .45rem; }
+.drift-panel td small, .drift-panel th small { display: block; }
+.drift-panel th small { font-weight: 450; }
+.drift-panel th, .drift-panel td { overflow-wrap: anywhere; }
+.drift-panel .filters { margin-block: .9rem; }
+.drift-panel .filters input { width: 10rem; max-width: 100%; }
+@media screen and (max-width: 36rem) {
+  .drift-panel .drift-cards { grid-template-columns: 1fr; }
+}
+@media print {
+  .drift-panel { border: 0; padding: 0; }
+  .drift-card { break-inside: avoid; }
+  .drift-panel table { min-width: 0; }
+}

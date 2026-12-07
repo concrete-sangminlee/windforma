@@ -4,8 +4,10 @@ from base64 import b64encode
 from html import escape
 from importlib.resources import files
 import json
+from shlex import join
 
 from .response_comparison import SOURCES
+from .workspace_drift import drift_panel
 from .workspace_response import QUANTITIES
 from .workspace_response_comparison import cell, comparison_chart, comparison_selection, model_input_rows
 
@@ -68,7 +70,7 @@ def axis_tables(axis, data):
             f'Candidate <strong>{hz["candidate"]:.5g} Hz</strong></p>' + "".join(tables) + '</section>')
 
 
-def source_section(result, raw_records):
+def source_section(result, raw_records, options):
     keys = [("Response record", result["baseline_sha256"], result["candidate_sha256"])]
     keys += [(label, result["baseline_sources"][key], result["candidate_sources"][key])
              for key, label in (*SOURCES.items(), ("model", "Structural model"))]
@@ -77,10 +79,15 @@ def source_section(result, raw_records):
     for name, raw in zip(("baseline", "candidate", "comparison"), content, strict=True):
         data = b64encode(raw).decode("ascii")
         links.append(f'<a download="{name}.json" href="data:application/json;base64,{data}">{name.title()} JSON</a>')
+    command = ["windforma", "compare-building-responses", "baseline.json", "candidate.json"]
+    if "drift_check" in result:
+        command.extend(["--drift-limit-pct", str(result["drift_check"]["limit_pct"])])
+    chart = [f"--{key}={options[key]}" for key in ("axis", "quantity", "story") if key in options]
+    replay = escape(join(command) + " > comparison.json\n" + join([*command, "--format", "html", *chart]) + " > report.html")
     fingerprints = table("SHA-256 fingerprints", ("Source", "Baseline", "Candidate"), keys, css="digests")
     return (f'<section class="appendix" id="sources"><h2>Source records</h2><p>Save the two original response files '
             f'to reproduce the comparison. Each fingerprint identifies the exact file bytes.</p><div class="downloads">'
-            + "".join(links) + '</div><pre>windforma compare-building-responses baseline.json candidate.json</pre>'
+            + "".join(links) + f'</div><pre>{replay}</pre>'
             + fingerprints + '</section>')
 
 
@@ -99,8 +106,9 @@ def comparison_report(result, records, raw_records, options, *, source_changed=F
     if source_changed:
         sections.append('<p class="notice">The current case summary differed from a saved source at export. '
                         'This report uses the archived results.</p>')
+    check = result.get("drift_check")
     if result["comparable"]:
-        nav.extend([("history", "Selected history"), ("axis-x", "Global X"), ("axis-y", "Global Y")])
+        nav.append(("history", "Selected history"))
         changes = [f'{escape(label)} <strong>{cell(a)} → {cell(b)}</strong>' for label, a, b in inputs if a != b]
         summary = " · ".join(changes[:3]) or "Identical structural inputs"
         if len(changes) > 3:
@@ -109,16 +117,24 @@ def comparison_report(result, records, raw_records, options, *, source_changed=F
                          '<p class="reading">Each peak retains the sign and time of its largest absolute sample. '
                          'Drift is relative displacement divided by attachment spacing. A dash indicates an undefined '
                          'percentage for a zero baseline. The histories use a prescribed load ramp on one simultaneous pressure field.</p>'])
-        sections.extend(axis_tables(key, result["axes"][key]) for key in ("x", "y"))
+
     else:
         reasons = [*result["differences"], *(f"{r} requires verification review" for r in result["unverified"])]
         sections.append('<section class="notice"><h2>Comparison requires review</h2><p>Resolve these differences '
                         'before comparing response values.</p><ul>'
                         + "".join(f'<li>{escape(reason)}</li>' for reason in reasons) + '</ul></section>')
+    if check:
+        nav.append(("drift-check", "Project drift check"))
+        sections.append(drift_panel(check))
+    if result["comparable"]:
+        nav.extend([("axis-x", "Global X"), ("axis-y", "Global Y")])
+        sections.extend(axis_tables(key, result["axes"][key]) for key in ("x", "y"))
     nav.extend([("inputs", "Model inputs"), ("sources", "Source records")])
     links = "".join(f'<a href="#{target}">{label}</a>' for target, label in nav)
-    sections.extend([models, source_section(result, raw_records)])
+    sections.extend([models, source_section(result, raw_records, options)])
     css = files("windforma").joinpath("workspace_assets/comparison-report.css").read_text(encoding="utf-8")
+    if check:
+        css += files("windforma").joinpath("workspace_assets/drift-check.css").read_text(encoding="utf-8")
     a = records[0]
     return f'''<!doctype html>
 <html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">

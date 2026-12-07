@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.12.0 engineering preview
+
+- Enter a drift limit in percent to check a pair of models across every attachment and horizontal component. Inspect the governing interval for each model, preserve the criterion in the offline report and JSON, or gate the candidate from the CLI. [Methods and worked 45° case](docs/building-response.md#check-a-project-drift-limit)
+
 ## 0.11.0 engineering preview
 
 - Share the selected structural response chart, both bending planes, model inputs and original source records in one printable HTML file. Export from the workspace or the base CLI and open the worked 45° example offline. [Report guide and download](docs/building-response.md#share-an-offline-comparison)

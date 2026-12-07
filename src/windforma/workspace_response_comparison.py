@@ -4,6 +4,7 @@ from html import escape
 from urllib.parse import urlencode
 
 from .building_response import story_history
+from .workspace_drift import drift_panel
 from .workspace_project_response import response_url
 from .workspace_response import QUANTITIES, trace_plot
 
@@ -62,7 +63,7 @@ def comparison_chart(records, axis, quantity, index):
             f'<div class="chart-compact">{trace_plot(*args, columns=276)}</div>')
 
 
-def comparison_view(name, report, records, options, source_changed):
+def comparison_view(name, report, records, options, source_changed, *, limit="", error=""):
     base, candidate = report["baseline_sha256"], report["candidate_sha256"]
     axis, quantity, index = comparison_selection(report, options)
     a, b = records
@@ -70,16 +71,38 @@ def comparison_view(name, report, records, options, source_changed):
     def link(key):
         return escape(response_url(name, key))
 
-    swap = escape(comparison_url(name, candidate, base, **options))
-    offline = escape(comparison_url(name, base, candidate, file="html", **options))
-    export = escape(comparison_url(name, base, candidate, file="json"))
+    params = {"drift_limit_pct": limit} if limit else {}
+    swap = escape(comparison_url(name, candidate, base, **options, **params))
+    offline = escape(comparison_url(name, base, candidate, file="html", **options, **params))
+    export = escape(comparison_url(name, base, candidate, file="json", **params))
     body = f'''<nav class="case-nav" aria-label="Case navigation"><a href="/case?{escape(urlencode({"name": name}))}">← {escape(name)}</a></nav>
     <header class="intro"><div><h1>Compare building responses</h1><p>
     <a href="{link(base)}">Baseline {escape(base[:10])}</a> · {a["wind_from_deg"]:g}° &nbsp;
-    <a href="{link(candidate)}">Candidate {escape(candidate[:10])}</a> · {b["wind_from_deg"]:g}°</p></div></header>
-    <p class="intro-actions"><a class="primary" href="{offline}">Download offline report</a>
-    <a class="secondary" href="{swap}">Swap models</a>
-    <a class="secondary" href="{export}">Download comparison JSON</a></p>'''
+    <a href="{link(candidate)}">Candidate {escape(candidate[:10])}</a> · {b["wind_from_deg"]:g}°</p></div></header>'''
+    if not error:
+        body += f'''<p class="intro-actions"><a class="primary" href="{offline}">Download offline report</a>
+        <a class="secondary" href="{swap}">Swap models</a><a class="secondary" href="#drift-check">Project drift check</a>
+        <a class="secondary" href="{export}">Download comparison JSON</a></p>'''
+
+    def hidden_fields(fields):
+        return "".join(f'<input type="hidden" name="{escape(k)}" value="{escape(v)}">' for k, v in fields.items())
+
+    identity = {"name": name, "baseline": base, "candidate": candidate}
+    clear = escape(comparison_url(name, base, candidate, **options) + "#drift-check")
+    clear_link = f'<a href="{clear}">Clear limit</a>' if limit else ""
+    error_message = f'<p id="drift-error" role="alert" class="form-error">{escape(error)}</p>' if error else ""
+    description = 'aria-invalid="true" aria-describedby="drift-error drift-hint"' if error else 'aria-describedby="drift-hint"'
+    form = f'''<p id="drift-hint">Enter your project criterion in percent. For a limit of 1/500, enter 0.2.</p>
+    {error_message}<form class="filters" method="get" action="/compare-building-responses#drift-check">
+    {hidden_fields({**identity, **options})}<label>Drift limit (%)<input type="text" inputmode="decimal"
+    name="drift_limit_pct" value="{escape(limit)}" {description}></label>
+    <button type="submit">Check drift</button>{clear_link}</form>'''
+
+    def history_url(row):
+        return comparison_url(name, base, candidate, axis=row["axis"], story=row["attachment"], quantity="drift",
+                              **params) + "#comparison-history"
+
+    drift = drift_panel(report.get("drift_check"), form=form, history_url=history_url)
     if source_changed:
         body += '<p role="status" class="form-error">The current case summary differs from a saved source. This comparison uses the archived results.</p>'
     inputs = model_input_rows(a["model"], b["model"])
@@ -92,7 +115,7 @@ def comparison_view(name, report, records, options, source_changed):
     if not report["comparable"]:
         reasons = [*report["differences"], *(f"{item} requires verification review" for item in report["unverified"])]
         items = "".join(f"<li>{escape(reason)}</li>" for reason in reasons)
-        return body + f'<section class="panel"><h2>Comparison requires review</h2><ul>{items}</ul></section>' + models
+        return body + f'<section class="panel"><h2>Comparison requires review</h2><ul>{items}</ul></section>' + drift + models
     data = report["axes"][axis]
     stories = data["stories"]
     selected = stories[index]["id"]
@@ -103,7 +126,7 @@ def comparison_view(name, report, records, options, source_changed):
         opts = "".join(f'<option value="{escape(k)}"{" selected" if picked == k else ""}>{escape(v)}</option>' for k, v in choices)
         return f'<label><span id="cmp-{field}">{title}</span><select name="{field}" aria-labelledby="cmp-{field}">{opts}</select></label>'
 
-    hidden = "".join(f'<input type="hidden" name="{k}" value="{escape(v)}">' for k, v in (("name", name), ("baseline", base), ("candidate", candidate)))
+    hidden = hidden_fields({**identity, **params})
     controls = (select("axis", "Axis", (("x", "Global X"), ("y", "Global Y")), axis)
                 + select("story", "Attachment", ((s["id"], f'{s["id"]} · {s["z_m"]:g} m') for s in stories), selected)
                 + select("quantity", "Quantity", ((k, v[0]) for k, v in QUANTITIES.items()), quantity))
@@ -123,12 +146,12 @@ def comparison_view(name, report, records, options, source_changed):
     change = f' ({peak_pct:+.2f}% in magnitude)' if peak_pct is not None else ""
     return body + f'''<form class="filters" method="get" action="/compare-building-responses">{hidden}{controls}
     <button type="submit">Update comparison</button></form>
-    <section class="panel bench-panel"><h2>{label} · {escape(selected)} · {axis.upper()}</h2>
+    <section id="comparison-history" class="panel bench-panel"><h2>{label} · {escape(selected)} · {axis.upper()}</h2>
     <div class="bench-key"><span>━ Baseline</span><span>┄ Candidate</span></div>{chart}
     <p><strong>Signed peak</strong> {selected_peak["baseline"]["signed"]*scale:+.5g} → {selected_peak["candidate"]["signed"]*scale:+.5g} {unit}{change}.</p>
     <p>First bending frequency {hz["baseline"]:.5g} → {hz["candidate"]:.5g} Hz.
     Static displacement at this attachment {static["baseline"]*1000:+.5g} → {static["candidate"]*1000:+.5g} mm.</p></section>
-    <section class="diagnostics"><h2>Signed peaks by attachment</h2><p>Each peak retains its own time and sign.
+    {drift}<section class="diagnostics"><h2>Signed peaks by attachment</h2><p>Each peak retains its own time and sign.
     Change compares peak magnitudes against the baseline. A zero baseline has no percentage change.</p>
     <div class="panel table-scroll" tabindex="0" role="region" aria-label="Signed comparison peaks"><table><thead><tr>
     <th>Attachment</th><th>Baseline ({unit})</th><th>Time (s)</th><th>Candidate ({unit})</th><th>Time (s)</th><th>Magnitude change</th></tr></thead>
