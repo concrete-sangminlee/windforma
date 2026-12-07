@@ -2,7 +2,7 @@
 
 Open **Open solved example → Building response** in the Windforma workspace. Select **Global Y**, **roof · 38 m** and **Lateral displacement**, then choose **Show response**. Under the prescribed load, the top attachment moves 12.535 mm toward negative Y at 0.660 s. Change the quantity to **Node-to-node drift** to inspect the differential movement between the upper two attachments.
 
-The saved example opens with the base Python installation. **Download time histories** exports all 801 times for each of four attachments and both bending planes. Each row contains the applied load factor, both signed displacements in metres and both dimensionless drift ratios. **Model inputs** gives the stiffness, masses and timing used to produce the curves. [Download all inputs and outputs](https://github.com/concrete-sangminlee/windforma/releases/download/v0.9.0/windforma-tower-response-v1.zip)
+The saved example opens with the base Python installation. **Download time histories** exports all 801 times for each of four attachments and both bending planes. Each row contains the applied load factor, both signed displacements in metres and both dimensionless drift ratios. **Model inputs** gives the stiffness, masses and timing used to produce the curves. [Download all inputs and outputs](https://github.com/concrete-sangminlee/windforma/releases/download/v0.10.0/windforma-tower-response-v1.zip)
 
 ![Building response workspace showing the selectable axis, attachment node, signed time history and time-step comparison](images/tower-response-workspace.png)
 
@@ -27,6 +27,33 @@ To replay a project from its downloads, run the following in the download folder
 windforma verify-building-response --case /path/to/solved-case \
   --loads story-loads.csv --schedule node-schedule.csv \
   --model response-model.json > replay.json
+```
+
+## Compare two structural models
+
+Open a saved project response, choose **Edit a model copy**, adjust a model input and select **Calculate and compare**. The form starts with the original attachment masses, stiffness, damping and load timing. The calculation reuses the fingerprinted schedule and simultaneous nodal loads and checks their pressure sources. You can also choose any two saved records under **Case results → Saved building responses**. **Swap models** changes the reference for the percentage calculation.
+
+The chart overlays the two OpenSees time histories for the selected attachment and axis. Switch between displacement and node-to-node drift. Each table entry keeps the sign and time of the sample with the greatest absolute value in its own record. Magnitude change is 100 × (|candidate peak| − |baseline peak|) / |baseline peak|. A zero baseline gives an undefined percentage, displayed as a dash and exported as JSON null. The comparison JSON includes both record digests, the models, first-mode frequencies, signed static displacements and every attachment's signed peak and time.
+
+![Comparison of two saved models showing their changed section inertia, signed Y displacement and peaks at each attachment](images/response-model-comparison.png)
+
+In the 135° project above, increasing Iₓ from 5.5 to 6.875 m⁴ increases the Y flexural rigidity by 25%. All other structural and load inputs were held fixed. Both records passed the independent cantilever verification.
+
+| Quantity at the 38 m attachment or for the Y bending plane | Baseline | Candidate |
+| --- | ---: | ---: |
+| First Y frequency | 1.22907 Hz | 1.37415 Hz |
+| Static Y displacement | +8.7783 mm | +7.0226 mm |
+| Signed peak Y displacement | +10.1169 mm at 0.7700 s | +7.3080 mm at 0.7675 s |
+| Signed peak drift from 25 to 38 m | +0.035780% at 0.7725 s | +0.025767% at 0.7850 s |
+
+The static displacement falls by 20%, as expected from inverse flexural rigidity. The frequency increases by the square root of 1.25. Under this prescribed ramp, peak displacement magnitude falls by 27.76% and peak drift magnitude by 27.99%. The X bending plane uses Iᵧ and its response remains equal for these two runs.
+
+**Comparison scope.** Quantitative changes require matching source fingerprints, case, node layout and loads, ramp, sample times, solver builds and verification tolerances. If those differ, or either calculation requires review, the page identifies the reason and retains links to the individual records. CSV files with different byte fingerprints count as different sources. The browser also indicates when the live project's solver summary differs from either archive.
+
+For a solver-free replay, download **Verification JSON** from each individual result. Save the files as `baseline.json` and `candidate.json`, then run the following with the base Windforma installation. Exit code 0 indicates a matched comparison, 2 returns a comparison record with review reasons, and 1 indicates an invalid input.
+
+```sh
+windforma compare-building-responses baseline.json candidate.json > comparison.json
 ```
 
 ## What drives the motion
@@ -66,10 +93,10 @@ The frequency tolerance is one part per million for every mode. Static displacem
 
 ## Reproduce the verification
 
-To inspect the saved result, install the release wheel and run `windforma workspace --root runs`. For a fresh solve, install the structural extra in a Linux x86-64 CPython 3.12 environment. From the directory containing the release wheel, run the following commands. [Release files](https://github.com/concrete-sangminlee/windforma/releases/tag/v0.9.0)
+To inspect the saved result, install the release wheel and run `windforma workspace --root runs`. For a fresh solve, install the structural extra in a Linux x86-64 CPython 3.12 environment. From the directory containing the release wheel, run the following commands. [Release files](https://github.com/concrete-sangminlee/windforma/releases/tag/v0.10.0)
 
 ```sh
-python -m pip install './windforma-0.9.0-py3-none-any.whl[structural]'
+python -m pip install './windforma-0.10.0-py3-none-any.whl[structural]'
 windforma verify-building-response > result.json
 windforma verify-building-response --format history-csv > response-history.csv
 ```
