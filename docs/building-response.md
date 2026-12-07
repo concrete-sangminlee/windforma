@@ -37,7 +37,7 @@ OpenSees independently forms elastic beam-column elements, assembles the masses,
 | Largest displacement difference at any attachment, 0.010 s step | 0.02538 mm | 0.04030 mm |
 | Largest displacement difference at any attachment, 0.005 s step | 0.00655 mm | 0.01074 mm |
 
-![Time histories from both methods and displacement discrepancies at two OpenSees time steps](images/tower-response-verification.png)
+![Top attachment Y displacement from both methods and signed peak drift at each attachment in X and Y](images/tower-response-verification.png)
 
 The frequency tolerance is one part per million for every mode. Static displacement uses a relative tolerance of 10⁻⁷ plus 10⁻⁹ m. Each transient trace must stay within 0.5% of **that attachment's** maximum absolute analytical response plus 10⁻⁹ m for displacement or 10⁻¹⁰ for drift ratio. At 0.010 s the Y displacement and drift exceed their limits. At 0.005 s both planes pass at every attachment. The reported pass uses the fine step and retains the coarse-step errors for review.
 
