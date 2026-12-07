@@ -76,9 +76,15 @@ def demand_change(a, b):
     return None if a == 0 else 100 * (abs(b) - abs(a)) / abs(a)
 
 
+def read_comparison(baseline_raw, candidate_raw):
+    records = read_record(baseline_raw), read_record(candidate_raw)
+    result = compare_responses(*records, sha256(baseline_raw).hexdigest(), sha256(candidate_raw).hexdigest())
+    return result, records
+
+
 def compare_records(baseline_raw, candidate_raw):
-    return compare_responses(read_record(baseline_raw), read_record(candidate_raw),
-                             sha256(baseline_raw).hexdigest(), sha256(candidate_raw).hexdigest())
+    result, _ = read_comparison(baseline_raw, candidate_raw)
+    return result
 
 
 def compare_responses(a, b, baseline_key, candidate_key):

@@ -365,3 +365,9 @@ tbody tr:hover { background: #f6fbfa; }
 .response-tables { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 20rem), 1fr)); gap: 1.2rem; align-items: start; }
 .response-tables caption { text-align: left; padding: .6rem 0; }
 .response-tables table { font-variant-numeric: tabular-nums; }
+
+.chart-compact { display: none; }
+@media screen and (max-width: 37rem) {
+  .chart-wide { display: none; }
+  .chart-compact { display: block; }
+}

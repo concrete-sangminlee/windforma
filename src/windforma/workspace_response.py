@@ -21,12 +21,12 @@ def plot_indices(values, columns=610):
     return sorted(selected)
 
 
-def trace_plot(times, series, unit, ramp):
+def trace_plot(times, series, unit, ramp, *, columns=610):
     lower = min(0., min(min(v) for v in series.values()))
     upper = max(0., max(max(v) for v in series.values()))
     pad = 0.08 * (upper - lower) or 1.
     minimum, maximum = lower - pad, upper + pad
-    xs = [65 + 610 * t / times[-1] for t in times]
+    xs = [65 + columns * t / times[-1] for t in times]
 
     def y(value):
         return 180 - 150 * (value - minimum) / (maximum - minimum)
@@ -35,16 +35,16 @@ def trace_plot(times, series, unit, ramp):
     for i in range(5):
         v = minimum + i * (maximum - minimum) / 4
         height = y(v)
-        lines.append(f'<path class="bench-grid" d="M65 {height:.2f}h610"/>'
+        lines.append(f'<path class="bench-grid" d="M65 {height:.2f}h{columns}"/>'
                      f'<text x="57" y="{height+4:.2f}" text-anchor="end">{v:.3g}</text>')
     for i in range(5):
-        x = 65 + 610 * i / 4
+        x = 65 + columns * i / 4
         lines.append(f'<text x="{x:.1f}" y="199" text-anchor="middle">{times[-1]*i/4:g}</text>')
-    anchor = 65 + 610 * ramp / times[-1]
+    anchor = 65 + columns * ramp / times[-1]
     lines.append(f'<path d="M{anchor:.2f} 25v155" stroke="#947750" stroke-dasharray="4 4"/>'
                  f'<text x="{anchor:.2f}" y="17" text-anchor="middle">Full load</text>')
     def curve(values, style):
-        points = " ".join(f"{xs[i]:.2f},{y(values[i]):.2f}" for i in plot_indices(values))
+        points = " ".join(f"{xs[i]:.2f},{y(values[i]):.2f}" for i in plot_indices(values, columns))
         return f'<polyline points="{points}" fill="none" {style}/>'
 
     solid = 'stroke="#07585d" stroke-width="2.7"'
@@ -59,8 +59,8 @@ def trace_plot(times, series, unit, ramp):
             lines.append(f'<circle cx="{xs[i]:.2f}" cy="{y(series["opensees"][i]):.2f}" r="2.7" '
                          'fill="white" stroke="#9b4717" stroke-width="1.5"/>')
         description = "Analytical line and OpenSees samples. All time steps are available in the CSV."
-    return (f'<svg class="response-chart" viewBox="0 0 704 225" role="img" aria-label="Time history in {unit}. {description}">'
-            + "".join(lines) + f'<text x="9" y="17">{unit}</text><text x="370" y="222" text-anchor="middle">'
+    return (f'<svg class="response-chart" viewBox="0 0 {columns + 94} 225" role="img" aria-label="Time history in {unit}. {description}">'
+            + "".join(lines) + f'<text x="9" y="17">{unit}</text><text x="{65 + columns / 2:g}" y="222" text-anchor="middle">'
             'Time (s)</text></svg>')
 
 

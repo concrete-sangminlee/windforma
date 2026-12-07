@@ -36,25 +36,49 @@ def input_table(rows):
             f'<th>Candidate</th><th>Comparison</th></tr></thead><tbody>{values}</tbody></table></div></details>')
 
 
-def comparison_view(name, report, records, options, source_changed):
-    base, candidate = report["baseline_sha256"], report["candidate_sha256"]
+def comparison_selection(report, options):
     if set(options) - {"axis", "quantity", "story"}:
         raise ValueError("Unknown comparison control.")
     axis, quantity = options.get("axis", "y"), options.get("quantity", "displacement")
     if axis not in ("x", "y") or quantity not in QUANTITIES:
         raise ValueError("Choose a response axis and quantity.")
+    if not report["comparable"]:
+        return axis, quantity, None
+    stories = report["axes"][axis]["stories"]
+    selected = options.get("story", stories[-1]["id"])
+    index = next((i for i, s in enumerate(stories) if s["id"] == selected), None)
+    if index is None:
+        raise ValueError("Choose an attachment in these records.")
+    return axis, quantity, index
+
+
+def comparison_chart(records, axis, quantity, index):
+    a, b = records
+    _, unit, scale = QUANTITIES[quantity]
+    series = {k: [u * scale for u in story_history(r["axes"][axis]["stories"], index, quantity, method="opensees")]
+              for k, r in (("baseline", a), ("candidate", b))}
+    args = (a["time_s"], series, unit, a["model"]["ramp_s"])
+    return (f'<div class="chart-wide">{trace_plot(*args)}</div>'
+            f'<div class="chart-compact">{trace_plot(*args, columns=276)}</div>')
+
+
+def comparison_view(name, report, records, options, source_changed):
+    base, candidate = report["baseline_sha256"], report["candidate_sha256"]
+    axis, quantity, index = comparison_selection(report, options)
     a, b = records
 
     def link(key):
         return escape(response_url(name, key))
 
     swap = escape(comparison_url(name, candidate, base, **options))
+    offline = escape(comparison_url(name, base, candidate, file="html", **options))
     export = escape(comparison_url(name, base, candidate, file="json"))
     body = f'''<nav class="case-nav" aria-label="Case navigation"><a href="/case?{escape(urlencode({"name": name}))}">← {escape(name)}</a></nav>
     <header class="intro"><div><h1>Compare building responses</h1><p>
     <a href="{link(base)}">Baseline {escape(base[:10])}</a> · {a["wind_from_deg"]:g}° &nbsp;
     <a href="{link(candidate)}">Candidate {escape(candidate[:10])}</a> · {b["wind_from_deg"]:g}°</p></div></header>
-    <p class="intro-actions"><a class="secondary" href="{swap}">Swap models</a>
+    <p class="intro-actions"><a class="primary" href="{offline}">Download offline report</a>
+    <a class="secondary" href="{swap}">Swap models</a>
     <a class="secondary" href="{export}">Download comparison JSON</a></p>'''
     if source_changed:
         body += '<p role="status" class="form-error">The current case summary differs from a saved source. This comparison uses the archived results.</p>'
@@ -71,10 +95,7 @@ def comparison_view(name, report, records, options, source_changed):
         return body + f'<section class="panel"><h2>Comparison requires review</h2><ul>{items}</ul></section>' + models
     data = report["axes"][axis]
     stories = data["stories"]
-    selected = options.get("story", stories[-1]["id"])
-    index = next((i for i, s in enumerate(stories) if s["id"] == selected), None)
-    if index is None:
-        raise ValueError("Choose an attachment in these records.")
+    selected = stories[index]["id"]
     label, unit, scale = QUANTITIES[quantity]
     key = "peak_displacement_m" if quantity == "displacement" else "peak_drift_ratio"
 
@@ -86,9 +107,7 @@ def comparison_view(name, report, records, options, source_changed):
     controls = (select("axis", "Axis", (("x", "Global X"), ("y", "Global Y")), axis)
                 + select("story", "Attachment", ((s["id"], f'{s["id"]} · {s["z_m"]:g} m') for s in stories), selected)
                 + select("quantity", "Quantity", ((k, v[0]) for k, v in QUANTITIES.items()), quantity))
-    series = {k: [u * scale for u in story_history(r["axes"][axis]["stories"], index, quantity, method="opensees")]
-              for k, r in (("baseline", a), ("candidate", b))}
-    chart = trace_plot(a["time_s"], series, unit, a["model"]["ramp_s"])
+    chart = comparison_chart(records, axis, quantity, index)
     rows = []
     for s in stories:
         peak = s[key]
