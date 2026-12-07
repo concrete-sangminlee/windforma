@@ -212,20 +212,23 @@ def verify_response(case: Path, loads_raw: bytes, schedule_raw: bytes, model_raw
             "time_s": times.tolist(), "axes": axes}
 
 
-def story_history(stories, index, quantity):
+def story_history(stories, index, quantity, *, method=None):
     story = stories[index]
     actual = story["displacement_m"]
     if quantity == "displacement":
-        return actual
+        return actual[method] if method else actual
     if quantity != "drift":
         raise ValueError("Choose displacement or drift")
     lower = stories[index - 1] if index else None
     height = story["z_m"] - (lower["z_m"] if lower else 0.)
-    values = {}
-    for method, series in actual.items():
-        previous = lower["displacement_m"][method] if lower else [0.] * len(series)
-        values[method] = [(a - b) / height for a, b in zip(series, previous, strict=True)]
-    return values
+
+    def drift(key):
+        series = actual[key]
+        if lower is None:
+            return [u / height for u in series]
+        return [(a - b) / height for a, b in zip(series, lower["displacement_m"][key], strict=True)]
+
+    return drift(method) if method else {key: drift(key) for key in actual}
 
 
 def response_csv(report):

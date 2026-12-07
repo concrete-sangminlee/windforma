@@ -57,6 +57,8 @@ from .workspace_story_directions import render_direction, selected_csv
 from .workspace_static import ASSETS, STATIC_TYPES, static_asset, static_url
 from .building_response import response_csv
 from .workspace_response import response_view
+from .response_comparison import compare_responses, read_record
+from .workspace_response_comparison import comparison_url, comparison_view
 from .workspace_structural import TITLE as IMPORT_TITLE, render_structural_import, run_structural_import
 from .workspace_studies import DirectionStudy, named_study, prepare_workspace_study, read_study, render_new_study, study_library
 from .workspace_tap_bands import TITLE as TAP_BANDS_TITLE, render_tap_bands
@@ -998,6 +1000,9 @@ class WorkspaceHandler(BaseHTTPRequestHandler):
         if route.path == "/download":
             self.download(route.query)
             return
+        if route.path == "/compare-building-responses":
+            self.compare_project_responses(route.query)
+            return
         if route.path == "/building-response":
             self.show_project_response(route.query)
             return
@@ -1820,23 +1825,73 @@ class WorkspaceHandler(BaseHTTPRequestHandler):
         if folder is None or not is_case_file(folder / "stl-summary.json"):
             self.send_error(404)
             return
-        loads, schedule, record = (self.story_exports.get(name, key, part) for part in ("csv", "schedule", "json"))
-        if loads is None or schedule is None or record is None:
-            self.show_story(name, error="The export has expired. Calculate the story loads again.", status=410)
-            return
-        source = json.loads(record)
-        try:
+        baseline = values.get("baseline")
+        fingerprints = None
+        if baseline is not None:
+            try:
+                if key:
+                    raise ValueError("Choose one saved model.")
+                saved = project_response.saved_folder(folder, baseline)
+                source = read_record(project_response.read_saved_file(saved / project_response.RECORD, baseline))
+                fingerprints = source["sha256"]
+                loads = project_response.read_saved_file(saved / project_response.LOADS, fingerprints["structural_csv"])
+                schedule = project_response.read_saved_file(saved / project_response.SCHEDULE, fingerprints["schedule_csv"])
+                stories = project_response.variant_stories(source)
+                source_digest = fingerprints["source_summary"]
+            except (OSError, ValueError):
+                self.send_error(400, "The saved model or its inputs are unavailable")
+                return
+        else:
+            loads, schedule, record = (self.story_exports.get(name, key, part) for part in ("csv", "schedule", "json"))
+            if loads is None or schedule is None or record is None:
+                self.show_story(name, error="The export has expired. Calculate the story loads again.", status=410)
+                return
+            source = json.loads(record)
             if source["screening_status"] != "screening_checks_passed":
-                raise ValueError("Building response requires a screened pressure case.")
-            model = project_response.model_bytes(values, source["stories"])
-            result = project_response.run_project_response(folder, loads, schedule, model, source["source_summary_sha256"])
+                self.show_story(name, error="Building response requires a screened pressure case.", status=422)
+                return
+            stories, source_digest = source["stories"], source["source_summary_sha256"]
+        try:
+            model = project_response.model_bytes(values, stories)
+            result = project_response.run_project_response(folder, loads, schedule, model, source_digest, expected_sources=fingerprints)
         except (OSError, ValueError) as error:
-            form = project_response.setup_form(name, key, self.token, source["stories"], values, str(error))
+            form = project_response.setup_form(name, baseline or key, self.token, stories, values, str(error), variant=baseline is not None)
             back = escape(case_url(name))
             intro = f'<nav class="case-nav"><a href="{back}">← Case results</a></nav><h1>Review response inputs</h1>'
             self.send_page(render_page("Review response inputs", intro + form), 422)
             return
-        self.redirect_page(project_response.response_url(name, result))
+        destination = comparison_url(name, baseline, result) if baseline and result != baseline else project_response.response_url(name, result)
+        self.redirect_page(destination)
+
+    def compare_project_responses(self, query_string: str) -> None:
+        try:
+            query = parse_qs(query_string, max_num_fields=6, keep_blank_values=True)
+            if not {"name", "baseline", "candidate"} <= query.keys() or any(len(v) != 1 for v in query.values()):
+                raise ValueError("Select two saved models.")
+            name, baseline, candidate = (query.pop(k)[0] for k in ("name", "baseline", "candidate"))
+            case = self.stored_case_folder(name, {})
+            if case is None or not is_case_file(case / "stl-summary.json"):
+                self.send_error(404)
+                return
+            records = []
+            for key in (baseline, candidate):
+                saved = project_response.saved_folder(case, key)
+                records.append(read_record(project_response.read_saved_file(saved / project_response.RECORD, key)))
+            result = compare_responses(*records, baseline, candidate)
+            if query == {"file": ["json"]}:
+                content = (json.dumps(result, indent=2, allow_nan=False) + "\n").encode()
+                self.send_content(content, "application/json", 200, attachment="response-comparison.json")
+                return
+            current = sha256((case / "stl-summary.json").read_bytes()).hexdigest()
+            changed = any(current != rec["sha256"]["source_summary"] for rec in records)
+            body = comparison_view(name, result, records, {k: v[0] for k, v in query.items()}, changed)
+        except FileNotFoundError:
+            self.send_error(404, "Saved response unavailable")
+            return
+        except (ValueError, OSError, KeyError, TypeError):
+            self.send_error(400, "Invalid saved comparison request")
+            return
+        self.send_page(render_page("Compare building responses", body))
 
     def show_project_response(self, query_string: str) -> None:
         try:
@@ -1851,6 +1906,14 @@ class WorkspaceHandler(BaseHTTPRequestHandler):
             folder = project_response.saved_folder(case, key)
             raw = project_response.read_saved_file(folder / project_response.RECORD, key)
             report = json.loads(raw)
+            if query == {"edit": ["1"]}:
+                stories = project_response.variant_stories(report)
+                values = project_response.variant_values(report["model"], stories)
+                form = project_response.setup_form(name, key, self.token, stories, values, variant=True)
+                back = escape(project_response.response_url(name, key))
+                heading = f'<nav class="case-nav"><a href="{back}">← Baseline response</a></nav><h1>Edit a model copy</h1>'
+                self.send_page(render_page("Edit a model copy", heading + form))
+                return
             if "file" in query:
                 if len(query) != 1:
                     raise ValueError("Choose one response file.")

@@ -460,6 +460,9 @@ def main(argv=None) -> int:
     stories.add_argument("case", type=Path)
     stories.add_argument("schedule", type=Path)
     stories.add_argument("--require-converged", action="store_true")
+    comparison = commands.add_parser("compare-building-responses", help="compare two saved structural response records")
+    comparison.add_argument("baseline", type=Path)
+    comparison.add_argument("candidate", type=Path)
     response = commands.add_parser("verify-building-response", help="compare a simultaneous wind load response to cantilever theory and OpenSees")
     response.add_argument("--case", type=Path, help="solved STL case (default: bundled 45-degree tower)")
     response.add_argument("--loads", type=Path, help="simultaneous structural load CSV")
@@ -890,6 +893,12 @@ def main(argv=None) -> int:
             print(json.dumps(result, indent=2, allow_nan=False))
             screened = result["screening_status"] == "screening_checks_passed"
             return 2 if not result["conservation"]["matches_pressure_audit"] or (args.require_converged and not screened) else 0
+        if args.action == "compare-building-responses":
+            from .response_comparison import compare_records
+
+            comparison = compare_records(args.baseline.read_bytes(), args.candidate.read_bytes())
+            print(json.dumps(comparison, indent=2, allow_nan=False))
+            return 0 if comparison["comparable"] else 2
         if args.action == "verify-building-response":
             from .building_response import response_csv, verify_response
             from .workspace_example import EXAMPLE_SCHEDULE, TOWER
