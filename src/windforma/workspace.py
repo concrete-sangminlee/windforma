@@ -58,6 +58,7 @@ from .workspace_story_directions import render_direction, selected_csv
 from .workspace_static import ASSETS, STATIC_TYPES, static_asset, static_url
 from .building_response import response_csv
 from .workspace_response import response_view
+from .drift_check import DriftLimitError, with_drift_check
 from .response_comparison import compare_responses, read_record
 from .workspace_response_comparison import comparison_url, comparison_view
 from .workspace_structural import TITLE as IMPORT_TITLE, render_structural_import, run_structural_import
@@ -847,8 +848,9 @@ def render_case(root: Path, name: str, runs: LocalRuns | None = None, token: str
     {files_section}''')
 
 
-def render_page(title: str, content: str) -> str:
+def render_page(title: str, content: str, *, extra_css: str | None = None) -> str:
     stylesheet = static_url("workspace.css")
+    extra_style = f'<link rel="stylesheet" href="{static_url(extra_css)}">' if extra_css else ""
     destinations = (("/", "Cases"), ("/wind-design", "Wind design"), ("/validation", "Pressure validation"))
     navigation = []
     for url, label in destinations:
@@ -860,7 +862,7 @@ def render_page(title: str, content: str) -> str:
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>{escape(title)} · Windforma</title>
-  <link rel="stylesheet" href="{stylesheet}">
+  <link rel="stylesheet" href="{stylesheet}">{extra_style}
 </head>
 <body>
   <a class="skip-link" href="#workspace-main">Skip to content</a>
@@ -1866,7 +1868,7 @@ class WorkspaceHandler(BaseHTTPRequestHandler):
 
     def compare_project_responses(self, query_string: str) -> None:
         try:
-            query = parse_qs(query_string, max_num_fields=7, keep_blank_values=True)
+            query = parse_qs(query_string, max_num_fields=8, keep_blank_values=True)
             if not {"name", "baseline", "candidate"} <= query.keys() or any(len(v) != 1 for v in query.values()):
                 raise ValueError("Select two saved models.")
             name, baseline, candidate = (query.pop(k)[0] for k in ("name", "baseline", "candidate"))
@@ -1880,6 +1882,14 @@ class WorkspaceHandler(BaseHTTPRequestHandler):
                 raw.append(project_response.read_saved_file(saved / project_response.RECORD, key))
             records = [read_record(data) for data in raw]
             result = compare_responses(*records, baseline, candidate)
+            limit = query.pop("drift_limit_pct", [""])[0].strip()
+            limit_error = ""
+            try:
+                result = with_drift_check(result, limit or None)
+            except DriftLimitError as error:
+                if "file" in query:
+                    raise
+                limit_error = str(error)
             if query == {"file": ["json"]}:
                 content = (json.dumps(result, indent=2, allow_nan=False) + "\n").encode()
                 self.send_content(content, "application/json", 200, attachment="response-comparison.json")
@@ -1894,14 +1904,14 @@ class WorkspaceHandler(BaseHTTPRequestHandler):
                 return
             if form is not None:
                 raise ValueError("Unknown comparison export.")
-            body = comparison_view(name, result, records, options, changed)
+            body = comparison_view(name, result, records, options, changed, limit=limit, error=limit_error)
         except FileNotFoundError:
             self.send_error(404, "Saved response unavailable")
             return
         except (ValueError, OSError, KeyError, TypeError):
             self.send_error(400, "Invalid saved comparison request")
             return
-        self.send_page(render_page("Compare building responses", body))
+        self.send_page(render_page("Compare building responses", body, extra_css="drift-check.css"), 422 if limit_error else 200)
 
     def show_project_response(self, query_string: str) -> None:
         try:

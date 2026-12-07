@@ -61,9 +61,11 @@ class ComparisonReportTests(unittest.TestCase):
             path = Path(folder) / "candidate.json"
             path.write_text(json.dumps(candidate), encoding="utf-8")
             args = [sys.executable, "-m", "windforma", "compare-building-responses", TOWER / "building-response.json", path]
-            review = subprocess.run([*args, "--format", "html"], capture_output=True)
+            review = subprocess.run([*args, "--format", "html", "--drift-limit-pct", "0.04"], capture_output=True)
             self.assertEqual(review.returncode, 2, review.stderr)
             self.assertIn(b"Comparison requires review", review.stdout)
+            self.assertIn(b"Resolve the comparison review before evaluating drift", review.stdout)
+            self.assertNotIn(b"of limit</small>", review.stdout)
             self.assertIn(b"Load ramp", review.stdout)
             self.assertIn(b"Candidate requires verification review", review.stdout)
             self.assertNotIn(b"<svg", review.stdout)
@@ -87,7 +89,7 @@ class ComparisonReportTests(unittest.TestCase):
             WorkspaceHandler.compare_project_responses(handler, urlencode(query))
             self.assertIn(b"differed from a saved source at export", handler.send_content.call_args.args[0])
             self.assertEqual(handler.send_content.call_args.kwargs["attachment"], "response-comparison.html")
-            for params in ({"quantity": "bad"}, {"axis": "z"}, {"story": "missing"}, {"file": "json", "axis": "x"}, {"other": "1"}):
+            for params in ({"quantity": "bad"}, {"axis": "z"}, {"story": "missing"}, {"drift_limit_pct": "NaN"}, {"file": "json", "axis": "x"}, {"other": "1"}):
                 with self.subTest(params=params):
                     handler.reset_mock()
                     WorkspaceHandler.compare_project_responses(handler, urlencode({**query, **params}))

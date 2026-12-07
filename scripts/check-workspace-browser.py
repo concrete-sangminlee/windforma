@@ -342,6 +342,24 @@ def check_model_comparison(page, url: str, case: Path, output: Path, *, accessib
     page.get_by_label("Quantity", exact=True).select_option("drift")
     page.get_by_role("button", name="Update comparison").click()
     page.get_by_role("heading", name="Node-to-node drift · middle · X").wait_for()
+    field = page.get_by_label("Drift limit (%)", exact=True)
+    assert field.input_value() == ""
+    field.fill("0")
+    page.get_by_role("button", name="Check drift").click()
+    assert "greater than zero" in page.get_by_role("alert").inner_text()
+    assert field.get_attribute("aria-invalid") == "true"
+    assert page.get_by_role("link", name="Download offline report").count() == 0
+    field.fill("0.04")
+    page.get_by_role("button", name="Check drift").click()
+    check = page.locator("#drift-check")
+    assert check.get_by_role("table").locator("tbody tr").count() == len(py["stories"]) * 2
+    with page.expect_download() as receipt:
+        page.get_by_role("link", name="Download comparison JSON").click()
+    receipt.value.save_as(output / "model-comparison.json")
+    raw = (output / "model-comparison.json").read_bytes()
+    assert raw == subprocess.check_output([sys.executable, "-m", "windforma", "compare-building-responses", *inputs,
+                                           "--drift-limit-pct", "0.04"])
+
     assert page.evaluate("document.documentElement.scrollWidth <= innerWidth")
     if accessibility:
         audit_accessibility(page, output, "compare-models")
@@ -351,10 +369,18 @@ def check_model_comparison(page, url: str, case: Path, output: Path, *, accessib
     snapshot = output / "model-comparison.html"
     receipt.value.save_as(snapshot)
     args = [sys.executable, "-m", "windforma", "compare-building-responses", *inputs, "--format", "html",
-            "--axis", "x", "--story", "middle", "--quantity", "drift"]
+            "--axis", "x", "--story", "middle", "--quantity", "drift", "--drift-limit-pct", "0.04"]
     assert snapshot.read_bytes() == subprocess.check_output(args)
     page.get_by_role("link", name="Swap models").click()
     page.get_by_role("heading", name="Node-to-node drift · middle · X").wait_for()
+    assert field.input_value() == "0.04"
+    check.get_by_role("link", name="View candidate governing history").click()
+    summary = json.loads(raw)["drift_check"]
+    governing = summary["intervals"][summary["models"]["baseline"]["governing_index"]]
+    page.get_by_role("heading", name=f'Node-to-node drift · {governing["attachment"]} · {governing["axis"].upper()}').wait_for()
+    check.get_by_role("link", name="Clear limit").click()
+    assert field.input_value() == ""
+    assert check.get_by_role("table").count() == 0
     page.get_by_role("link", name="← " + case.name, exact=True).click()
     page.get_by_label("Baseline model", exact=True).select_option(result["baseline_sha256"])
     page.get_by_label("Candidate model", exact=True).select_option(result["candidate_sha256"])
@@ -385,6 +411,8 @@ def check_offline_comparison(browser, case: Path, output: Path) -> None:
             assert receipt.value.path().read_bytes() == expected
         page.set_viewport_size({"width": 1060, "height": 900})
         page.emulate_media(media="print")
+        assert page.get_by_role("heading", name="Project drift check").is_visible()
+        assert page.get_by_role("table", name="Drift utilization by attachment and axis").locator("tbody tr").count() == 8
         assert page.get_by_role("heading", name="Global Y results").is_visible()
         assert page.get_by_role("table", name="SHA-256 fingerprints").is_visible()
         assert page.pdf(format="A4").startswith(b"%PDF-")

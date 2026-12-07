@@ -464,6 +464,9 @@ def main(argv=None) -> int:
     comparison.add_argument("baseline", type=Path)
     comparison.add_argument("candidate", type=Path)
     comparison.add_argument("--format", choices=("json", "html"), default="json", help="machine-readable result or offline report")
+    comparison.add_argument("--drift-limit-pct", help="assess each component against a project limit in percent")
+    comparison.add_argument("--require-candidate-within-limit", action="store_true",
+                            help="exit with status 2 when the candidate exceeds the entered drift limit")
     comparison.add_argument("--axis", choices=("x", "y"), help="axis for the HTML chart (default: y)")
     comparison.add_argument("--story", help="attachment ID for the HTML chart (default: highest)")
     comparison.add_argument("--quantity", choices=("displacement", "drift"), help="HTML chart quantity (default: displacement)")
@@ -898,20 +901,28 @@ def main(argv=None) -> int:
             screened = result["screening_status"] == "screening_checks_passed"
             return 2 if not result["conservation"]["matches_pressure_audit"] or (args.require_converged and not screened) else 0
         if args.action == "compare-building-responses":
+            from .drift_check import with_drift_check
             from .response_comparison import read_comparison
 
             options = {k: getattr(args, k) for k in ("axis", "quantity", "story") if getattr(args, k) is not None}
             if options and args.format != "html":
                 raise ValueError("Chart selections require --format html.")
+            if args.require_candidate_within_limit and args.drift_limit_pct is None:
+                raise ValueError("--require-candidate-within-limit requires --drift-limit-pct.")
             raw = args.baseline.read_bytes(), args.candidate.read_bytes()
             comparison, records = read_comparison(*raw)
+            comparison = with_drift_check(comparison, args.drift_limit_pct)
             if args.format == "html":
                 from .comparison_report import comparison_report
 
                 sys.stdout.buffer.write(comparison_report(comparison, records, raw, options).encode("utf-8"))
             else:
                 print(json.dumps(comparison, indent=2, allow_nan=False))
-            return 0 if comparison["comparable"] else 2
+            if not comparison["comparable"]:
+                return 2
+            if args.require_candidate_within_limit and comparison["drift_check"]["models"]["candidate"]["exceeded_count"]:
+                return 2
+            return 0
         if args.action == "verify-building-response":
             from .building_response import response_csv, verify_response
             from .workspace_example import EXAMPLE_SCHEDULE, TOWER
