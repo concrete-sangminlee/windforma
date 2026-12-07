@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.8.0 engineering preview
+
+- Trace a simultaneous tower pressure case to static and transient response. Compare four bending frequencies per axis, signed displacements and node-to-node drift against an independently assembled OpenSees frame. Explore the recorded histories in the workspace or rerun the pressure-verified calculation from the release ZIP. [Guide and results](docs/building-response.md)
+
 ## 0.7.0 engineering preview
 
 - Explore a redistributable facade pressure benchmark in the workspace and score custom predictions from the CLI. The fixed holdout contains previously unseen building geometries and wind directions. Raw native faces, signed errors and same-hardware process measurements ship with the wheel. [Guide](docs/pressure-benchmark.md)
