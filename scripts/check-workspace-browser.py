@@ -312,6 +312,50 @@ def check_project_response(page, url: str, case: Path, output: Path, *, accessib
     page.get_by_role("heading", name="Building response", exact=True).wait_for()
 
 
+def check_model_comparison(page, url: str, case: Path, output: Path, *, accessibility: bool) -> None:
+    page.get_by_role("link", name="Edit a model copy").click()
+    form = page.locator('form[action="/building-response"]')
+    ix = form.get_by_label("Second moment about X (m⁴)", exact=True)
+    assert float(ix.input_value()) == 5.5
+    assert float(form.locator('input[name="mass_0"]').input_value()) == 140
+    ix.fill("6.875")
+    form.get_by_role("button", name="Calculate and compare").click()
+    page.get_by_role("heading", name="Compare building responses", exact=True).wait_for()
+    with page.expect_download() as receipt:
+        page.get_by_role("link", name="Download comparison JSON").click()
+    receipt.value.save_as(output / "model-comparison.json")
+    raw = (output / "model-comparison.json").read_bytes()
+    result = json.loads(raw)
+    assert result["comparable"]
+    folder = case / "building-responses"
+    inputs = [folder / result[key] / "building-response.json" for key in ("baseline_sha256", "candidate_sha256")]
+    assert subprocess.check_output([sys.executable, "-m", "windforma", "compare-building-responses", *inputs]) == raw
+    px, py = (result["axes"][axis] for axis in ("x", "y"))
+    frequencies = py["first_mode_hz"]
+    assert abs(frequencies["candidate"] / frequencies["baseline"] - 1.25 ** .5) < 1e-8
+    for row in py["stories"]:
+        assert abs(row["static_m"]["candidate"] - .8 * row["static_m"]["baseline"]) < 1e-10
+    assert all(row["peak_displacement_m"]["magnitude_change_pct"] == 0 for row in px["stories"])
+    page.set_viewport_size({"width": 390, "height": 840})
+    page.get_by_label("Axis", exact=True).select_option("x")
+    page.get_by_label("Attachment", exact=True).select_option("middle")
+    page.get_by_label("Quantity", exact=True).select_option("drift")
+    page.get_by_role("button", name="Update comparison").click()
+    page.get_by_role("heading", name="Node-to-node drift · middle · X").wait_for()
+    assert page.evaluate("document.documentElement.scrollWidth <= innerWidth")
+    if accessibility:
+        audit_accessibility(page, output, "compare-models")
+    page.get_by_role("link", name="Swap models").click()
+    page.get_by_role("heading", name="Node-to-node drift · middle · X").wait_for()
+    page.get_by_role("link", name="← " + case.name, exact=True).click()
+    page.get_by_label("Baseline model", exact=True).select_option(result["baseline_sha256"])
+    page.get_by_label("Candidate model", exact=True).select_option(result["candidate_sha256"])
+    page.get_by_role("button", name="Compare saved models").click()
+    page.get_by_role("heading", name="Lateral displacement · roof · Y").wait_for()
+    page.set_viewport_size({"width": 1024, "height": 820})
+    page.locator("main").screenshot(path=output / "response-model-comparison.png")
+
+
 def check_story_directions(page, url: str, output: Path, *, accessibility: bool) -> None:
     page.goto(f"{url}/studies")
     page.get_by_role("link", name="Explore the solved tower wind directions").click()
@@ -823,6 +867,7 @@ def main() -> None:
                     check_inlet_form(page, url, output)
                     check_flow(page, url, output, accessibility=args.axe is not None)
                     check_project_response(page, url, output / "cases" / CASE_NAME, output, accessibility=args.axe is not None)
+                    check_model_comparison(page, url, output / "cases" / CASE_NAME, output, accessibility=args.axe is not None)
                     check_scene_comparison(page, url, output, accessibility=args.axe is not None)
                 finally:
                     browser.close()

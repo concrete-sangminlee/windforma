@@ -1,6 +1,6 @@
 # Windforma visual tour
 
-Follow the solved 40 m tower from surface pressure to the structural response of four attachment nodes. The first three views use the 45° wind case. The design worksheets, atmospheric examples and pressure benchmark have their own inputs and references. [Download the offline tower](https://github.com/concrete-sangminlee/windforma/releases/download/v0.9.0/windforma-tower.html) · [Start the workspace](user-guide.md#start-the-local-workspace)
+Follow the solved 40 m tower from surface pressure to the structural response of four attachment nodes. The first three views use the 45° wind case. The design worksheets, atmospheric examples and pressure benchmark have their own inputs and references. [Download the offline tower](https://github.com/concrete-sangminlee/windforma/releases/download/v0.10.0/windforma-tower.html) · [Start the workspace](user-guide.md#start-the-local-workspace)
 
 ## Inspect a pressure face
 
@@ -21,6 +21,8 @@ Choose **Building response**, select **Global Y** and the **roof** attachment, t
 ![The response workspace plots signed drift between 25 and 38 m and compares two time steps](images/tower-response-workspace.png)
 
 For your own solved case, use the **Building response model** form on the story-loads page. The guide shows the editable inputs and a worked 135° case. [Project inputs and response](building-response.md#verify-your-projects-response-in-the-workspace)
+
+To see how changing the section stiffness affects drift, overlay the baseline and candidate histories. [Matched models and signed peak comparison](building-response.md#compare-two-structural-models)
 
 ## Check a roof panel
 
@@ -51,4 +53,4 @@ A uniform ground map and a stepped map use the same empty-domain mesh. Their dow
 | Inspect unsteady forces | [Force spectra](images/workspace-force-diagnostics.jpg) | [Force diagnostics](workspace.md#review-pressure-force-diagnostics) |
 | Analyze field measurements | [Wind record](images/workspace-wind-record.jpg) · [Measured coherence](images/workspace-m5-coherence.png) | [Wind record guide](wind-record.md) |
 
-[Documentation index](index.md) · [User guide](user-guide.md) · [Download the engineering preview](https://github.com/concrete-sangminlee/windforma/releases/tag/v0.9.0)
+[Documentation index](index.md) · [User guide](user-guide.md) · [Download the engineering preview](https://github.com/concrete-sangminlee/windforma/releases/tag/v0.10.0)

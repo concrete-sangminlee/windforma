@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.10.0 engineering preview
+
+- Copy a saved structural model, vary its properties and compare OpenSees displacement and drift under matched loads. Reproduce the browser comparison offline using two verification records and the base CLI. [Guide and worked stiffness change](docs/building-response.md#compare-two-structural-models)
+
 ## 0.9.0 engineering preview
 
 - Calculate static and transient response directly from a screened project's simultaneous pressure loads. Enter stiffness, mass, damping and timing in the browser, review both bending axes, and reopen or export the saved calculation. [Project walkthrough](docs/building-response.md#verify-your-projects-response-in-the-workspace)

@@ -10,6 +10,17 @@ from .building_response import story_history
 QUANTITIES = {"displacement": ("Lateral displacement", "mm", 1000), "drift": ("Node-to-node drift", "%", 100)}
 
 
+def plot_indices(values, columns=610):
+    if len(values) <= 2 * columns:
+        return range(len(values))
+    selected = {0, len(values) - 1}
+    for col in range(columns):
+        group = range(col * len(values) // columns, (col + 1) * len(values) // columns)
+        selected.add(min(group, key=values.__getitem__))
+        selected.add(max(group, key=values.__getitem__))
+    return sorted(selected)
+
+
 def trace_plot(times, series, unit, ramp):
     lower = min(0., min(min(v) for v in series.values()))
     upper = max(0., max(max(v) for v in series.values()))
@@ -32,14 +43,23 @@ def trace_plot(times, series, unit, ramp):
     anchor = 65 + 610 * ramp / times[-1]
     lines.append(f'<path d="M{anchor:.2f} 25v155" stroke="#947750" stroke-dasharray="4 4"/>'
                  f'<text x="{anchor:.2f}" y="17" text-anchor="middle">Full load</text>')
-    points = " ".join(f"{x:.2f},{y(v):.2f}" for x, v in zip(xs, series["analytical"], strict=True))
-    lines.append(f'<polyline points="{points}" fill="none" stroke="#07585d" stroke-width="2.7"/>')
-    indices = sorted({round(i * (len(times)-1) / 32) for i in range(33)})
-    for i in indices:
-        lines.append(f'<circle cx="{xs[i]:.2f}" cy="{y(series["opensees"][i]):.2f}" r="2.7" '
-                     'fill="white" stroke="#9b4717" stroke-width="1.5"/>')
-    return (f'<svg class="response-chart" viewBox="0 0 704 225" role="img" aria-label="Time history in {unit}. '
-            'Analytical line and OpenSees samples. All time steps are available in the CSV.">'
+    def curve(values, style):
+        points = " ".join(f"{xs[i]:.2f},{y(values[i]):.2f}" for i in plot_indices(values))
+        return f'<polyline points="{points}" fill="none" {style}/>'
+
+    solid = 'stroke="#07585d" stroke-width="2.7"'
+    if "baseline" in series:
+        lines.append(curve(series["baseline"], solid))
+        lines.append(curve(series["candidate"], 'stroke="#9b4717" stroke-width="2.2" stroke-dasharray="7 4"'))
+        description = "Solid baseline and dashed candidate OpenSees histories."
+    else:
+        lines.append(curve(series["analytical"], solid))
+        indices = sorted({round(i * (len(times)-1) / 32) for i in range(33)})
+        for i in indices:
+            lines.append(f'<circle cx="{xs[i]:.2f}" cy="{y(series["opensees"][i]):.2f}" r="2.7" '
+                         'fill="white" stroke="#9b4717" stroke-width="1.5"/>')
+        description = "Analytical line and OpenSees samples. All time steps are available in the CSV."
+    return (f'<svg class="response-chart" viewBox="0 0 704 225" role="img" aria-label="Time history in {unit}. {description}">'
             + "".join(lines) + f'<text x="9" y="17">{unit}</text><text x="370" y="222" text-anchor="middle">'
             'Time (s)</text></svg>')
 
@@ -76,6 +96,7 @@ def response_view(report, query_string, *, project=None, source_changed=False):
                      f'<td>{"Pass" if row["drift_ratio"]["passed"] and row["displacement_m"]["passed"] else "Review"}</td></tr>' for row in data["time_step_comparison"].values())
     mark = "Verified" if all(data["checks"].values()) else "Review required"
     overall = "" if report["verified"] else '<p class="form-error">The response exceeds a verification limit. Inspect both bending planes.</p>'
+    variant = ""
     hidden = ""
     if project is None:
         back, back_label, action = "/example", "Tower and surroundings", "/example/building-response"
@@ -90,6 +111,7 @@ def response_view(report, query_string, *, project=None, source_changed=False):
                   f'<input type="hidden" name="result" value="{escape(key)}">')
         urls = {k: workspace.response_url(name, key, file=k)
                 for k in (workspace.RECORD, workspace.MODEL, workspace.LOADS, workspace.SCHEDULE, workspace.HISTORY)}
+        variant = f'<a class="secondary" href="{escape(workspace.response_url(name, key, edit="1"))}">Edit a model copy</a>'
         scope = "Stiffness and mass are the submitted project assumptions."
     labels = {workspace.HISTORY: "Download time histories", workspace.RECORD: "Verification JSON",
               workspace.MODEL: "Model inputs", workspace.LOADS: "Simultaneous loads", workspace.SCHEDULE: "Node schedule"}
@@ -99,7 +121,7 @@ def response_view(report, query_string, *, project=None, source_changed=False):
                if source_changed else "")
     return f"""<nav class="case-nav" aria-label="Case navigation"><a href="{escape(back)}">← {escape(back_label)}</a></nav>
     <header class="intro"><div><h1>Building response</h1><p>{escape(report["load_case"])} · Wind from {report["wind_from_deg"]:g}°.
-    All pressure loads act together on a fixed-base cantilever. The prescribed ramp lasts {model["ramp_s"]:g} s.</p></div></header>{warning}{overall}
+    All pressure loads act together on a fixed-base cantilever. The prescribed ramp lasts {model["ramp_s"]:g} s.</p>{variant}</div></header>{warning}{overall}
     <form class="filters" action="{action}" method="get">{hidden}
     <label><span id="response-axis">Axis</span><select aria-labelledby="response-axis" name="axis">{options((("x","Global X"),("y","Global Y")), axis)}</select></label>
     <label><span id="response-story">Attachment node</span><select aria-labelledby="response-story" name="story">{options(((s["id"], f'{s["id"]} · {s["z_m"]:g} m') for s in stories), selected)}</select></label>
