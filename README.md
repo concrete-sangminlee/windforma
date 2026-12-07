@@ -1,125 +1,76 @@
 # Windforma
 
-[![Windforma, open-source building wind engineering. An illustration of wind flowing past a tower and surrounding buildings.](docs/images/windforma-cover.png)](docs/workspace.md#open-a-solved-example)
+[![Windforma. Open-source building wind engineering. An illustration of wind passing a tower.](docs/images/windforma-cover.png)](docs/gallery.md)
 
-[![Continuous integration](https://github.com/concrete-sangminlee/windforma/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/concrete-sangminlee/windforma/actions/workflows/ci.yml)
-[![Apache License 2.0](https://img.shields.io/badge/License-Apache%202.0-0f6f62)](LICENSE)
+**Trace wind on a building from facade pressure to structural drift.** Windforma is a Python and OpenFOAM workbench for wind and structural engineers. Use the local browser workspace to inspect a solved case, or run repeatable studies from the command line.
 
-Windforma is an open-source OpenFOAM workbench for wind and structural engineers. Import building geometry, run a wind case, inspect facade pressures, and transfer forces and moments to structural nodes. Use the local browser workspace for interactive review and the Python CLI for repeatable studies.
+**[Download the interactive tower](https://github.com/concrete-sangminlee/windforma/releases/download/v0.8.0/windforma-tower.html)** · **[Take the visual tour](docs/gallery.md)** · **[Read the user guide](docs/user-guide.md)**
 
-[Releases](https://github.com/concrete-sangminlee/windforma/releases) · [User guide](docs/user-guide.md) · [Documentation](docs/index.md) · [Quick start](#quick-start) · [Screenshots](#screenshots) · [Engineering validation](#validation) · [KDS and ASCE worksheets](docs/wind-design.md) · [Contribute](CONTRIBUTING.md)
+[![CI on main](https://github.com/concrete-sangminlee/windforma/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/concrete-sangminlee/windforma/actions/workflows/ci.yml) · [v0.8.0 engineering preview](https://github.com/concrete-sangminlee/windforma/releases/tag/v0.8.0) · [Apache 2.0](LICENSE) · [Cite Windforma](CITATION.cff)
 
 ## Quick start
 
-**Open the tower in your browser.** Download `windforma-tower.html` and open the saved file. Select **Minimum Cp** or **Maximum Cp**, switch between the target and surroundings, and download the original pressure CSV. The example runs offline without software installation. [Download the interactive tower](https://github.com/concrete-sangminlee/windforma/releases/download/v0.8.0/windforma-tower.html)
+**Explore without installing anything.** Open the downloaded `windforma-tower.html` in a browser, choose **Target building → Minimum Cp**, then **Source pressure CSV**. On the 45° example, the selected roof face has Cp = −1.051 and gauge pressure −257.54 Pa. The viewer and both source tables work offline. [Download the viewer](https://github.com/concrete-sangminlee/windforma/releases/download/v0.8.0/windforma-tower.html) · [Follow the example](docs/user-guide.md#your-first-result)
 
-For the full workspace, install the release wheel in a Python 3.11 or later virtual environment. Run `windforma workspace --root runs` and open **Open solved example**. The release includes the wheel, source archive and SHA-256 checksums. [Engineering preview](https://github.com/concrete-sangminlee/windforma/releases/tag/v0.8.0)
+**Start the full workspace.** Download the wheel and open a terminal in its folder. In a Python 3.11+ virtual environment, run the commands below. Open the local address printed in the terminal and choose **Open solved example**. The solved tower, pressure data and structural results come with the wheel. [Download the Python wheel](https://github.com/concrete-sangminlee/windforma/releases/download/v0.8.0/windforma-0.8.0-py3-none-any.whl)
 
-Share your own solved steady STL case from **Case files → Download offline pressure report**. Inspect wind and terrain inputs, locate the extreme pressure face and recover the force axis and residual torque. From the workspace home page, **Wind record** analyzes measured velocities, integral length and a selectable averaging window. [Pressure report guide](docs/user-guide.md#share-a-pressure-report) · [Wind record example](docs/wind-record.md)
-
-Inspect how the tower moves under its simultaneous pressure loads. Choose **Open solved example → Building response** for signed displacement, node-to-node drift and a time-step comparison against an analytical cantilever. [Response plots and verification](docs/building-response.md)
-
-Benchmark a pressure predictor on buildings and winds held out together. Compare native and predicted mean, minimum and maximum surface Cp from the workspace, or score your own CSV offline. [Pressure benchmark](docs/pressure-benchmark.md)
-
-Study how wind adjusts to a change in terrain. Apply a projected roughness map, inspect the ground face assignments and compare sampled velocity and turbulence profiles with a uniform control. [Ground roughness experiment](docs/ground-roughness.md)
-
-To work from a checkout, use the commands below.
-
-```bash
-git clone https://github.com/concrete-sangminlee/windforma.git
-cd windforma
-python -m venv .venv
-source .venv/bin/activate
-python -m pip install .
+```sh
+python -m pip install \
+  ./windforma-0.8.0-py3-none-any.whl
 windforma workspace --root runs
 ```
 
-Use Python 3.11 or later. Open the URL printed in the terminal and choose **Open solved example**. The bundled OpenFOAM case includes interactive target and surroundings pressures, residuals, the run summary, a four-story structural loads CSV, and a verified OpenSees import. You can explore it without installing OpenFOAM or Docker. [Workspace walkthrough](docs/workspace.md#open-a-solved-example)
-
 ### Run a case with OpenFOAM
 
-Use native OpenCFD OpenFOAM v2512 or the pinned Linux amd64 Docker launcher. Install the geometry extra for workflows that need projected geometry. From **Open solved example**, choose **Run this example** to start with the 40 m tower, its neighbor and the reference wind. You can change the inputs or use **Import STL** for your own geometry. [Run the tower example](docs/workspace.md#run-the-tower-example)
+For a fresh solve, open a terminal at the root of a v0.8.0 checkout. Install the geometry extra and start the pinned OpenFOAM v2512 Docker launcher. Choose **Run this example** for the reference tower or **Import STL** for your own building. [Get the tagged source](https://github.com/concrete-sangminlee/windforma/tree/v0.8.0) · [Setup and prerequisites](docs/user-guide.md#run-a-building) · [CLI example](docs/validation.md)
 
-```bash
+```sh
 python -m pip install '.[geometry]'
-windforma workspace --root runs --foam-launcher ./scripts/openfoam-docker
+windforma workspace --root runs \
+  --foam-launcher ./scripts/openfoam-docker
 ```
-
-The command line also runs a rectangular reference case.
-
-```bash
-windforma run examples/box.toml --case runs/box-reference \
-  --foam-launcher ./scripts/openfoam-docker --require-converged
-```
-
-`--require-converged` preserves the reports and returns status 2 when the numerical screening criteria require review. Generate inputs with `windforma prepare`, solve prepared rectangular cases with `windforma run-prepared`, and regenerate saved reports with `windforma report`. See the [validation guide](docs/validation.md) for executable examples and launcher settings.
 
 ## Screenshots
 
-[![Windforma workbench with a solved example, rectangular case creation and STL import](docs/images/workspace-workbench.jpg)](docs/workspace.md#open-a-solved-example)
+**Find the face behind a pressure extreme.** The marker, face coordinates and CSV row identify the same sample in the solved tower. Switch to the neighbouring building to inspect the other surface. [Pressure inspection walkthrough](docs/workspace.md#locate-the-minimum-or-maximum-surface-cp)
 
-| Locate minimum and maximum surface Cp | Compare the effect of surroundings |
-| --- | --- |
-| [![Minimum Cp located on the tower roof with coordinates, gauge pressure and the source CSV row](docs/images/workspace-pressure-face.jpg)](docs/workspace.md#locate-the-minimum-or-maximum-surface-cp) | [![Comparison of isolated and surrounded building cases](docs/images/workspace-context-comparison.jpg)](docs/workspace.md#compare-the-effect-of-surroundings) |
-| **Design wall cladding** | **Export structural loads** |
-| [![KDS wall cladding report showing inward and outward pressure envelopes](docs/images/workspace-wall-cladding.jpg)](docs/wind-design.md#exterior-wall-cladding) | [![Four story loads with force and moment conservation](docs/images/workspace-story-loads.jpg)](docs/workspace.md#export-structural-loads) |
-| **Run the reference tower** | **Check KDS flat-roof uplift** |
-| [![Editable tower example with project wind conditions and optional surroundings](docs/images/workspace-tower-setup.jpg)](docs/workspace.md#run-the-tower-example) | [![KDS roof panel footprints, zones and signed uplift pressures](docs/images/workspace-roof-uplift.jpg)](docs/wind-design.md#kds-flat-roof-uplift) |
-| **Review pressure force spectra** | **Compare pressure tap bands** |
-| [![Frequency band comparison and force diagnostic controls](docs/images/workspace-force-diagnostics.jpg)](docs/workspace.md#review-pressure-force-diagnostics) | [![CFD and TPU pressure taps by height and facade position](docs/images/workspace-tpu-tap-bands.jpg)](docs/tpu-validation.md) |
+[![A marker on the tower identifies the minimum-Cp face and its row in the source pressure CSV](docs/images/workspace-pressure-face.jpg)](docs/workspace.md#locate-the-minimum-or-maximum-surface-cp)
 
-| **Find governing winds by story** | **Verify load transfer in OpenSees** |
-| --- | --- |
-| [![Governing wind bearings for signed forces and moments at the tower nodes](docs/images/workspace-story-directions.jpg)](docs/workspace.md#find-governing-winds-by-story) | [![OpenSees verification with story forces, base shear and overturning for the reference tower](docs/images/workspace-structural-import.jpg)](docs/structural-import.md) |
+**Follow that wind direction into a structural model.** Across four attachment nodes, the same 45° pressure field drives two independent bending calculations. The first plot shows their Y displacement at 38 m. The second shows where the largest signed drift occurs for each axis. [Model, assumptions and results](docs/building-response.md) · [Download the inputs and time histories](https://github.com/concrete-sangminlee/windforma/releases/download/v0.8.0/windforma-tower-response-v1.zip)
 
-[OpenFOAM case preview](docs/images/social-preview.jpg) · [Mobile workbench](docs/images/workspace-workbench-mobile.jpg) · [Mobile STL import](docs/images/workspace-setup-mobile.jpg) · [TPU benchmark gallery](docs/tpu-validation.md)
+[![Analytical and OpenSees displacement histories overlap at the highest attachment. Peak drift grows in magnitude with height in both bending planes.](docs/images/tower-response-verification.png)](docs/building-response.md)
+
+[Browse the full gallery of wind, pressure, design and structural results](docs/gallery.md)
 
 ## Workflow
 
-| Stage | What Windforma supports |
+| What do you need? | Start here |
 | --- | --- |
-| Geometry and site | Rectangular buildings, STL with explicit units, a common coordinate frame for surrounding structures, and import topology checks |
-| Wind and mesh | Meteorological wind bearings, neutral or tabulated inlet profiles, independent wall roughness, domain margins, targeted wake refinement, and prism layers |
-| Measured wind | [Single-record turbulence and moving averages](docs/wind-record.md) and [paired-probe coherence and phase](docs/wind-coherence.md) |
-| Calculate | Steady incompressible k–ε RANS, k–ω SST for imported STL cases, serial and MPI execution, directional studies, and fixed-step URANS experiments |
-| Design worksheets | KDS 41 12 00:2022 and ASCE/SEI 7-22 velocity pressures, enclosed-wall strips and [exterior wall cladding envelopes](docs/wind-design.md#exterior-wall-cladding) |
-| Diagnose | Solver histories, mesh diagnostics, wall y+ and area coverage, pressure taps, observed Cp comparisons, and side-by-side scene results |
-| Export | Pressure, force and moment histories, directional envelopes, and story loads in SI units with equilibrium checks and source fingerprints |
-
-The global frame is east (+X), north (+Y), and up (+Z). Wind direction is the bearing the wind comes from, clockwise from north. A 270° wind travels east. Gauge pressure uses the outlet as its reference. Cp divides gauge pressure by the input reference dynamic pressure. Overall pressure moments are reported about the model origin. Each exported story couple is about its attachment node.
+| Import a building and surroundings, solve the flow and compare directions | [Workspace walkthrough](docs/workspace.md) |
+| Recover simultaneous story loads and check base shear and overturning | [Directional story loads](docs/workspace.md#find-governing-winds-by-story) · [OpenSees import](docs/structural-import.md) |
+| Calculate supported KDS 41 12 00:2022 and ASCE/SEI 7-22 wind loads | [Design worksheets, inputs and scope](docs/wind-design.md) |
+| Inspect a measured wind record or compare synchronized probes | [Turbulence and gust windows](docs/wind-record.md) · [Coherence and phase](docs/wind-coherence.md) |
+| Test a terrain roughness map or a facade pressure surrogate | [Mapped ground experiment](docs/ground-roughness.md) · [Held-out pressure benchmark](docs/pressure-benchmark.md) |
 
 ### Outputs
 
-| File | Contents |
-| --- | --- |
-| `summary.json` or `stl-summary.json` | Saved numerical results, forces and moments, and relevant input fingerprints |
-| `facade_pressure.csv` or `building_pressure.csv` | Surface pressure samples and coefficients |
-| `convergence.csv` | Steady iteration residuals, continuity errors, and loads |
-| `transient-summary.json` | Physical time plan, checked execution inputs, wall y+ and native load fingerprints |
-| `postProcessing/`, `VTK/`, `log.*` | Raw OpenFOAM monitors, surface exports, and solver logs |
+Each solved case retains its inputs, solver summary, pressure tables and OpenFOAM logs. Structural exports preserve SI units, wind direction, each node's reference point and source fingerprints. Share a self-contained pressure report with a colleague, or use the signed CSVs in a structural workflow. [Share a report](docs/user-guide.md#share-a-pressure-report) · [Handoff to a structural engineer](docs/user-guide.md#give-loads-to-a-structural-engineer)
 
 ## Validation
 
-| Benchmark | Verified scope |
+| Question | Reproducible result |
 | --- | --- |
-| AIJ Case A wind tunnel | 186 velocity and turbulence comparisons on a 57,917-cell model with measured inlet profiles. Streamwise RMSE was 1.016 m/s. Wall y+ and three-grid sensitivity are documented. |
-| TPU T114_4 pressure pilot | Four published secondary-source facade means. Cp RMSE was 0.473 on 92,910 cells and 0.469 on 748,732 cells. A large north-face pressure discrepancy persisted. |
-| [OpenSees structural import](docs/structural-import.md) | Four stories and 24 signed load components checked against OpenFOAM pressures. The support recovers 262.081 kN of base shear and 5.675409 MN·m of overturning at the origin. |
-| Fixed-step OpenFOAM runs | Native URANS start-up execution, Courant checks, matched time-step sensitivity, and synchronized force and moment histories. |
-| UF wind-tunnel unsteady force pilot | Equal-duration pressure-force comparisons. The peak deficit was 34–37% for smooth-inlet URANS and approximately 22% for LES with assumed synthetic inflow. |
+| How closely does CFD reproduce measured flow? | AIJ Case A includes 186 velocity and turbulence comparisons. Streamwise velocity RMSE was 1.016 m/s on 57,917 cells. [Setup and results](docs/validation.md) |
+| How well are facade means and unsteady peaks captured? | The TPU T114_4 pilot retained a large north-face discrepancy after mesh refinement. The UF force pilot recorded a 34–37% peak deficit with smooth-inlet URANS. [TPU comparison](docs/tpu-validation.md) · [UF pilot](docs/validation.md) |
+| Does the pressure load arrive at the structural nodes? | All 24 signed components passed. The base recovered 262.081 kN horizontal shear and 5.675409 MN·m overturning about the origin. [Load transfer](docs/structural-import.md) |
+| Do two solvers agree on the illustrative tower response? | A 0.010 s step exceeded the Y displacement and drift limits. At 0.005 s both directions passed. The input is one steady CFD field scaled by a prescribed 0.5 s ramp. [Response verification](docs/building-response.md) |
 
-Numerical screening checks solver residuals and load stability. Engineering use requires applicable wind-tunnel or field evidence, grid and time resolution checks, and review against the relevant loading standard. The transient examples exercise resolved model-time loads. Design pressures and peaks require separate evidence.
-
-[Validation procedures and data sources](docs/validation.md) · [Performance checks](docs/performance.md) · [Development roadmap](docs/roadmap.md)
+[Engineering validation](docs/validation.md) · [Performance measurements](docs/performance.md) · [Development roadmap](docs/roadmap.md)
 
 ## Develop
 
-```bash
-python -m unittest discover -s tests -v
-```
-
-See [Contributing](CONTRIBUTING.md) for the native OpenFOAM and browser checks used in CI. Report a problem, suggest a workflow improvement, or propose a benchmark in [GitHub Issues](https://github.com/concrete-sangminlee/windforma/issues/new/choose). If Windforma helps your work, star the repository to follow its development. Use [CITATION.cff](CITATION.cff) to cite Windforma in research.
+Install from a checkout and run `python -m unittest discover -s tests -v`. The contribution guide covers the native OpenFOAM and browser checks. Use the issue forms to report a reproducible defect, propose a workflow or submit an engineering benchmark. [Contributing](CONTRIBUTING.md) · [Get help](SUPPORT.md) · [Open an issue](https://github.com/concrete-sangminlee/windforma/issues/new/choose)
 
 ## License
 
-Windforma is licensed under the Apache License, Version 2.0. Previously distributed MIT copies retain their original terms. Third-party solvers and external benchmark data are subject to their respective licenses. [Apache License 2.0](LICENSE) · [Notices](NOTICE) · [Original MIT notice](LICENSES/MIT-legacy.txt)
+Windforma is distributed under Apache License 2.0. Previously distributed MIT copies retain their terms. Third-party solvers and external benchmark data carry their respective licenses. [License](LICENSE) · [Notices](NOTICE) · [Historical MIT notice](LICENSES/MIT-legacy.txt)

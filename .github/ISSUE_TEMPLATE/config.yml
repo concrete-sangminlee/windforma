@@ -1,5 +1,8 @@
 blank_issues_enabled: true
 contact_links:
+  - name: Visual tour and help
+    url: https://github.com/concrete-sangminlee/windforma/blob/main/SUPPORT.md
+    about: Open a solved case or find the right place for a question about the browser, CLI or an engineering result.
   - name: Workspace guide and validation evidence
     url: https://github.com/concrete-sangminlee/windforma/blob/main/docs/index.md
     about: Open the solved tower, check the scope and reproduce an engineering calculation.
