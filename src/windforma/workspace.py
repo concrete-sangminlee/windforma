@@ -55,6 +55,8 @@ from .workspace_setup import (
 from .workspace_story import STORY_LIMIT, StoryExports, render_story_form, render_study_story_result, story_export_urls
 from .workspace_story_directions import render_direction, selected_csv
 from .workspace_static import ASSETS, STATIC_TYPES, static_asset, static_url
+from .building_response import response_csv
+from .workspace_response import response_view
 from .workspace_structural import TITLE as IMPORT_TITLE, render_structural_import, run_structural_import
 from .workspace_studies import DirectionStudy, named_study, prepare_workspace_study, read_study, render_new_study, study_library
 from .workspace_tap_bands import TITLE as TAP_BANDS_TITLE, render_tap_bands
@@ -105,7 +107,8 @@ EXPORTS = {
     "target-transform.json": "Target building transform",
     STL_MESH_REPORT: "Mesh check report",
 }
-EXAMPLE_EXPORTS = {"story-loads.csv": "Structural load transfer", "structural-import.json": "OpenSees import verification",
+EXAMPLE_EXPORTS = {"response-model.json": "Cantilever model inputs", "building-response.json": "Building response verification",
+                   "story-loads.csv": "Structural load transfer", "structural-import.json": "OpenSees import verification",
                    "trapezoid-stories.csv": "Node schedule", "directional-story-loads.csv": "Directional structural loads",
                    "directional-story-loads.json": "Directional story verification"}
 
@@ -819,6 +822,7 @@ def render_case(root: Path, name: str, runs: LocalRuns | None = None, token: str
         <p>Bundled OpenFOAM results for a 40 m tower and neighboring building under a 45° wind.</p>
         <a class="primary" href="/new-tower">Run this example</a>
         <a class="secondary" href="/example/structural-import">OpenSees verification</a>
+        <a class="secondary" href="/example/building-response">Building response</a>
         <a class="secondary" href="/download?name=tower&amp;example=1&amp;file=story-loads.csv">Download story loads</a>
       </div>""" if example else ""
     return render_page(f'{heading} · Cases', f'''
@@ -992,6 +996,21 @@ class WorkspaceHandler(BaseHTTPRequestHandler):
             return
         if route.path == "/download":
             self.download(route.query)
+            return
+        if route.path in ("/example/building-response", "/example/building-response.csv"):
+            report = read_report(EXAMPLE_ROOT / EXAMPLE_NAME / "building-response.json")
+            if report.get("kind") != "cantilever_pressure_response":
+                self.send_error(404)
+                return
+            if route.path.endswith(".csv"):
+                self.send_content(response_csv(report).encode(), "text/csv", 200, attachment="tower-response.csv")
+            else:
+                try:
+                    page = response_view(report, route.query)
+                except ValueError as error:
+                    self.send_error(400, str(error))
+                    return
+                self.send_page(render_page("Building response", page))
             return
         if route.path == "/example/structural-import":
             report = read_report(EXAMPLE_ROOT / EXAMPLE_NAME / "structural-import.json")

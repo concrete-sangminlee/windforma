@@ -1,0 +1,16 @@
+{
+  "schema_version": 1,
+  "youngs_modulus_pa": 30000000000,
+  "inertia_about_x_m4": 6,
+  "inertia_about_y_m4": 8,
+  "mass_kg_by_story": {
+    "lower": 150000,
+    "middle": 150000,
+    "upper": 150000,
+    "roof": 120000
+  },
+  "first_mode_damping_ratio": 0.02,
+  "ramp_s": 0.5,
+  "duration_s": 4,
+  "coarse_steps": 400
+}

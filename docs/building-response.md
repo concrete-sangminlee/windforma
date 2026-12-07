@@ -1,0 +1,61 @@
+# From tower pressures to structural response
+
+Open **Open solved example → Building response** in the Windforma workspace. Select **Global Y**, **roof · 38 m** and **Lateral displacement**, then choose **Show response**. Under the prescribed load, the top attachment moves 12.535 mm toward negative Y at 0.660 s. Change the quantity to **Node-to-node drift** to inspect the differential movement between the upper two attachments.
+
+The saved example opens with the base Python installation. **Download time histories** exports all 801 times for each of four attachments and both bending planes. Each row contains the applied load factor, both signed displacements in metres and both dimensionless drift ratios. **Model inputs** gives the stiffness, masses and timing used to produce the curves. [Download all inputs and outputs](https://github.com/concrete-sangminlee/windforma/releases/download/v0.8.0/windforma-tower-response-v1.zip)
+
+![Building response workspace showing the selectable axis, attachment node, signed time history and time-step comparison](images/tower-response-workspace.png)
+
+## What drives the motion
+
+The source is the screened 45° steady OpenFOAM case for a 40 m tower and a neighbouring building. Windforma reintegrates its 205 native pressure faces, checks the original face table and verifies the 24 signed nodal force and moment components against the exported load case. All nodes receive the same time multiplier. It rises linearly from zero to one over 0.5 s and stays at one through 4 s. This prescribed excitation makes the structural calculation reproducible. It represents applied mean pressures with an illustrative onset time. A gust response requires a time-resolved load input. [Pressure transfer and source checks](structural-import.md)
+
+| Model input | Value |
+| --- | --- |
+| Base and axes | Fixed at (2.5, −1.5, 0) m. Global X east, Y north, Z up |
+| Attachment elevations | 5, 15, 25 and 38 m |
+| Translational lumped masses | 150, 150, 150 and 120 tonnes from bottom to top |
+| Young's modulus | 30 GPa |
+| Second moments of area | 8 m⁴ about Y for X bending, 6 m⁴ about X for Y bending |
+| Damping | 2% of critical in the first mode of each plane, mass-proportional |
+| Initial state | Zero displacement and velocity |
+
+The linear model has a massless prismatic beam, four translational masses per plane and free rotations at the attachments. Global X bending uses signed Fx and My. Global Y bending uses Fy and −Mx. The pressure transfer includes Fz and Mz, while the response calculation covers two uncoupled lateral bending planes. Stiffness and masses are example inputs. Torsional response, second-order effects, measured building performance and code compliance require separate evidence.
+
+## Independent calculations
+
+The analytical solution uses the Euler–Bernoulli cantilever displacement at height h due to a point force at height a. With l = min(h, a) and H = max(h, a), its flexibility is l²(3H − l)/(6EI). For a point couple it is h²/(2EI) below the load, and a(2h − a)/(2EI) above it. Summing both contributions gives the signed static displacements. The eigenvalues of the mass-weighted force flexibility matrix are the inverse squared circular frequencies. The calculation superposes all four modes with their exact damped response to the prescribed ramp and hold.
+
+OpenSees independently forms elastic beam-column elements, assembles the masses, solves for its own eigenfrequencies and calculates static deflection. Its transient run uses Newmark average acceleration (γ = 0.5, β = 0.25). The verifier checks the applied OpenSees load multiplier at every increment. At each time, drift equals the difference in adjacent displacements divided by their attachment separation. The four denominators are 5, 10, 10 and 13 m. Applying these values to a floor-drift design check requires the actual floor and diaphragm elevations.
+
+| Result | Global X | Global Y |
+| --- | ---: | ---: |
+| First bending frequency, either method | 1.41273 Hz | 1.22346 Hz |
+| Static top attachment displacement | −6.157 mm | −8.569 mm |
+| Largest signed top displacement, OpenSees | −8.267 mm at 0.610 s | −12.535 mm at 0.660 s |
+| Largest signed 25–38 m drift, OpenSees | −0.029153% at 0.610 s | −0.044864% at 0.660 s |
+| Largest displacement difference at any attachment, 0.010 s step | 0.02538 mm | 0.04030 mm |
+| Largest displacement difference at any attachment, 0.005 s step | 0.00655 mm | 0.01074 mm |
+
+![Top attachment Y displacement from both methods and signed peak drift at each attachment in X and Y](images/tower-response-verification.png)
+
+The frequency tolerance is one part per million for every mode. Static displacement uses a relative tolerance of 10⁻⁷ plus 10⁻⁹ m. Each transient trace must stay within 0.5% of **that attachment's** maximum absolute analytical response plus 10⁻⁹ m for displacement or 10⁻¹⁰ for drift ratio. At 0.010 s the Y displacement and drift exceed their limits. At 0.005 s both planes pass at every attachment. The reported pass uses the fine step and retains the coarse-step errors for review.
+
+## Reproduce the verification
+
+To inspect the saved result, install the release wheel and run `windforma workspace --root runs`. For a fresh solve, install the structural extra in a Linux x86-64 CPython 3.12 environment. From the directory containing the release wheel, run the following commands. [Release files](https://github.com/concrete-sangminlee/windforma/releases/tag/v0.8.0)
+
+```sh
+python -m pip install './windforma-0.8.0-py3-none-any.whl[structural]'
+windforma verify-building-response > result.json
+windforma verify-building-response --format history-csv > response-history.csv
+```
+
+To rerun the downloaded data or substitute a verified case, enter the extracted `tower-response-v1` directory and supply the four inputs explicitly. Use `--load-case NAME` to select a complete simultaneous load case from a multi-direction structural export. Each attachment must lie on the same vertical line. Each story ID needs one positive mass in the model.
+
+```sh
+windforma verify-building-response --case . --loads story-loads.csv \
+  --schedule trapezoid-stories.csv --model response-model.json > replay.json
+```
+
+The JSON records both methods, both time steps, signed histories, modal frequencies, solver version and SHA-256 digests for the pressure sources, case inputs, schedule, loads and structural model. The CLI returns zero when the fine-step and static/modal checks pass, 2 for a completed response outside tolerance, and 1 for invalid inputs or unavailable dependencies.

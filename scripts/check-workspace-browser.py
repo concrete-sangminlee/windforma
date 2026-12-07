@@ -237,6 +237,25 @@ def check_solved_example(page, url: str, output: Path, *, accessibility: bool) -
         audit_accessibility(page, output, "example-structural-import")
 
 
+def check_building_response(page, url: str, output: Path, *, accessibility: bool) -> None:
+    page.goto(url + "/example")
+    page.get_by_role("link", name="Building response", exact=True).click()
+    page.get_by_label("Axis", exact=True).select_option("y")
+    page.get_by_label("Attachment node").select_option("roof")
+    page.get_by_label("Quantity").select_option("drift")
+    page.get_by_role("button", name="Show response").click()
+    page.get_by_role("heading", name="Node-to-node drift · roof · Y").wait_for()
+    assert page.evaluate("document.documentElement.scrollWidth <= innerWidth")
+    with page.expect_download() as download:
+        page.get_by_role("link", name="Download time histories").click()
+    download.value.save_as(output / "tower-response-history.csv")
+    with (output / "tower-response-history.csv").open(newline="") as stream:
+        samples = list(csv.DictReader(stream))
+    assert len(samples) == 6408 and samples[-1]["load_factor"] == "1.0"
+    if accessibility:
+        audit_accessibility(page, output, "building-response")
+
+
 def check_story_directions(page, url: str, output: Path, *, accessibility: bool) -> None:
     page.goto(f"{url}/studies")
     page.get_by_role("link", name="Explore the solved tower wind directions").click()
@@ -734,6 +753,7 @@ def main() -> None:
                     if args.axe:
                         page.add_init_script(path=args.axe)
                     check_solved_example(page, url, output, accessibility=args.axe is not None)
+                    check_building_response(page, url, output, accessibility=args.axe is not None)
                     check_story_directions(page, url, output, accessibility=args.axe is not None)
                     check_wind_record(page, url, output, accessibility=args.axe is not None)
                     check_wind_coherence(page, url, output, accessibility=args.axe is not None)

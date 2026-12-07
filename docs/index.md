@@ -8,7 +8,7 @@ title: Windforma
 
 Run OpenFOAM, inspect building pressures and transfer loads to structural nodes from a local Python workbench. Start by opening the solved 40 m tower and its surroundings. You can explore the packaged results without installing a CFD solver.
 
-[User guide](user-guide.md) · [Download the offline tower](https://github.com/concrete-sangminlee/windforma/releases/download/v0.7.0/windforma-tower.html) · [Get the full workspace](https://github.com/concrete-sangminlee/windforma/releases/tag/v0.7.0) · [Browse the source](https://github.com/concrete-sangminlee/windforma)
+[User guide](user-guide.md) · [Download the offline tower](https://github.com/concrete-sangminlee/windforma/releases/download/v0.8.0/windforma-tower.html) · [Get the full workspace](https://github.com/concrete-sangminlee/windforma/releases/tag/v0.8.0) · [Browse the source](https://github.com/concrete-sangminlee/windforma)
 
 | Engineering task | Guide |
 | --- | --- |
@@ -21,6 +21,7 @@ Run OpenFOAM, inspect building pressures and transfer loads to structural nodes 
 | Compare open-source engineering workflows | [Ten related projects](wind-engineering-projects.md) |
 | Find governing winds and export simultaneous nodal loads | [Directional story loads](workspace.md#find-governing-winds-by-story) |
 | Check base shear and overturning in OpenSees | [Structural import](structural-import.md) |
+| Compare modal frequencies and transient drift in a cantilever | [Building response](building-response.md) |
 | Compute KDS and ASCE design pressures | [Wind design worksheets](wind-design.md) |
 | Compare CFD with experiments and review known discrepancies | [Validation](validation.md) · [TPU evidence](tpu-validation.md) |
 
@@ -31,7 +32,7 @@ Run OpenFOAM, inspect building pressures and transfer loads to structural nodes 
 The versioned GitHub Container Registry image includes the Python CLI and solved examples. On a Linux amd64 host or a Docker installation with amd64 emulation, run the following command to see the available workflows.
 
 ```sh
-docker run --rm ghcr.io/concrete-sangminlee/windforma:0.7.0 --help
+docker run --rm ghcr.io/concrete-sangminlee/windforma:0.8.0 --help
 ```
 
 Use the pinned OpenFOAM launcher in a checkout for fresh CFD solves. [Workspace instructions](workspace.md)

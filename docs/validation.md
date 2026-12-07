@@ -1,5 +1,7 @@
 # CFD validation
 
+For the 45° tower, compare static displacement, modal frequencies and signed transient drift under the audited pressure loads. The response guide records the assumptions, the failed coarse time step and the passing refined result. [Building response verification](building-response.md)
+
 Record the solver build and observed MPI rank count from `summary.json`. Case file SHA-256 values describe the files present when the report was generated.
 
 Use the example case to verify case generation, the OpenFOAM run, and extraction of surface pressures, forces, and moments. The report includes the measured mesh non-orthogonality, aspect ratio, skewness, and cell-volume range from `checkMesh`. New solves record minimum, mean, and maximum wall y+ for the ground, facades, and roof. Compare the reported values with the wall treatment in the case. Earlier solves can still be reported, with unavailable y+ statistics shown as null. The convergence history also retains OpenFOAM continuity error diagnostics for the last pressure correction in each SIMPLE iteration. The numerical checks cover the final SIMPLE residuals, load variation in the final 20 iterations, and agreement between integrated exported surface pressures and the OpenFOAM pressure loads. Each facade and roof entry also reports its pressure force and moment about the building base center. These contributions sum to the Python-integrated pressure loads.

@@ -41,6 +41,6 @@ Each signed story component must agree within an absolute tolerance of 0.00001 N
 
 The base lies at (2.5, −1.5, 0) m. The reaction in the report carries the support sign. Base shear is the horizontal resultant, and overturning combines the two horizontal moment components at the model origin. In the regression test, adding 20 kN·m of torsion to one story and subtracting it from the next preserves the overall reaction. Both affected stories correctly fail the import check.
 
-This example verifies the transfer of mean external pressure loads from the computed flow field. Structural stiffness, capacity, drift, peak gusts, viscous forces and code load combinations require their own models and evidence.
+This example verifies the transfer of mean external pressure loads from the computed flow field. Follow the same simultaneous load into an illustrative cantilever to check modal frequencies, displacement and drift. Capacity, peak gusts, viscous forces and code load combinations require separate evidence. [Building response verification](building-response.md)
 
 [Reference inputs and signed JSON record](../src/windforma/workspace_assets/examples/tower) · [OpenSees elastic beam-column element](https://github.com/zhuminjie/OpenSeesPyDoc/blob/master/src/elasticBeamColumn.rst)
