@@ -4,7 +4,7 @@ Open the local workspace from the [quick start](../README.md#quick-start). It op
 
 ## Open a solved example
 
-To explore pressures immediately, download `windforma-tower.html` and open it in your browser. Both building surfaces and their source CSVs travel with the file. To prepare new cases or review structural loads, use the full workspace below. [Download the offline tower](https://github.com/concrete-sangminlee/windforma/releases/download/v0.10.0/windforma-tower.html)
+To explore pressures immediately, download `windforma-tower.html` and open it in your browser. Both building surfaces and their source CSVs travel with the file. To prepare new cases or review structural loads, use the full workspace below. [Download the offline tower](https://github.com/concrete-sangminlee/windforma/releases/download/v0.11.0/windforma-tower.html)
 
 Choose **Open solved example** from the workbench. The precomputed tower and neighboring building update the pressure preview as you switch views or change the pressure surface. Use **Diagnostics** to inspect the residuals and **Case files** to download solver data or the four-story structural loads CSV. The example starts without OpenFOAM and lives outside your saved cases.
 
@@ -13,6 +13,8 @@ Choose **Open solved example** from the workbench. The precomputed tower and nei
 The example was solved with OpenCFD OpenFOAM v2512 on the repository’s trapezoid geometry with one nearby building, a 45° wind bearing and 53,349 checked mesh cells. The case was screened for numerical quality and the exported nodal forces and couples were checked for force and moment conservation. Reproduce the case with the [surrounded-case acceptance script](../scripts/check-surrounded-case) and the geometry extra installed.
 
 Open **Case files → Download offline pressure report** to share an interactive copy of any solved steady STL case, including one direction in a study. The HTML includes native pressure CSVs, source checks, the prescribed inflow, numerical screening and pressure resultants. [Share a pressure report](user-guide.md#share-a-pressure-report)
+
+From a saved project model comparison, select **Download offline report** to share the selected chart, results for both axes and the original records. [Offline review and print](building-response.md#share-an-offline-comparison)
 
 Choose **Building response** on the solved tower to compare the signed drift or displacement of any attachment under the 45° load. The time-step table shows where refinement changes the verification result. [Response guide and downloads](building-response.md)
 

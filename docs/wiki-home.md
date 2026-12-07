@@ -4,7 +4,7 @@ Windforma is an OpenFOAM and Python workbench for building wind engineering. Ope
 
 | I want to | Guide |
 | --- | --- |
-| Explore the project before installing | [Visual tour](https://github.com/concrete-sangminlee/windforma/blob/main/docs/gallery.md) · [Download the offline tower](https://github.com/concrete-sangminlee/windforma/releases/download/v0.10.0/windforma-tower.html) |
+| Explore the project before installing | [Visual tour](https://github.com/concrete-sangminlee/windforma/blob/main/docs/gallery.md) · [Download the offline tower](https://github.com/concrete-sangminlee/windforma/releases/download/v0.11.0/windforma-tower.html) |
 | Run a case and inspect the governing wind directions | [Workspace and solved example](https://github.com/concrete-sangminlee/windforma/blob/main/docs/workspace.md) |
 | Compare design pressures using KDS and ASCE worksheets | [Wind design](https://github.com/concrete-sangminlee/windforma/blob/main/docs/wind-design.md) |
 | Transfer loads to a structural model | [Structural import](https://github.com/concrete-sangminlee/windforma/blob/main/docs/structural-import.md) |
