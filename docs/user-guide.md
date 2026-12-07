@@ -4,6 +4,8 @@
 
 Windforma helps wind engineers find the pressures on a building and structural engineers recover the forces and moments those pressures apply at floor nodes. Start with the saved 40 m tower to learn how to trace a result to its source. Then run the same workflow with your own geometry.
 
+For a screen-by-screen look before installing, explore the tower pressures, structural response and design worksheets. [Visual tour](gallery.md)
+
 | What do you want to do? | Where to start | What you need |
 | --- | --- | --- |
 | Find a pressure on the solved tower | [Offline tower viewer](https://github.com/concrete-sangminlee/windforma/releases/download/v0.8.0/windforma-tower.html) | A browser with JavaScript |

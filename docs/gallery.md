@@ -1,0 +1,52 @@
+# Windforma visual tour
+
+Follow the solved 40 m tower from surface pressure to the structural response of four attachment nodes. The first three views use the 45° wind case. The design worksheets, atmospheric examples and pressure benchmark have their own inputs and references. [Download the offline tower](https://github.com/concrete-sangminlee/windforma/releases/download/v0.8.0/windforma-tower.html) · [Start the workspace](user-guide.md#start-the-local-workspace)
+
+## Inspect a pressure face
+
+Choose **Target building → Minimum Cp**. The roof marker identifies face 101. Its gauge pressure is −257.54 Pa, and its coordinates take you to data row 102 in the original pressure CSV. [Open the walkthrough](user-guide.md#your-first-result) · [Mobile view](images/workspace-pressure-face-mobile.jpg)
+
+![The roof marker and selected face record in the offline pressure viewer](images/workspace-pressure-face.jpg)
+
+## Transfer the loads
+
+Choose **Open solved example → OpenSees verification**. Compare six signed components at each of four nodes. The support reaction balances the pressure resultants. To explore directionality, the three-wind study also links each governing component back to a complete simultaneous load case. [Structural import](structural-import.md) · [Governing directions](workspace.md#find-governing-winds-by-story)
+
+![OpenSees check with story actions, base shear and overturning](images/workspace-structural-import.jpg)
+
+## Read a signed displacement or drift
+
+Choose **Building response**, select **Global Y** and the **roof** attachment, then switch between displacement and drift. The line is the analytical reference and the circles are OpenSees samples. The time-step table records the coarse-step discrepancy. The load timing, stiffness and masses are prescribed for this example. [Reproduce the transient response](building-response.md)
+
+![The response workspace plots signed drift between 25 and 38 m and compares two time steps](images/tower-response-workspace.png)
+
+## Check a roof panel
+
+The KDS worksheet shows the roof zones and entered panel footprints. Inspect the pressure sign and the controlling panel before downloading the worksheet. For wall cladding, the guide also covers tributary areas and signed envelopes. [Flat-roof uplift](wind-design.md#kds-flat-roof-uplift) · [Wall cladding](wind-design.md#exterior-wall-cladding)
+
+![KDS roof uplift worksheet with panel footprints and signed load results](images/workspace-roof-uplift.jpg)
+
+## Compare a pressure prediction with native CFD
+
+The pressure benchmark holds out four cases with geometry and wind direction both absent from training. Select a case, compare its five surfaces and inspect which predicted coefficients differ most from the native solution. [Dataset, scoring and measured cost](pressure-benchmark.md)
+
+![Facade pressure benchmark workspace with native and predicted surface coefficient comparisons](images/pressure-benchmark-workspace.png)
+
+## Inspect the atmospheric inputs
+
+A uniform ground map and a stepped map use the same empty-domain mesh. Their downstream profiles show how the flow adjusted to the roughness transition. In a separate workflow, synchronized wind records produce frequency-dependent coherence and phase. [Ground maps and profiles](ground-roughness.md) · [Paired wind probes](wind-coherence.md)
+
+![Along-wind profiles from a uniform and a stepped ground roughness distribution](images/ground-roughness-profiles.png)
+
+## More views
+
+| Engineering task | Open the screen | Read the guide |
+| --- | --- | --- |
+| Set up a tower or import an STL | [Tower setup](images/workspace-tower-setup.jpg) · [Mobile import](images/workspace-setup-mobile.jpg) | [Workspace](workspace.md#run-the-tower-example) |
+| Compare surroundings | [Isolated and surrounded cases](images/workspace-context-comparison.jpg) | [Scene comparison](workspace.md#compare-the-effect-of-surroundings) |
+| Inspect design wall pressure | [Wall cladding worksheet](images/workspace-wall-cladding.jpg) | [Design worksheets](wind-design.md) |
+| Inspect wind-tunnel evidence | [TPU facade and height bands](images/workspace-tpu-tap-bands.jpg) | [TPU validation](tpu-validation.md) |
+| Inspect unsteady forces | [Force spectra](images/workspace-force-diagnostics.jpg) | [Force diagnostics](workspace.md#review-pressure-force-diagnostics) |
+| Analyze field measurements | [Wind record](images/workspace-wind-record.jpg) · [Measured coherence](images/workspace-m5-coherence.png) | [Wind record guide](wind-record.md) |
+
+[Documentation index](index.md) · [User guide](user-guide.md) · [Download the engineering preview](https://github.com/concrete-sangminlee/windforma/releases/tag/v0.8.0)
