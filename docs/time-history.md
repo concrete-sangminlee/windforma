@@ -48,7 +48,7 @@ The built-in sample is synthetic: filtered noise with a Clough–Penzien spectru
 | Peak base shear | Largest total horizontal force in the first-story columns, also given as a share of the building weight |
 | Peak roof acceleration | Absolute acceleration for earthquakes (ground plus structure). In milli-g for wind, the quantity comfort criteria limit |
 | Story table | Peak displacement, drift, acceleration and story shear for every story and direction |
-| Response spectrum | Peak pseudo-acceleration of a simple oscillator for 80 periods from 0.05 s to 6 s at the model damping, with the first mode marked |
+| Response spectrum | Peak pseudo-acceleration of a simple oscillator for 80 logarithmically spaced periods from 0.05 s to 6 s at the model damping, with the first mode marked. The periods are stated to six significant figures, so every computer evaluates the same values |
 | Drift check | Each story against the limit you entered, with the governing story |
 
 Tables show magnitudes. The analysis record keeps the sign and time of every peak.

@@ -26,6 +26,7 @@ MAX_STEPS = 120000
 MAX_LEVELS = 80
 STORED_LEVEL_SAMPLES = 30000
 SPECTRUM_PERIODS = 80
+SPECTRUM_RANGE_S = (0.05, 6.0)
 LIMITS = {"reciprocity_relative": 1e-9, "frequency_relative": 1e-6, "kinematics_relative": 1e-9, "solver_relative": 1e-6,
           "peak_relative": 0.02, "displacement_floor_m": 1e-9, "rotation_floor_rad": 1e-10, "drift_ratio_floor": 1e-10}
 SECTION_KEYS = ("youngs_modulus_pa", "column_width_x_m", "column_depth_y_m", "beam_width_m", "beam_depth_m")
@@ -198,10 +199,16 @@ def exact_history(omega, shapes, mass, alpha, beta, forcing, dt, start):
     return history @ shapes.T, ratios
 
 
+def spectrum_periods():
+    import numpy as np
+
+    return np.array([float(f"{period:.6g}") for period in np.geomspace(*SPECTRUM_RANGE_S, SPECTRUM_PERIODS)])
+
+
 def response_spectrum(acceleration, dt, ratio):
     import numpy as np
 
-    periods = np.geomspace(0.05, 6.0, SPECTRUM_PERIODS)
+    periods = spectrum_periods()
     omega = 2 * pi / periods
     (a, b, c, d), (a1, b1, c1, d1) = modal_recurrence(omega, np.full_like(omega, ratio), dt)
     q, v, peak = np.zeros_like(omega), np.zeros_like(omega), np.zeros_like(omega)
