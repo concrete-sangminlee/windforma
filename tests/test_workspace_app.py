@@ -17,7 +17,9 @@ from unittest.mock import patch
 from windforma import desktop, foam_docker, system_check, workspace_frame, workspace_time_history
 from windforma.config import Job
 from windforma.frame_analysis import MAX_LINES
+from windforma.mesh import block_mesh
 from windforma.runner import foam_command
+from windforma.stl_mesh import background_mesh
 from windforma.workspace import workspace_server
 from windforma.time_history import read_building
 from windforma.workspace_example import (
@@ -141,6 +143,29 @@ class ServerTests(unittest.TestCase):
             status, _, body = workspace.get("/cases.json")
             self.assertEqual(json.loads(body), [{"label": "box", "url": "/case?name=box", "group": "Case"}])
 
+    def test_live_status_routes_answer_when_nothing_runs(self):
+        with TemporaryDirectory() as root, Workspace(root) as workspace:
+            status, headers, body = workspace.get("/activity.json")
+            self.assertEqual((status, headers["Content-Type"], json.loads(body)), (200, "application/json; charset=utf-8", {}))
+            for path in ("/analysis-progress", f"/analysis-progress?id={'a' * 32}", "/analysis-progress?id=a&id=b",
+                         "/analysis-progress?id=../../etc"):
+                with self.subTest(path=path):
+                    status, _, body = workspace.get(path)
+                    self.assertEqual((status, json.loads(body)), (200, {"state": "idle"}))
+            self.assertEqual(workspace.get("/analysis-progress?a=1&b=2&c=3&d=4&e=5")[0], 400)
+            for path in ("/solve-status?name=missing&since=later", "/solve-status?name=missing&since=1&since=2",
+                         "/solve-status?name=missing&since=-1", f"/solve-status?name=missing&since={'9' * 13}"):
+                with self.subTest(path=path):
+                    self.assertEqual(workspace.get(path)[0], 400)
+            self.assertEqual(workspace.get("/solve-status?name=missing&since=12")[0], 404)
+            page = workspace.get("/")[2].decode()
+            self.assertIn('data-activity="/activity.json" hidden', page)
+            setup = workspace.get("/time-history")[2].decode()
+            for expected in ('data-analysis-progress="/analysis-progress"', '<input type="hidden" name="progress">',
+                             "data-analysis-sheet", "data-run-manual", 'role="progressbar"', "<span data-run-phase>Live</span> · OpenSees"):
+                self.assertIn(expected, setup)
+            self.assertNotIn("charts.js", setup[setup.index("data-analysis-sheet"):])
+
     def test_example_serves_its_surface_and_frame_analysis(self):
         with TemporaryDirectory() as root, Workspace(root) as workspace:
             status, _, body = workspace.get("/surface?name=tower&example=1")
@@ -202,9 +227,12 @@ class ServerTests(unittest.TestCase):
     def test_earthquake_form_runs_stores_and_replays_an_analysis(self):
         history = workspace_time_history
         with TemporaryDirectory() as root, Workspace(root) as workspace:
-            fields = {**HISTORY_VALUES, "token": workspace.token("/time-history")}
+            fields = {**HISTORY_VALUES, "token": workspace.token("/time-history"), "progress": "f" * 32}
+            self.assertEqual(json.loads(workspace.get(f"/analysis-progress?id={'f' * 32}")[2]), {"state": "idle"})
             status, headers, _ = workspace.post("/time-history", fields)
             self.assertEqual(status, 303)
+            self.assertEqual(json.loads(workspace.get(f"/analysis-progress?id={'f' * 32}")[2])["state"], "finished")
+            self.assertEqual(workspace.post("/time-history", {**fields, "progress": "p" * 65})[0], 422)
             location = headers["Location"]
             key = location.rsplit("=", 1)[1]
             self.assertEqual(workspace.post("/time-history", fields)[1]["Location"], location)
@@ -395,6 +423,9 @@ class SurfaceTests(unittest.TestCase):
         self.assertEqual(scene["wind"]["from_deg"], 45)
         self.assertEqual(len(scene["wind"]["towards_xy"]), 2)
         self.assertEqual(scene["building"]["height_m"], 40)
+        _, (low, high), _ = background_mesh(Job.read_case(TOWER))
+        self.assertEqual((scene["domain"]["low"], scene["domain"]["high"]), (list(low), list(high)))
+        self.assertEqual(scene["domain"]["patches"], {"x_low": "outlet", "x_high": "inlet", "y_low": "outlet", "y_high": "inlet"})
 
     def test_prepared_rectangular_case_shows_its_box_without_pressure(self):
         with TemporaryDirectory() as directory:
@@ -410,6 +441,11 @@ class SurfaceTests(unittest.TestCase):
             heights = [z for part in scene["parts"] for z in part["points"][2::3]]
             self.assertEqual((min(heights), max(heights)), (0, 40))
             self.assertFalse(any("cp" in part for part in scene["parts"]))
+            vertices = block_mesh(job)[0].split("vertices", 1)[1].split(");", 1)[0]
+            corners = [tuple(map(float, corner.split())) for corner in re.findall(r"\(([^()]+)\)", vertices)]
+            self.assertEqual(scene["domain"]["low"], [min(corner[axis] for corner in corners) for axis in range(3)])
+            self.assertEqual(scene["domain"]["high"], [max(corner[axis] for corner in corners) for axis in range(3)])
+            self.assertEqual(scene["domain"]["patches"], {"x_low": "inlet", "x_high": "outlet", "y_low": "inlet", "y_high": "outlet"})
 
 
 class LauncherTests(unittest.TestCase):

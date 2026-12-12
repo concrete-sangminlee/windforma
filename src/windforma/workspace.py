@@ -16,6 +16,7 @@ from urllib.parse import parse_qs, quote, urlencode, urlsplit
 from xml.etree.ElementTree import ParseError
 
 from . import pressure_benchmark, workspace_frame, workspace_project_response as project_response, workspace_time_history
+from .analysis_progress import PROGRESS
 from .workspace_benchmark import benchmark_view
 from .abl_profile import inlet_profile
 from .case import prepare_case
@@ -215,6 +216,13 @@ def status_badge(entry: CaseEntry) -> str:
     return f'<span class="status {entry.status}">{STATUS_LABELS[entry.status]}</span>'
 
 
+def since_iteration(query: dict) -> int:
+    values = query.get("since", ["0"])
+    if len(values) != 1 or not values[0].isascii() or not values[0].isdigit() or len(values[0]) > 12:
+        raise ValueError("unexpected iteration cursor")
+    return int(values[0])
+
+
 def case_url(name: str, study: str | None = None) -> str:
     data = {"name": name}
     if study is not None:
@@ -358,13 +366,15 @@ def render_studies(root: Path) -> str:
 def render_study(study: DirectionStudy, runs: LocalRuns, token: str, error: str = "") -> str:
     rows = []
     reported = passed = 0
-    for name, angle in study.cases:
-        case = load_case(study.directory / name)
+    cases = [(name, angle, load_case(study.directory / name)) for name, angle in study.cases]
+    solved = sum(case is not None and case[0].status in ("passed", "review") for _, _, case in cases)
+    solving = runs.study_progress(study.directory.name, solved, len(cases)).get("series")
+    for name, angle, case in cases:
         if case is not None:
             entry, _ = case
             reported += entry.status in ("passed", "review")
             passed += entry.status == "passed"
-            status = status_badge(entry)
+            status = '<span class="status running">Solving now</span>' if name == solving else status_badge(entry)
             case_link = escape(case_url(name, study.directory.name))
             label = f'<a href="{case_link}">{name}</a>'
         else:
@@ -908,6 +918,18 @@ class WorkspaceHandler(BaseHTTPRequestHandler):
         except ValueError:
             self.send_error(400)
             return
+        if route.path == "/activity.json":
+            self.send_activity()
+            return
+        if route.path == "/analysis-progress":
+            try:
+                keys = parse_qs(route.query, max_num_fields=4).get("id", [])
+            except ValueError:
+                self.send_error(400)
+                return
+            status = PROGRESS.status(keys[0]) if len(keys) == 1 else {"state": "idle"}
+            self.send_content(json.dumps(status).encode("utf-8"), "application/json; charset=utf-8", 200)
+            return
         if route.path in ("/system", "/system.json"):
             report = describe(self.runs.launcher)
             if route.path == "/system":
@@ -1081,14 +1103,14 @@ class WorkspaceHandler(BaseHTTPRequestHandler):
                         if study is None:
                             self.send_error(404)
                         elif route.path == "/study-progress":
-                            self.send_study_progress(study)
+                            self.send_study_progress(study, since_iteration(query))
                         else:
                             page = (render_study_loads(study) if route.path == "/study-loads"
                                     else render_study(study, self.runs, self.token))
                             self.send_page(page)
                         return
                     if route.path == "/solve-status":
-                        self.send_solver_progress(names[0] if len(names) == 1 else "")
+                        self.send_solver_progress(names[0] if len(names) == 1 else "", since_iteration(query))
                         return
                     if route.path == "/pressure-report":
                         self.send_pressure_report(names[0] if len(names) == 1 else "", query)
@@ -1999,11 +2021,13 @@ class WorkspaceHandler(BaseHTTPRequestHandler):
             body = self.read_post_body(2 * history.UPLOAD_LIMIT + 65536)
             if body is None:
                 return
-            values, _ = multipart_upload(self.headers["Content-Type"], body, self.token, (*history.FIELD_NAMES, *history.UPLOADS))
-            if any(len(values.get(key, b"")) > 64 for key in history.FIELD_NAMES):
+            values, _ = multipart_upload(self.headers["Content-Type"], body, self.token,
+                                         (*history.FIELD_NAMES, *history.UPLOADS, "progress"))
+            if any(len(values.get(key, b"")) > 64 for key in (*history.FIELD_NAMES, "progress")):
                 raise ValueError("Check the length of the input fields.")
             fields = {key: values.get(key, b"").decode("utf-8") for key in history.FIELD_NAMES}
-            key = history.run_ground_motion(self.root, fields, {axis: values.get(f"record_{axis}", b"") for axis in history.GROUND})
+            key = history.run_ground_motion(self.root, fields, {axis: values.get(f"record_{axis}", b"") for axis in history.GROUND},
+                                            values.get("progress", b"").decode("ascii", "replace"))
         except PermissionError:
             self.send_error(403)
             return
@@ -2026,8 +2050,8 @@ class WorkspaceHandler(BaseHTTPRequestHandler):
             if body is None:
                 return
             keys = ("name", "result", "source", "drift_limit")
-            values, _ = multipart_upload(self.headers["Content-Type"], body, self.token, (*keys, "record"))
-            if any(len(values.get(key, b"")) > 300 for key in keys):
+            values, _ = multipart_upload(self.headers["Content-Type"], body, self.token, (*keys, "record", "progress"))
+            if any(len(values.get(key, b"")) > 300 for key in (*keys, "progress")):
                 raise ValueError("Check the length of the input fields.")
             fields = {key: values.get(key, b"").decode("utf-8") for key in keys}
             case = self.stored_case_folder(fields["name"], {})
@@ -2039,7 +2063,8 @@ class WorkspaceHandler(BaseHTTPRequestHandler):
             except (FileNotFoundError, KeyError):
                 self.send_error(404, "Saved frame analysis unavailable")
                 return
-            key = history.run_gust(case, folder, files, history.gust_wind(fields, values.get("record", b"")), history.drift_limit(fields))
+            key = history.run_gust(case, folder, files, history.gust_wind(fields, values.get("record", b"")), history.drift_limit(fields),
+                                   values.get("progress", b"").decode("ascii", "replace"))
         except PermissionError:
             self.send_error(403)
             return
@@ -2405,22 +2430,30 @@ class WorkspaceHandler(BaseHTTPRequestHandler):
         self.send_content(json.dumps(entries, ensure_ascii=False).encode("utf-8", errors="replace"),
                           "application/json; charset=utf-8", 200)
 
-    def send_solver_progress(self, name: str) -> None:
+    def send_solver_progress(self, name: str, since: int = 0) -> None:
         folder = named_case_folder(self.root, name)
         case = load_case(folder) if folder is not None else None
         if case is None:
             self.send_error(404)
             return
-        progress = self.runs.progress(folder, case[0].status)
+        progress = self.runs.progress(folder, case[0].status, since)
         self.send_content(json.dumps(progress, ensure_ascii=False).encode("utf-8"), "application/json; charset=utf-8", 200)
 
-    def send_study_progress(self, study: DirectionStudy) -> None:
+    def send_activity(self) -> None:
+        activity = self.runs.activity()
+        for run in activity.values():
+            url = case_url(run["name"])
+            run["url"] = url.replace("/case?", "/study?", 1) if run["kind"] == "study" else url
+        self.send_content(json.dumps(activity, ensure_ascii=False).encode("utf-8", errors="replace"),
+                          "application/json; charset=utf-8", 200)
+
+    def send_study_progress(self, study: DirectionStudy, since: int = 0) -> None:
         reported = 0
         for name, _ in study.cases:
             case = load_case(study.directory / name)
             if case is not None and case[0].status in ("passed", "review"):
                 reported += 1
-        progress = self.runs.study_status(study.directory.name, reported, len(study.cases))
+        progress = self.runs.study_progress(study.directory.name, reported, len(study.cases), since)
         self.send_content(json.dumps(progress, ensure_ascii=False).encode("utf-8"), "application/json; charset=utf-8", 200)
 
     def scoped_case(self, name: str, query: dict) -> Path | None:

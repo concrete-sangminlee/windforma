@@ -3,22 +3,25 @@
 from html import escape
 from importlib.resources import files
 import json
-from os import SEEK_END
 from pathlib import Path
-import re
 from subprocess import CalledProcessError
 from threading import Lock, Thread
+from time import monotonic
 from xml.etree.ElementTree import ParseError
 
 from .box_solver import BOX_SOLVE_MARKER, solve_prepared_box
 from .config import Job
+from .directional import study_cases
 from .provenance import CASE_FILES
+from .run_monitor import RunMonitor, StudyMonitor
 from .stl_context import CONTEXT_FILES, SCENE_SURFACE
+from .stl_directional import stl_study_cases
 from .stl_mesh import run_stl_mesh
 from .stl_mesh_report import stl_mesh_report
 from .stl_native import surface_check_diagnostic
 from .stl_provenance import CHECKED_MESH_FILES, MESH_SNAPSHOT, record_snapshot, verify_checked_mesh, verify_snapshot
 from .stl_solver import STL_SOLVE_MARKER, solve_stl
+from .workspace_static import static_url
 from .workspace_study_runner import STUDY_SOURCE, run_workspace_study, verify_study_preparation
 
 
@@ -32,9 +35,7 @@ STL_PREPARATION_FILES = (
 )
 STL_MESH_ATTEMPT = ".windforma-workspace-mesh-attempted"
 STL_MESH_REPORT = "mesh-report.json"
-MESH_STAGES = (("surfaceCheck", "Check STL surfaces"), ("blockMesh", "Generate background mesh"),
-               ("snappyHexMesh", "Generate building surface mesh"), ("checkMesh", "Check completed mesh"))
-ITERATION_LINE = re.compile(rb"Time\s*=\s*(\d+)\s*")
+RECENT_SECONDS = 45
 
 
 def record_workspace_box(case: Path) -> None:
@@ -115,23 +116,6 @@ def verify_workspace_stl_solve(case: Path) -> None:
         raise ValueError("Unable to verify the fingerprints of the mesh checked by OpenFOAM.")
 
 
-def latest_solver_iteration(log: Path) -> int | None:
-    if log.is_symlink():
-        return None
-    try:
-        with log.open("rb") as stream:
-            size = stream.seek(0, SEEK_END)
-            stream.seek(max(0, size - 65536))
-            lines = stream.read(65536).split(b"\n")[:-1]
-    except OSError:
-        return None
-    for line in reversed(lines):
-        match = ITERATION_LINE.fullmatch(line)
-        if match is not None and len(match[1]) <= 12:
-            return int(match[1])
-    return None
-
-
 def interrupted_run(case: Path, status: str) -> str | None:
     if status == "prepared" and (case / STL_MESH_ATTEMPT).is_file():
         return "The mesh attempt ended without a completed mesh check."
@@ -141,11 +125,65 @@ def interrupted_run(case: Path, status: str) -> str | None:
     return None
 
 
+def run_kind(operation: str) -> str:
+    return "study" if operation.startswith("study") else "case"
+
+
+def run_monitor(progress_url: str, page_url: str, title: str, label: str, engine: str = "OpenFOAM") -> str:
+    source = f'data-progress-url="{escape(progress_url)}"' if progress_url else "data-run-manual"
+    link = f'<a class="secondary" href="{escape(page_url)}" data-run-link>Refresh status</a>' if page_url else ""
+    charts = f'<script src="{static_url("charts.js")}" defer></script>' if progress_url else ""
+    return f'''
+    <section class="run-monitor panel" data-run-monitor {source} aria-labelledby="run-title">
+      <div class="run-head">
+        <div class="run-ring" role="progressbar" aria-label="{escape(label)}" aria-valuemin="0" aria-valuemax="100"
+          aria-valuetext="Starting" data-run-ring data-indeterminate>
+          <svg viewBox="0 0 48 48" aria-hidden="true"><circle class="run-ring-track" cx="24" cy="24" r="20"/>
+            <g class="run-ring-arc"><circle class="run-ring-value" cx="24" cy="24" r="20" pathLength="100"/></g>
+            <path class="run-ring-check" d="M16 24.5l5.6 5.6L32.5 18.6" pathLength="100"/></svg>
+          <span data-run-percent aria-hidden="true"></span></div>
+        <div class="run-titles"><p class="eyebrow"><i aria-hidden="true"></i><span><span data-run-phase>Live</span> · {escape(engine)}</span></p>
+          <h2 id="run-title"><span role="status" data-run-message>{escape(title)}</span></h2>
+          <p class="run-detail" data-run-count>Waiting for the first status</p></div>
+        {link}
+      </div>
+      <div class="run-body">
+        <div class="run-steps" data-run-steps hidden>
+          <div data-run-group hidden><h3 id="run-directions-title">Wind directions</h3>
+            <ol class="run-directions" data-run-directions aria-labelledby="run-directions-title"></ol></div>
+          <div data-run-group hidden><h3 id="run-stages-title">Steps</h3>
+            <ol class="run-stages" data-run-stages aria-labelledby="run-stages-title"></ol></div>
+        </div>
+        <div class="run-live">
+          <dl class="run-metrics" data-run-metrics hidden></dl>
+          <div class="run-charts" data-run-charts hidden>
+            <div class="run-chart" data-run-chart="cells" hidden></div>
+            <div class="run-chart" data-run-chart="residuals" hidden></div>
+            <div class="run-chart" data-run-chart="force" hidden></div>
+          </div>
+          <details class="run-log" data-run-log hidden><summary>Latest OpenFOAM output <span data-run-log-name></span></summary>
+            <pre tabindex="0" aria-label="Latest OpenFOAM output"></pre></details>
+        </div>
+      </div>
+      {charts}<script src="{static_url("run-monitor.js")}" defer></script>
+    </section>'''
+
+
+def analysis_sheet(title: str) -> str:
+    return f'''<dialog class="analysis-sheet" data-analysis-sheet aria-labelledby="run-title">
+      {run_monitor("", "", title, "OpenSees analysis progress", "OpenSees")}
+      <form method="dialog" class="analysis-sheet-actions"><p>The analysis keeps running if you hide this.</p>
+        <button class="secondary" type="submit">Hide</button></form>
+      <script src="{static_url("analysis-progress.js")}" defer></script></dialog>'''
+
+
 class LocalRuns:
     def __init__(self, launcher: str | None):
         self.launcher = launcher
         self.lock = Lock()
         self.active: tuple[str, str] | None = None
+        self.monitor: RunMonitor | StudyMonitor | None = None
+        self.recent: tuple[str, str, bool, float] | None = None
         self.errors: dict[str, str] = {}
 
     def start(self, case: Path, operation: str) -> None:
@@ -161,12 +199,22 @@ class LocalRuns:
             else:
                 verify_workspace_box(case)
             self.active = case.name, operation
+            self.monitor = None
+            if operation in ("mesh", "solve-stl", "solve"):
+                job = Job.read_case(case)
+                self.monitor = RunMonitor(case, operation, job.solver.ranks, job.solver.iterations, job.wind.direction)
+            else:
+                imported = operation == "study-stl"
+                records = stl_study_cases(case) if imported else study_cases(case)
+                self.monitor = StudyMonitor([(folder, f"{job.wind.from_deg:g}°", job.solver.ranks, job.solver.iterations,
+                                              job.wind.direction) for folder, job, *_ in records], imported)
             self.errors.pop(case.name, None)
             thread = Thread(target=self.run, args=(case, operation), name="windforma-openfoam", daemon=False)
             try:
                 thread.start()
             except RuntimeError:
                 self.active = None
+                self.monitor = None
                 raise
 
     def run(self, case: Path, operation: str) -> None:
@@ -191,11 +239,25 @@ class LocalRuns:
                 self.errors[case.name] = f"Unable to run the case. {error}"
         finally:
             with self.lock:
+                self.recent = case.name, operation, case.name not in self.errors, monotonic()
                 self.active = None
+                self.monitor = None
 
-    def progress(self, case: Path, status: str) -> dict:
+    def activity(self) -> dict:
         with self.lock:
             active, operation = self.active or (None, None)
+            monitor = self.monitor
+            recent = self.recent
+        if active is not None and monitor is not None:
+            return {"active": {"name": active, "kind": run_kind(operation), **monitor.summary()}}
+        if recent is not None and monotonic() - recent[3] < RECENT_SECONDS:
+            return {"recent": {"name": recent[0], "kind": run_kind(recent[1]), "passed": recent[2]}}
+        return {}
+
+    def progress(self, case: Path, status: str, since: int = 0) -> dict:
+        with self.lock:
+            active, operation = self.active or (None, None)
+            monitor = self.monitor
             error = self.errors.get(case.name)
         if active != case.name:
             error = error or interrupted_run(case, status)
@@ -207,21 +269,22 @@ class LocalRuns:
             if status in ("passed", "review"):
                 return {"state": "finished", "link_label": "Open case results"}
             return {"state": "idle"}
-        if operation == "mesh":
-            message = next((label for name, label in reversed(MESH_STAGES) if (case / f"log.{name}").is_file()),
-                           "Preparing the OpenFOAM mesh")
-            return {"state": "running", "iteration": None, "message": message}
-        target = Job.read_case(case).solver.iterations
-        iteration = latest_solver_iteration(case / "log.simpleFoam")
-        return {"state": "running", "iteration": iteration, "target": target}
+        return monitor.snapshot(since)
+
+    def study_progress(self, name: str, reported: int, total: int, since: int = 0) -> dict:
+        with self.lock:
+            active, _ = self.active or (None, None)
+            monitor = self.monitor
+        if active == name and monitor is not None:
+            return monitor.snapshot(since)
+        return self.study_status(name, reported, total)
 
     def study_status(self, name: str, reported: int, total: int) -> dict:
         with self.lock:
             active, _ = self.active or (None, None)
             error = self.errors.get(name)
         if active == name:
-            return {"state": "running", "iteration": reported, "target": total, "unit": "directions",
-                    "message": "Running wind directions in OpenFOAM"}
+            return {"state": "running"}
         if error is not None:
             return {"state": "failed", "message": error}
         if reported == total:
@@ -233,13 +296,7 @@ class LocalRuns:
         status = self.study_status(name, reported, total)
         if status["state"] == "running":
             progress = url.replace("/study?", "/study-progress?", 1)
-            return f'''
-            <div class="run-feedback" data-progress-url="{escape(progress)}">
-              <div><span role="status" data-run-message>Running wind directions in OpenFOAM</span>
-                <a href="{escape(url)}">Refresh status</a></div>
-              <progress aria-label="Wind study progress" max="{total}" value="{reported}"></progress>
-              <span class="iteration-count" data-run-count></span>
-            </div>'''
+            return run_monitor(progress, url, "Running wind directions in OpenFOAM", "Wind study progress")
         if status["state"] == "failed":
             return f'<p class="form-error" role="alert">{escape(status["message"])}</p>'
         if status["state"] == "finished" or not (directory / STUDY_SOURCE).is_file():
@@ -261,13 +318,7 @@ class LocalRuns:
         if active == case.name:
             progress_url = "/solve-status" + case_url.removeprefix("/case")
             title = "Building the OpenFOAM mesh" if operation == "mesh" else "Running OpenFOAM"
-            return f'''
-            <div class="run-feedback" data-progress-url="{progress_url}">
-              <div><span role="status" data-run-message>{title}</span>
-                <a href="{case_url}">Refresh status</a></div>
-              <progress aria-label="OpenFOAM iteration progress" max="1" hidden></progress>
-              <span class="iteration-count" data-run-count></span>
-            </div>'''
+            return run_monitor(progress_url, case_url, title, "OpenFOAM run progress")
         error = error or interrupted_run(case, status)
         if error:
             recovery_url = case_url.replace("/case?", "/duplicate?", 1)

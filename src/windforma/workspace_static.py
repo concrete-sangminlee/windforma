@@ -22,6 +22,8 @@ STATIC_TYPES = {
     "system.js": "text/javascript; charset=utf-8",
     "shape.js": "text/javascript; charset=utf-8",
     "history.js": "text/javascript; charset=utf-8",
+    "run-monitor.js": "text/javascript; charset=utf-8",
+    "analysis-progress.js": "text/javascript; charset=utf-8",
     "force-spectrum.js": "text/javascript; charset=utf-8",
     "validation.js": "text/javascript; charset=utf-8",
     "example-scene.webp": "image/webp",

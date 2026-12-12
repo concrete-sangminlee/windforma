@@ -151,8 +151,13 @@ def main() -> None:
                         view.get_by_role("button", name="Run time history").click()
                         view.get_by_role("heading", name="Scaled record against the design spectrum").wait_for(timeout=180000)
 
+                    def flow_domain(view):
+                        view.get_by_role("checkbox", name="Flow domain", exact=True).check()
+                        view.locator("#case-geometry .viewport-label").filter(has_text="Inlet").first.wait_for(state="attached")
+
                     capture("/", "workspace-app-home.jpg", 860)
                     capture("/example", "workspace-pressure-studio.jpg", 860)
+                    capture("/example", "workspace-flow-domain.jpg", 860, prepare=flow_domain, clip="#case-geometry")
                     capture("/example/frame-analysis", "workspace-frame-analysis.jpg", 1130, step=400)
                     capture("/time-history", "workspace-time-history-setup.jpg", 1470)
                     capture("/example/time-history", "workspace-time-history.jpg", 1290, step=974)

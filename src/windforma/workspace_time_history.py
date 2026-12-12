@@ -7,15 +7,20 @@ import json
 from math import isfinite
 from pathlib import Path
 import re
+import os
 import subprocess
 import sys
 from tempfile import TemporaryDirectory
+from threading import Event, Thread, Timer
 from urllib.parse import urlencode
 
+from .analysis_progress import GUST_STAGES, PROGRESS, ground_stages
 from .frame_analysis import MAX_LINES, element_count
+from .progress import PREFIX, VARIABLE
 from .time_history import GRAVITY_M_S2, KIND, MAX_BYTES, MAX_LEVELS
 from .workspace_example import GUST_RECORD, SEISMIC_RECORDS
 from .workspace_frame import TRANSFER_CHECKS, bar, drift_banner, frame_stage, mode_table, peak, read_saved_file
+from .workspace_runs import analysis_sheet
 from .workspace_shell import icon
 from .workspace_static import static_url
 
@@ -102,7 +107,7 @@ def setup_form(token, values=None, error=""):
     options = "".join(f'<option value="{value}"{" selected" if chosen == value else ""}>{label}</option>' for value, label in (
         ("sample", "Built-in sample"), ("upload", "My own records")))
     return f'''<form method="post" action="/time-history" enctype="multipart/form-data" class="panel setup" id="time-history-setup"
-      data-busy="Running OpenSees…">
+      data-busy="Running OpenSees…" data-analysis-progress="/analysis-progress"><input type="hidden" name="progress">
     <h2>Set up an earthquake time history</h2>
     <p>Four short steps. The defaults describe a ten-story concrete frame, so you can run it as it is and change one
     value at a time.</p>
@@ -144,7 +149,8 @@ def setup_form(token, values=None, error=""):
         {field(values, "drift_limit", "Story drift limit (%, optional)", "1.5", "optional")}</div></fieldset>
     <button class="primary" type="submit">Run time history</button>
     <p class="path">Requires the structural extra. The analysis time step is chosen and checked automatically; a
-    24-second record of a ten-story frame takes a few seconds.</p></form>'''
+    24-second record of a ten-story frame takes a few seconds.</p></form>
+    {analysis_sheet("Running the earthquake time history")}'''
 
 
 def number(values, key, label, *, low=0.0, optional=False):
@@ -286,22 +292,62 @@ def saved_folder(parent, name, key):
     return path
 
 
-def run_analysis(root, inputs, command_for, hashes, failure):
+def follow_analysis(command, watch):
+    environment = {**os.environ, VARIABLE: "1"} if watch is not None else None
+    process = subprocess.Popen(command, stdout=subprocess.PIPE, stderr=subprocess.PIPE, env=environment)
+    messages = []
+    expired = Event()
+
+    def read_messages():
+        for line in process.stderr:
+            text = line.decode(errors="replace").rstrip("\r\n")
+            if watch is None or not text.startswith(PREFIX):
+                messages.append(text)
+                continue
+            try:
+                record = json.loads(text.removeprefix(PREFIX))
+            except ValueError:
+                continue
+            if isinstance(record, dict):
+                watch(record)
+
+    def stop():
+        expired.set()
+        process.kill()
+
+    reader = Thread(target=read_messages, name="windforma-analysis-progress", daemon=True)
+    timer = Timer(TIME_LIMIT_S, stop)
+    reader.start()
+    timer.start()
+    try:
+        output = process.stdout.read()
+        code = process.wait()
+    finally:
+        timer.cancel()
+        process.kill()
+        reader.join(5)
+        process.stdout.close()
+        process.stderr.close()
+    if expired.is_set():
+        raise TimeoutError
+    return code, output, messages
+
+
+def run_analysis(root, inputs, command_for, hashes, failure, watch=None):
     root.mkdir(exist_ok=True)
     with TemporaryDirectory(dir=root, prefix=".calculating-") as directory:
         staging = Path(directory)
         for filename, raw in inputs.items():
             (staging / filename).write_bytes(raw)
         try:
-            process = subprocess.run([sys.executable, "-m", "windforma", *command_for(staging)], capture_output=True, timeout=TIME_LIMIT_S)
-        except subprocess.TimeoutExpired as error:
+            code, output, messages = follow_analysis([sys.executable, "-m", "windforma", *command_for(staging)], watch)
+        except TimeoutError as error:
             raise ValueError("OpenSees did not finish in time. Shorten the record or use fewer stories.") from error
-        if process.returncode not in (0, 2):
-            details = process.stderr.decode(errors="replace").splitlines()
-            raise ValueError(next((line.removeprefix("windforma: ") for line in details if line.startswith("windforma: ")), failure))
-        report = json.loads(process.stdout)
-        key = sha256(process.stdout).hexdigest()
-        (staging / RECORD).write_bytes(process.stdout)
+        if code not in (0, 2):
+            raise ValueError(next((line.removeprefix("windforma: ") for line in messages if line.startswith("windforma: ")), failure))
+        report = json.loads(output)
+        key = sha256(output).hexdigest()
+        (staging / RECORD).write_bytes(output)
         try:
             staging.rename(root / key)
         except OSError as error:
@@ -318,7 +364,18 @@ def ground_hashes(report):
     return {MODEL: "model", **{GROUND[axis]: f"record_{axis}" for axis in report["excitation"]["components"]}}
 
 
-def run_ground_motion(workspace, values, uploads):
+def watched(progress, stages, run):
+    watch = PROGRESS.watch(progress, stages)
+    completed = False
+    try:
+        key = run(watch)
+        completed = True
+        return key
+    finally:
+        PROGRESS.finish(progress, completed)
+
+
+def run_ground_motion(workspace, values, uploads, progress=""):
     records, scales = chosen_records(values, uploads)
     model = model_bytes(values, scales)
     limit = drift_limit(values)
@@ -332,10 +389,11 @@ def run_ground_motion(workspace, values, uploads):
         return options + (["--drift-limit-pct", limit] if limit else []) + design
 
     hashes = {MODEL: "model", **{GROUND[axis]: f"record_{axis}" for axis in records}}
-    return run_analysis(store_root(workspace, STORE), inputs, command, hashes, "OpenSees could not complete the time history.")
+    return watched(progress, ground_stages(bool(design)), lambda watch: run_analysis(
+        store_root(workspace, STORE), inputs, command, hashes, "OpenSees could not complete the time history.", watch))
 
 
-def run_gust(case, frame_folder, files, wind, limit):
+def run_gust(case, frame_folder, files, wind, limit, progress=""):
     if not 0 < len(wind) <= UPLOAD_LIMIT:
         raise ValueError("Choose a wind speed CSV up to 8 MiB.")
 
@@ -344,8 +402,9 @@ def run_gust(case, frame_folder, files, wind, limit):
                    "--model", str(files["model"]), "--wind", str(staging / WIND)]
         return options + (["--drift-limit-pct", limit] if limit else [])
 
-    return run_analysis(store_root(frame_folder, GUST_STORE), {WIND: wind}, command, {WIND: "wind_record"},
-                        "OpenSees could not complete the gust time history.")
+    return watched(progress, GUST_STAGES, lambda watch: run_analysis(
+        store_root(frame_folder, GUST_STORE), {WIND: wind}, command, {WIND: "wind_record"},
+        "OpenSees could not complete the gust time history.", watch))
 
 
 def roof_peak(report):
@@ -416,7 +475,7 @@ def gust_panel(name, frame, token, rows, error=""):
     saved = saved_section(rows, lambda key: gust_url(name, frame, key), "Saved gust time histories", "saved-gusts")
     return f'''<section class="diagnostics" aria-labelledby="gust-heading"><h2 id="gust-heading">Gust time history</h2>
     <form method="post" action="/gust-history" enctype="multipart/form-data" class="panel setup" id="gust-setup"
-      data-busy="Running OpenSees…">
+      data-busy="Running OpenSees…" data-analysis-progress="/analysis-progress"><input type="hidden" name="progress">
       <p>Let the story loads of this analysis rise and fall with a wind speed record. Each load is multiplied by the
       squared ratio of the wind speed to the record mean, so the record mean reproduces the CFD loads.</p>
       {note}<input type="hidden" name="token" value="{escape(token)}"><input type="hidden" name="name" value="{escape(name)}">
@@ -429,7 +488,8 @@ def gust_panel(name, frame, token, rows, error=""):
       <p class="path">The built-in sample is a synthetic three-minute record with a 20 m/s mean. Your own CSV needs
       <code>time_s</code> and <code>along_wind_m_s</code> columns at equal time steps. A three-minute record sampled
       every 0.25 s takes about 20 seconds.</p>
-      <button class="primary" type="submit">Run gust time history</button></form>{saved}</section>'''
+      <button class="primary" type="submit">Run gust time history</button></form>
+    {analysis_sheet("Running the gust time history")}{saved}</section>'''
 
 
 def gust_wind(values, upload):

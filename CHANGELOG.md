@@ -7,6 +7,8 @@
 - Let verified CFD story loads rise and fall with a wind speed record. The gust time history starts from static equilibrium and reports the mean, standard deviation and peak of the roof response. [Gust loading](docs/time-history.md#gust-time-history-from-cfd-story-loads)
 - Apply simultaneous CFD story loads to a three-dimensional OpenSees moment frame with rigid floors. Review displacement, drift against a limit, vibration modes and member forces, with seven checks repeated in every analysis. [Frame analysis](docs/frame-analysis.md)
 - Work in a redesigned application: a sidebar and command palette, light and dark themes, a WebGL 2 pressure studio with face picking, and animated 3D frame views. `windforma app` opens it in a desktop window or the browser on Windows, macOS and Linux. [Install and run](docs/install.md)
+- Watch every run while it works. Meshes, solves and direction studies show their OpenFOAM steps, the time left, and live residual, force and cell-count charts read from the solver logs. A pill in the top bar follows the run from any page, and OpenSees time histories count their time steps in a progress sheet. [What each reading means](docs/workspace.md#watch-a-run-while-it-works)
+- Turn on **Flow domain** in the 3D view to see the modelled box of air around the building, with its inlet and outlet faces, before you run. [Flow domain](docs/workspace.md#see-the-flow-domain-before-you-run)
 - Start OpenFOAM through a built-in Docker launcher when no native install is found, and see detected solvers and versions under **Solvers and setup**.
 - `analyze-frame`, `analyze-ground-motion` and `analyze-gust` reproduce every workspace analysis byte for byte from the command line on the same computer.
 

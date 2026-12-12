@@ -49,6 +49,10 @@ windforma workspace --root runs \
 
 [![A ten-story frame in a synthetic earthquake with its drift profile, roof displacement history and verification status](docs/images/workspace-time-history.jpg)](docs/time-history.md)
 
+**Watch the solver work.** While a three-direction study runs, the page lists each OpenFOAM step and plots the residuals and the along-wind force from the solver logs. A pill in the top bar follows the run from every other page. [What each reading means](docs/workspace.md#watch-a-run-while-it-works)
+
+[![A direction study in progress with its progress ring, wind direction chips, OpenFOAM steps and live residual and force charts](docs/images/workspace-run-monitor.jpg)](docs/workspace.md#watch-a-run-while-it-works)
+
 **Carry CFD story loads into an OpenSees frame.** Ninety columns and 120 beams respond to the 45° wind on the reference tower. Switch between the load history, the static deflection and each vibration mode. [Frame analysis](docs/frame-analysis.md)
 
 [![The tower moment frame deflects under orange story-load arrows beside its drift profile and roof displacement history](docs/images/workspace-frame-analysis.jpg)](docs/frame-analysis.md)

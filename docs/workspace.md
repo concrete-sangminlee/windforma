@@ -36,6 +36,35 @@ If mesh generation is interrupted, choose **Duplicate to retry**. Windforma chec
 
 ![Tower run setup showing the reference geometry, choice of surroundings, and editable inlet conditions](images/workspace-tower-setup.jpg)
 
+## Watch a run while it works
+
+Every mesh, solve and direction study shows a live panel on its page. Nothing in it is simulated. Each reading comes from the log files OpenFOAM writes as it works, and the page asks for new values about once a second.
+
+![A direction study in progress with its progress ring, wind direction chips, OpenFOAM steps and live residual and force charts](images/workspace-run-monitor.jpg)
+
+The capture shows the second of three wind directions of the tower example part-way through its solve.
+
+| Part | What it shows | How to read it |
+| --- | --- | --- |
+| Progress ring | A percentage and the time left while OpenFOAM solves | Meshing and setup do not report how far they are, so the ring turns without a number until the solver starts |
+| Steps | Each OpenFOAM step of this run, with the time every finished step took | A direction study adds one chip per wind direction |
+| Residuals | How much the solution still changes from one iteration to the next, on a logarithmic axis | Lines that fall and then flatten mean the solver is settling |
+| Along-wind force | The total force on the building in the wind direction at each iteration | A flat line means the load has stopped changing. The axis follows the latest 60 % of the iterations so the start-up swing does not hide the settled part |
+| Mesh cells | The cell count after each refinement step during meshing | The count grows as the mesh is fitted to the building |
+| Latest OpenFOAM output | The last ten lines of the active log | For readers who want the solver's own words |
+
+The percentage counts work done. It does not measure convergence. The solver takes 90 % of the ring, counted as iterations against the configured maximum, and the steps after it share the last 10 %. In a direction study the ring covers all directions together. The time left comes from the pace of the latest 20 iterations. A direction study adds the average duration of its finished directions for each one still waiting, so it shows no estimate until the first direction is done. Numerical screening still decides whether a finished run passes.
+
+A pill in the top bar follows the run from every other page and returns to it when selected. It keeps the outcome for 45 seconds after the run ends. If a step fails, the panel stops, marks the step it stopped at and keeps the reason on screen with a link to the failed run.
+
+Pressure and velocity fields appear once the solve has finished and its surfaces are exported. A live preview of the flow field is not available.
+
+### See the flow domain before you run
+
+Turn on **Flow domain** under **Layers** in the 3D view of a case. The view pulls back to show the box of air that OpenFOAM models around the building. Orange edges mark the inlet faces, and labels name the inlet and outlet. A wind that is oblique to the grid has two of each. The box is the outer boundary of the generated background mesh and its size is listed under **Reference wind**. By default it extends five building heights upstream, to each side and above the roof, and fifteen downstream.
+
+![The flow domain drawn around the tower with the inlet edges highlighted](images/workspace-flow-domain.jpg)
+
 ## Import an STL scene
 
 Choose **Create case**, then **Import STL**. Upload the target model and choose its source units. To include surrounding structures, upload a separate STL made in the same coordinate frame and units. Windforma keeps the originals and records the transform to its metre-scale coordinates.
@@ -110,7 +139,7 @@ Choose **Pressure validation** in the sidebar. Select the baseline, candidate an
 
 ## Reproduce the captures
 
-The browser acceptance script solves the example with and without surroundings in OpenFOAM. The capture script opens the saved results and takes the desktop, mobile, comparison and structural export screenshots in a new directory, together with the frame, time history, design, wind record and validation pages.
+The browser acceptance script solves the example with and without surroundings in OpenFOAM and checks the live panel during the solve. The capture script opens the saved results and takes the desktop, mobile, comparison and structural export screenshots in a new directory, together with the frame, time history, design, wind record and validation pages.
 
 ```bash
 python -m pip install '.[structural]' 'playwright==1.62.0'

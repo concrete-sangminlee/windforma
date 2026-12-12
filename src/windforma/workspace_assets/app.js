@@ -168,49 +168,48 @@
     });
   }
 
-  const runPanel = document.querySelector("[data-progress-url]");
-  if (runPanel) {
-    const message = runPanel.querySelector("[data-run-message]");
-    const count = runPanel.querySelector("[data-run-count]");
-    const meter = runPanel.querySelector("progress");
-    const update = async () => {
-      const request = new AbortController();
-      const deadline = setTimeout(() => request.abort(), 20000);
+  const activity = document.querySelector("[data-activity]");
+  if (activity && !document.querySelector("[data-run-monitor]")) {
+    const name = activity.querySelector("[data-activity-name]");
+    const note = activity.querySelector("[data-activity-detail]");
+    const arc = activity.querySelector(".run-ring-value");
+    let timer = null;
+    const show = (run, state, text, fraction) => {
+      activity.hidden = false;
+      activity.href = run.url;
+      activity.dataset.state = state;
+      activity.toggleAttribute("data-indeterminate", state === "running" && fraction === null);
+      arc.style.strokeDasharray = state === "running" && fraction !== null ? `${Math.max(fraction * 100, 0.01)} 100` : "";
+      name.textContent = run.name;
+      note.textContent = text;
+      activity.setAttribute("aria-label", `${run.name} ${text}`);
+    };
+    const refresh = async () => {
+      clearTimeout(timer);
+      let wait = 12000;
       try {
-        const response = await fetch(runPanel.dataset.progressUrl, { cache: "no-store", signal: request.signal });
-        if (response.status === 404) {
-          message.textContent = "The case could not be found.";
-          return;
-        }
-        if (!response.ok) throw new Error("Status unavailable");
-        const run = await response.json();
-        if (run.state === "finished" || run.state === "failed" || run.state === "idle") {
-          if (run.state === "finished" && runPanel.dataset.reload !== "off") {
-            location.reload();
-            return;
-          }
-          meter.hidden = true;
-          count.textContent = "";
-          message.textContent = run.message || (run.state === "finished" ? "Results are ready." : "Run status changed. Refresh the page.");
-          if (run.link_label) runPanel.querySelector("a").textContent = run.link_label;
-          return;
-        }
-        if (run.message && run.message !== message.textContent) message.textContent = run.message;
-        if (run.iteration !== null && run.iteration !== undefined) {
-          meter.hidden = false;
-          meter.max = run.target;
-          meter.value = Math.min(run.target, Math.max(meter.value, run.iteration));
-          count.textContent = `${meter.value.toLocaleString("en-US")} / ${meter.max.toLocaleString("en-US")} ${run.unit || "iterations"}`;
+        const response = await fetch(activity.dataset.activity, { cache: "no-store" });
+        const status = response.ok ? await response.json() : {};
+        if (status.active) {
+          const run = status.active;
+          show(run, "running", run.detail ? `${run.title} · ${run.detail}` : run.title, run.fraction);
+          wait = 3000;
+        } else if (status.recent) {
+          show(status.recent, status.recent.passed ? "done" : "stopped",
+            status.recent.passed ? "Finished. Open the results" : "Stopped. Review the run", null);
+          wait = 6000;
+        } else {
+          activity.hidden = true;
         }
       } catch (error) {
-        setTimeout(update, 4000);
-        return;
-      } finally {
-        clearTimeout(deadline);
+        wait = 20000;
       }
-      setTimeout(update, 2000);
+      if (!document.hidden) timer = setTimeout(refresh, wait);
     };
-    update();
+    document.addEventListener("visibilitychange", () => {
+      if (!document.hidden) refresh();
+    });
+    refresh();
   }
   for (const form of document.querySelectorAll("form[data-busy]")) {
     form.addEventListener("submit", event => {

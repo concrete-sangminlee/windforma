@@ -423,7 +423,51 @@
       const color = Viewport.parseColor(colorOf("--series-2"), [0.96, 0.45, 0.19, 1]);
       view.addMesh("wind", { positions: Viewport.arrow(tail, tip, length * 0.022), color, shade: 0.55 });
       windLabel = { position: [tail[0], tail[1], z + length * 0.16], text: `Wind from ${number(scene.wind.from_deg, 2)}°`, className: "is-plain" };
-      view.setLabel("wind", windLabel);
+      labelWind();
+    }
+
+    function layerOn(name) {
+      return section.querySelector(`[data-layer="${name}"]`).checked;
+    }
+
+    function labelWind() {
+      view.setLabel("wind", windLabel && layerOn("wind") && !layerOn("domain") ? windLabel : null);
+    }
+
+    function domainBox(visible) {
+      for (const side of Object.keys(scene.domain.patches)) view.setLabel(`domain-${side}`, null);
+      if (!visible) {
+        view.remove("domain");
+        return;
+      }
+      const { low, high, patches } = scene.domain;
+      const ink = Viewport.parseColor(colorOf("--viewport-ink"), [0, 0, 0, 1]);
+      const plain = [ink[0], ink[1], ink[2], 0.65];
+      const inlet = Viewport.parseColor(colorOf("--series-2"), [0.96, 0.45, 0.19, 1]);
+      const tone = sides => sides.some(side => patches[side] === "inlet") ? inlet : plain;
+      const x = [low[0], high[0]], y = [low[1], high[1]], z = [low[2], high[2]];
+      const segments = [], colors = [];
+      const edge = (from, to, sides) => {
+        segments.push(...from, ...to);
+        colors.push(...tone(sides));
+      };
+      for (const level of z) {
+        edge([x[0], y[0], level], [x[1], y[0], level], ["y_low"]);
+        edge([x[0], y[1], level], [x[1], y[1], level], ["y_high"]);
+        edge([x[0], y[0], level], [x[0], y[1], level], ["x_low"]);
+        edge([x[1], y[0], level], [x[1], y[1], level], ["x_high"]);
+      }
+      for (const i of [0, 1]) for (const j of [0, 1]) {
+        edge([x[i], y[j], z[0]], [x[i], y[j], z[1]], [i ? "x_high" : "x_low", j ? "y_high" : "y_low"]);
+      }
+      view.addLines("domain", { segments, colors: new Float32Array(colors), color: plain, width: 1.5 });
+      const centre = [(x[0] + x[1]) / 2, (y[0] + y[1]) / 2];
+      const places = { x_low: [x[0], centre[1]], x_high: [x[1], centre[1]], y_low: [centre[0], y[0]], y_high: [centre[0], y[1]] };
+      for (const [side, patch] of Object.entries(patches)) {
+        if (patch === "sides") continue;
+        view.setLabel(`domain-${side}`, { position: [places[side][0], places[side][1], z[1]], text: patch === "inlet" ? "Inlet" : "Outlet",
+          className: "is-plain" });
+      }
     }
 
     function show(data) {
@@ -451,12 +495,14 @@
         contextToggle.closest("label").hidden = true;
       }
       windArrow();
+      if (scene.domain && layerOn("domain")) domainBox(true);
       if (scene.wind) {
         const [tx, ty] = scene.wind.towards_xy;
         view.setHome({ azimuth: Math.atan2(-ty, -tx) * 180 / Math.PI - 38, elevation: 20 }, false);
       }
       view.setView("iso", false);
       if (!scene.wind) section.querySelector('[data-layer="wind"]').closest("label").hidden = true;
+      if (!scene.domain) section.querySelector('[data-layer="domain"]').closest("label").hidden = true;
       if (!scene.has_pressure) {
         fieldSelect.value = "none";
         for (const option of fieldSelect.options) option.disabled = option.value !== "none";
@@ -466,6 +512,7 @@
           ["Reference speed", `${number(scene.wind.reference_speed_m_s, 2)} m/s`],
           ["Reference height", `${number(scene.wind.reference_height_m, 2)} m`],
           ["Dynamic pressure", `${number(scene.wind.dynamic_pressure_pa, 1)} Pa`],
+          ["Flow domain", `${[0, 1, 2].map(k => number(scene.domain.high[k] - scene.domain.low[k], 1)).join(" × ")} m`],
         ]));
       }
       paint();
@@ -486,7 +533,7 @@
         if (name === "grid") view.setGrid(toggle.checked);
         else if (name === "wind") {
           view.update("wind", { visible: toggle.checked });
-          view.setLabel("wind", toggle.checked ? windLabel : null);
+          labelWind();
         } else if (name === "context") {
           view.update("context", { visible: toggle.checked });
           view.update("context-edges", { visible: toggle.checked && section.querySelector('[data-layer="edges"]').checked });
@@ -495,6 +542,10 @@
         } else if (name === "edges") {
           view.update("edges", { visible: toggle.checked });
           view.update("context-edges", { visible: toggle.checked && section.querySelector('[data-layer="context"]').checked });
+        } else if (name === "domain") {
+          domainBox(toggle.checked);
+          labelWind();
+          view.refit(true);
         }
       });
     }
@@ -542,6 +593,7 @@ for (const button of section.querySelectorAll("[data-view]")) button.addEventLis
       view.update("edges", { color: [ink[0], ink[1], ink[2], 0.28] });
       view.update("context-edges", { color: [ink[0], ink[1], ink[2], 0.18] });
       view.update("wind", { color: Viewport.parseColor(colorOf("--series-2"), [0.96, 0.45, 0.19, 1]) });
+      if (scene.domain && view.has("domain")) domainBox(true);
     }
 
     fetch(section.dataset.studio, { cache: "no-store" }).then(async response => {

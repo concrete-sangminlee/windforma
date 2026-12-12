@@ -1,16 +1,20 @@
 from pathlib import Path
 from tempfile import TemporaryDirectory
+from time import monotonic
 import unittest
 
 from windforma.case import prepare_case
 from windforma.config import Job
 from windforma.stl_native import surface_check_diagnostic
 from windforma.workspace_example import TOWER, matches_tower_surface, prepare_tower_case, tower_setup_values, tower_reference_surface
+from windforma.run_monitor import RunMonitor, StudyMonitor
+from windforma.workspace import render_study
 from windforma.workspace_runs import (
-    STL_MESH_ATTEMPT, STL_PREPARATION, latest_solver_iteration, record_workspace_box, verify_workspace_box,
+    RECENT_SECONDS, STL_MESH_ATTEMPT, STL_PREPARATION, LocalRuns, analysis_sheet, record_workspace_box, verify_workspace_box,
     verify_workspace_stl_mesh,
 )
 from windforma.workspace_setup import duplicate_workspace_case
+from windforma.workspace_studies import DirectionStudy
 
 
 class WorkspaceRunTests(unittest.TestCase):
@@ -80,12 +84,53 @@ class WorkspaceRunTests(unittest.TestCase):
             with self.assertRaisesRegex(ValueError, "changed since preparation"):
                 verify_workspace_box(case)
 
-    def test_solver_progress_uses_complete_iterations_at_the_end_of_the_log(self):
+    def test_active_run_shows_a_live_monitor_and_a_workspace_wide_summary(self):
         with TemporaryDirectory() as temporary:
-            log = Path(temporary) / "log.simpleFoam"
-            self.assertIsNone(latest_solver_iteration(log))
-            log.write_bytes(b"Time = 2\n" + b"Long output\n" * 6000 + b"Time = 94\nTime = 950")
-            self.assertEqual(latest_solver_iteration(log), 94)
-            with log.open("ab") as stream:
-                stream.write(b"\n")
-            self.assertEqual(latest_solver_iteration(log), 950)
+            case = Path(temporary) / "box <1>"
+            prepare_case(Job.read(Path("examples/box.toml")), case)
+            job = Job.read_case(case)
+            runs = LocalRuns(None)
+            self.assertEqual(runs.activity(), {})
+            self.assertEqual(runs.progress(case, "prepared"), {"state": "idle"})
+            runs.active = case.name, "solve"
+            runs.monitor = RunMonitor(case, "solve", job.solver.ranks, job.solver.iterations, job.wind.direction)
+            report = runs.progress(case, "prepared", since=3)
+            self.assertEqual((report["state"], report["message"], report["target"]), ("running", "Starting OpenFOAM", job.solver.iterations))
+            self.assertEqual(runs.activity(), {"active": {"name": "box <1>", "kind": "case", "title": "Starting OpenFOAM",
+                                                          "fraction": None, "detail": f"Step 1 of {len(report['stages'])}"}})
+            page = runs.controls(case, "token", "/case?name=box", "prepared")
+            for expected in ('data-run-monitor data-progress-url="/solve-status?name=box"', 'role="progressbar"', "data-run-stages",
+                             'href="/case?name=box" data-run-link', "<span data-run-phase>Live</span> · OpenFOAM", "charts.js", "run-monitor.js"):
+                self.assertIn(expected, page)
+            self.assertNotIn(' style="', page)
+            other = Path(temporary) / "other"
+            other.mkdir()
+            self.assertEqual(runs.progress(other, "prepared"), {"state": "idle"})
+            runs.active = runs.monitor = None
+            runs.recent = case.name, "study-box", True, monotonic()
+            self.assertEqual(runs.activity(), {"recent": {"name": "box <1>", "kind": "study", "passed": True}})
+            runs.recent = case.name, "solve", False, monotonic() - RECENT_SECONDS - 1
+            self.assertEqual(runs.activity(), {})
+            sheet = analysis_sheet("Running <now>")
+            for expected in ("data-analysis-sheet", "data-run-manual", "Running &lt;now&gt;", "<span data-run-phase>Live</span> · OpenSees", "analysis-progress.js"):
+                self.assertIn(expected, sheet)
+            self.assertNotIn("data-progress-url", sheet)
+            self.assertNotIn("Refresh status", sheet)
+
+    def test_study_page_marks_the_direction_being_solved(self):
+        with TemporaryDirectory() as temporary:
+            directory = Path(temporary) / "study"
+            directory.mkdir()
+            for name in ("case-001", "case-002"):
+                prepare_case(Job.read(Path("examples/box.toml")), directory / name)
+            job = Job.read_case(directory / "case-001")
+            study = DirectionStudy(directory, "Rectangular", (("case-001", 0.0), ("case-002", 90.0)), False)
+            runs = LocalRuns(None)
+            self.assertNotIn("Solving now", render_study(study, runs, "token"))
+            runs.active = "study", "study-box"
+            runs.monitor = StudyMonitor([(directory / name, label, job.solver.ranks, job.solver.iterations, job.wind.direction)
+                                         for name, label in (("case-001", "0°"), ("case-002", "90°"))], False)
+            page = render_study(study, runs, "token")
+            self.assertEqual(page.count("Solving now"), 1)
+            self.assertRegex(page, r'case-001</a></td><td><span class="status running">Solving now</span>')
+            self.assertIn('data-progress-url="/study-progress?name=study"', page)

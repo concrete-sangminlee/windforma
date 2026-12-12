@@ -237,6 +237,13 @@ def check_solved_example(page, url: str, output: Path, *, accessibility: bool) -
     colour.select_option("none")
     assert not page.get_by_role("link", name="Source pressure CSV").is_visible()
     colour.select_option("cp")
+    domain = page.get_by_role("checkbox", name="Flow domain", exact=True)
+    boundaries = page.locator("#case-geometry .viewport-label").filter(has_text=re.compile("^(Inlet|Outlet)$"))
+    assert not domain.is_checked() and boundaries.count() == 0
+    domain.check()
+    assert sorted(boundaries.all_text_contents()) == ["Inlet", "Inlet", "Outlet", "Outlet"]
+    domain.uncheck()
+    assert boundaries.count() == 0
     page.get_by_role("link", name="Case files", exact=True).click()
     with page.expect_download() as download:
         page.get_by_role("link", name="Structural load transfer CSV").click()
@@ -954,6 +961,12 @@ def solve_stl_case(page, name: str) -> dict[str, float]:
     meshed = perf_counter()
     page.get_by_role("button", name="Run OpenFOAM").click()
     page.get_by_role("progressbar").wait_for(timeout=120_000)
+    monitor = page.locator("[data-run-monitor]")
+    monitor.locator('[data-run-stages] li[aria-current="step"]').filter(has_text="Solve the flow").wait_for(timeout=120_000)
+    monitor.locator('[data-run-chart="residuals"] svg').first.wait_for(timeout=120_000)
+    monitor.locator('[role="progressbar"][aria-valuenow]').wait_for(timeout=120_000)
+    monitor.locator("[data-run-count]").filter(has_text=re.compile(r"Iteration [\d,]+ of [\d,]+")).wait_for(timeout=120_000)
+    assert monitor.locator("[data-run-stages] li").count() >= 3
     page.get_by_text("Numerical checks passed", exact=True).wait_for(timeout=240_000)
     return {"prepare_seconds": round(prepared - start, 2), "mesh_seconds": round(meshed - prepared, 2),
             "solve_and_open_seconds": round(perf_counter() - meshed, 2)}

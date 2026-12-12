@@ -8,6 +8,7 @@ from math import ceil, hypot, isclose, isfinite, pi
 from pathlib import Path
 import re
 
+from . import progress
 from .design_spectrum import TARGET_DAMPING, combined_spectrum, design_spectrum, read_target, scale_factor, scaling_periods, scaling_range
 from .frame_analysis import (DOF, LINES, MAX_ELEMENTS, MAX_LINES, Frame, applied_resultant, drift_assessment, drift_fields,
                              element_count, governing, modal_rows, number, read_frame_model, solve_modes, solve_static,
@@ -258,11 +259,15 @@ def transient(ops, frame, alpha, beta, dt, steps, excite, preload=None):
     displacement = np.empty((steps + 1, 3 * len(frame.zs)))
     acceleration = np.zeros_like(displacement)
     displacement[0] = frame.master_state(ops)
+    every = progress.stride(steps)
+    progress.report("transient", 0, steps)
     for step in range(1, steps + 1):
         if ops.analyze(1, dt) != 0:
             raise ValueError(f"OpenSees frame transient solve failed at {ops.getTime():g} s")
         displacement[step] = frame.master_state(ops)
         acceleration[step] = [ops.nodeAccel(tag, dof) for tag in frame.masters for dof in (1, 2, 6)]
+        if step % every == 0 or step == steps:
+            progress.report("transient", step, steps)
     return displacement, acceleration
 
 
@@ -444,6 +449,7 @@ def solve(ops, frame, stories, modes, ratio, requested, record_dt, samples, dire
           before_forcing=None):
     import numpy as np
 
+    progress.report("model")
     checks, errors, static, flexibility, omega, shapes, loads = model_checks(ops, frame, stories, modes)
     stiffness, mass, reduced_omega, reduced_shapes = condensed_system(frame, flexibility)
     if before_forcing is not None:
@@ -462,8 +468,10 @@ def solve(ops, frame, stories, modes, ratio, requested, record_dt, samples, dire
     finally:
         ops.wipe()
     floors = np.tile([LIMITS["displacement_floor_m"], LIMITS["displacement_floor_m"], LIMITS["rotation_floor_rad"]], len(frame.zs))
+    progress.report("newmark")
     independent = newmark_history(stiffness, mass, alpha, beta, forcing, dt, start)
     errors["newmark_relative"], checks["newmark_solution"] = trace_error(independent, displacement, floors)
+    progress.report("exact")
     exact, ratios = exact_history(reduced_omega, reduced_shapes, mass, alpha, beta, forcing, dt, start)
     count = len(frame.zs)
     errors["peak_relative"], checks["time_step_accuracy"] = peak_error(
@@ -511,6 +519,7 @@ def analyze_ground_motion(model_raw: bytes, records: dict[str, bytes], drift_lim
     scaling = {}
 
     def scale_to_target(omega, shapes, mass):
+        progress.report("scaling")
         scaling.update(spectrum_scaling(scaled, record_dt, target, direction_periods(omega, shapes, mass, list(scaled))))
         for axis in scaled:
             scaled[axis] = scaling["factor"] * scaled[axis]
@@ -528,6 +537,7 @@ def analyze_ground_motion(model_raw: bytes, records: dict[str, bytes], drift_lim
     stride = stored_stride(samples, summary["steps_per_sample"], len(frame.zs))
     ground = {axis: np.interp(times, record_times, values) for axis, values in scaled.items()}
     spectra = {}
+    progress.report("spectrum")
     for axis, values in scaled.items():
         periods, spectrum = response_spectrum(values, record_dt, model["damping_ratio"])
         spectra[axis] = spectrum.tolist()
@@ -544,6 +554,7 @@ def analyze_ground_motion(model_raw: bytes, records: dict[str, bytes], drift_lim
                                                       **{f"record_{axis}": m["sha256"] for axis, m in motions.items()}},
         "model": model, "tolerances": LIMITS, "errors": errors, **summary,
     }
+    progress.report("report")
     report = assemble(frame, header, stiffness, times, stride, displacement, acceleration, ground, drift_limit_pct)
     report["ground_acceleration_m_s2"] = {axis: values[::stride].tolist() for axis, values in ground.items()}
     report["response_spectrum"] = {
@@ -557,6 +568,7 @@ def analyze_ground_motion(model_raw: bytes, records: dict[str, bytes], drift_lim
 
 def analyze_gust(case: Path, loads_raw: bytes, schedule_raw: bytes, model_raw: bytes, wind_raw: bytes, selection=None,
                  drift_limit_pct=None) -> dict:
+    progress.report("transfer")
     transfer = verify_story_import(case, loads_raw, schedule_raw, selection)
     if not transfer["verified"] or transfer["numerical_screening"] != "screening_checks_passed":
         raise ValueError("Gust analysis requires a verified pressure transfer and a screened source case")
@@ -608,6 +620,7 @@ def analyze_gust(case: Path, loads_raw: bytes, schedule_raw: bytes, model_raw: b
         "pressure_transfer_checks": transfer["checks"], "sha256": hashes, "model": model, "tolerances": LIMITS,
         "errors": errors, **summary,
     }
+    progress.report("report")
     report = assemble(frame, header, stiffness, times, stride, displacement, acceleration, {}, drift_limit_pct)
     count = len(frame.zs)
     state = displacement.reshape(len(times), count, 3)

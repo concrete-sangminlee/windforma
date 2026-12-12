@@ -2,6 +2,7 @@
   "use strict";
 
   const SVG = "http://www.w3.org/2000/svg";
+  let clips = 0;
   const format = (value, digits = 3) => Number(value).toLocaleString("en-US", { maximumFractionDigits: digits });
 
   function node(name, attributes = {}, text) {
@@ -29,11 +30,12 @@
     return out;
   }
 
-  function extent(series, axis, references, includeZero) {
+  function extent(series, axis, references, includeZero, scale = value => value) {
     let low = Infinity, high = -Infinity;
     for (const item of series) for (const point of item.points) {
-      low = Math.min(low, point[axis]);
-      high = Math.max(high, point[axis]);
+      const value = scale(point[axis]);
+      low = Math.min(low, value);
+      high = Math.max(high, value);
     }
     for (const reference of references) if ((reference.axis === "x" ? 0 : 1) === axis && reference.extend !== false) {
       low = Math.min(low, reference.value);
@@ -86,35 +88,69 @@
     tooltip.hidden = true;
     plot.append(svg, tooltip);
     host.replaceChildren(head, plot);
-    if (spec.table !== false) host.append(table(spec, digits));
+    const decades = spec.yScale === "log";
+    const scaleY = value => decades ? Math.log10(Math.max(value, 1e-14)) : value;
+    const labelY = value => decades ? `1e${value}` : spec.yTick ? spec.yTick(value) : format(value, digits.y);
+    const valueY = value => spec.yFormat ? spec.yFormat(value) : format(value, scan ? digits.x : digits.y);
+    let values = spec.table === false ? null : table(spec, digits, valueY);
+    if (values) host.append(values);
 
     let frame = null;
     let cursorValue = null;
     let hoverIndex = null;
-    const xRange = extent(spec.series, 0, references, spec.xZero);
-    const yRange = extent(spec.series, 1, references, spec.yZero);
-    const pad = axis => {
-      const range = axis ? yRange : xRange;
-      if ((axis ? spec.yTight : spec.xTight)) return range;
-      const margin = (range[1] - range[0]) * 0.06;
-      return [range[0] - margin, range[1] + margin];
-    };
-    const xDomain = pad(0), yDomain = pad(1);
+    let pointer = null;
+    let xDomain, yDomain, yDecades;
+    const clip = spec.yFocus ? `chart-clip-${clips += 1}` : null;
+    function measure() {
+      const xRange = extent(spec.series, 0, references, spec.xZero);
+      const recent = !spec.yFocus ? spec.series : spec.series.map(item => ({
+        points: item.points.length < 40 ? item.points : item.points.slice(Math.floor(item.points.length * (1 - spec.yFocus))) }));
+      const yRange = extent(recent, 1, references, spec.yZero, scaleY);
+      const least = (spec.yMinSpan || 0) * Math.max(Math.abs(yRange[0]), Math.abs(yRange[1]));
+      if (yRange[1] - yRange[0] < least) {
+        const middle = (yRange[0] + yRange[1]) / 2;
+        yRange[0] = middle - least / 2;
+        yRange[1] = middle + least / 2;
+      }
+      const pad = (range, tight) => {
+        if (tight) return range;
+        const margin = (range[1] - range[0]) * 0.06;
+        return [range[0] - margin, range[1] + margin];
+      };
+      xDomain = pad(xRange, spec.xTight);
+      yDomain = decades ? [Math.floor(yRange[0] + 1e-9), Math.max(Math.floor(yRange[0] + 1e-9) + 1, Math.ceil(yRange[1] - 1e-9))]
+        : pad(yRange, spec.yTight);
+      yDecades = yDomain;
+    }
+    function decadeRows(rows) {
+      const span = yDecades[1] - yDecades[0];
+      const stride = Math.max(1, Math.ceil(span / Math.max(2, rows)));
+      yDomain = [yDecades[0] - (stride - span % stride) % stride, yDecades[1]];
+      return Array.from({ length: Math.round((yDomain[1] - yDomain[0]) / stride) + 1 }, (_, index) => yDomain[0] + index * stride);
+    }
+    measure();
 
     function draw() {
       const width = plot.clientWidth, height = plot.clientHeight;
       if (!width || !height) return;
       const margin = { left: 52, right: 14, top: 10, bottom: 36 };
       const inner = { width: Math.max(10, width - margin.left - margin.right), height: Math.max(10, height - margin.top - margin.bottom) };
+      const rows = decades ? decadeRows(Math.floor(inner.height / 36))
+        : ticks(yDomain[0], yDomain[1], Math.max(2, Math.floor(inner.height / 44)));
       const sx = value => margin.left + (value - xDomain[0]) / (xDomain[1] - xDomain[0]) * inner.width;
       const sy = value => margin.top + inner.height - (value - yDomain[0]) / (yDomain[1] - yDomain[0]) * inner.height;
       frame = { width, height, margin, inner, sx, sy };
       svg.setAttribute("viewBox", `0 0 ${width} ${height}`);
       const items = [];
-      for (const value of ticks(yDomain[0], yDomain[1], Math.max(2, Math.floor(inner.height / 44)))) {
+      if (clip) {
+        const window = node("clipPath", { id: clip });
+        window.append(node("rect", { x: margin.left, y: margin.top, width: inner.width, height: inner.height }));
+        items.push(window);
+      }
+      for (const value of rows) {
         const y = sy(value);
-        items.push(node("line", { class: value === 0 ? "zero" : "grid", x1: margin.left, x2: margin.left + inner.width, y1: y, y2: y }));
-        items.push(node("text", { x: margin.left - 8, y: y + 4, "text-anchor": "end" }, format(value, digits.y)));
+        items.push(node("line", { class: value === 0 && !decades ? "zero" : "grid", x1: margin.left, x2: margin.left + inner.width, y1: y, y2: y }));
+        items.push(node("text", { x: margin.left - 8, y: y + 4, "text-anchor": "end" }, labelY(value)));
       }
       for (const value of ticks(xDomain[0], xDomain[1], Math.max(2, Math.floor(inner.width / 80)))) {
         const x = sx(value);
@@ -143,12 +179,21 @@
       }
       spec.series.forEach((item, index) => {
         const slot = String(item.slot || index + 1);
-        const path = item.points.map((point, i) => `${i ? "L" : "M"}${sx(point[0]).toFixed(1)} ${sy(point[1]).toFixed(1)}`).join("");
+        const path = item.points.map((point, i) => {
+          const x = sx(point[0]).toFixed(1), y = sy(scaleY(point[1])).toFixed(1);
+          return i ? (item.step ? `H${x}V${y}` : `L${x} ${y}`) : `M${x} ${y}`;
+        }).join("");
+        if (item.area && item.points.length > 1) {
+          const base = (margin.top + inner.height).toFixed(1);
+          items.push(node("path", { class: "area", "data-series": slot,
+            d: `${path}V${base}H${sx(item.points[0][0]).toFixed(1)}Z` }));
+        }
         const line = node("path", { class: "series", d: path, "data-series": slot });
+        if (clip) line.setAttribute("clip-path", `url(#${clip})`);
         if (item.dash) line.setAttribute("data-dash", "");
         items.push(line);
         if (item.markers) {
-          for (const point of item.points) items.push(node("circle", { class: "marker", "data-series": slot, cx: sx(point[0]), cy: sy(point[1]), r: 4 }));
+          for (const point of item.points) items.push(node("circle", { class: "marker", "data-series": slot, cx: sx(point[0]), cy: sy(scaleY(point[1])), r: 4 }));
         }
       });
       const cursor = node("line", { class: "cursor", visibility: "hidden" });
@@ -204,6 +249,7 @@
         : yDomain[0] + (margin.top + inner.height - py) / inner.height * (yDomain[1] - yDomain[0]);
       const index = nearest(value);
       hoverIndex = index;
+      pointer = { clientX: event.clientX, clientY: event.clientY };
       const anchor = spec.series[0].points[index];
       placeLine(frame.crosshair, anchor[scan]);
       const heading = element("strong", "", `${spec.scanLabel || (scan ? spec.yLabel : spec.xLabel)} ${format(anchor[scan], scan ? digits.y : digits.x)}`);
@@ -211,12 +257,12 @@
       spec.series.forEach((item, order) => {
         const point = item.points[Math.min(index, item.points.length - 1)];
         frame.dots[order].setAttribute("cx", sx(point[0]));
-        frame.dots[order].setAttribute("cy", sy(point[1]));
+        frame.dots[order].setAttribute("cy", sy(scaleY(point[1])));
         frame.dots[order].setAttribute("visibility", "visible");
         const row = element("li");
         const swatch = element("i");
         swatch.dataset.series = String(item.slot || order + 1);
-        row.append(swatch, element("span", "", item.name), element("b", "", `${format(point[1 - scan], scan ? digits.x : digits.y)}${spec.valueUnit || ""}`));
+        row.append(swatch, element("span", "", item.name), element("b", "", `${valueY(point[1 - scan])}${spec.valueUnit || ""}`));
         list.append(row);
       });
       tooltip.replaceChildren(heading, list);
@@ -231,6 +277,7 @@
     function leave() {
       if (!frame) return;
       hoverIndex = null;
+      pointer = null;
       tooltip.hidden = true;
       frame.crosshair.setAttribute("visibility", "hidden");
       for (const dot of frame.dots) dot.setAttribute("visibility", "hidden");
@@ -248,10 +295,21 @@
         cursorValue = value;
         placeCursor();
       },
+      update(series) {
+        spec.series = series;
+        measure();
+        draw();
+        if (pointer) hover(pointer);
+        if (!values) return;
+        const fresh = table(spec, digits, valueY);
+        fresh.open = values.open;
+        values.replaceWith(fresh);
+        values = fresh;
+      },
     };
   }
 
-  function table(spec, digits) {
+  function table(spec, digits, valueY) {
     const details = element("details", "chart-table");
     details.append(element("summary", "", "Show values as a table"));
     const scroll = element("div", "table-scroll");
@@ -273,13 +331,16 @@
       const label = element("th", "", format(points[i][scan], scan ? digits.y : digits.x));
       label.scope = "row";
       row.append(label);
-      for (const item of spec.series) row.append(element("td", "", format(item.points[Math.min(i, item.points.length - 1)][1 - scan], (scan ? digits.x : digits.y) + 1)));
+      for (const item of spec.series) {
+        const value = item.points[Math.min(i, item.points.length - 1)][1 - scan];
+        row.append(element("td", "", spec.yFormat ? valueY(value) : format(value, (scan ? digits.x : digits.y) + 1)));
+      }
       body.append(row);
     }
     grid.append(head, body);
     scroll.append(grid);
     details.append(scroll);
-    if (stride > 1) details.append(element("p", "path", `Every ${stride}th sample is listed. The CSV download holds every time step.`));
+    if (stride > 1) details.append(element("p", "path", spec.tableNote || `Every ${stride}th sample is listed. The CSV download holds every time step.`));
     return details;
   }
 

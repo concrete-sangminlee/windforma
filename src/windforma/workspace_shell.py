@@ -173,6 +173,11 @@ def render_page(title: str, content: str, *, extra_css: str | None = None, scrip
         <p class="app-title">{escape(title)}</p>
         <button type="button" class="command-trigger" data-command-open aria-haspopup="dialog">
           {icon("search", 16)}<span>Search cases and tools</span><kbd>Ctrl K</kbd></button>
+        <a class="activity-pill" href="/" data-activity="/activity.json" hidden>
+          <svg viewBox="0 0 20 20" aria-hidden="true"><circle class="run-ring-track" cx="10" cy="10" r="7.5"/>
+            <g class="run-ring-arc"><circle class="run-ring-value" cx="10" cy="10" r="7.5" pathLength="100"/></g>
+            <path class="run-ring-check" d="M6.4 10.3l2.4 2.4 4.8-5" pathLength="100"/></svg>
+          <span data-activity-name></span> <small data-activity-detail></small></a>
         <div class="engine-status" data-engine-status="/system.json">
           <a class="engine-pill" href="/system" data-engine="openfoam"><i aria-hidden="true"></i>OpenFOAM
             <span class="visually-hidden" data-engine-state>status loading</span></a>

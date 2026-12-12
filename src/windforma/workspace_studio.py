@@ -54,6 +54,7 @@ def render_studio(url: str, name: str, downloads: str = "") -> str:
           <label class="check-row"><input type="checkbox" data-layer="context" checked><i class="swatch-context"></i>Surroundings</label>
           <label class="check-row"><input type="checkbox" data-layer="edges" checked><i class="swatch-edges"></i>Mesh edges</label>
           <label class="check-row"><input type="checkbox" data-layer="wind" checked><i class="swatch-wind"></i>Wind direction</label>
+          <label class="check-row"><input type="checkbox" data-layer="domain"><i class="swatch-domain"></i>Flow domain</label>
           <label class="check-row"><input type="checkbox" data-layer="grid" checked>Ground grid</label>
         </div>
         <div class="inspector-section"><h3>Extremes</h3>
