@@ -1,0 +1,633 @@
+"""Collect a building and a ground motion or wind record, run the time history outside the server and present it."""
+
+from errno import EEXIST, ENOTEMPTY
+from hashlib import sha256
+from html import escape
+import json
+from math import isfinite
+from pathlib import Path
+import re
+import subprocess
+import sys
+from tempfile import TemporaryDirectory
+from urllib.parse import urlencode
+
+from .frame_analysis import MAX_LINES, element_count
+from .time_history import GRAVITY_M_S2, KIND, MAX_BYTES, MAX_LEVELS
+from .workspace_example import GUST_RECORD, SEISMIC_RECORDS
+from .workspace_frame import TRANSFER_CHECKS, bar, drift_banner, frame_stage, mode_table, peak, read_saved_file
+from .workspace_shell import icon
+from .workspace_static import static_url
+
+
+STORE = "time-history-analyses"
+GUST_STORE = "gust-histories"
+RECORD = "time-history.json"
+MODEL = "building.json"
+HISTORY = "floor-history.csv"
+WIND = "wind-speed.csv"
+GROUND = {"x": "ground-motion-x.txt", "y": "ground-motion-y.txt"}
+UPLOAD_LIMIT = MAX_BYTES
+WORKSPACE_ELEMENTS = 1500
+TIME_LIMIT_S = 420
+LISTED = 12
+BUILDING = (
+    ("stories", "Number of stories", "10", "whole"),
+    ("story_height", "Story height (m)", "4", "number"),
+    ("first_story_height", "First story height (m, optional)", "", "optional"),
+    ("floor_mass", "Mass of each floor (t)", "220", "number"),
+    ("roof_mass", "Mass of the roof (t, optional)", "180", "optional"),
+)
+FRAME = (
+    ("bays_x", "Bays along X", "2", "whole"),
+    ("bay_x", "Bay width along X (m)", "6", "number"),
+    ("bays_y", "Bays along Y", "2", "whole"),
+    ("bay_y", "Bay width along Y (m)", "6.5", "number"),
+    ("column_width", "Column width along X (m)", "0.7", "number"),
+    ("column_depth", "Column depth along Y (m)", "0.7", "number"),
+    ("beam_width", "Beam width (m)", "0.4", "number"),
+    ("beam_depth", "Beam depth (m)", "0.7", "number"),
+    ("youngs_modulus", "Young’s modulus (GPa)", "30", "number"),
+)
+MOTION = (
+    ("scale_x", "Scale factor along X", "1", "optional"),
+    ("scale_y", "Scale factor along Y", "1", "optional"),
+)
+FIELD_NAMES = tuple(key for key, *_ in (*BUILDING, *FRAME, *MOTION)) + ("motion", "damping", "drift_limit")
+UPLOADS = ("record_x", "record_y")
+CHECKS = (
+    ("support_equilibrium", "Support reactions", "Reactions balance a reference lateral load."),
+    ("story_shear_equilibrium", "Story shear", "Column shears in every story equal the load above."),
+    ("diaphragm_kinematics", "Rigid floors", "Every column top follows its floor."),
+    ("flexibility_reciprocity", "Reciprocity", "The floor flexibility matrix is symmetric."),
+    ("modal_frequencies", "Vibration modes", "OpenSees frequencies match the condensed floor model."),
+    ("newmark_solution", "Solver agreement", "OpenSees matches an independent Newmark solution at every step."),
+    ("time_step_accuracy", "Time step accuracy", "Peak displacements and drifts match the exact solution for this record."),
+)
+
+
+def history_url(key=None, **options):
+    query = {} if key is None else {"result": key}
+    return "/time-history" + ("?" + urlencode({**query, **options}) if query or options else "")
+
+
+def gust_url(name, frame, key, **options):
+    return "/gust-history?" + urlencode({"name": name, "result": frame, "gust": key, **options})
+
+
+def field(values, key, label, default, kind):
+    attributes = 'type="number" step="1" min="1"' if kind == "whole" else 'type="number" step="any"'
+    required = "" if kind == "optional" else " required"
+    return f'<label>{escape(label)}<input name="{key}" {attributes}{required} value="{escape(values.get(key, default))}"></label>'
+
+
+def setup_form(token, values=None, error=""):
+    values = values or {}
+    note = f'<p class="form-error" role="alert">{escape(error)}</p>' if error else ""
+    fields = {name: "".join(field(values, *row) for row in rows) for name, rows in (("building", BUILDING), ("frame", FRAME),
+                                                                                    ("motion", MOTION))}
+    chosen = values.get("motion", "sample")
+    options = "".join(f'<option value="{value}"{" selected" if chosen == value else ""}>{label}</option>' for value, label in (
+        ("sample", "Built-in sample"), ("upload", "My own records")))
+    return f'''<form method="post" action="/time-history" enctype="multipart/form-data" class="panel setup" id="time-history-setup"
+      data-busy="Running OpenSees…">
+    <h2>Set up an earthquake time history</h2>
+    <p>Four short steps. The defaults describe a ten-story concrete frame, so you can run it as it is and change one
+    value at a time.</p>
+    {note}<input type="hidden" name="token" value="{escape(token)}">
+    <fieldset><legend>1 · Building</legend>
+      <p class="path">The mass of a floor is everything that moves with it: slab, beams, finishes, walls and the part of
+      the live load your code counts for earthquakes. Leave the optional fields empty to repeat the typical value.</p>
+      <div class="setup-fields">{fields["building"]}</div></fieldset>
+    <fieldset><legend>2 · Frame</legend>
+      <p class="path">Columns stand at every grid crossing and beams join neighbouring columns at each floor. X and Y are
+      the two plan directions. Concrete is close to 30 GPa and steel to 200 GPa.</p>
+      <div class="setup-fields">{fields["frame"]}</div></fieldset>
+    <fieldset><legend>3 · Ground motion</legend>
+      <p class="path">Use the built-in sample (synthetic, 0.25 g along X and 0.18 g along Y) to learn the workflow, or
+      upload recorded accelerations: a PEER NGA <code>.AT2</code> file, or a CSV with <code>time_s</code> and
+      <code>acceleration_g</code> (or <code>acceleration_m_s2</code>) columns. A scale factor multiplies the record;
+      clear it to leave that direction out.</p>
+      <div class="setup-fields"><div class="setup-field"><label for="motion-source">Record source</label>
+          <select id="motion-source" name="motion">{options}</select></div>
+        <label>Record along X<input type="file" name="record_x" accept=".at2,.AT2,.csv,.txt,text/csv,text/plain"></label>
+        <label>Record along Y (optional)<input type="file" name="record_y" accept=".at2,.AT2,.csv,.txt,text/csv,text/plain"></label>
+        {fields["motion"]}</div></fieldset>
+    <fieldset><legend>4 · Damping and check</legend>
+      <p class="path">Damping is the energy the building loses as it sways; 5 % is the usual assumption for concrete
+      frames in earthquakes and 2 % for steel. Story drift is how far one floor moves relative to the floor below,
+      divided by the story height: enter the limit from your design code to see every story against it.</p>
+      <div class="setup-fields">{field(values, "damping", "Damping (% of critical)", "5", "number")}
+        {field(values, "drift_limit", "Story drift limit (%, optional)", "1.5", "optional")}</div></fieldset>
+    <button class="primary" type="submit">Run time history</button>
+    <p class="path">Requires the structural extra. The analysis time step is chosen and checked automatically; a
+    24-second record of a ten-story frame takes a few seconds.</p></form>'''
+
+
+def number(values, key, label, *, low=0.0, optional=False):
+    text = values.get(key, "").strip()
+    if not text:
+        if optional:
+            return None
+        raise ValueError(f"Enter the {label}.")
+    try:
+        value = float(text)
+    except ValueError as error:
+        raise ValueError(f"The {label} must be a number.") from error
+    if not isfinite(value) or value <= low:
+        raise ValueError(f"The {label} must be greater than {low:g}.")
+    return value
+
+
+def whole(values, key, label, most):
+    text = values.get(key, "").strip()
+    if not text.isascii() or not text.isdigit() or not 1 <= int(text) <= most:
+        raise ValueError(f"Enter the {label} as a whole number from 1 to {most}.")
+    return int(text)
+
+
+def lines(bays, width):
+    return [round((index - bays / 2) * width, 9) for index in range(bays + 1)]
+
+
+def chosen_records(values, uploads):
+    scales = {}
+    for axis in GROUND:
+        text = values.get(f"scale_{axis}", "").strip()
+        if text:
+            try:
+                scales[axis] = float(text)
+            except ValueError as error:
+                raise ValueError(f"The scale factor along {axis.upper()} must be a number.") from error
+            if not isfinite(scales[axis]) or scales[axis] == 0:
+                raise ValueError(f"The scale factor along {axis.upper()} must not be zero. Clear it to leave the direction out.")
+    if values.get("motion") == "sample":
+        records = {axis: SEISMIC_RECORDS[axis].read_bytes() for axis in scales}
+    elif values.get("motion") == "upload":
+        records = {axis: uploads[axis] for axis in GROUND if uploads.get(axis)}
+        for axis in GROUND:
+            if axis in scales and axis not in records:
+                raise ValueError(f"Choose a record file along {axis.upper()}, or clear its scale factor.")
+            if axis in records and axis not in scales:
+                raise ValueError(f"Enter a scale factor along {axis.upper()} for the uploaded record.")
+    else:
+        raise ValueError("Choose the built-in sample or your own records.")
+    if not records:
+        raise ValueError("Choose at least one ground motion direction.")
+    if any(len(raw) > UPLOAD_LIMIT for raw in records.values()):
+        raise ValueError("A ground motion file exceeds 8 MiB.")
+    return records, scales
+
+
+def model_bytes(values, scales):
+    stories = whole(values, "stories", "number of stories", MAX_LEVELS)
+    bays = [whole(values, f"bays_{axis}", f"number of bays along {axis.upper()}", MAX_LINES - 1) for axis in GROUND]
+    typical = number(values, "story_height", "story height")
+    first = number(values, "first_story_height", "first story height", optional=True) or typical
+    floor = number(values, "floor_mass", "floor mass")
+    roof = number(values, "roof_mass", "roof mass", optional=True) or floor
+    try:
+        damping = float(values.get("damping", "").strip())
+    except ValueError as error:
+        raise ValueError("Enter damping in percent of critical.") from error
+    if not isfinite(damping) or not 0 <= damping < 100:
+        raise ValueError("Damping must be at least 0 and below 100 % of critical.")
+    count = element_count(bays[0] + 1, bays[1] + 1, stories)
+    if count > WORKSPACE_ELEMENTS:
+        raise ValueError(f"The frame has {count:,} members. The workspace runs up to {WORKSPACE_ELEMENTS:,}; "
+                         "use the analyze-ground-motion command for larger frames.")
+    model = {
+        "schema_version": 1,
+        "story_heights_m": [first, *[typical] * (stories - 1)],
+        "story_mass_kg": [*[floor * 1000] * (stories - 1), roof * 1000],
+        "column_lines_x_m": lines(bays[0], number(values, "bay_x", "bay width along X")),
+        "column_lines_y_m": lines(bays[1], number(values, "bay_y", "bay width along Y")),
+        "youngs_modulus_pa": number(values, "youngs_modulus", "Young’s modulus") * 1e9,
+        "poisson_ratio": 0.2,
+        "column_width_x_m": number(values, "column_width", "column width"),
+        "column_depth_y_m": number(values, "column_depth", "column depth"),
+        "beam_width_m": number(values, "beam_width", "beam width"),
+        "beam_depth_m": number(values, "beam_depth", "beam depth"),
+        "damping_ratio": damping / 100,
+        "modes": min(3 * stories, 12),
+        "record_scale": scales,
+        "steps_per_sample": None,
+    }
+    return (json.dumps(model, indent=2) + "\n").encode()
+
+
+def drift_limit(values):
+    text = values.get("drift_limit", "").strip()
+    if not text:
+        return None
+    try:
+        limit = float(text)
+    except ValueError as error:
+        raise ValueError("The story drift limit must be a number in percent.") from error
+    if not isfinite(limit) or limit <= 0:
+        raise ValueError("The story drift limit must be greater than zero.")
+    return text
+
+
+def store_root(parent, name):
+    root = parent / name
+    if root.is_symlink():
+        raise ValueError("The time history folder must be inside the workspace.")
+    return root
+
+
+def saved_folder(parent, name, key):
+    if not re.fullmatch(r"[0-9a-f]{64}", key):
+        raise ValueError("Unknown time history.")
+    root = store_root(parent, name)
+    path = next((entry for entry in root.iterdir() if entry.name == key), None) if root.is_dir() else None
+    if path is None or path.is_symlink() or not path.is_dir():
+        raise FileNotFoundError("This saved time history is unavailable.")
+    return path
+
+
+def run_analysis(root, inputs, command_for, hashes, failure):
+    root.mkdir(exist_ok=True)
+    with TemporaryDirectory(dir=root, prefix=".calculating-") as directory:
+        staging = Path(directory)
+        for filename, raw in inputs.items():
+            (staging / filename).write_bytes(raw)
+        try:
+            process = subprocess.run([sys.executable, "-m", "windforma", *command_for(staging)], capture_output=True, timeout=TIME_LIMIT_S)
+        except subprocess.TimeoutExpired as error:
+            raise ValueError("OpenSees did not finish in time. Shorten the record or use fewer stories.") from error
+        if process.returncode not in (0, 2):
+            details = process.stderr.decode(errors="replace").splitlines()
+            raise ValueError(next((line.removeprefix("windforma: ") for line in details if line.startswith("windforma: ")), failure))
+        report = json.loads(process.stdout)
+        key = sha256(process.stdout).hexdigest()
+        (staging / RECORD).write_bytes(process.stdout)
+        try:
+            staging.rename(root / key)
+        except OSError as error:
+            if error.errno not in (EEXIST, ENOTEMPTY):
+                raise
+            existing = root / key
+            read_saved_file(existing / RECORD, key)
+            for filename in inputs:
+                read_saved_file(existing / filename, report["sha256"][hashes[filename]])
+    return key
+
+
+def ground_hashes(report):
+    return {MODEL: "model", **{GROUND[axis]: f"record_{axis}" for axis in report["excitation"]["components"]}}
+
+
+def run_ground_motion(workspace, values, uploads):
+    records, scales = chosen_records(values, uploads)
+    model = model_bytes(values, scales)
+    limit = drift_limit(values)
+    inputs = {MODEL: model, **{GROUND[axis]: raw for axis, raw in records.items()}}
+
+    def command(staging):
+        options = ["analyze-ground-motion", "--model", str(staging / MODEL)]
+        for axis in records:
+            options += [f"--record-{axis}", str(staging / GROUND[axis])]
+        return options + (["--drift-limit-pct", limit] if limit else [])
+
+    hashes = {MODEL: "model", **{GROUND[axis]: f"record_{axis}" for axis in records}}
+    return run_analysis(store_root(workspace, STORE), inputs, command, hashes, "OpenSees could not complete the time history.")
+
+
+def run_gust(case, frame_folder, files, wind, limit):
+    if not 0 < len(wind) <= UPLOAD_LIMIT:
+        raise ValueError("Choose a wind speed CSV up to 8 MiB.")
+
+    def command(staging):
+        options = ["analyze-gust", "--case", str(case.resolve()), "--loads", str(files["loads"]), "--schedule", str(files["schedule"]),
+                   "--model", str(files["model"]), "--wind", str(staging / WIND)]
+        return options + (["--drift-limit-pct", limit] if limit else [])
+
+    return run_analysis(store_root(frame_folder, GUST_STORE), {WIND: wind}, command, {WIND: "wind_record"},
+                        "OpenSees could not complete the gust time history.")
+
+
+def roof_peak(report):
+    roof = report["levels"][-1]
+    return max(((roof["peak_displacement_m"][axis]["signed"], axis.upper()) for axis in GROUND), key=lambda item: abs(item[0]))
+
+
+def summary_label(report):
+    value, axis = roof_peak(report)
+    state = "verified" if report["verified"] else "review checks"
+    if report["excitation"]["type"] == "wind_gust":
+        wind = report["excitation"]
+        return (f'{wind["mean_speed_m_s"]:.1f} m/s mean · gusts to {wind["peak_speed_m_s"]:.1f} m/s · {wind["duration_s"]:g} s · '
+                f'roof {abs(value) * 1000:.1f} mm {axis} · {state}')
+    strongest = max(c["peak_ground_acceleration_g"] for c in report["excitation"]["components"].values())
+    return (f'{len(report["levels"])} stories · {strongest:.3f} g · {report["excitation"]["duration_s"]:g} s · '
+            f'roof {abs(value) * 1000:.1f} mm {axis} · {state}')
+
+
+def saved_histories(parent, name):
+    root = store_root(parent, name)
+    if not root.is_dir():
+        return []
+    entries = []
+    for entry in root.iterdir():
+        if re.fullmatch(r"[0-9a-f]{64}", entry.name) and not entry.is_symlink() and entry.is_dir():
+            try:
+                entries.append((entry.stat().st_mtime_ns, entry))
+            except OSError:
+                continue
+    rows = []
+    for _, entry in sorted(entries, reverse=True)[:LISTED]:
+        path = entry / RECORD
+        try:
+            if path.is_symlink() or not path.is_file():
+                continue
+            report = json.loads(path.read_bytes())
+            if report.get("kind") == KIND:
+                rows.append((entry.name, summary_label(report)))
+        except (OSError, ValueError, KeyError, TypeError):
+            continue
+    return rows
+
+
+def saved_section(rows, url_for, heading, anchor):
+    if not rows:
+        return ""
+    links = "".join(f'<li><a href="{escape(url_for(key))}">{icon("history", 16)}{escape(label)}</a></li>' for key, label in rows)
+    return (f'<section class="diagnostics" aria-labelledby="{anchor}"><h2 id="{anchor}">{heading}</h2>'
+            f'<ul class="link-list">{links}</ul></section>')
+
+
+def setup_page(token, workspace, values=None, error=""):
+    saved = saved_section(saved_histories(workspace, STORE), history_url, "Saved earthquake time histories", "saved-histories")
+    return f'''<div class="page-head"><div><p class="eyebrow">OpenSees time history</p><h1>Earthquake time history</h1>
+      <p>Shake a building frame with a recorded ground motion and follow every floor through time: displacement, story
+      drift, floor acceleration and base shear, each checked against an independent solution.</p></div>
+      <div><a class="secondary" href="/example/time-history">Open the solved example</a></div></div>
+    {setup_form(token, values, error)}{saved}
+    <section class="diagnostics" aria-labelledby="wind-entry"><h2 id="wind-entry">Wind gust time history</h2>
+      <div class="panel padded"><p>Gust loading starts from a frame analysis under CFD story loads. Open a saved frame
+      analysis of your case and add a wind speed record there, or study the
+      <a href="/example/gust-history">solved gust example</a>.</p></div></section>'''
+
+
+def gust_panel(name, frame, token, rows, error=""):
+    note = f'<p class="form-error" role="alert">{escape(error)}</p>' if error else ""
+    saved = saved_section(rows, lambda key: gust_url(name, frame, key), "Saved gust time histories", "saved-gusts")
+    return f'''<section class="diagnostics" aria-labelledby="gust-heading"><h2 id="gust-heading">Gust time history</h2>
+    <form method="post" action="/gust-history" enctype="multipart/form-data" class="panel setup" id="gust-setup"
+      data-busy="Running OpenSees…">
+      <p>Let the story loads of this analysis rise and fall with a wind speed record. Each load is multiplied by the
+      squared ratio of the wind speed to the record mean, so the record mean reproduces the CFD loads.</p>
+      {note}<input type="hidden" name="token" value="{escape(token)}"><input type="hidden" name="name" value="{escape(name)}">
+      <input type="hidden" name="result" value="{escape(frame)}">
+      <div class="setup-fields"><div class="setup-field"><label for="wind-source">Record source</label>
+          <select id="wind-source" name="source"><option value="sample">Built-in sample</option>
+          <option value="upload">My own record</option></select></div>
+        <label>Wind speed CSV<input type="file" name="record" accept=".csv,text/csv"></label>
+        <label>Story drift limit (%, optional)<input name="drift_limit" type="number" step="any"></label></div>
+      <p class="path">The built-in sample is a synthetic three-minute record with a 20 m/s mean. Your own CSV needs
+      <code>time_s</code> and <code>along_wind_m_s</code> columns at equal time steps. A three-minute record sampled
+      every 0.25 s takes about 20 seconds.</p>
+      <button class="primary" type="submit">Run gust time history</button></form>{saved}</section>'''
+
+
+def gust_wind(values, upload):
+    if values.get("source") == "sample":
+        return GUST_RECORD.read_bytes()
+    if values.get("source") != "upload" or not upload:
+        raise ValueError("Choose the built-in sample or upload a wind speed CSV.")
+    return upload
+
+
+def metric_tiles(report):
+    levels, excitation = report["levels"], report["excitation"]
+    roof_value, roof_axis = roof_peak(report)
+    drift, story, axis = peak(levels, "peak_drift_ratio")
+    shear, shear_axis = max(((report["base_shear_n"][a]["signed"], a.upper()) for a in GROUND), key=lambda item: abs(item[0]))
+    acceleration, acceleration_axis = max(((levels[-1]["peak_acceleration_m_s2"][a]["signed"], a.upper()) for a in GROUND),
+                                          key=lambda item: abs(item[0]))
+    weight = sum(level["mass_kg"] for level in levels) * GRAVITY_M_S2
+    height = levels[-1]["z_m"]
+    mode = report["modes"][0]
+    if excitation["type"] == "wind_gust":
+        lead = (("Mean wind speed", f'{excitation["mean_speed_m_s"]:.1f}', "m/s",
+                 f'turbulence intensity {excitation["turbulence_intensity"] * 100:.1f} %'),
+                ("Peak gust load", f'{excitation["peak_load_factor"]:.2f}', "× mean",
+                 f'gust speed {excitation["peak_speed_m_s"]:.1f} m/s'))
+        floor = ("Peak roof acceleration", f"{abs(acceleration) / GRAVITY_M_S2 * 1000:.2f}", "milli-g", f"{acceleration_axis} direction")
+    else:
+        strongest, direction = max(((c["peak_ground_acceleration_g"], a.upper()) for a, c in excitation["components"].items()))
+        lead = (("Peak ground acceleration", f"{strongest:.3f}", "g", f'{direction} component · {excitation["duration_s"]:g} s record'),)
+        floor = ("Peak roof acceleration", f"{abs(acceleration) / GRAVITY_M_S2:.3f}", "g", f"{acceleration_axis} direction · absolute")
+    tiles = (
+        *lead,
+        ("Peak roof displacement", f"{abs(roof_value) * 1000:,.1f}", "mm", f"{roof_axis} direction · {abs(roof_value) / height * 100:.2f} % of height"),
+        ("Peak story drift", f"{abs(drift) * 100:.3f}", "%", f"{escape(story)} · {axis} direction"),
+        ("Peak base shear", f"{abs(shear) / 1000:,.0f}", "kN", f"{shear_axis} direction · {abs(shear) / weight * 100:.1f} % of weight"),
+        floor,
+        ("First mode", f'{mode["period_s"]:.3f}', "s", f'{mode["frequency_hz"]:.3f} Hz'),
+    )
+    return '<dl class="metrics">' + "".join(
+        f'<div><dt>{label}</dt><dd>{value}<small>{unit}</small><span class="metric-note">{note}</span></dd></div>'
+        for label, value, unit, note in tiles) + "</dl>"
+
+
+def story_table(report):
+    check = report.get("drift_check")
+    gust = report["excitation"]["type"] == "wind_gust"
+    scale, unit = (1000 / GRAVITY_M_S2, "milli-g") if gust else (1 / GRAVITY_M_S2, "g")
+    usage = {}
+    if check:
+        for row in check["intervals"]:
+            usage[row["id"]] = max(usage.get(row["id"], 0.), row["utilization_pct"])
+    rows = []
+    for level in reversed(report["levels"]):
+        cells = [f'{level["z_m"]:g}']
+        for quantity, factor, style in (("peak_displacement_m", 1000, ".2f"), ("peak_drift_ratio", 100, ".4f"),
+                                        ("peak_acceleration_m_s2", scale, ".3f"), ("peak_story_shear_n", 0.001, ",.0f")):
+            cells += [format(abs(level[quantity][axis]["signed"]) * factor, style) for axis in GROUND]
+        extra = ""
+        if check:
+            percent = usage.get(level["id"], 0.)
+            extra = f'<td><span class="utilization">{bar(percent)}<span>{percent:.1f} %</span></span></td>'
+        rows.append(f'<tr><th scope="row">{escape(level["id"])}</th>' + "".join(f"<td>{cell}</td>" for cell in cells) + extra + "</tr>")
+    heads = "".join(f'<th scope="col">{label} {axis} ({units})</th>' for label, units in (
+        ("Displacement", "mm"), ("Drift", "%"), ("Acceleration", unit), ("Shear", "kN")) for axis in ("X", "Y"))
+    limit_head = '<th scope="col">Share of drift limit</th>' if check else ""
+    return f'''<div class="panel table-scroll" role="region" aria-label="Story response values" tabindex="0"><table>
+      <thead><tr><th scope="col">Story</th><th scope="col">Top height (m)</th>{heads}{limit_head}</tr></thead>
+      <tbody>{"".join(rows)}</tbody></table></div>'''
+
+
+def check_grid(report):
+    errors = report["errors"]
+    notes = {
+        "diaphragm_kinematics": f'Relative error {errors["diaphragm_kinematics_relative"]:.1e}.',
+        "flexibility_reciprocity": f'Relative error {errors["flexibility_reciprocity_relative"]:.1e}.',
+        "modal_frequencies": f'Relative error {errors["modal_frequency_relative"]:.1e}.',
+        "newmark_solution": f'Largest relative difference {errors["newmark_relative"]:.1e}.',
+        "time_step_accuracy": f'Largest peak difference {errors["peak_relative"] * 100:.2f} % (limit '
+                              f'{report["tolerances"]["peak_relative"] * 100:g} %).',
+    }
+    groups = [(report["checks"], CHECKS)]
+    if "pressure_transfer_checks" in report:
+        groups.append((report["pressure_transfer_checks"], TRANSFER_CHECKS))
+    items = []
+    for source, checks in groups:
+        for key, label, text in checks:
+            passed = bool(source.get(key))
+            detail = f'{text} {notes.get(key, "") if source is report["checks"] else ""}'.strip()
+            items.append(f'<li data-state="{"passed" if passed else "review"}">{icon("check" if passed else "alert", 18)}'
+                         f'<strong>{label} · {"passed" if passed else "review"}</strong><span>{detail}</span></li>')
+    return f'<ul class="check-grid">{"".join(items)}</ul>'
+
+
+def model_facts(report):
+    model, frame, excitation = report["model"], report["frame"], report["excitation"]
+    column, beam, damping = frame["sections"]["column"], frame["sections"]["beam"], frame["damping"]
+    mass = sum(level["mass_kg"] for level in report["levels"])
+    anchors = damping["anchor_periods_s"]
+    if excitation["type"] == "wind_gust":
+        record = (f'{excitation["duration_s"]:g} s · {excitation["samples"]:,} samples every {excitation["record_time_step_s"]:g} s')
+        solvers = f'OpenSees {escape(str(report["opensees_version"]))} · OpenFOAM build {escape(str(report["openfoam_build"]))}'
+    else:
+        first = next(iter(excitation["components"].values()))
+        scales = " · ".join(f'{axis.upper()} × {c["scale"]:g}' for axis, c in excitation["components"].items())
+        record = f'{excitation["duration_s"]:g} s · {first["samples"]:,} samples every {first["time_step_s"]:g} s · scale {scales}'
+        solvers = f'OpenSees {escape(str(report["opensees_version"]))}'
+    facts = (
+        ("Frame", f'{len(frame["column_lines_x_m"]) - 1} × {len(frame["column_lines_y_m"]) - 1} bays · {len(report["levels"])} stories'),
+        ("Members", f'{frame["column_count"]} columns · {frame["beam_count"]} beams'),
+        ("Plan between outer lines", f'{frame["plan_m"][0]:g} × {frame["plan_m"][1]:g} m'),
+        ("Columns", f'{model["column_width_x_m"]:g} × {model["column_depth_y_m"]:g} m · A {column["area_m2"]:.4g} m²'),
+        ("Beams", f'{model["beam_width_m"]:g} × {model["beam_depth_m"]:g} m · A {beam["area_m2"]:.4g} m²'),
+        ("Young’s modulus", f'{model["youngs_modulus_pa"] / 1e9:g} GPa · ν {model["poisson_ratio"]:g}'),
+        ("Total mass", f"{mass / 1000:,.0f} t · weight {mass * GRAVITY_M_S2 / 1000:,.0f} kN"),
+        ("Damping", f'Rayleigh · {damping["ratio"] * 100:g} % of critical at {anchors[0]:.3f} s and {anchors[1]:.3f} s'),
+        ("Record", record),
+        ("Analysis step", f'{report["time_step_s"]:.4g} s · {report["steps_per_sample"]} per record sample · '
+                          f'histories stored every {report["stored_step_s"]:.4g} s'),
+        ("Solvers", solvers),
+    )
+    return '<dl class="fact-grid">' + "".join(f"<div><dt>{label}</dt><dd>{value}</dd></div>" for label, value in facts) + "</dl>"
+
+
+def reading(report):
+    levels, excitation = report["levels"], report["excitation"]
+    roof_value, roof_axis = roof_peak(report)
+    drift, story, axis = peak(levels, "peak_drift_ratio")
+    shear = max(abs(report["base_shear_n"][a]["signed"]) for a in GROUND)
+    weight = sum(level["mass_kg"] for level in levels) * GRAVITY_M_S2
+    acceleration = max(abs(levels[-1]["peak_acceleration_m_s2"][a]["signed"]) for a in GROUND)
+    points = [
+        f'The roof moved up to <strong>{abs(roof_value) * 1000:,.1f} mm</strong> along {roof_axis}'
+        + (" relative to the ground" if excitation["type"] == "ground_motion" else "")
+        + f', which is {abs(roof_value) / levels[-1]["z_m"] * 100:.2f} % of the building height.',
+        f'The largest story drift is <strong>{abs(drift) * 100:.3f} %</strong> in {escape(story)} along {axis}. '
+        'Compare it with the drift limit of your design code; drift governs damage to partitions and cladding.',
+        f'The columns carried up to <strong>{shear / 1000:,.0f} kN</strong> of base shear, {shear / weight * 100:.1f} % of the building weight.',
+    ]
+    if excitation["type"] == "wind_gust":
+        statistics = report["roof_statistics"][roof_axis.lower()]
+        points.append(f'The mean wind alone holds the roof at {abs(statistics["mean_m"]) * 1000:,.1f} mm; gusts add a '
+                      f'standard deviation of {statistics["standard_deviation_m"] * 1000:,.1f} mm around it.')
+        points.append(f'Roof acceleration reaches <strong>{acceleration / GRAVITY_M_S2 * 1000:.2f} milli-g</strong>, '
+                      'the quantity that occupant comfort criteria limit.')
+    else:
+        strongest = max(c["peak_ground_acceleration_g"] for c in excitation["components"].values())
+        points.append(f'The roof accelerated up to <strong>{acceleration / GRAVITY_M_S2:.3f} g</strong>, '
+                      f'{acceleration / GRAVITY_M_S2 / strongest:.1f} times the peak ground acceleration.')
+    return '<ul class="reading">' + "".join(f"<li>{point}</li>" for point in points) + "</ul>"
+
+
+def assumptions(report, sample):
+    shared = ("Linear elastic members with rigid floor diaphragms and fixed column bases. Gravity load, second-order (P-Δ) "
+              "effects, yielding, cracking and foundation flexibility are not modelled, so the result holds only while the "
+              "structure stays elastic. ")
+    if report["excitation"]["type"] == "wind_gust":
+        text = ("Every story load follows the squared ratio of wind speed to its record mean, with all floors gusting "
+                "together. This overstates along-wind gust loads on a large building, and it does not capture vortex "
+                "shedding, across-wind or torsional buffeting or aerodynamic damping. It does not replace the gust "
+                "factor of a design code or a wind tunnel study.")
+        note = "The built-in wind record is synthetic and only demonstrates the workflow." if sample else ""
+    else:
+        text = ("The same horizontal ground acceleration acts under every column; vertical motion and soil–structure "
+                "interaction are not included. One record is not a design check: codes ask for several records, "
+                "selected and scaled to the site spectrum, combined with gravity loads.")
+        note = "The built-in ground motion is synthetic and only demonstrates the workflow; it is not a design motion." if sample else ""
+    return f'<p class="assumptions">{shared}{text}</p>' + (f'<p class="assumptions">{note}</p>' if note else "")
+
+
+def uses_sample(report):
+    hashes = report["sha256"]
+    if report["excitation"]["type"] == "wind_gust":
+        return hashes["wind_record"] == sha256(GUST_RECORD.read_bytes()).hexdigest()
+    return all(hashes[f"record_{axis}"] == sha256(SEISMIC_RECORDS[axis].read_bytes()).hexdigest()
+               for axis in report["excitation"]["components"])
+
+
+def downloads(base, report):
+    gust = report["excitation"]["type"] == "wind_gust"
+    files = [(RECORD, "Analysis record"), (HISTORY, "Floor time histories")]
+    if gust:
+        files.append((WIND, "Wind speed record"))
+    else:
+        files.append((MODEL, "Building model"))
+        files += [(GROUND[axis], f"Ground motion {axis.upper()}") for axis in report["excitation"]["components"]]
+    joiner = "&" if "?" in base else "?"
+    return [(label, f"{base}{joiner}file={filename}", filename.rsplit(".", 1)[1].upper()) for filename, label in files]
+
+
+def render_history(report, *, heading, context, back, base, extra=""):
+    verified = report["verified"]
+    gust = report["excitation"]["type"] == "wind_gust"
+    badge = (f'<span class="status {"passed" if verified else "review"}">'
+             f'{"All verification checks passed" if verified else "Review verification checks"}</span>')
+    warning = ""
+    if not report["checks"]["time_step_accuracy"]:
+        warning = ('<p class="notice" role="status">The analysis time step is too coarse for this record: peak values differ '
+                   'from the exact solution by more than the tolerance. Do not rely on these results.</p>')
+    joiner = "&" if "?" in base else "?"
+    links = "".join(f'<li><a href="{escape(url)}">{label} <span>{kind}</span></a></li>' for label, url, kind in downloads(base, report))
+    back_label, back_url = back
+    spectrum = "" if gust else '<div class="chart-card" data-chart="spectrum"></div>'
+    eyebrow = "OpenSees gust time history" if gust else "OpenSees earthquake time history"
+    return f'''
+    <nav class="case-nav" aria-label="Case navigation"><a href="{escape(back_url)}">← {escape(back_label)}</a></nav>
+    <div class="page-head"><div><p class="eyebrow">{eyebrow}</p><h1>{escape(heading)}</h1>
+      <p>{escape(context)}</p></div><div>{badge}</div></div>
+    {warning}
+    {metric_tiles(report)}
+    {drift_banner(report)}
+    <section class="panel padded reading-panel" aria-labelledby="reading-heading"><h2 id="reading-heading">What the result says</h2>
+      {reading(report)}</section>
+    {frame_stage(base + joiner + "data=1", '<option value="history">Time history</option>')}
+    <section class="diagnostics" aria-labelledby="histories-heading"><h2 id="histories-heading">Histories</h2>
+      <p>Click any history to move the 3D view to that instant.</p>
+      <div class="chart-grid"><div class="chart-card" data-chart="excitation"></div>
+        <div class="chart-card" data-chart="shear"></div><div class="chart-card" data-chart="acceleration"></div>{spectrum}</div></section>
+    <section class="diagnostics" aria-labelledby="stories-heading"><h2 id="stories-heading">Story response</h2>
+      <p>Largest magnitudes during the record; the analysis record keeps each sign and time. Displacements are at the floor mass centre{"" if gust else ", relative to the ground"};
+      drift is the largest value at any plan edge, so floor rotation is included. Story shear is the force the columns
+      of that story carry.</p>{story_table(report)}</section>
+    <section class="diagnostics" aria-labelledby="modes-heading"><h2 id="modes-heading">Vibration modes</h2>{mode_table(report)}</section>
+    <section class="diagnostics" aria-labelledby="checks-heading"><h2 id="checks-heading">Verification</h2>
+      <p>Every run is solved three ways: by OpenSees, by an independent Newmark solution of the floor model, and by the
+      exact solution for a record that varies linearly between samples.</p>{check_grid(report)}</section>
+    <section class="diagnostics" aria-labelledby="model-heading"><h2 id="model-heading">Model and assumptions</h2>
+      <div class="panel padded">{model_facts(report)}{assumptions(report, uses_sample(report))}</div></section>
+    <section class="exports" aria-labelledby="history-files"><h2 id="history-files">Analysis files</h2><ul>{links}</ul></section>
+    {extra}
+    <script src="{static_url("viewport.js")}" defer></script><script src="{static_url("charts.js")}" defer></script>
+    <script src="{static_url("frame-view.js")}" defer></script>'''
+
+
+def history_context(report):
+    frame = report["frame"]
+    shape = f'{len(frame["column_lines_x_m"]) - 1} × {len(frame["column_lines_y_m"]) - 1} bays · {len(report["levels"])} stories'
+    excitation = report["excitation"]
+    if excitation["type"] == "wind_gust":
+        return (f'{shape} · wind from {report["wind_from_deg"]:g}° · {excitation["mean_speed_m_s"]:.1f} m/s mean · '
+                f'{excitation["duration_s"]:g} s record')
+    parts = " and ".join(f'{c["peak_ground_acceleration_g"]:.3f} g along {axis.upper()}' for axis, c in excitation["components"].items())
+    return f'{shape} · {parts} · {excitation["duration_s"]:g} s record'

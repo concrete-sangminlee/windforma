@@ -25,8 +25,22 @@ Windforma focuses on building wind engineering from geometry and site inputs to 
 
 Paired-probe coherence is available with analytical, synthetic and measured-record checks. The mapped-ground workflow now tests a uniform raster against the scalar wall and a heterogeneous raster against that control. The public pressure benchmark now holds out both shapes and winds, with native fields and same-CPU cost measurements. Four bending modes per axis and signed drift histories are checked independently against a closed-form cantilever and OpenSees using the same pressure case. [Building response](building-response.md) [Pressure benchmark](pressure-benchmark.md) [Ground roughness experiment](ground-roughness.md) [Paired-probe validation](wind-coherence.md#external-checks) [Engineering project comparison](wind-engineering-projects.md)
 
+## Position against commercial software
+
+Windforma does not claim to replace general-purpose structural or CFD suites. Its solvers are OpenFOAM and OpenSees, so raw solver capability and speed are theirs. What Windforma adds is one traceable path from a facade pressure to a story drift, with every number checked against an independent solution and reproducible from the command line.
+
+| Area | Today | Gap to commercial suites | Next step |
+| --- | --- | --- | --- |
+| Structural model | Regular linear-elastic moment frames with rigid floors | Walls, braces, irregular framing, shells, section libraries and design-code member checks | Braced and wall-frame systems, then a section library |
+| Seismic analysis | Linear time history with one or two horizontal components | Nonlinear hinges and fibres, P-Δ, record selection and scaling to a target spectrum, response-spectrum analysis | Response-spectrum analysis and spectrum-based record scaling, then P-Δ |
+| Wind dynamics | Quasi-steady, fully correlated gust loading from a speed record | Spatially correlated buffeting, across-wind and torsional response, code gust-factor procedures | Coherence-weighted story loads using the existing paired-probe analysis |
+| CFD | Steady RANS with screened meshes, plus URANS and LES pilots | Automated meshing of arbitrary sites, validated peak pressures, GPU solvers | Peak-pressure validation against wind-tunnel records |
+| Interface | Browser and desktop workspace with WebGL 2 views and guided forms | Graphical model editing, report builders, multi-user projects | Graphical frame editing and a combined project report |
+| Platforms | Linux tested in CI; Windows and macOS through Docker | Signed installers and native solver builds | Packaged desktop installers |
+
 ## 4. Open-source release
 
+- **Delivered.** The 0.13.0 preview adds the application shell, the 3D pressure studio, the OpenSees frame analysis and earthquake and gust time histories. [Frame analysis](frame-analysis.md) · [Time history](time-history.md) · [Install and run](install.md)
 - The 0.12.0 preview compares saved structural models under matched wind loads, with optional project drift limits, governing component checks, a printable offline report and reproducible JSON. It ships a structural response benchmark, a facade pressure benchmark, mapped ground roughness, paired-probe coherence, offline project pressure reports and a wind-record analyzer alongside the CLI, solved cases, validation evidence and gallery. Version tags build and test the release archives and publish the CLI container. [Releases](https://github.com/concrete-sangminlee/windforma/releases) · [Documentation](index.md)
 - Verify clean installation, supported Python versions and the documented OpenFOAM version before each release. Package only data that may be redistributed and identify the sources needed to reproduce the rest.
 - Maintain the README, issue forms, contribution guide and repository metadata. Track install and example completion through reproducible feedback, benchmark contributions and public issues.

@@ -208,6 +208,18 @@
     };
     update();
   }
+  for (const form of document.querySelectorAll("form[data-busy]")) {
+    form.addEventListener("submit", event => {
+      const button = form.querySelector('button[type="submit"]');
+      if (!button) return;
+      if (button.getAttribute("aria-busy") === "true") {
+        event.preventDefault();
+        return;
+      }
+      button.setAttribute("aria-busy", "true");
+      button.textContent = form.dataset.busy;
+    });
+  }
   for (const source of document.querySelectorAll("[data-fill-all]")) {
     source.addEventListener("input", () => {
       const form = source.closest("form");

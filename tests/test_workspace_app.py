@@ -14,12 +14,15 @@ from threading import Thread
 import unittest
 from unittest.mock import patch
 
-from windforma import desktop, foam_docker, system_check, workspace_frame
+from windforma import desktop, foam_docker, system_check, workspace_frame, workspace_time_history
 from windforma.config import Job
 from windforma.frame_analysis import MAX_LINES
 from windforma.runner import foam_command
 from windforma.workspace import workspace_server
-from windforma.workspace_example import FRAME_LOADS, FRAME_MODEL, FRAME_RECORD, FRAME_SCHEDULE, TOWER
+from windforma.time_history import read_building
+from windforma.workspace_example import (
+    FRAME_LOADS, FRAME_MODEL, FRAME_RECORD, FRAME_SCHEDULE, GUST_HISTORY, GUST_RECORD, SEISMIC_MODEL, SEISMIC_RECORD, SEISMIC_RECORDS, TOWER,
+)
 from windforma.workspace_shell import mark_current, render_page, section_key
 from windforma.workspace_static import STATIC_TYPES, static_asset
 from windforma.workspace_surface import surface_scene
@@ -40,6 +43,11 @@ SYSTEM = {
                  "processors": 4},
     "packages": {"windforma": "0", "numpy": "2.0", "openseespy": "3.8.0.0", "shapely": "", "scipy": "", "pywebview": ""},
 }
+HISTORY_VALUES = {"stories": "3", "story_height": "3.5", "first_story_height": "4.5", "floor_mass": "150", "roof_mass": "",
+                  "bays_x": "2", "bay_x": "6", "bays_y": "1", "bay_y": "7", "column_width": "0.5", "column_depth": "0.6",
+                  "beam_width": "0.3", "beam_depth": "0.5", "youngs_modulus": "30", "scale_x": "1.2", "scale_y": "",
+                  "damping": "5", "motion": "sample", "drift_limit": "2"}
+HAS_OPENSEES = find_spec("numpy") is not None and find_spec("openseespy") is not None
 INLINE_SCRIPT = re.compile(r'<script(?![^>]*\bsrc=)(?![^>]*type="application/json")')
 
 
@@ -59,6 +67,25 @@ class Workspace:
         self.server.shutdown()
         self.thread.join(timeout=5)
         self.server.server_close()
+
+    def post(self, path, fields, files=()):
+        boundary = "windforma-test-boundary"
+        parts = [f'--{boundary}\r\nContent-Disposition: form-data; name="{key}"\r\n\r\n{value}\r\n'.encode() for key, value in fields.items()]
+        parts += [f'--{boundary}\r\nContent-Disposition: form-data; name="{key}"; filename="{filename}"\r\n'
+                  f'Content-Type: application/octet-stream\r\n\r\n'.encode() + raw + b"\r\n" for key, filename, raw in files]
+        body = b"".join(parts) + f"--{boundary}--\r\n".encode()
+        host = f"127.0.0.1:{self.server.server_port}"
+        connection = HTTPConnection("127.0.0.1", self.server.server_port, timeout=120)
+        try:
+            connection.request("POST", path, body, {"Content-Type": f"multipart/form-data; boundary={boundary}",
+                                                    "Origin": f"http://{host}", "Host": host})
+            response = connection.getresponse()
+            return response.status, dict(response.getheaders()), response.read()
+        finally:
+            connection.close()
+
+    def token(self, path):
+        return re.search(r'name="token" value="([^"]+)"', self.get(path)[2].decode())[1]
 
     def get(self, path):
         connection = HTTPConnection("127.0.0.1", self.server.server_port, timeout=30)
@@ -91,7 +118,8 @@ class ShellTests(unittest.TestCase):
 class ServerTests(unittest.TestCase):
     def test_pages_obey_the_content_security_policy_and_expose_engine_state(self):
         paths = ["/", "/system", "/new", "/new-stl", "/example", "/example/frame-analysis", "/example/building-response",
-                 "/example/structural-import", "/wind-design", "/validation", "/pressure-benchmark", "/wind-record", "/studies"]
+                 "/example/structural-import", "/wind-design", "/validation", "/pressure-benchmark", "/wind-record", "/studies",
+                 "/time-history", "/example/time-history", "/example/gust-history"]
         with TemporaryDirectory() as root, patch("windforma.workspace.describe", return_value=SYSTEM), Workspace(root) as workspace:
             for path in paths:
                 with self.subTest(path=path):
@@ -128,6 +156,150 @@ class ServerTests(unittest.TestCase):
             self.assertEqual(workspace.get("/example/frame-analysis?file=frame-model.json")[2], FRAME_MODEL.read_bytes())
             self.assertEqual(workspace.get("/example/frame-analysis?file=inputs.json")[0], 400)
             self.assertEqual(workspace.get("/frame-analysis?name=tower&result=" + "0" * 64)[0], 404)
+
+
+    def test_examples_serve_their_time_histories(self):
+        history = workspace_time_history
+        with TemporaryDirectory() as root, Workspace(root) as workspace:
+            status, _, body = workspace.get("/example/time-history")
+            page = body.decode()
+            self.assertEqual(status, 200)
+            for expected in ('data-frame="/example/time-history?data=1"', "What the result says", "Peak ground acceleration",
+                             "All verification checks passed", "it is not a design motion", 'data-chart="spectrum"'):
+                self.assertIn(expected, page)
+            self.assertEqual(workspace.get("/example/time-history?data=1")[2], SEISMIC_RECORD.read_bytes())
+            status, headers, body = workspace.get(f"/example/time-history?file={history.HISTORY}")
+            record = json.loads(SEISMIC_RECORD.read_bytes())
+            self.assertIn(history.HISTORY, headers["Content-Disposition"])
+            self.assertEqual(len(body.decode().splitlines()), 1 + len(record["time_s"]) * len(record["levels"]))
+            self.assertEqual(workspace.get(f"/example/time-history?file={history.MODEL}")[2], SEISMIC_MODEL.read_bytes())
+            for axis, source in SEISMIC_RECORDS.items():
+                self.assertEqual(workspace.get(f"/example/time-history?file={history.GROUND[axis]}")[2], source.read_bytes())
+            gust = workspace.get("/example/gust-history")[2].decode()
+            self.assertIn("Peak gust load", gust)
+            self.assertNotIn('data-chart="spectrum"', gust)
+            self.assertEqual(workspace.get("/example/gust-history?data=1")[2], GUST_HISTORY.read_bytes())
+            self.assertEqual(workspace.get(f"/example/gust-history?file={history.WIND}")[2], GUST_RECORD.read_bytes())
+            for path, expected in ((f"/example/time-history?file={history.WIND}", 400), ("/example/time-history?file=inputs.json", 400),
+                                   ("/example/gust-history?data=2", 400), ("/time-history?result=" + "0" * 64, 404),
+                                   ("/time-history?result=..", 400), ("/time-history?other=1", 400),
+                                   (f"/gust-history?name=tower&result={'0' * 64}&gust={'0' * 64}", 404)):
+                with self.subTest(path=path):
+                    self.assertEqual(workspace.get(path)[0], expected)
+            setup = workspace.get("/time-history")[2].decode()
+            for expected in ("1 · Building", "2 · Frame", "3 · Ground motion", "4 · Damping and check", 'enctype="multipart/form-data"'):
+                self.assertIn(expected, setup)
+            status, _, body = workspace.post("/time-history", {**HISTORY_VALUES, "stories": "0", "token": workspace.token("/time-history")})
+            self.assertEqual(status, 422)
+            self.assertIn("whole number from 1 to 80", body.decode())
+            self.assertIn('name="story_height" type="number" step="any" required value="3.5"', body.decode())
+            self.assertEqual(workspace.post("/time-history", {**HISTORY_VALUES, "token": "wrong"})[0], 403)
+            status, _, _ = workspace.post("/gust-history", {"name": "missing", "result": "0" * 64, "source": "sample", "drift_limit": "",
+                                                            "token": workspace.token("/time-history")})
+            self.assertEqual(status, 404)
+
+    @unittest.skipUnless(HAS_OPENSEES, "requires numpy and OpenSeesPy")
+    def test_earthquake_form_runs_stores_and_replays_an_analysis(self):
+        history = workspace_time_history
+        with TemporaryDirectory() as root, Workspace(root) as workspace:
+            fields = {**HISTORY_VALUES, "token": workspace.token("/time-history")}
+            status, headers, _ = workspace.post("/time-history", fields)
+            self.assertEqual(status, 303)
+            location = headers["Location"]
+            key = location.rsplit("=", 1)[1]
+            self.assertEqual(workspace.post("/time-history", fields)[1]["Location"], location)
+            raw = workspace.get(location + "&data=1")[2]
+            self.assertEqual(sha256(raw).hexdigest(), key)
+            record = json.loads(raw)
+            self.assertTrue(record["verified"], record["checks"])
+            self.assertEqual(set(record["excitation"]["components"]), {"x"})
+            self.assertEqual(record["excitation"]["components"]["x"]["scale"], 1.2)
+            self.assertEqual(record["drift_check"]["limit_pct"], 2)
+            self.assertEqual([level["height_m"] for level in record["levels"]], [4.5, 3.5, 3.5])
+            page = workspace.get(location)[2].decode()
+            self.assertIn("3 stories", page)
+            self.assertIn("Every story is within the limit", page)
+            self.assertEqual(workspace.get(f"{location}&file={history.GROUND['x']}")[2], SEISMIC_RECORDS["x"].read_bytes())
+            self.assertEqual(workspace.get(f"{location}&file={history.GROUND['y']}")[0], 400)
+            model = workspace.get(f"{location}&file={history.MODEL}")[2]
+            self.assertEqual(sha256(model).hexdigest(), record["sha256"]["model"])
+            self.assertIn(key, workspace.get("/time-history")[2].decode())
+            upload = {**fields, "motion": "upload", "scale_x": "", "scale_y": "0.8"}
+            status, _, body = workspace.post("/time-history", upload)
+            self.assertEqual(status, 422)
+            self.assertIn("Choose a record file along Y", body.decode())
+            status, headers, _ = workspace.post("/time-history", upload, [("record_y", "motion.csv", SEISMIC_RECORDS["y"].read_bytes())])
+            self.assertEqual(status, 303)
+            other = json.loads(workspace.get(headers["Location"] + "&data=1")[2])
+            self.assertEqual(set(other["excitation"]["components"]), {"y"})
+            folder = history.saved_folder(Path(root), history.STORE, key)
+            (folder / history.MODEL).write_bytes(b"{}")
+            self.assertEqual(workspace.get(f"{location}&file={history.MODEL}")[0], 400)
+
+
+class TimeHistoryFormTests(unittest.TestCase):
+    def test_form_builds_a_centred_frame_and_applies_workspace_limits(self):
+        history = workspace_time_history
+        model = read_building(history.model_bytes(HISTORY_VALUES, {"x": 1.2}))
+        self.assertEqual(model["story_heights_m"], [4.5, 3.5, 3.5])
+        self.assertEqual(model["story_mass_kg"], [150000.0, 150000.0, 150000.0])
+        self.assertEqual((model["column_lines_x_m"], model["column_lines_y_m"]), ([-6.0, 0.0, 6.0], [-3.5, 3.5]))
+        self.assertEqual((model["damping_ratio"], model["modes"], model["record_scale"]), (0.05, 9, {"x": 1.2}))
+        roof = read_building(history.model_bytes({**HISTORY_VALUES, "roof_mass": "90", "stories": "40", "first_story_height": ""}, {"y": -1}))
+        self.assertEqual((roof["story_mass_kg"][-1], roof["story_heights_m"][0], roof["modes"]), (90000.0, 3.5, 12))
+        cases = {"whole number from 1 to 80": {"stories": "81"}, "bays along Y": {"bays_y": "1.5"}, "story height": {"story_height": "0"},
+                 "below 100 %": {"damping": "100"}, "percent of critical": {"damping": "five"}, "floor mass must be a number": {"floor_mass": "heavy"},
+                 "workspace runs up to": {"stories": "80", "bays_x": "6", "bays_y": "6"}}
+        for message, changes in cases.items():
+            with self.subTest(message), self.assertRaisesRegex(ValueError, message):
+                history.model_bytes({**HISTORY_VALUES, **changes}, {"x": 1.0})
+        self.assertEqual(history.drift_limit({"drift_limit": " 1.5 "}), "1.5")
+        self.assertIsNone(history.drift_limit({"drift_limit": ""}))
+        for text in ("0", "-1", "nan", "tight"):
+            with self.subTest(text), self.assertRaises(ValueError):
+                history.drift_limit({"drift_limit": text})
+
+    def test_record_choice_follows_the_scale_factors(self):
+        history = workspace_time_history
+        records, scales = history.chosen_records({"motion": "sample", "scale_x": "1", "scale_y": "-0.5"}, {})
+        self.assertEqual(scales, {"x": 1.0, "y": -0.5})
+        self.assertEqual(records, {axis: source.read_bytes() for axis, source in SEISMIC_RECORDS.items()})
+        records, scales = history.chosen_records({"motion": "upload", "scale_x": "", "scale_y": "2"}, {"x": b"", "y": b"data"})
+        self.assertEqual((records, scales), ({"y": b"data"}, {"y": 2.0}))
+        cases = (("must not be zero", {"motion": "sample", "scale_x": "0"}, {}),
+                 ("at least one", {"motion": "sample", "scale_x": "", "scale_y": ""}, {}),
+                 ("record file along X", {"motion": "upload", "scale_x": "1"}, {}),
+                 ("scale factor along Y for", {"motion": "upload", "scale_x": "1"}, {"x": b"a", "y": b"b"}),
+                 ("built-in sample or your own", {"motion": "other", "scale_x": "1"}, {}),
+                 ("exceeds 8 MiB", {"motion": "upload", "scale_x": "1"}, {"x": bytes(history.UPLOAD_LIMIT + 1)}))
+        for message, values, uploads in cases:
+            with self.subTest(message), self.assertRaisesRegex(ValueError, message):
+                history.chosen_records(values, uploads)
+        self.assertEqual(history.gust_wind({"source": "sample"}, b""), GUST_RECORD.read_bytes())
+        self.assertEqual(history.gust_wind({"source": "upload"}, b"rows"), b"rows")
+        with self.assertRaisesRegex(ValueError, "upload a wind speed CSV"):
+            history.gust_wind({"source": "upload"}, b"")
+
+    def test_bundled_histories_render_every_section_from_the_record(self):
+        history = workspace_time_history
+        for source, expected in ((SEISMIC_RECORD, ("0.250", "relative to the ground", "Ground motion X", "times the peak ground acceleration")),
+                                 (GUST_HISTORY, ("milli-g", "Wind speed record", "all floors gusting together", "Pressure integration"))):
+            report = json.loads(source.read_bytes())
+            page = history.render_history(report, heading="Heading <1>", context=history.history_context(report),
+                                          back=("Back", "/time-history"), base="/example/time-history")
+            with self.subTest(source=source.parent.name):
+                self.assertIn("Heading &lt;1&gt;", page)
+                self.assertNotIn(' style="', page)
+                self.assertTrue(history.uses_sample(report))
+                self.assertEqual(page.count('data-state="passed"'), len(report["checks"]) + len(report.get("pressure_transfer_checks", {})))
+                self.assertEqual(page.count('<th scope="row">L'), len(report["levels"]))
+                for text in expected:
+                    self.assertIn(text, page)
+            report["checks"]["time_step_accuracy"] = False
+            report["verified"] = False
+            failed = history.render_history(report, heading="h", context="c", back=("Back", "/"), base="/x")
+            self.assertIn("too coarse for this record", failed)
+            self.assertIn("Review verification checks", failed)
 
 
 class SurfaceTests(unittest.TestCase):

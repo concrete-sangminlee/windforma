@@ -15,7 +15,7 @@ from secrets import compare_digest, token_urlsafe
 from urllib.parse import parse_qs, quote, urlencode, urlsplit
 from xml.etree.ElementTree import ParseError
 
-from . import pressure_benchmark, workspace_frame, workspace_project_response as project_response
+from . import pressure_benchmark, workspace_frame, workspace_project_response as project_response, workspace_time_history
 from .workspace_benchmark import benchmark_view
 from .abl_profile import inlet_profile
 from .case import prepare_case
@@ -43,7 +43,8 @@ from .workspace_design import (
     CLADDING_SETUP_PATH, ROOF_SETUP_PATH, DESIGN_LIMIT, TITLE as DESIGN_TITLE, calculate_worksheet, design_template, render_design,
 )
 from .workspace_example import (
-    EXAMPLE_NAME, EXAMPLE_ROOT, EXAMPLE_SCHEDULE, FRAME_LOADS, FRAME_MODEL, FRAME_RECORD, FRAME_SCHEDULE,
+    EXAMPLE_NAME, EXAMPLE_ROOT, EXAMPLE_SCHEDULE, FRAME_LOADS, FRAME_MODEL, FRAME_RECORD, FRAME_SCHEDULE, GUST_HISTORY, GUST_RECORD,
+    SEISMIC_MODEL, SEISMIC_RECORD, SEISMIC_RECORDS,
     matches_tower_surface, prepare_tower_case, tower_setup_values,
 )
 from .workspace_force import TITLE as FORCE_DIAGNOSTICS_TITLE, render_force_report
@@ -300,6 +301,7 @@ def render_workspace(root: Path, search: str = "", status: str = "", page: int =
             ("/new", "new", "Rectangular building", "Set width, depth, height and wind, then mesh and solve in OpenFOAM.", "Create case"),
             ("/new-stl", "stl", "Imported geometry", "Check an STL building with optional surroundings and run it.", "Import STL"),
             ("/example/frame-analysis", "frame", "Structural frame", "Apply CFD story loads to an OpenSees moment frame.", "Open frame analysis"),
+            ("/time-history", "history", "Time history", "Shake a frame with an earthquake record or gusting wind, step by step.", "Start a time history"),
             ("/wind-design", "design", "Design wind", "Turn site wind inputs into profile, cladding and roof pressures.", "Open wind design"),
         ))
     return render_page("Cases", f'''
@@ -1033,6 +1035,9 @@ class WorkspaceHandler(BaseHTTPRequestHandler):
         if route.path == "/example/frame-analysis":
             self.show_example_frame(route.query)
             return
+        if route.path in ("/time-history", "/example/time-history", "/gust-history", "/example/gust-history"):
+            self.show_time_history(route.path, route.query)
+            return
         if route.path == "/example/structural-import":
             report = read_report(EXAMPLE_ROOT / EXAMPLE_NAME / "structural-import.json")
             if not report:
@@ -1166,6 +1171,12 @@ class WorkspaceHandler(BaseHTTPRequestHandler):
             return
         if self.path == "/wind-record":
             self.calculate_wind_record()
+            return
+        if self.path == "/time-history":
+            self.calculate_time_history()
+            return
+        if self.path == "/gust-history":
+            self.calculate_gust_history()
             return
         if self.path == "/pressure-taps":
             self.calculate_taps()
@@ -1889,7 +1900,160 @@ class WorkspaceHandler(BaseHTTPRequestHandler):
         body = workspace_frame.render_frame(
             report, heading="Tower moment frame", context=context, back=("Solved example", "/example"),
             data_url="/example/frame-analysis?data=1", downloads=self.frame_downloads("/example/frame-analysis?"))
+        body += ('<section class="diagnostics" aria-labelledby="gust-heading"><h2 id="gust-heading">Gust time history</h2>'
+                 '<div class="panel padded"><p>The same frame and story loads under a three-minute gusting wind record. '
+                 '<a href="/example/gust-history">Open the solved gust example</a></p></div></section>')
         self.send_page(render_page("Frame analysis", body))
+
+    def frame_inputs(self, case: Path, key: str) -> tuple[Path, dict[str, Path]]:
+        folder = workspace_frame.saved_folder(case, key)
+        report = json.loads(workspace_frame.read_saved_file(folder / workspace_frame.RECORD, key))
+        files = {}
+        for part, filename in (("model", workspace_frame.MODEL), ("loads", workspace_frame.LOADS), ("schedule", workspace_frame.SCHEDULE)):
+            workspace_frame.read_saved_file(folder / filename, report["sha256"][workspace_frame.INPUT_HASHES[filename]])
+            files[part] = folder / filename
+        return folder, files
+
+    def show_time_history(self, path: str, query_string: str) -> None:
+        from .time_history import KIND, history_csv
+
+        history = workspace_time_history
+        try:
+            query = parse_qs(query_string, max_num_fields=5, keep_blank_values=True)
+            if any(len(v) != 1 for v in query.values()):
+                raise ValueError("Choose one time history.")
+            if path == "/time-history" and not query:
+                self.send_page(render_page("Earthquake time history", history.setup_page(self.token, self.root)))
+                return
+            extra = ""
+            if path == "/example/time-history":
+                raw = SEISMIC_RECORD.read_bytes()
+                sources = {history.MODEL: SEISMIC_MODEL, **{history.GROUND[axis]: source for axis, source in SEISMIC_RECORDS.items()}}
+                page = {"heading": "Ten-story frame in a synthetic earthquake", "back": ("Earthquake time history", "/time-history"),
+                        "base": path}
+                extra = ('<section class="diagnostics" aria-labelledby="next-heading"><h2 id="next-heading">Try your own building</h2>'
+                         '<div class="panel padded"><p>Change the stories, the frame or the record and run it again. '
+                         '<a href="/time-history">Set up an earthquake time history</a></p></div></section>')
+            elif path == "/example/gust-history":
+                raw = GUST_HISTORY.read_bytes()
+                sources = {history.WIND: GUST_RECORD}
+                page = {"heading": "Tower frame in gusting wind", "back": ("Frame analysis", "/example/frame-analysis"), "base": path}
+            elif path == "/time-history":
+                key = query.pop("result")[0]
+                folder = history.saved_folder(self.root, history.STORE, key)
+                raw = workspace_frame.read_saved_file(folder / history.RECORD, key)
+                sources = {filename: folder / filename for filename in history.ground_hashes(json.loads(raw))}
+                page = {"heading": "Earthquake time history", "back": ("Earthquake time history", "/time-history"),
+                        "base": history.history_url(key)}
+            else:
+                name, frame, key = (query.pop(part)[0] for part in ("name", "result", "gust"))
+                case = self.stored_case_folder(name, {})
+                if case is None:
+                    raise FileNotFoundError("Unknown case.")
+                folder = history.saved_folder(workspace_frame.saved_folder(case, frame), history.GUST_STORE, key)
+                raw = workspace_frame.read_saved_file(folder / history.RECORD, key)
+                sources = {history.WIND: folder / history.WIND}
+                page = {"heading": f"{name} in gusting wind", "back": ("Frame analysis", workspace_frame.frame_url(name, frame)),
+                        "base": history.gust_url(name, frame, key)}
+            report = json.loads(raw)
+            if report.get("kind") != KIND:
+                raise ValueError("Unknown time history record.")
+            if query == {"data": ["1"]}:
+                self.send_content(raw, "application/json; charset=utf-8", 200)
+                return
+            if "file" in query:
+                filename = query["file"][0]
+                if len(query) != 1:
+                    raise ValueError("Choose one time history file.")
+                if filename == history.RECORD:
+                    data = raw
+                elif filename == history.HISTORY:
+                    data = history_csv(report).encode()
+                else:
+                    data = sources[filename].read_bytes()
+                    digests = {history.WIND: "wind_record"} if history.WIND in sources else history.ground_hashes(report)
+                    if sha256(data).hexdigest() != report["sha256"][digests[filename]]:
+                        raise ValueError("A saved time history file differs from its verification fingerprint.")
+                mime = {"json": "application/json", "csv": "text/csv"}.get(filename.rsplit(".", 1)[1], "text/plain")
+                self.send_content(data, mime + "; charset=utf-8", 200, attachment=filename)
+                return
+            if query:
+                raise ValueError("Unknown time history option.")
+        except FileNotFoundError:
+            self.send_error(404, "Saved time history unavailable")
+            return
+        except (ValueError, OSError, KeyError, TypeError):
+            self.send_error(400, "Invalid time history request")
+            return
+        body = history.render_history(report, heading=page["heading"], context=history.history_context(report),
+                                      back=page["back"], base=page["base"], extra=extra)
+        self.send_page(render_page("Time history", body))
+
+    def calculate_time_history(self) -> None:
+        history = workspace_time_history
+        if self.headers.get_content_type() != "multipart/form-data":
+            self.send_error(415)
+            return
+        fields = {}
+        try:
+            body = self.read_post_body(2 * history.UPLOAD_LIMIT + 65536)
+            if body is None:
+                return
+            values, _ = multipart_upload(self.headers["Content-Type"], body, self.token, (*history.FIELD_NAMES, *history.UPLOADS))
+            if any(len(values.get(key, b"")) > 64 for key in history.FIELD_NAMES):
+                raise ValueError("Check the length of the input fields.")
+            fields = {key: values.get(key, b"").decode("utf-8") for key in history.FIELD_NAMES}
+            key = history.run_ground_motion(self.root, fields, {axis: values.get(f"record_{axis}", b"") for axis in history.GROUND})
+        except PermissionError:
+            self.send_error(403)
+            return
+        except TimeoutError:
+            self.send_error(408)
+            return
+        except (ValueError, OSError) as error:
+            self.send_page(render_page("Earthquake time history", history.setup_page(self.token, self.root, fields, str(error))), 422)
+            return
+        self.redirect_page(history.history_url(key))
+
+    def calculate_gust_history(self) -> None:
+        history = workspace_time_history
+        if self.headers.get_content_type() != "multipart/form-data":
+            self.send_error(415)
+            return
+        fields = {"name": "", "result": ""}
+        try:
+            body = self.read_post_body(history.UPLOAD_LIMIT + 65536)
+            if body is None:
+                return
+            keys = ("name", "result", "source", "drift_limit")
+            values, _ = multipart_upload(self.headers["Content-Type"], body, self.token, (*keys, "record"))
+            if any(len(values.get(key, b"")) > 300 for key in keys):
+                raise ValueError("Check the length of the input fields.")
+            fields = {key: values.get(key, b"").decode("utf-8") for key in keys}
+            case = self.stored_case_folder(fields["name"], {})
+            if case is None:
+                self.send_error(404)
+                return
+            try:
+                folder, files = self.frame_inputs(case, fields["result"])
+            except (FileNotFoundError, KeyError):
+                self.send_error(404, "Saved frame analysis unavailable")
+                return
+            key = history.run_gust(case, folder, files, history.gust_wind(fields, values.get("record", b"")), history.drift_limit(fields))
+        except PermissionError:
+            self.send_error(403)
+            return
+        except TimeoutError:
+            self.send_error(408)
+            return
+        except (ValueError, OSError) as error:
+            name, frame = fields["name"], fields["result"]
+            back = escape(workspace_frame.frame_url(name, frame))
+            intro = (f'<nav class="case-nav" aria-label="Case navigation"><a href="{back}">← Frame analysis</a></nav>'
+                     '<div class="page-head"><h1>Review the wind record</h1></div>')
+            self.send_page(render_page("Gust time history", intro + history.gust_panel(name, frame, self.token, [], str(error))), 422)
+            return
+        self.redirect_page(history.gust_url(fields["name"], fields["result"], key))
 
     def show_project_frame(self, query_string: str) -> None:
         try:
@@ -1934,6 +2098,8 @@ class WorkspaceHandler(BaseHTTPRequestHandler):
         body = workspace_frame.render_frame(
             report, heading="Frame analysis", context=context, back=("Case results", case_url(name)),
             data_url=base + "&data=1", downloads=self.frame_downloads(base), source_changed=changed)
+        body += workspace_time_history.gust_panel(
+            name, key, self.token, workspace_time_history.saved_histories(folder, workspace_time_history.GUST_STORE))
         self.send_page(render_page("Frame analysis", body))
 
     def calculate_project_frame(self, values: dict[str, str]) -> None:

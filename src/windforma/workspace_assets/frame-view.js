@@ -19,7 +19,9 @@
     const speedSelect = root.querySelector("[data-speed]");
     const status = root.querySelector("[data-frame-status]");
     const reduced = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
-    let record, geometry, view, roofChart, loadLabel;
+    let record, geometry, view, loadLabel, stored;
+    const timeCharts = [];
+    const GRAVITY = 9.80665;
     let playing = false, clock = 0, lastFrame = 0, step = 0, modePhase = Math.PI / 2;
 
     const colorOf = name => getComputedStyle(root).getPropertyValue(name).trim();
@@ -72,7 +74,7 @@
     }
 
     const still = () => record.levels.map(() => [0, 0, 0]);
-    const staticMotion = () => record.levels.map(level => [level.static.ux_m, level.static.uy_m, level.static.rz_rad]);
+    const staticMotion = () => record.levels.map(level => level.static ? [level.static.ux_m, level.static.uy_m, level.static.rz_rad] : [0, 0, 0]);
     const historyMotion = index => record.levels.map(level => [level.history.ux_m[index], level.history.uy_m[index], level.history.rz_rad[index]]);
     function modeMotion(mode, phase) {
       const factor = Math.sin(phase);
@@ -129,9 +131,9 @@
         const time = record.time_s[step];
         timeInput.value = String(step);
         timeOutput.textContent = `${time.toFixed(2)} s`;
-        if (roofChart) roofChart.setCursor(time);
-      } else if (roofChart) {
-        roofChart.setCursor(null);
+        for (const chart of timeCharts) chart.setCursor(time);
+      } else {
+        for (const chart of timeCharts) chart.setCursor(null);
       }
     }
 
@@ -153,7 +155,7 @@
         clock += elapsed * Number(speedSelect.value);
         const end = record.time_s[record.time_s.length - 1];
         if (clock >= end) clock = 0;
-        step = Math.min(record.time_s.length - 1, Math.round(clock / record.time_step_s));
+        step = Math.min(record.time_s.length - 1, Math.round(clock / stored));
       } else {
         modePhase += elapsed * 2 * Math.PI / 2.4;
       }
@@ -162,6 +164,7 @@
     }
 
     function arrows() {
+      if (!record.loads) return;
       const peak = record.loads.reduce((most, load) => Math.max(most, Math.hypot(load.at_mass_center[0], load.at_mass_center[1])), 0);
       if (!(peak > 0)) return;
       const reach = geometry.plan * 0.55;
@@ -204,10 +207,13 @@
       const drift = root.querySelector('[data-chart="drift"]');
       const roof = root.querySelector('[data-chart="roof"]');
       const references = [];
-      let driftNote = "Largest signed drift ratio at any plan edge during the record";
+      const envelope = Boolean(record.excitation);
+      const driftOf = (level, axis) => (envelope ? Math.abs(level.peak_drift_ratio[axis].signed) : level.peak_drift_ratio[axis].signed) * 100;
+      let driftNote = envelope ? "Largest drift ratio at any plan edge during the record, as a magnitude"
+        : "Largest signed drift ratio at any plan edge during the record";
       if (record.drift_check) {
         const limit = record.drift_check.limit_pct;
-        const drifts = record.levels.flatMap(level => [level.peak_drift_ratio.x.signed * 100, level.peak_drift_ratio.y.signed * 100]);
+        const drifts = record.levels.flatMap(level => [driftOf(level, "x"), driftOf(level, "y")]);
         const low = Math.min(...drifts), high = Math.max(...drifts);
         if (Math.max(-low, high) >= limit * 0.4) {
           if (high > 0) references.push({ axis: "x", value: limit, label: `Limit ${format(limit, 3)} %`, text: `+${format(limit, 3)} %` });
@@ -224,30 +230,84 @@
         xDigits: 4, yDigits: 1, xZero: true, yZero: true, xGrid: true, tall: true,
         references,
         series: [
-          { name: "X direction", markers: true, points: record.levels.map(level => [level.peak_drift_ratio.x.signed * 100, level.z_m]) },
-          { name: "Y direction", markers: true, points: record.levels.map(level => [level.peak_drift_ratio.y.signed * 100, level.z_m]) },
+          { name: "X direction", markers: true, points: record.levels.map(level => [driftOf(level, "x"), level.z_m]) },
+          { name: "Y direction", markers: true, points: record.levels.map(level => [driftOf(level, "y"), level.z_m]) },
         ],
       });
       const top = record.levels[record.levels.length - 1];
-      roofChart = Charts.chart(roof, {
+      const excitation = record.excitation;
+      const onSelect = index => {
+        display.value = "history";
+        changeDisplay();
+        setPlaying(false);
+        step = index;
+        clock = record.time_s[index];
+        render();
+      };
+      const pairs = (values, factor) => record.time_s.map((time, index) => [time, values[index] * factor]);
+      const directions = (source, factor, pick = values => values) => ["x", "y"].filter(axis => source[axis])
+        .map(axis => ({ name: `${axis.toUpperCase()} direction`, points: pairs(pick(source[axis]), factor) }));
+      const history = (name, spec) => {
+        const host = document.querySelector(`[data-chart="${name}"]`);
+        if (host) timeCharts.push(Charts.chart(host, { xLabel: "Time (s)", xDigits: 2, yDigits: 3, yZero: true, xTight: true, onSelect, ...spec }));
+      };
+      const ground = excitation && excitation.type === "ground_motion";
+      timeCharts.push(Charts.chart(roof, {
         title: "Roof displacement",
-        subtitle: "Mass-centre history from the OpenSees Newmark solution · click to move the 3D view to that time",
+        subtitle: `Mass-centre history from the OpenSees Newmark solution${ground ? ", relative to the ground" : ""} · click to move the 3D view to that time`,
         description: "Roof displacement in millimetres against time for the X and Y directions.",
         xLabel: "Time (s)", yLabel: "Displacement (mm)", valueUnit: " mm", xDigits: 2, yDigits: 2, yZero: true, xTight: true,
-        references: [{ axis: "x", value: record.model.ramp_s, label: "Full load reached", text: `Full load ${format(record.model.ramp_s, 2)} s`, extend: false }],
+        references: excitation ? [] : [{ axis: "x", value: record.model.ramp_s, label: "Full load reached", text: `Full load ${format(record.model.ramp_s, 2)} s`, extend: false }],
         series: [
-          { name: "X direction", points: record.time_s.map((time, index) => [time, top.history.ux_m[index] * 1000]) },
-          { name: "Y direction", points: record.time_s.map((time, index) => [time, top.history.uy_m[index] * 1000]) },
+          { name: "X direction", points: pairs(top.history.ux_m, 1000) },
+          { name: "Y direction", points: pairs(top.history.uy_m, 1000) },
         ],
-        onSelect: index => {
-          display.value = "history";
-          changeDisplay();
-          setPlaying(false);
-          step = index;
-          clock = record.time_s[index];
-          render();
-        },
+        onSelect,
+      }));
+      if (!excitation) return;
+      if (ground) {
+        history("excitation", {
+          title: "Ground acceleration", subtitle: "The scaled record that shakes the base of the frame",
+          description: "Ground acceleration in g against time for each shaken direction.",
+          yLabel: "Acceleration (g)", valueUnit: " g", series: directions(record.ground_acceleration_m_s2, 1 / GRAVITY),
+        });
+      } else {
+        history("excitation", {
+          title: "Wind speed", subtitle: "Every story load is multiplied by the squared ratio of this speed to its mean",
+          description: "Along-wind speed in metres per second against time.",
+          yLabel: "Wind speed (m/s)", valueUnit: " m/s", yDigits: 2, yZero: false,
+          references: [{ axis: "y", value: excitation.mean_speed_m_s, label: "Record mean", text: `Mean ${format(excitation.mean_speed_m_s, 1)} m/s` }],
+          series: [{ name: "Along-wind speed", points: pairs(record.load_factor.map(Math.sqrt), excitation.mean_speed_m_s) }],
+        });
+      }
+      history("shear", {
+        title: "Base shear", subtitle: "Total horizontal force carried by the first-story columns",
+        description: "Base shear in kilonewtons against time for the X and Y directions.",
+        yLabel: "Base shear (kN)", valueUnit: " kN", yDigits: 0, series: directions(record.base_shear_n, 0.001, values => values.history),
       });
+      history("acceleration", ground ? {
+        title: "Roof acceleration", subtitle: "Absolute acceleration felt by the roof: ground motion plus structural response",
+        description: "Absolute roof acceleration in g against time for the X and Y directions.",
+        yLabel: "Acceleration (g)", valueUnit: " g", series: directions(record.roof_acceleration_m_s2, 1 / GRAVITY),
+      } : {
+        title: "Roof acceleration", subtitle: "The motion occupants feel; comfort criteria limit its peak",
+        description: "Roof acceleration in milli-g against time for the X and Y directions.",
+        yLabel: "Acceleration (milli-g)", valueUnit: " milli-g", yDigits: 2, series: directions(record.roof_acceleration_m_s2, 1000 / GRAVITY),
+      });
+      const spectrumHost = document.querySelector('[data-chart="spectrum"]');
+      if (spectrumHost && record.response_spectrum) {
+        const spectrum = record.response_spectrum;
+        const first = record.modes[0];
+        Charts.chart(spectrumHost, {
+          title: "Response spectrum of the record",
+          subtitle: `Peak pseudo-acceleration of a simple oscillator at ${format(spectrum.damping_ratio * 100, 1)} % damping, for every natural period`,
+          description: "Pseudo-acceleration response spectrum in g against period for each shaken direction.",
+          xLabel: "Period (s)", yLabel: "Pseudo-acceleration (g)", valueUnit: " g", xDigits: 2, yDigits: 3, yZero: true, xTight: true,
+          references: [{ axis: "x", value: first.period_s, label: "First mode of this frame", text: `T1 ${format(first.period_s, 2)} s`, extend: false }],
+          series: ["x", "y"].filter(axis => spectrum.pseudo_acceleration_m_s2[axis]).map(axis => ({ name: `${axis.toUpperCase()} direction`,
+            points: spectrum.period_s.map((period, index) => [period, spectrum.pseudo_acceleration_m_s2[axis][index] / GRAVITY]) })),
+        });
+      }
     }
 
     function changeDisplay() {
@@ -263,6 +323,7 @@
 
     function show(data) {
       record = data;
+      stored = record.stored_step_s || record.time_step_s;
       prepare();
       view = Viewport.create(host, {
         label: "Interactive 3D frame view. Drag to orbit, scroll to zoom. Story values are listed in the tables below.",
@@ -289,7 +350,7 @@
       view.addLines("frame", { segments: segments(rest, 0), color: rgba("--series-1", 1, [0.15, 0.49, 0.88, 1]), width: 2.25, bounded: false });
       view.addPoints("joints", { centers: centres(rest, 0), color: rgba("--series-1", 1, [0.15, 0.49, 0.88, 1]), size: 6, overlay: false, bounded: false });
       arrows();
-      const [fx, fy] = record.applied_at_origin;
+      const [fx, fy] = record.applied_at_origin || [-1, -1];
       view.setHome({ azimuth: Math.atan2(-fy, -fx) * 180 / Math.PI - 55, elevation: 16 }, false);
       view.setView("iso", false);
       timeInput.max = String(record.time_s.length - 1);

@@ -412,28 +412,13 @@ def drift_banner(report):
             f'({row["signed_peak_pct"]:+.4f} % at {row["time_s"]:g} s).</p>')
 
 
-def render_frame(report, *, heading, context, back, data_url, downloads, source_changed=False):
-    verified = report["verified"]
-    badge = (f'<span class="status {"passed" if verified else "review"}">'
-             f'{"All verification checks passed" if verified else "Review verification checks"}</span>')
-    links = "".join(f'<li><a href="{escape(url)}">{label} <span>{kind}</span></a></li>' for label, url, kind in downloads)
-    stale = ('<p class="notice" role="status">The pressure case has changed since this analysis was saved. '
-             'Calculate the story loads again before relying on it.</p>') if source_changed else ""
-    back_label, back_url = back
-    return f'''
-    <nav class="case-nav" aria-label="Case navigation"><a href="{escape(back_url)}">← {escape(back_label)}</a></nav>
-    <div class="page-head"><div><p class="eyebrow">OpenSees frame analysis</p><h1>{escape(heading)}</h1>
-      <p>{escape(context)}</p></div><div>{badge}</div></div>
-    {stale}
-    {metric_tiles(report)}
-    {drift_banner(report)}
-    <div class="frame-layout" data-frame="{escape(data_url)}">
+def frame_stage(data_url, displays):
+    return f'''<div class="frame-layout" data-frame="{escape(data_url)}">
       <section class="frame-stage" data-frame-stage aria-labelledby="frame-view-heading">
         <h2 id="frame-view-heading" class="visually-hidden">3D frame response</h2>
         <div class="frame-controls">
           <label for="frame-display">Show</label>
-          <select id="frame-display" data-display><option value="history">Time history</option>
-            <option value="static">Static deflection</option></select>
+          <select id="frame-display" data-display>{displays}</select>
           <label for="frame-scale">Scale</label>
           <input id="frame-scale" type="range" min="0.25" max="3" step="0.05" value="1" data-scale>
           <output for="frame-scale" data-scale-output></output>
@@ -470,7 +455,25 @@ def render_frame(report, *, heading, context, back, data_url, downloads, source_
         <div class="chart-card" data-chart="drift"></div>
         <div class="chart-card" data-chart="roof"></div>
       </div>
-    </div>
+    </div>'''
+
+
+def render_frame(report, *, heading, context, back, data_url, downloads, source_changed=False):
+    verified = report["verified"]
+    badge = (f'<span class="status {"passed" if verified else "review"}">'
+             f'{"All verification checks passed" if verified else "Review verification checks"}</span>')
+    links = "".join(f'<li><a href="{escape(url)}">{label} <span>{kind}</span></a></li>' for label, url, kind in downloads)
+    stale = ('<p class="notice" role="status">The pressure case has changed since this analysis was saved. '
+             'Calculate the story loads again before relying on it.</p>') if source_changed else ""
+    back_label, back_url = back
+    return f'''
+    <nav class="case-nav" aria-label="Case navigation"><a href="{escape(back_url)}">← {escape(back_label)}</a></nav>
+    <div class="page-head"><div><p class="eyebrow">OpenSees frame analysis</p><h1>{escape(heading)}</h1>
+      <p>{escape(context)}</p></div><div>{badge}</div></div>
+    {stale}
+    {metric_tiles(report)}
+    {drift_banner(report)}
+    {frame_stage(data_url, '<option value="history">Time history</option><option value="static">Static deflection</option>')}
     <section class="diagnostics" aria-labelledby="stories-heading"><h2 id="stories-heading">Story response</h2>
       <p>Story shear is the sum of the applied loads above each story. Displacements are at the floor mass centre;
       drift is the largest value at any plan edge, so floor rotation is included.</p>{story_table(report)}</section>

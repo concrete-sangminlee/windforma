@@ -16,6 +16,7 @@ ICONS = {
     "stl": '<path d="M12 15V4m0 0-4 4m4-4 4 4"/><path d="M4 14v4.5A1.5 1.5 0 0 0 5.5 20h13a1.5 1.5 0 0 0 1.5-1.5V14"/>',
     "geometry": '<path d="M4 8V5.5A1.5 1.5 0 0 1 5.5 4H8M16 4h2.5A1.5 1.5 0 0 1 20 5.5V8M20 16v2.5a1.5 1.5 0 0 1-1.5 1.5H16M8 20H5.5A1.5 1.5 0 0 1 4 18.5V16"/><path d="m8.5 12.2 2.4 2.4 4.6-5"/>',
     "frame": '<path d="M6 21V4h12v17M6 9.5h12M6 15h12M12 4v17M3.5 21h17"/>',
+    "history": '<path d="M8 20V8.5h8V20M8 14.2h8M2.5 20h19"/><path d="m3 5.5 2.2-2 2.3 2 2.2-2 2.3 2 2.2-2 2.3 2 2.2-2 2.3 2"/>',
     "response": '<path d="M3 12h3.5l2.5-7 4 14 3-9 1.5 2H21"/>',
     "import": '<path d="M4 7h11m0 0-3-3m3 3-3 3M20 17H9m0 0 3-3m-3 3 3 3"/>',
     "design": '<path d="M3 9h10.5a2.5 2.5 0 1 0-2.5-2.5M3 13h15a2.5 2.5 0 1 1-2.5 2.5M3 17h7.5a2 2 0 1 1-2 2"/>',
@@ -53,6 +54,7 @@ NAVIGATION = (
     )),
     ("Structure", (
         ("frame", "/example/frame-analysis", "Frame analysis", "frame"),
+        ("history", "/time-history", "Time history", "history"),
         ("response", "/example/building-response", "Stick response", "response"),
         ("import", "/example/structural-import", "Load import check", "import"),
     )),
@@ -71,6 +73,8 @@ NAVIGATION = (
 )
 
 SECTIONS = (
+    ("/example/time-history", "history"), ("/time-history", "history"),
+    ("/example/gust-history", "history"), ("/gust-history", "history"),
     ("/example/frame-analysis", "frame"), ("/frame-analysis", "frame"),
     ("/example/building-response", "response"), ("/building-response", "response"),
     ("/compare-building-responses", "response"),

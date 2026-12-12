@@ -24,7 +24,7 @@ MAX_BYTES = 8 * 1024 * 1024
 MAX_SAMPLES = 60000
 MAX_STEPS = 120000
 MAX_LEVELS = 80
-STORED_SAMPLES = 6000
+STORED_LEVEL_SAMPLES = 30000
 SPECTRUM_PERIODS = 80
 LIMITS = {"reciprocity_relative": 1e-9, "frequency_relative": 1e-6, "kinematics_relative": 1e-9, "solver_relative": 1e-6,
           "peak_relative": 0.02, "displacement_floor_m": 1e-9, "rotation_floor_rad": 1e-10, "drift_ratio_floor": 1e-10}
@@ -371,8 +371,8 @@ def frame_summary(frame, alpha, beta, ratio, omega, ratios):
                         "modal_ratios": ratios.tolist()}}
 
 
-def stored_stride(samples, substeps):
-    return substeps * max(1, ceil(samples / STORED_SAMPLES))
+def stored_stride(samples, substeps, levels):
+    return substeps * max(1, ceil(samples * levels / STORED_LEVEL_SAMPLES))
 
 
 def solve(ops, frame, stories, modes, ratio, requested, record_dt, samples, directions, forcing_for, excite_for, preload=0.0):
@@ -445,7 +445,7 @@ def analyze_ground_motion(model_raw: bytes, records: dict[str, bytes], drift_lim
             record_dt, samples, [d for d, axis in enumerate(AXES) if axis in scaled], forcing_for, excite_for)
     finally:
         ops.wipe()
-    stride = stored_stride(samples, summary["steps_per_sample"])
+    stride = stored_stride(samples, summary["steps_per_sample"], len(frame.zs))
     ground = {axis: np.interp(times, record_times, values) for axis, values in scaled.items()}
     spectra = {}
     for axis, values in scaled.items():
@@ -508,7 +508,7 @@ def analyze_gust(case: Path, loads_raw: bytes, schedule_raw: bytes, model_raw: b
             forcing_for, excite_for, float(factor[0]))
     finally:
         ops.wipe()
-    stride = stored_stride(len(speeds), summary["steps_per_sample"])
+    stride = stored_stride(len(speeds), summary["steps_per_sample"], len(frame.zs))
     hashes = {**transfer["sha256"], "case_inputs": sha256((case / "inputs.json").read_bytes()).hexdigest(),
               "model": sha256(model_raw).hexdigest(), "wind_record": sha256(wind_raw).hexdigest()}
     header = {
