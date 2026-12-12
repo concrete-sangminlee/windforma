@@ -1,6 +1,6 @@
 # Verify a pressure load export in OpenSees
 
-Use the solved 40 m tower to trace load transfer from native OpenFOAM wall pressures to four structural nodes and a fixed support. From the workbench, choose **Open solved example → OpenSees verification** to see the signed results and download the calculation record. The bundled record opens with a standard Windforma installation.
+Use the solved 40 m tower to trace load transfer from native OpenFOAM wall pressures to four structural nodes and a fixed support. In the sidebar, choose **Load import check**, or **Solved example → OpenSees verification**, to see the signed results and download the calculation record. The bundled record opens with a standard Windforma installation.
 
 ![Windforma showing the tower's base shear, overturning moment, four signed story checks and support reactions](images/workspace-structural-import.jpg)
 

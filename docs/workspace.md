@@ -4,15 +4,15 @@ Open the local workspace from the [quick start](../README.md#quick-start). It op
 
 The workspace is an application with a sidebar, a command palette (Ctrl K or ⌘ K) and light and dark themes. Start it with `windforma app` for a desktop window or `windforma workspace --root runs` for the browser. [Install and run](install.md) · [Frame analysis](frame-analysis.md) · [Time history analysis](time-history.md)
 
-Captures of the surroundings comparison, design worksheets, wind records and validation pages predate the 0.13.0 redesign. Their steps and numbers still apply.
+The force spectra and measured M5 coherence captures predate the 0.13.0 redesign because they need external measurement data. Their steps and numbers still apply.
 
 ## Open a solved example
 
 To explore pressures immediately, download `windforma-tower.html` and open it in your browser. Both building surfaces and their source CSVs travel with the file. To prepare new cases or review structural loads, use the full workspace below. [Download the offline tower](https://github.com/concrete-sangminlee/windforma/releases/download/v0.12.0/windforma-tower.html)
 
-Choose **Open solved example** from the workbench. The precomputed tower and neighboring building update the pressure preview as you switch views or change the pressure surface. Use **Diagnostics** to inspect the residuals and **Case files** to download solver data or the four-story structural loads CSV. The example starts without OpenFOAM and lives outside your saved cases.
+Choose **Solved example** in the sidebar. The precomputed tower and neighboring building update the pressure preview as you switch views or change the pressure surface. Use **Diagnostics** to inspect the residuals and **Case files** to download solver data or the four-story structural loads CSV. The example starts without OpenFOAM and lives outside your saved cases.
 
-![Windforma workbench with case creation, STL import and a preview of solved pressures](images/workspace-workbench.jpg)
+![The Windforma home page with the sidebar, the solved example and quick-start cards](images/workspace-workbench.jpg)
 
 The example was solved with OpenCFD OpenFOAM v2512 on the repository’s trapezoid geometry with one nearby building, a 45° wind bearing and 53,349 checked mesh cells. The case was screened for numerical quality and the exported nodal forces and couples were checked for force and moment conservation. Reproduce the case with the [surrounded-case acceptance script](../scripts/check-surrounded-case) and the geometry extra installed.
 
@@ -102,7 +102,7 @@ Run the [force benchmark](validation.md#diagnose-fluctuation-bands-and-peak-dura
 
 ## Compare experimental pressure results
 
-From **Cases**, open **Pressure validation**. Select the baseline, candidate and chart, then choose **Compare runs**. The workbench shows matched facade values, signed discrepancies, RMSE and numerical checks. Open **Compare model settings** to inspect turbulence models, transport schemes, roughness lengths and mesh identity. Export the selected pair as CSV or download the complete comparison JSON with fingerprints. Put a report from `compare-facade-means` in the workspace root as `facade-validation.json` to browse your own experiments. The bundled TPU report opens with an empty workspace. Open **Pressure tap validation** to inspect the observed and modeled means and signed errors by elevation and span.
+Choose **Pressure validation** in the sidebar. Select the baseline, candidate and chart, then choose **Compare runs**. The workbench shows matched facade values, signed discrepancies, RMSE and numerical checks. Open **Compare model settings** to inspect turbulence models, transport schemes, roughness lengths and mesh identity. Export the selected pair as CSV or download the complete comparison JSON with fingerprints. Put a report from `compare-facade-means` in the workspace root as `facade-validation.json` to browse your own experiments. The bundled TPU report opens with an empty workspace. Open **Pressure tap validation** to inspect the observed and modeled means and signed errors by elevation and span.
 
 ![TPU T114_4 pressure validation workbench showing four measured facade means and two OpenFOAM runs](images/workspace-tpu-validation.jpg)
 
@@ -110,7 +110,7 @@ From **Cases**, open **Pressure validation**. Select the baseline, candidate and
 
 ## Reproduce the captures
 
-The browser acceptance script solves the example with and without surroundings in OpenFOAM. The capture script opens the saved results and takes the desktop, mobile, comparison and structural export screenshots in a new directory.
+The browser acceptance script solves the example with and without surroundings in OpenFOAM. The capture script opens the saved results and takes the desktop, mobile, comparison and structural export screenshots in a new directory, together with the frame, time history, design, wind record and validation pages.
 
 ```bash
 python -m pip install '.[structural]' 'playwright==1.62.0'

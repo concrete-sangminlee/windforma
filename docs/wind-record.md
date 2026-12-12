@@ -1,6 +1,6 @@
 # Review a wind velocity record
 
-On the workbench home page, choose **Wind record → Explore a synthetic record**. The 32 samples are a repeating longitudinal velocity at 10 m height with one sample per second. The mean is 10.000 m/s, the turbulence intensity is 12.247%, and the largest three-sample average is 11.333 m/s. The first window attaining that maximum contains the samples at 7, 8 and 9 seconds. [Download the example CSV](../src/windforma/workspace_assets/wind-record.csv)
+In the sidebar, choose **Wind record**, then **Explore a synthetic record**. The 32 samples are a repeating longitudinal velocity at 10 m height with one sample per second. The mean is 10.000 m/s, the turbulence intensity is 12.247%, and the largest three-sample average is 11.333 m/s. The first window attaining that maximum contains the samples at 7, 8 and 9 seconds. [Download the example CSV](../src/windforma/workspace_assets/wind-record.csv)
 
 ![Wind record showing the mean, turbulence intensity, integral scale and highlighted three-second window](images/workspace-wind-record.jpg)
 
