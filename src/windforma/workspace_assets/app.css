@@ -203,9 +203,10 @@ small { font-size: .8rem; color: var(--text-2); }
 .command-search input { flex: 1; min-width: 0; height: 3rem; border: 0; background: transparent; color: var(--text); font: inherit;
   font-size: 1rem; outline: none; }
 .command-results { list-style: none; margin: 0; padding: .4rem; overflow-y: auto; }
-.command-results li { display: flex; align-items: center; gap: .75rem; padding: .5rem .65rem; border-radius: var(--radius-1);
-  cursor: pointer; }
-.command-results li[aria-selected="true"] { background: var(--accent-soft); }
+.command-results li[hidden] { display: none; }
+.command-results a { display: flex; align-items: center; gap: .75rem; padding: .5rem .65rem; border-radius: var(--radius-1);
+  color: inherit; text-decoration: none; }
+.command-results a[aria-selected="true"] { background: var(--accent-soft); }
 .command-results strong { flex: 1; min-width: 0; font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .command-results span { color: var(--text-3); font-size: .76rem; white-space: nowrap; }
 .command-empty { margin: 0; padding: 1.2rem; color: var(--text-2); text-align: center; }

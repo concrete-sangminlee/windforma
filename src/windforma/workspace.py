@@ -2432,7 +2432,7 @@ class WorkspaceHandler(BaseHTTPRequestHandler):
         self.send_content(body, "application/json; charset=utf-8", 200)
 
     def send_surface(self, name: str, query: dict) -> None:
-        folder = self.result_folder(name, query)
+        folder = self.stored_case_folder(name, query)
         if folder is None:
             self.send_error(404)
             return

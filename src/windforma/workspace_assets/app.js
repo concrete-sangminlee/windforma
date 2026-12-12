@@ -64,47 +64,61 @@
     const input = palette.querySelector("[data-command-input]");
     const list = palette.querySelector("[data-command-results]");
     const empty = palette.querySelector("[data-command-empty]");
-    let entries = JSON.parse(palette.querySelector("[data-command-data]").textContent);
     let loaded = false;
     let visible = [];
     let selected = 0;
+    let serial = 0;
 
     function draw() {
       const words = input.value.trim().toLowerCase().split(/\s+/).filter(Boolean);
-      visible = entries.filter((entry) => {
-        const text = `${entry.label} ${entry.group}`.toLowerCase();
-        return words.every((word) => text.includes(word));
-      }).slice(0, 40);
+      visible = [];
+      for (const option of list.querySelectorAll("a")) {
+        const text = option.textContent.toLowerCase();
+        const shown = visible.length < 40 && words.every((word) => text.includes(word));
+        option.parentElement.hidden = !shown;
+        if (shown) visible.push(option);
+      }
       selected = Math.min(selected, Math.max(0, visible.length - 1));
-      list.replaceChildren(...visible.map((entry, index) => {
-        const item = document.createElement("li");
-        item.id = `command-option-${index}`;
-        item.setAttribute("role", "option");
-        item.setAttribute("aria-selected", String(index === selected));
-        const label = document.createElement("strong");
-        label.textContent = entry.label;
-        const group = document.createElement("span");
-        group.textContent = entry.group;
-        item.append(label, group);
-        item.addEventListener("click", () => { location.href = entry.url; });
-        item.addEventListener("mousemove", () => {
-          if (selected !== index) { selected = index; mark(); }
-        });
-        return item;
-      }));
       empty.hidden = visible.length > 0;
       mark();
     }
 
     function mark() {
-      [...list.children].forEach((item, index) => item.setAttribute("aria-selected", String(index === selected)));
-      const active = list.children[selected];
+      for (const option of list.querySelectorAll("a")) option.setAttribute("aria-selected", String(option === visible[selected]));
+      const active = visible[selected];
       if (active) {
         input.setAttribute("aria-activedescendant", active.id);
         active.scrollIntoView({ block: "nearest" });
       } else {
         input.removeAttribute("aria-activedescendant");
       }
+    }
+
+    function track(option) {
+      option.id = `command-option-${serial++}`;
+      option.addEventListener("mousemove", () => {
+        const index = visible.indexOf(option);
+        if (index >= 0 && selected !== index) { selected = index; mark(); }
+      });
+    }
+    for (const option of list.querySelectorAll("a")) track(option);
+
+    function addCase(entry) {
+      if (typeof entry.url !== "string" || !/^\/(?!\/)/.test(entry.url)) return;
+      const item = document.createElement("li");
+      item.setAttribute("role", "none");
+      const option = document.createElement("a");
+      option.setAttribute("role", "option");
+      option.setAttribute("href", entry.url);
+      option.tabIndex = -1;
+      const label = document.createElement("strong");
+      label.textContent = entry.label;
+      const group = document.createElement("span");
+      group.textContent = entry.group;
+      option.append(label, group);
+      item.append(option);
+      list.append(item);
+      track(option);
     }
 
     function open() {
@@ -117,7 +131,7 @@
       if (!loaded) {
         loaded = true;
         fetch("/cases.json", { cache: "no-store" }).then((response) => response.ok ? response.json() : []).then((cases) => {
-          entries = entries.concat(cases);
+          for (const entry of cases) addCase(entry);
           if (palette.open) draw();
         }).catch(() => {});
       }
@@ -146,7 +160,7 @@
         mark();
       } else if (event.key === "Enter" && visible[selected]) {
         event.preventDefault();
-        location.href = visible[selected].url;
+        visible[selected].click();
       }
     });
     palette.addEventListener("click", (event) => {

@@ -1,6 +1,5 @@
 """Lay out every workspace page inside one application shell."""
 
-import json
 from html import escape
 from importlib.metadata import PackageNotFoundError, version
 
@@ -124,13 +123,11 @@ def navigation() -> str:
 
 
 def commands() -> str:
-    entries = [{"label": label, "url": url, "group": heading}
-               for heading, items in NAVIGATION for _, url, label, _ in items]
-    entries += [
-        {"label": "Run the tower example", "url": "/new-tower", "group": "Create"},
-        {"label": "Explore a synthetic wind record", "url": "/wind-record?example=1", "group": "Design wind"},
-    ]
-    return json.dumps(entries, separators=(",", ":")).replace("<", "\\u003c")
+    entries = [(label, url, heading) for heading, items in NAVIGATION for _, url, label, _ in items]
+    entries += [("Run the tower example", "/new-tower", "Create"),
+                ("Explore a synthetic wind record", "/wind-record?example=1", "Design wind")]
+    return "".join(f'<li role="none"><a role="option" aria-selected="false" tabindex="-1" href="{escape(url)}">'
+                   f'<strong>{escape(label)}</strong><span>{escape(heading)}</span></a></li>' for label, url, heading in entries)
 
 
 def render_page(title: str, content: str, *, extra_css: str | None = None, scripts: tuple[str, ...] = ()) -> str:
@@ -193,9 +190,8 @@ def render_page(title: str, content: str, *, extra_css: str | None = None, scrip
         role="combobox" aria-expanded="true" aria-controls="command-results" aria-autocomplete="list"
         aria-label="Search cases and tools">
       <kbd>Esc</kbd></div>
-    <ul class="command-results" id="command-results" role="listbox" data-command-results></ul>
+    <ul class="command-results" id="command-results" role="listbox" data-command-results>{commands()}</ul>
     <p class="command-empty" data-command-empty hidden>No matching case or tool.</p>
-    <script type="application/json" data-command-data>{commands()}</script>
   </dialog>
 </body>
 </html>'''
