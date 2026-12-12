@@ -5,6 +5,7 @@ const control = document.getElementById("coherence-bin");
 const reading = document.getElementById("coherence-reading");
 const format = value => value == null ? "unresolved" : String(Number(value.toPrecision(4)));
 
+const themeColor = (name, fallback) => window.WindformaTheme ? window.WindformaTheme.color(name, fallback) : fallback;
 const coefficient = value => value != null && Math.abs(value) < 1e-12 ? "0" : format(value);
 
 function drawSpectrum() {
@@ -20,9 +21,9 @@ function drawSpectrum() {
   const x = i => left + i / (bins.length - 1) * (right - left);
   const y = value => top + (1 - value) * (bottom - top) / 2;
   for (const tick of [-1, 0, 1]) {
-    ctx.fillStyle = "#344c52";
+    ctx.fillStyle = themeColor("--chart-text", "#344c52");
     ctx.fillText(String(tick), 6, y(tick) + 4);
-    ctx.strokeStyle = "#c5d2d0";
+    ctx.strokeStyle = themeColor("--chart-grid", "#c5d2d0");
     ctx.beginPath();
     ctx.moveTo(left, y(tick));
     ctx.lineTo(right, y(tick));
@@ -32,10 +33,10 @@ function drawSpectrum() {
   ctx.textAlign = "right";
   ctx.fillText(format(bins.at(-1).frequency_hz) + " Hz", right, bottom + 20);
   if (control) {
-    ctx.fillStyle = "#efd58a";
+    ctx.fillStyle = themeColor("--warning-soft", "#efd58a");
     ctx.fillRect(x(Number(control.value)) - 2, top, 4, bottom - top);
   }
-  for (const [key, color, dash] of [["co_coherence", "#006b64", []], ["quadrature_coherence", "#754b91", [5, 3]]]) {
+  for (const [key, color, dash] of [["co_coherence", themeColor("--series-1", "#006b64"), []], ["quadrature_coherence", themeColor("--series-2", "#754b91"), [5, 3]]]) {
     ctx.strokeStyle = color;
     ctx.fillStyle = color;
     ctx.lineWidth = 2;
@@ -81,3 +82,4 @@ if (control) {
   inspectBin();
 }
 new ResizeObserver(drawSpectrum).observe(canvas);
+if (window.WindformaTheme) window.WindformaTheme.onChange(drawSpectrum);

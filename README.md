@@ -2,13 +2,24 @@
 
 [![Windforma. Open-source building wind engineering. An illustration of wind passing a tower.](docs/images/windforma-cover.png)](docs/gallery.md)
 
-**Trace wind on a building from facade pressure to structural drift.** Windforma is a Python and OpenFOAM workbench for wind and structural engineers. Use the local browser workspace to inspect a solved case, or run repeatable studies from the command line.
+**Trace wind on a building from facade pressure to structural drift.** Windforma is a Python workbench for wind and structural engineers. OpenFOAM solves the flow and OpenSees solves the frame, including earthquake and gust time histories. Work in one application on Windows, macOS and Linux, or run repeatable studies from the command line.
 
 **[Download the interactive tower](https://github.com/concrete-sangminlee/windforma/releases/download/v0.12.0/windforma-tower.html)** · **[Take the visual tour](docs/gallery.md)** · **[Read the user guide](docs/user-guide.md)**
 
 [![CI on main](https://github.com/concrete-sangminlee/windforma/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/concrete-sangminlee/windforma/actions/workflows/ci.yml) · [v0.12.0 engineering preview](https://github.com/concrete-sangminlee/windforma/releases/tag/v0.12.0) · [Apache 2.0](LICENSE) · [Cite Windforma](CITATION.cff)
 
 ## Quick start
+
+**Open the application.** In a Python 3.11+ virtual environment, install from a checkout of `main` and start the app. It opens in its own window, or in your browser when no window toolkit is installed. The solved tower, the frame analysis and both time-history examples come with the package and need no solver. [Install and run on each platform](docs/install.md)
+
+```sh
+python -m pip install '.[structural,geometry,desktop]'
+windforma app
+```
+
+**Run your first earthquake.** Choose **Time history** in the sidebar, keep the defaults and choose **Run time history**. Four guided steps describe the building, the frame, the ground motion and the drift limit; the result explains itself in plain language and is checked against two independent solutions. [Time history guide](docs/time-history.md)
+
+The steps below use the published 0.12.0 preview, which predates the application, frame analysis and time histories.
 
 **Explore without installing anything.** Open the downloaded `windforma-tower.html` in a browser, choose **Target building → Minimum Cp**, then **Source pressure CSV**. On the 45° example, the selected roof face has Cp = −1.051 and gauge pressure −257.54 Pa. The viewer and both source tables work offline. [Download the viewer](https://github.com/concrete-sangminlee/windforma/releases/download/v0.12.0/windforma-tower.html) · [Follow the example](docs/user-guide.md#your-first-result)
 
@@ -34,6 +45,14 @@ windforma workspace --root runs \
 
 ## Screenshots
 
+**Shake a frame and watch every floor.** The ten-story example shows peak drift by story, the roof history and the response spectrum of the record. Press play, or click a history to move the building to that instant. [Earthquake and gust time histories](docs/time-history.md)
+
+[![A ten-story frame in a synthetic earthquake with its drift profile, roof displacement history and verification status](docs/images/workspace-time-history.jpg)](docs/time-history.md)
+
+**Carry CFD story loads into an OpenSees frame.** Ninety columns and 120 beams respond to the 45° wind on the reference tower. Switch between the load history, the static deflection and each vibration mode. [Frame analysis](docs/frame-analysis.md)
+
+[![The tower moment frame deflects under orange story-load arrows beside its drift profile and roof displacement history](docs/images/workspace-frame-analysis.jpg)](docs/frame-analysis.md)
+
 **Find the face behind a pressure extreme.** The marker, face coordinates and CSV row identify the same sample in the solved tower. Switch to the neighbouring building to inspect the other surface. [Pressure inspection walkthrough](docs/workspace.md#locate-the-minimum-or-maximum-surface-cp)
 
 [![A marker on the tower identifies the minimum-Cp face and its row in the source pressure CSV](docs/images/workspace-pressure-face.jpg)](docs/workspace.md#locate-the-minimum-or-maximum-surface-cp)
@@ -48,7 +67,10 @@ windforma workspace --root runs \
 
 | What do you need? | Start here |
 | --- | --- |
+| Install the application on Windows, macOS or Linux | [Install and run](docs/install.md) |
 | Import a building and surroundings, solve the flow and compare directions | [Workspace walkthrough](docs/workspace.md) |
+| Apply CFD story loads to a 3D OpenSees moment frame | [Frame analysis](docs/frame-analysis.md) |
+| Run an earthquake or gust time history, step by step | [Time history analysis](docs/time-history.md) |
 | Recover simultaneous story loads and check base shear and overturning | [Directional story loads](docs/workspace.md#find-governing-winds-by-story) · [OpenSees import](docs/structural-import.md) |
 | Calculate displacement and drift for a solved project using your masses, stiffness and timing | [Project response](docs/building-response.md#verify-your-projects-response-in-the-workspace) · [Compare two structural models](docs/building-response.md#compare-two-structural-models) |
 | Calculate supported KDS 41 12 00:2022 and ASCE/SEI 7-22 wind loads | [Design worksheets, inputs and scope](docs/wind-design.md) |
@@ -67,6 +89,9 @@ Each solved case retains its inputs, solver summary, pressure tables and OpenFOA
 | How well are facade means and unsteady peaks captured? | The TPU T114_4 pilot retained a large north-face discrepancy after mesh refinement. The UF force pilot recorded a 34–37% peak deficit with smooth-inlet URANS. [TPU comparison](docs/tpu-validation.md) · [UF pilot](docs/validation.md) |
 | Does the pressure load arrive at the structural nodes? | All 24 signed components passed. The base recovered 262.081 kN horizontal shear and 5.675409 MN·m overturning about the origin. [Load transfer](docs/structural-import.md) |
 | Do two solvers agree on the illustrative tower response? | A 0.010 s step exceeded the Y displacement and drift limits. At 0.005 s both directions passed. The input is one steady CFD field scaled by a prescribed 0.5 s ramp. [Response verification](docs/building-response.md) |
+| Do the time histories match independent solutions? | For the ten-story earthquake example, OpenSees and an independent Newmark solution differ by 2.7 × 10⁻⁸ of the peak, and peak values lie within 0.70% of the exact solution for the record. The gust example reaches 0.42%. [Verification in every run](docs/time-history.md#how-each-run-is-verified) |
+
+Windforma does not replace general-purpose structural or CFD suites. [Where it stands and what comes next](docs/roadmap.md#position-against-commercial-software)
 
 [Engineering validation](docs/validation.md) · [Performance measurements](docs/performance.md) · [Development roadmap](docs/roadmap.md)
 

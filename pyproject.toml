@@ -4,8 +4,8 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "windforma"
-version = "0.12.0"
-description = "OpenFOAM workflows for building wind loads, pressure diagnostics, and structural load transfer"
+version = "0.13.0"
+description = "OpenFOAM wind loads and OpenSees frame response for buildings: pressures, story loads, drift and time histories"
 readme = "README.md"
 requires-python = ">=3.11"
 license = "Apache-2.0"
@@ -21,9 +21,10 @@ Issues = "https://github.com/concrete-sangminlee/windforma/issues"
 structural = ["numpy>=1.26,<3", "openseespy==3.8.0.0", "openseespylinux==3.8.0.0; sys_platform == 'linux'"]
 geometry = ["shapely>=2.0,<3"]
 tpu = ["scipy>=1.11,<2"]
+desktop = ["pywebview>=5.3,<7; sys_platform != 'linux'", "pywebview[qt]>=5.3,<7; sys_platform == 'linux'"]
 
 [project.scripts]
 windforma = "windforma.cli:main"
 
 [tool.setuptools.package-data]
-windforma = ["benchmark_assets/pressure-v1/LICENSE", "benchmark_assets/pressure-v1/README.md", "benchmark_assets/pressure-v1/*.json", "benchmark_assets/pressure-v1/faces/*.csv", "templates/*", "workspace_assets/*", "workspace_assets/examples/tower/*", "workspace_assets/examples/tower/constant/triSurface/*"]
+windforma = ["benchmark_assets/pressure-v1/LICENSE", "benchmark_assets/pressure-v1/README.md", "benchmark_assets/pressure-v1/*.json", "benchmark_assets/pressure-v1/faces/*.csv", "templates/*", "workspace_assets/*", "workspace_assets/examples/seismic/*", "workspace_assets/examples/gust/*", "workspace_assets/examples/tower/*", "workspace_assets/examples/tower/constant/triSurface/*"]

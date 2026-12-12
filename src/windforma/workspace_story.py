@@ -9,7 +9,7 @@ from urllib.parse import urlencode
 
 from .building_response import check_attachment_line
 from .stl_story_loads import story_load_csv
-from . import workspace_project_response as project_response
+from . import workspace_frame, workspace_project_response as project_response
 from .workspace_story_directions import case_url as direction_url, render_envelopes
 
 
@@ -72,12 +72,7 @@ def render_story_form(name: str, return_url: str, token: str, *, report: dict | 
         renderer = render_study_story_result if study else render_story_result
         result = renderer(report, exports or {})
     if exports and "verify_key" in exports:
-        result += f'''<form method="post" action="/structural-import" class="panel setup">
-        <input type="hidden" name="token" value="{escape(token)}"><input type="hidden" name="name" value="{escape(name)}">
-        <input type="hidden" name="key" value="{escape(exports["verify_key"])}">
-        <h2>Independent structural check</h2><p>Import this CSV into a fixed-base frame and compare each story and support
-        reaction with the native pressure field. Install the solver from your Windforma checkout with <code>python -m pip install '.[structural]'</code>.</p>
-        <button class="secondary" type="submit">Verify in OpenSees</button></form>'''
+        options = []
         if report and not study and report["screening_status"] == "screening_checks_passed":
             try:
                 check_attachment_line(report["stories"])
@@ -85,9 +80,24 @@ def render_story_form(name: str, return_url: str, token: str, *, report: dict | 
                 result += f'<p class="path">{escape(str(reason))}.</p>'
             else:
                 if len(report["stories"]) <= project_response.MAX_NODES:
-                    result += project_response.setup_form(name, exports["verify_key"], token, report["stories"])
+                    options.append(("OpenSees frame analysis", "3D moment frame · static, modal and time-history response",
+                                    workspace_frame.setup_form(name, exports["verify_key"], token, report["stories"], embedded=True)))
+                    options.append(("Stick model response", "One cantilever beam with lumped masses",
+                                    project_response.setup_form(name, exports["verify_key"], token, report["stories"], embedded=True)))
                 else:
                     result += '<p class="path">Use the response CLI for models with more than 128 nodes.</p>'
+        options.append(("Load import check", "Confirm that a structural solver receives exactly these loads", f'''
+        <form method="post" action="/structural-import" class="setup">
+        <input type="hidden" name="token" value="{escape(token)}"><input type="hidden" name="name" value="{escape(name)}">
+        <input type="hidden" name="key" value="{escape(exports["verify_key"])}">
+        <p>Import this CSV into a fixed-base frame and compare each story and support
+        reaction with the native pressure field. Install the solver from your Windforma checkout with <code>python -m pip install '.[structural]'</code>.</p>
+        <button class="secondary" type="submit">Verify in OpenSees</button></form>'''))
+        cards = "".join(
+            f'<details class="analysis-option panel"{" open" if index == 0 else ""}><summary><span><strong>{title}</strong>'
+            f'<small>{note}</small></span></summary>{body}</details>' for index, (title, note, body) in enumerate(options))
+        result += (f'<section class="diagnostics" aria-labelledby="structural-heading"><h2 id="structural-heading">Structural analysis</h2>'
+                   f'<p>Send these story loads to OpenSees. Each option saves its inputs and results with the case.</p>{cards}</section>')
     heading = "Structural loads by direction" if study else "Story loads"
     label = "Wind direction studies" if study else "Case results"
     action = "/study-story" if study else "/story"

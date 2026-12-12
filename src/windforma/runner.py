@@ -2,9 +2,12 @@
 
 from pathlib import Path
 import subprocess
+import sys
 
 
 def foam_command(directory: Path, command: list[str], launcher: str | None) -> list[str]:
+    if launcher == "docker":
+        return [sys.executable, "-m", "windforma.foam_docker", str(directory), *command]
     if launcher:
         if "/" in launcher:
             launcher = str(Path(launcher).expanduser().absolute())

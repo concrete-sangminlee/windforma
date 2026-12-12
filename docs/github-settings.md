@@ -6,10 +6,10 @@ The default branch is `main`. Windforma uses pull requests, engineering issue fo
 
 On the repository home page, use the gear beside **About**. The following description and topics describe the current release and its engineering scope.
 
-> Open-source Python and OpenFOAM workbench for building wind engineering. Explore facade pressures, check KDS and ASCE wind loads, and verify structural response in OpenSees.
+> Open-source workbench for building wind and structural response. OpenFOAM facade pressures and story loads, KDS and ASCE wind loads, and OpenSees frame, earthquake and gust time-history analysis in one application.
 
 ```text
-wind-engineering openfoam python cfd computational-fluid-dynamics building-aerodynamics wind-loads structural-engineering opensees openseespy structural-analysis structural-dynamics building-design wind-tunnel atmospheric-boundary-layer pressure-coefficient
+wind-engineering earthquake-engineering time-history-analysis openfoam opensees openseespy python cfd computational-fluid-dynamics building-aerodynamics wind-loads structural-engineering structural-analysis structural-dynamics building-design wind-tunnel atmospheric-boundary-layer pressure-coefficient webgl
 ```
 
 Set the website field after verifying the published documentation address. The repository cover is in the README, and GitHub provides a separate social-preview setting for shared links. Open **Settings → General → Social preview** to upload and inspect the prepared image. [Preview image](images/social-preview.jpg)

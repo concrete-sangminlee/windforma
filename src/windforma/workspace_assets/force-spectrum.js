@@ -4,7 +4,8 @@ const context = canvas.getContext("2d");
 const range = panel.querySelector("[data-spectrum-range]");
 const status = panel.querySelector("[data-spectrum-status]");
 const bins = JSON.parse(panel.dataset.forceSpectrum);
-const styles = [{ color: "#146455", dash: [] }, { color: "#954617", dash: [5, 4] }];
+const styles = [{ color: ["--series-1", "#146455"], dash: [] }, { color: ["--series-2", "#954617"], dash: [5, 4] }];
+const themeColor = (name, fallback) => window.WindformaTheme ? window.WindformaTheme.color(name, fallback) : fallback;
 
 function drawSpectrum() {
   const { width, height } = canvas.getBoundingClientRect();
@@ -43,8 +44,8 @@ function drawSpectrum() {
   const x = value => bounds.left + value / lastFrequency * (bounds.right - bounds.left);
   const y = power => bounds.bottom - (power - bottom) / (top - bottom) * (bounds.bottom - bounds.top);
   context.font = "11px system-ui";
-  context.fillStyle = "#495d64";
-  context.strokeStyle = "#ccd9db";
+  context.fillStyle = themeColor("--chart-text", "#495d64");
+  context.strokeStyle = themeColor("--chart-grid", "#ccd9db");
   context.setLineDash([]);
   context.lineWidth = 1;
   context.textAlign = "right";
@@ -66,8 +67,8 @@ function drawSpectrum() {
   context.fillText("Model frequency (Hz)", (bounds.left + bounds.right) / 2, bounds.bottom + 22);
 
   for (const [index, style] of styles.entries()) {
-    context.strokeStyle = style.color;
-    context.lineWidth = 1.65;
+    context.strokeStyle = themeColor(...style.color);
+    context.lineWidth = 2;
     context.setLineDash(style.dash);
     context.beginPath();
     let connected = false;
@@ -88,6 +89,7 @@ function drawSpectrum() {
 if (context) {
   new ResizeObserver(drawSpectrum).observe(canvas);
   range.addEventListener("change", drawSpectrum);
+  if (window.WindformaTheme) window.WindformaTheme.onChange(drawSpectrum);
 } else {
   status.hidden = false;
   status.textContent = "Use the spectrum tables below when the chart is unavailable.";

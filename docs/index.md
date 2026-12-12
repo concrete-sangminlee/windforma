@@ -23,6 +23,9 @@ Start with a solved 40 m tower. You can inspect the pressure on a roof face, fol
 
 | Task | Guide |
 | --- | --- |
+| Install on Windows, macOS or Linux and open the application | [Install and run](install.md) |
+| Apply CFD story loads to a 3D OpenSees moment frame | [Frame analysis](frame-analysis.md) |
+| Shake a frame with an earthquake record or gusting wind | [Time history analysis](time-history.md) |
 | Calculate supported KDS and ASCE design pressures | [Wind load worksheets and assumptions](wind-design.md) |
 | Find a governing wind direction and export one complete load case | [Directional story loads](workspace.md#find-governing-winds-by-story) |
 | Find the governing drift interval and check a project criterion | [Drift utilization, signed peaks and CLI acceptance](building-response.md#check-a-project-drift-limit) |

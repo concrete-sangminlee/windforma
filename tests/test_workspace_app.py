@@ -1,0 +1,498 @@
+from contextlib import redirect_stderr
+from csv import DictReader
+from dataclasses import asdict
+from hashlib import sha256
+from http.client import HTTPConnection
+from importlib.util import find_spec
+from io import StringIO
+import json
+from pathlib import Path
+import re
+import sys
+from tempfile import TemporaryDirectory
+from threading import Thread
+import unittest
+from unittest.mock import patch
+
+from windforma import desktop, foam_docker, system_check, workspace_frame, workspace_time_history
+from windforma.config import Job
+from windforma.frame_analysis import MAX_LINES
+from windforma.runner import foam_command
+from windforma.workspace import workspace_server
+from windforma.time_history import read_building
+from windforma.workspace_example import (
+    FRAME_LOADS, FRAME_MODEL, FRAME_RECORD, FRAME_SCHEDULE, GUST_HISTORY, GUST_RECORD, SEISMIC_MODEL, SEISMIC_RECORD, SEISMIC_RECORDS, TOWER,
+)
+from windforma.workspace_shell import mark_current, render_page, section_key
+from windforma.workspace_static import STATIC_TYPES, static_asset
+from windforma.workspace_surface import surface_scene
+
+
+RECORD = json.loads(FRAME_RECORD.read_bytes())
+STORIES = [{"id": level["id"], "node_xyz_m": [-3.0, 0.0, level["z_m"]]} for level in RECORD["levels"]]
+VALUES = {"lines_x": "-9, -3, 3", "lines_y": "-6.5 0 6.5", "young": "30", "poisson": "0.2", "column_x": "0.7",
+          "column_y": "0.7", "beam_width": "0.4", "beam_depth": "0.7", "damping": "2", "ramp": "1.5", "duration": "6",
+          "steps": "1200", "modes": "6", "drift_limit": "", **{f"mass_{i}": "216" for i in range(len(STORIES))}}
+SYSTEM = {
+    "openfoam": {"available": False, "mode": "native", "summary": "OpenFOAM not found", "launcher": "",
+                 "native": {"available": False, "version": "", "missing_programs": ["simpleFoam"]},
+                 "docker": {"installed": False, "running": False, "server_version": "", "image_present": False,
+                            "image": foam_docker.IMAGE, "release": foam_docker.RELEASE}},
+    "opensees": {"available": True, "version": "3.8.0.0", "numpy": "2.0", "summary": "OpenSeesPy 3.8.0.0"},
+    "platform": {"system": "Linux", "release": "6", "machine": "x86_64", "python": "3.12", "executable": sys.executable,
+                 "processors": 4},
+    "packages": {"windforma": "0", "numpy": "2.0", "openseespy": "3.8.0.0", "shapely": "", "scipy": "", "pywebview": ""},
+}
+HISTORY_VALUES = {"stories": "3", "story_height": "3.5", "first_story_height": "4.5", "floor_mass": "150", "roof_mass": "",
+                  "bays_x": "2", "bay_x": "6", "bays_y": "1", "bay_y": "7", "column_width": "0.5", "column_depth": "0.6",
+                  "beam_width": "0.3", "beam_depth": "0.5", "youngs_modulus": "30", "scale_x": "1.2", "scale_y": "",
+                  "damping": "5", "motion": "sample", "drift_limit": "2"}
+HAS_OPENSEES = find_spec("numpy") is not None and find_spec("openseespy") is not None
+INLINE_SCRIPT = re.compile(r'<script(?![^>]*\bsrc=)(?![^>]*type="application/json")')
+
+
+class Workspace:
+    def __init__(self, root):
+        self.server = workspace_server(Path(root), 0, "native")
+        self.thread = Thread(target=self.server.serve_forever, daemon=True)
+
+    def __enter__(self):
+        self.quiet = patch("windforma.workspace.WorkspaceHandler.log_message")
+        self.quiet.start()
+        self.thread.start()
+        return self
+
+    def __exit__(self, *details):
+        self.quiet.stop()
+        self.server.shutdown()
+        self.thread.join(timeout=5)
+        self.server.server_close()
+
+    def post(self, path, fields, files=()):
+        boundary = "windforma-test-boundary"
+        parts = [f'--{boundary}\r\nContent-Disposition: form-data; name="{key}"\r\n\r\n{value}\r\n'.encode() for key, value in fields.items()]
+        parts += [f'--{boundary}\r\nContent-Disposition: form-data; name="{key}"; filename="{filename}"\r\n'
+                  f'Content-Type: application/octet-stream\r\n\r\n'.encode() + raw + b"\r\n" for key, filename, raw in files]
+        body = b"".join(parts) + f"--{boundary}--\r\n".encode()
+        host = f"127.0.0.1:{self.server.server_port}"
+        connection = HTTPConnection("127.0.0.1", self.server.server_port, timeout=120)
+        try:
+            connection.request("POST", path, body, {"Content-Type": f"multipart/form-data; boundary={boundary}",
+                                                    "Origin": f"http://{host}", "Host": host})
+            response = connection.getresponse()
+            return response.status, dict(response.getheaders()), response.read()
+        finally:
+            connection.close()
+
+    def token(self, path):
+        return re.search(r'name="token" value="([^"]+)"', self.get(path)[2].decode())[1]
+
+    def get(self, path):
+        connection = HTTPConnection("127.0.0.1", self.server.server_port, timeout=30)
+        try:
+            connection.request("GET", path)
+            response = connection.getresponse()
+            return response.status, dict(response.getheaders()), response.read()
+        finally:
+            connection.close()
+
+
+class ShellTests(unittest.TestCase):
+    def test_every_page_shares_the_shell_and_marks_its_section(self):
+        page = render_page("Cases <1>", "<p>body</p>")
+        self.assertIn("<title>Cases &lt;1&gt; · Windforma</title>", page)
+        for expected in ('id="workspace-main"', "data-command-palette", "data-theme-toggle", "data-engine-status"):
+            self.assertIn(expected, page)
+        self.assertNotIn("aria-current", page)
+        self.assertEqual(section_key("/example/frame-analysis"), section_key("/frame-analysis"))
+        marked = mark_current(page, "/example/frame-analysis")
+        self.assertEqual(marked.count('aria-current="page"'), 1)
+        self.assertRegex(marked, r'data-nav="frame"[^>]*aria-current="page"|aria-current="page"[^>]*data-nav="frame"')
+        self.assertRegex(mark_current(page, "/case"), r'data-nav="cases"[^>]*aria-current="page"')
+
+    def test_every_registered_asset_is_packaged(self):
+        for name in STATIC_TYPES:
+            self.assertTrue(static_asset(name)[0], name)
+
+
+class ServerTests(unittest.TestCase):
+    def test_pages_obey_the_content_security_policy_and_expose_engine_state(self):
+        paths = ["/", "/system", "/new", "/new-stl", "/example", "/example/frame-analysis", "/example/building-response",
+                 "/example/structural-import", "/wind-design", "/validation", "/pressure-benchmark", "/wind-record", "/studies",
+                 "/time-history", "/example/time-history", "/example/gust-history"]
+        with TemporaryDirectory() as root, patch("windforma.workspace.describe", return_value=SYSTEM), Workspace(root) as workspace:
+            for path in paths:
+                with self.subTest(path=path):
+                    status, headers, body = workspace.get(path)
+                    page = body.decode()
+                    self.assertEqual(status, 200)
+                    self.assertIn("script-src 'self'", headers["Content-Security-Policy"])
+                    self.assertNotIn(' style="', page)
+                    self.assertIsNone(INLINE_SCRIPT.search(page))
+                    self.assertIn('class="app-sidebar"', page)
+            status, _, body = workspace.get("/missing-page")
+            self.assertEqual(status, 404)
+            self.assertIn('class="app-sidebar"', body.decode())
+            status, _, body = workspace.get("/system.json")
+            self.assertEqual(json.loads(body), {"openfoam": {"available": False, "summary": "OpenFOAM not found"},
+                                                "opensees": {"available": True, "summary": "OpenSeesPy 3.8.0.0"}})
+            (Path(root) / "box").mkdir()
+            (Path(root) / "box" / "inputs.json").write_text("{}")
+            status, _, body = workspace.get("/cases.json")
+            self.assertEqual(json.loads(body), [{"label": "box", "url": "/case?name=box", "group": "Case"}])
+
+    def test_example_serves_its_surface_and_frame_analysis(self):
+        with TemporaryDirectory() as root, Workspace(root) as workspace:
+            status, _, body = workspace.get("/surface?name=tower&example=1")
+            scene = json.loads(body)
+            self.assertEqual(status, 200)
+            self.assertEqual([part["id"] for part in scene["parts"]], ["building", "context", "context-samples"])
+            status, _, body = workspace.get("/example/frame-analysis?data=1")
+            self.assertEqual((status, body), (200, FRAME_RECORD.read_bytes()))
+            status, headers, body = workspace.get("/example/frame-analysis?file=frame-history.csv")
+            self.assertEqual(status, 200)
+            self.assertIn("frame-history.csv", headers["Content-Disposition"])
+            self.assertEqual(len(body.decode().splitlines()), 1 + len(RECORD["time_s"]) * len(RECORD["levels"]))
+            self.assertEqual(workspace.get("/example/frame-analysis?file=frame-model.json")[2], FRAME_MODEL.read_bytes())
+            self.assertEqual(workspace.get("/example/frame-analysis?file=inputs.json")[0], 400)
+            self.assertEqual(workspace.get("/frame-analysis?name=tower&result=" + "0" * 64)[0], 404)
+
+
+    def test_examples_serve_their_time_histories(self):
+        history = workspace_time_history
+        with TemporaryDirectory() as root, Workspace(root) as workspace:
+            status, _, body = workspace.get("/example/time-history")
+            page = body.decode()
+            self.assertEqual(status, 200)
+            for expected in ('data-frame="/example/time-history?data=1"', "What the result says", "Peak ground acceleration",
+                             "All verification checks passed", "it is not a design motion", 'data-chart="spectrum"'):
+                self.assertIn(expected, page)
+            self.assertEqual(workspace.get("/example/time-history?data=1")[2], SEISMIC_RECORD.read_bytes())
+            status, headers, body = workspace.get(f"/example/time-history?file={history.HISTORY}")
+            record = json.loads(SEISMIC_RECORD.read_bytes())
+            self.assertIn(history.HISTORY, headers["Content-Disposition"])
+            self.assertEqual(len(body.decode().splitlines()), 1 + len(record["time_s"]) * len(record["levels"]))
+            self.assertEqual(workspace.get(f"/example/time-history?file={history.MODEL}")[2], SEISMIC_MODEL.read_bytes())
+            for axis, source in SEISMIC_RECORDS.items():
+                self.assertEqual(workspace.get(f"/example/time-history?file={history.GROUND[axis]}")[2], source.read_bytes())
+            gust = workspace.get("/example/gust-history")[2].decode()
+            self.assertIn("Peak gust load", gust)
+            self.assertNotIn('data-chart="spectrum"', gust)
+            self.assertEqual(workspace.get("/example/gust-history?data=1")[2], GUST_HISTORY.read_bytes())
+            self.assertEqual(workspace.get(f"/example/gust-history?file={history.WIND}")[2], GUST_RECORD.read_bytes())
+            for path, expected in ((f"/example/time-history?file={history.WIND}", 400), ("/example/time-history?file=inputs.json", 400),
+                                   ("/example/gust-history?data=2", 400), ("/time-history?result=" + "0" * 64, 404),
+                                   ("/time-history?result=..", 400), ("/time-history?other=1", 400),
+                                   (f"/gust-history?name=tower&result={'0' * 64}&gust={'0' * 64}", 404)):
+                with self.subTest(path=path):
+                    self.assertEqual(workspace.get(path)[0], expected)
+            setup = workspace.get("/time-history")[2].decode()
+            for expected in ("1 · Building", "2 · Frame", "3 · Ground motion", "4 · Damping and check", 'enctype="multipart/form-data"'):
+                self.assertIn(expected, setup)
+            status, _, body = workspace.post("/time-history", {**HISTORY_VALUES, "stories": "0", "token": workspace.token("/time-history")})
+            self.assertEqual(status, 422)
+            self.assertIn("whole number from 1 to 80", body.decode())
+            self.assertIn('name="story_height" type="number" step="any" required value="3.5"', body.decode())
+            self.assertEqual(workspace.post("/time-history", {**HISTORY_VALUES, "token": "wrong"})[0], 403)
+            status, _, _ = workspace.post("/gust-history", {"name": "missing", "result": "0" * 64, "source": "sample", "drift_limit": "",
+                                                            "token": workspace.token("/time-history")})
+            self.assertEqual(status, 404)
+
+    @unittest.skipUnless(HAS_OPENSEES, "requires numpy and OpenSeesPy")
+    def test_earthquake_form_runs_stores_and_replays_an_analysis(self):
+        history = workspace_time_history
+        with TemporaryDirectory() as root, Workspace(root) as workspace:
+            fields = {**HISTORY_VALUES, "token": workspace.token("/time-history")}
+            status, headers, _ = workspace.post("/time-history", fields)
+            self.assertEqual(status, 303)
+            location = headers["Location"]
+            key = location.rsplit("=", 1)[1]
+            self.assertEqual(workspace.post("/time-history", fields)[1]["Location"], location)
+            raw = workspace.get(location + "&data=1")[2]
+            self.assertEqual(sha256(raw).hexdigest(), key)
+            record = json.loads(raw)
+            self.assertTrue(record["verified"], record["checks"])
+            self.assertEqual(set(record["excitation"]["components"]), {"x"})
+            self.assertEqual(record["excitation"]["components"]["x"]["scale"], 1.2)
+            self.assertEqual(record["drift_check"]["limit_pct"], 2)
+            self.assertEqual([level["height_m"] for level in record["levels"]], [4.5, 3.5, 3.5])
+            page = workspace.get(location)[2].decode()
+            self.assertIn("3 stories", page)
+            self.assertIn("Every story is within the limit", page)
+            self.assertEqual(workspace.get(f"{location}&file={history.GROUND['x']}")[2], SEISMIC_RECORDS["x"].read_bytes())
+            self.assertEqual(workspace.get(f"{location}&file={history.GROUND['y']}")[0], 400)
+            model = workspace.get(f"{location}&file={history.MODEL}")[2]
+            self.assertEqual(sha256(model).hexdigest(), record["sha256"]["model"])
+            self.assertIn(key, workspace.get("/time-history")[2].decode())
+            upload = {**fields, "motion": "upload", "scale_x": "", "scale_y": "0.8"}
+            status, _, body = workspace.post("/time-history", upload)
+            self.assertEqual(status, 422)
+            self.assertIn("Choose a record file along Y", body.decode())
+            status, headers, _ = workspace.post("/time-history", upload, [("record_y", "motion.csv", SEISMIC_RECORDS["y"].read_bytes())])
+            self.assertEqual(status, 303)
+            other = json.loads(workspace.get(headers["Location"] + "&data=1")[2])
+            self.assertEqual(set(other["excitation"]["components"]), {"y"})
+            folder = history.saved_folder(Path(root), history.STORE, key)
+            (folder / history.MODEL).write_bytes(b"{}")
+            self.assertEqual(workspace.get(f"{location}&file={history.MODEL}")[0], 400)
+
+
+class TimeHistoryFormTests(unittest.TestCase):
+    def test_form_builds_a_centred_frame_and_applies_workspace_limits(self):
+        history = workspace_time_history
+        model = read_building(history.model_bytes(HISTORY_VALUES, {"x": 1.2}))
+        self.assertEqual(model["story_heights_m"], [4.5, 3.5, 3.5])
+        self.assertEqual(model["story_mass_kg"], [150000.0, 150000.0, 150000.0])
+        self.assertEqual((model["column_lines_x_m"], model["column_lines_y_m"]), ([-6.0, 0.0, 6.0], [-3.5, 3.5]))
+        self.assertEqual((model["damping_ratio"], model["modes"], model["record_scale"]), (0.05, 9, {"x": 1.2}))
+        roof = read_building(history.model_bytes({**HISTORY_VALUES, "roof_mass": "90", "stories": "40", "first_story_height": ""}, {"y": -1}))
+        self.assertEqual((roof["story_mass_kg"][-1], roof["story_heights_m"][0], roof["modes"]), (90000.0, 3.5, 12))
+        cases = {"whole number from 1 to 80": {"stories": "81"}, "bays along Y": {"bays_y": "1.5"}, "story height": {"story_height": "0"},
+                 "below 100 %": {"damping": "100"}, "percent of critical": {"damping": "five"}, "floor mass must be a number": {"floor_mass": "heavy"},
+                 "workspace runs up to": {"stories": "80", "bays_x": "6", "bays_y": "6"}}
+        for message, changes in cases.items():
+            with self.subTest(message), self.assertRaisesRegex(ValueError, message):
+                history.model_bytes({**HISTORY_VALUES, **changes}, {"x": 1.0})
+        self.assertEqual(history.drift_limit({"drift_limit": " 1.5 "}), "1.5")
+        self.assertIsNone(history.drift_limit({"drift_limit": ""}))
+        for text in ("0", "-1", "nan", "tight"):
+            with self.subTest(text), self.assertRaises(ValueError):
+                history.drift_limit({"drift_limit": text})
+
+    def test_record_choice_follows_the_scale_factors(self):
+        history = workspace_time_history
+        records, scales = history.chosen_records({"motion": "sample", "scale_x": "1", "scale_y": "-0.5"}, {})
+        self.assertEqual(scales, {"x": 1.0, "y": -0.5})
+        self.assertEqual(records, {axis: source.read_bytes() for axis, source in SEISMIC_RECORDS.items()})
+        records, scales = history.chosen_records({"motion": "upload", "scale_x": "", "scale_y": "2"}, {"x": b"", "y": b"data"})
+        self.assertEqual((records, scales), ({"y": b"data"}, {"y": 2.0}))
+        cases = (("must not be zero", {"motion": "sample", "scale_x": "0"}, {}),
+                 ("at least one", {"motion": "sample", "scale_x": "", "scale_y": ""}, {}),
+                 ("record file along X", {"motion": "upload", "scale_x": "1"}, {}),
+                 ("scale factor along Y for", {"motion": "upload", "scale_x": "1"}, {"x": b"a", "y": b"b"}),
+                 ("built-in sample or your own", {"motion": "other", "scale_x": "1"}, {}),
+                 ("exceeds 8 MiB", {"motion": "upload", "scale_x": "1"}, {"x": bytes(history.UPLOAD_LIMIT + 1)}))
+        for message, values, uploads in cases:
+            with self.subTest(message), self.assertRaisesRegex(ValueError, message):
+                history.chosen_records(values, uploads)
+        self.assertEqual(history.gust_wind({"source": "sample"}, b""), GUST_RECORD.read_bytes())
+        self.assertEqual(history.gust_wind({"source": "upload"}, b"rows"), b"rows")
+        with self.assertRaisesRegex(ValueError, "upload a wind speed CSV"):
+            history.gust_wind({"source": "upload"}, b"")
+
+    def test_bundled_histories_render_every_section_from_the_record(self):
+        history = workspace_time_history
+        for source, expected in ((SEISMIC_RECORD, ("0.250", "relative to the ground", "Ground motion X", "times the peak ground acceleration")),
+                                 (GUST_HISTORY, ("milli-g", "Wind speed record", "all floors gusting together", "Pressure integration"))):
+            report = json.loads(source.read_bytes())
+            page = history.render_history(report, heading="Heading <1>", context=history.history_context(report),
+                                          back=("Back", "/time-history"), base="/example/time-history")
+            with self.subTest(source=source.parent.name):
+                self.assertIn("Heading &lt;1&gt;", page)
+                self.assertNotIn(' style="', page)
+                self.assertTrue(history.uses_sample(report))
+                self.assertEqual(page.count('data-state="passed"'), len(report["checks"]) + len(report.get("pressure_transfer_checks", {})))
+                self.assertEqual(page.count('<th scope="row">L'), len(report["levels"]))
+                for text in expected:
+                    self.assertIn(text, page)
+            report["checks"]["time_step_accuracy"] = False
+            report["verified"] = False
+            failed = history.render_history(report, heading="h", context="c", back=("Back", "/"), base="/x")
+            self.assertIn("too coarse for this record", failed)
+            self.assertIn("Review verification checks", failed)
+
+
+class SurfaceTests(unittest.TestCase):
+    def test_bundled_tower_pairs_each_openfoam_face_with_its_pressure(self):
+        scene = surface_scene(TOWER)
+        target, context, samples = scene["parts"]
+        self.assertTrue(scene["has_pressure"])
+        self.assertEqual((target["source"], context["source"], samples["source"]), ("openfoam", "stl", "samples"))
+        self.assertEqual((context["role"], samples["role"]), ("context", "context"))
+        self.assertNotIn("cp", context)
+        for part, filename in ((target, "building_pressure.csv"), (samples, "context_pressure.csv")):
+            with (TOWER / filename).open(newline="") as stream:
+                rows = list(DictReader(stream))
+            self.assertEqual(part["pressure_file"], filename)
+            self.assertEqual(part["face_count"], len(rows))
+            self.assertEqual(part["cp"], [float(row["cp"]) for row in rows])
+            self.assertEqual(part["pressure_pa"], [float(row["pressure_pa"]) for row in rows])
+            self.assertEqual(part["face_centres"], [float(row[key]) for row in rows for key in ("x_m", "y_m", "z_m")])
+            self.assertNotIn("csv_rows", part)
+        self.assertEqual(len(samples["points"]), 12 * samples["face_count"])
+        self.assertEqual(samples["sizes"], 4)
+        self.assertEqual(scene["wind"]["from_deg"], 45)
+        self.assertEqual(len(scene["wind"]["towards_xy"]), 2)
+        self.assertEqual(scene["building"]["height_m"], 40)
+
+    def test_prepared_rectangular_case_shows_its_box_without_pressure(self):
+        with TemporaryDirectory() as directory:
+            case = Path(directory)
+            job = Job.from_mapping({"building": {"width_m": 20, "depth_m": 15, "height_m": 40},
+                                    "wind": {"from_deg": 250, "reference_speed_m_s": 20, "reference_height_m": 40,
+                                             "roughness_length_m": 0.1}})
+            (case / "inputs.json").write_text(json.dumps(asdict(job)))
+            scene = surface_scene(case)
+            self.assertFalse(scene["has_pressure"])
+            self.assertEqual({part["source"] for part in scene["parts"]}, {"inputs"})
+            self.assertEqual(sorted(part["id"] for part in scene["parts"]), ["east", "north", "roof", "south", "west"])
+            heights = [z for part in scene["parts"] for z in part["points"][2::3]]
+            self.assertEqual((min(heights), max(heights)), (0, 40))
+            self.assertFalse(any("cp" in part for part in scene["parts"]))
+
+
+class LauncherTests(unittest.TestCase):
+    def test_automatic_choice_prefers_native_openfoam_then_docker(self):
+        native = "windforma.system_check.native_openfoam"
+        docker = "windforma.system_check.docker_program"
+        with patch(native, return_value={"available": True}), patch(docker, return_value="/usr/bin/docker"):
+            self.assertIsNone(system_check.resolve_launcher(None))
+            self.assertIsNone(system_check.resolve_launcher("auto"))
+        with patch(native, return_value={"available": False}), patch(docker, return_value="/usr/bin/docker"):
+            self.assertEqual(system_check.resolve_launcher(""), "docker")
+            self.assertIsNone(system_check.resolve_launcher("native"))
+            self.assertEqual(system_check.resolve_launcher("scripts/openfoam-docker"), "scripts/openfoam-docker")
+        with patch(native, return_value={"available": False}), patch(docker, return_value=None):
+            self.assertIsNone(system_check.resolve_launcher(None))
+
+    def test_docker_launcher_runs_the_pinned_image_offline_as_the_calling_user(self):
+        case = Path("/work/case")
+        self.assertEqual(foam_command(case, ["blockMesh"], "docker"),
+                         [sys.executable, "-m", "windforma.foam_docker", str(case), "blockMesh"])
+        self.assertEqual(foam_command(case, ["blockMesh"], None), ["blockMesh"])
+        with patch("windforma.foam_docker.os.getuid", return_value=1000, create=True), \
+                patch("windforma.foam_docker.os.getgid", return_value=1001, create=True):
+            arguments = foam_docker.run_arguments("docker", case, ["simpleFoam", "-parallel"])
+        self.assertEqual(arguments[arguments.index("--user") + 1], "1000:1001")
+        self.assertEqual(arguments[arguments.index("--network") + 1], "none")
+        self.assertIn(f"type=bind,source={case},target=/case", arguments)
+        self.assertEqual(arguments[-2:], ["simpleFoam", "-parallel"])
+        self.assertEqual(arguments[arguments.index(foam_docker.IMAGE) - 2:arguments.index(foam_docker.IMAGE)], ["--workdir", "/case"])
+        self.assertNotIn("OMPI_ALLOW_RUN_AS_ROOT=1", arguments)
+        with patch("windforma.foam_docker.os.getuid", return_value=0, create=True):
+            arguments = foam_docker.run_arguments("docker", case, ["simpleFoam"])
+        self.assertNotIn("--user", arguments)
+        self.assertIn("OMPI_ALLOW_RUN_AS_ROOT=1", arguments)
+        with redirect_stderr(StringIO()) as messages:
+            with patch("windforma.foam_docker.docker_program", return_value=None):
+                self.assertEqual(foam_docker.main([str(Path(__file__).parent), "blockMesh"]), 127)
+            self.assertEqual(foam_docker.main(["only-a-case"]), 2)
+        self.assertIn("Docker was not found", messages.getvalue())
+
+
+class FrameFormTests(unittest.TestCase):
+    def test_form_converts_units_and_enforces_workspace_limits(self):
+        model = json.loads(workspace_frame.model_bytes(VALUES, STORIES))
+        self.assertEqual(model["column_lines_x_m"], [-9, -3, 3])
+        self.assertEqual(model["column_lines_y_m"], [-6.5, 0, 6.5])
+        self.assertEqual(model["youngs_modulus_pa"], 30e9)
+        self.assertEqual(model["first_mode_damping_ratio"], 0.02)
+        self.assertEqual(model["mass_kg_by_story"]["L10"], 216000)
+        self.assertEqual(workspace_frame.positions("0; 4.5\t9"), [0, 4.5, 9])
+        self.assertIsNone(workspace_frame.drift_limit(VALUES))
+        self.assertEqual(workspace_frame.drift_limit({"drift_limit": " 0.25 "}), "0.25")
+        many = ", ".join(str(i) for i in range(MAX_LINES + 1))
+        for field, value, message in (("lines_x", "3", "column line positions"), ("lines_x", many, "column line positions"),
+                                      ("lines_y", "0, east", "Enter a number"), ("young", "", "Enter a number"),
+                                      ("steps", "12.5", "Enter a number"), ("steps", "4001", "workspace runs frames"),
+                                      ("mass_3", "-1", "")):
+            with self.subTest(field=field, value=value), self.assertRaisesRegex(ValueError, message):
+                workspace_frame.model_bytes({**VALUES, field: value}, STORIES)
+        incomplete = {key: value for key, value in VALUES.items() if key != "mass_9"}
+        with self.assertRaisesRegex(ValueError, "Complete every frame input"):
+            workspace_frame.model_bytes(incomplete, STORIES)
+        for value in ("0", "-1", "101", "tight"):
+            with self.subTest(limit=value), self.assertRaises(ValueError):
+                workspace_frame.drift_limit({"drift_limit": value})
+        form = workspace_frame.setup_form("tower <a>", "k", "t", STORIES, {**VALUES, "lines_x": '"><b>'}, "Check <this>")
+        self.assertIn('value="tower &lt;a&gt;"', form)
+        self.assertIn("Check &lt;this&gt;", form)
+        self.assertNotIn('"><b>', form)
+        self.assertEqual(form.count('name="mass_'), len(STORIES))
+
+    def test_bundled_analysis_renders_every_section_from_the_record(self):
+        page = workspace_frame.render_frame(
+            RECORD, heading="Tower <frame>", context="context", back=("Back", "/example"), data_url="/data?a=1&b=2",
+            downloads=[("Record", "/file?x=1&y=2", "JSON")], source_changed=True)
+        self.assertIn("Tower &lt;frame&gt;", page)
+        self.assertIn('data-frame="/data?a=1&amp;b=2"', page)
+        self.assertIn("All verification checks passed", page)
+        self.assertIn("The pressure case has changed", page)
+        self.assertEqual(page.count("data-show-mode="), len(RECORD["modes"]))
+        self.assertEqual(page.count('<th scope="row">L'), 2 * len(RECORD["levels"]))
+        self.assertNotIn(' style="', page)
+        review = workspace_frame.render_frame(
+            {**RECORD, "verified": False, "checks": {**RECORD["checks"], "modal_frequencies": False}}, heading="h", context="c",
+            back=("Back", "/"), data_url="/d", downloads=[])
+        self.assertIn("Review verification checks", review)
+        self.assertIn("Modal frequencies · review", review)
+
+    @unittest.skipUnless(find_spec("openseespy") and find_spec("numpy"), "requires structural extra")
+    def test_saved_analysis_replays_from_fingerprinted_inputs(self):
+        with TemporaryDirectory() as directory:
+            case = Path(directory)
+            for filename in ("inputs.json", "stl-summary.json", "building.vtp", "building_pressure.csv"):
+                (case / filename).write_bytes((TOWER / filename).read_bytes())
+            source = sha256((case / "stl-summary.json").read_bytes()).hexdigest()
+            loads, schedule, model = FRAME_LOADS.read_bytes(), FRAME_SCHEDULE.read_bytes(), FRAME_MODEL.read_bytes()
+            with self.assertRaisesRegex(ValueError, "pressure case has changed"):
+                workspace_frame.run_frame_analysis(case, loads, schedule, model, "outdated")
+            self.assertEqual(workspace_frame.saved_frames(case), [])
+            key = workspace_frame.run_frame_analysis(case, loads, schedule, model, source, "0.05")
+            self.assertEqual(workspace_frame.run_frame_analysis(case, loads, schedule, model, source, "0.05"), key)
+            folder = workspace_frame.saved_folder(case, key)
+            record = json.loads(workspace_frame.read_saved_file(folder / workspace_frame.RECORD, key))
+            self.assertTrue(record["verified"])
+            self.assertEqual(record["drift_check"]["limit_pct"], 0.05)
+            self.assertEqual(record["base_shear_n"], RECORD["base_shear_n"])
+            for filename, raw in ((workspace_frame.MODEL, model), (workspace_frame.LOADS, loads), (workspace_frame.SCHEDULE, schedule)):
+                digest = record["sha256"][workspace_frame.INPUT_HASHES[filename]]
+                self.assertEqual(workspace_frame.read_saved_file(folder / filename, digest), raw)
+            self.assertEqual([saved for saved, _ in workspace_frame.saved_frames(case)], [key])
+            self.assertIn(key[:10], workspace_frame.saved_links(case, "project"))
+            (folder / workspace_frame.MODEL).write_bytes(b"{}")
+            with self.assertRaisesRegex(ValueError, "fingerprint"):
+                workspace_frame.read_saved_file(folder / workspace_frame.MODEL, record["sha256"]["model"])
+            with self.assertRaises(ValueError):
+                workspace_frame.saved_folder(case, "../" + key)
+
+
+class Toolkit:
+    def __init__(self):
+        self.settings = {}
+        self.windows = []
+        self.page = None
+
+    def create_window(self, title, url, **options):
+        self.windows.append((title, url, options))
+
+    def start(self):
+        _, url, _ = self.windows[0]
+        connection = HTTPConnection("127.0.0.1", int(url.rsplit(":", 1)[1]), timeout=30)
+        connection.request("GET", "/")
+        self.page = connection.getresponse().read().decode()
+        connection.close()
+
+
+class DesktopTests(unittest.TestCase):
+    def test_window_serves_the_workspace_until_it_closes(self):
+        toolkit = Toolkit()
+        with TemporaryDirectory() as root, patch("windforma.workspace.WorkspaceHandler.log_message"):
+            self.assertEqual(desktop.open_app(Path(root), launcher="native", toolkit=toolkit), "window")
+        title, url, options = toolkit.windows[0]
+        self.assertEqual(title, "Windforma")
+        self.assertRegex(url, r"^http://127\.0\.0\.1:\d+$")
+        self.assertEqual(options["min_size"], desktop.SMALLEST)
+        self.assertTrue(toolkit.settings["ALLOW_DOWNLOADS"])
+        self.assertIn('class="app-sidebar"', toolkit.page)
+        with self.assertRaises(OSError):
+            HTTPConnection("127.0.0.1", int(url.rsplit(":", 1)[1]), timeout=2).request("GET", "/")
+
+    def test_browser_opens_when_no_window_toolkit_is_installed(self):
+        opened = []
+        with TemporaryDirectory() as root, patch("windforma.desktop.window_toolkit", return_value=None), \
+                patch("windforma.desktop.webbrowser.open", side_effect=opened.append), \
+                patch("http.server.ThreadingHTTPServer.serve_forever", side_effect=KeyboardInterrupt), \
+                patch("builtins.print"):
+            self.assertEqual(desktop.open_app(Path(root), launcher="native"), "browser")
+        self.assertRegex(opened[0], r"^http://127\.0\.0\.1:\d+$")

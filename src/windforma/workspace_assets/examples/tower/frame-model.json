@@ -1,0 +1,36 @@
+{
+  "schema_version": 1,
+  "column_lines_x_m": [
+    -9.0,
+    -3.0,
+    3.0
+  ],
+  "column_lines_y_m": [
+    -6.5,
+    0.0,
+    6.5
+  ],
+  "youngs_modulus_pa": 30000000000.0,
+  "poisson_ratio": 0.2,
+  "column_width_x_m": 0.7,
+  "column_depth_y_m": 0.7,
+  "beam_width_m": 0.4,
+  "beam_depth_m": 0.7,
+  "mass_kg_by_story": {
+    "L01": 220000,
+    "L02": 220000,
+    "L03": 220000,
+    "L04": 220000,
+    "L05": 220000,
+    "L06": 220000,
+    "L07": 220000,
+    "L08": 220000,
+    "L09": 220000,
+    "L10": 180000
+  },
+  "first_mode_damping_ratio": 0.02,
+  "ramp_s": 1.5,
+  "duration_s": 6.0,
+  "time_steps": 1200,
+  "modes": 9
+}

@@ -1,0 +1,50 @@
+{
+  "schema_version": 1,
+  "story_heights_m": [
+    4.0,
+    4.0,
+    4.0,
+    4.0,
+    4.0,
+    4.0,
+    4.0,
+    4.0,
+    4.0,
+    4.0
+  ],
+  "story_mass_kg": [
+    220000,
+    220000,
+    220000,
+    220000,
+    220000,
+    220000,
+    220000,
+    220000,
+    220000,
+    180000
+  ],
+  "column_lines_x_m": [
+    -6.0,
+    0.0,
+    6.0
+  ],
+  "column_lines_y_m": [
+    -6.5,
+    0.0,
+    6.5
+  ],
+  "youngs_modulus_pa": 30000000000.0,
+  "poisson_ratio": 0.2,
+  "column_width_x_m": 0.7,
+  "column_depth_y_m": 0.7,
+  "beam_width_m": 0.4,
+  "beam_depth_m": 0.7,
+  "damping_ratio": 0.05,
+  "modes": 9,
+  "record_scale": {
+    "x": 1.0,
+    "y": 1.0
+  },
+  "steps_per_sample": null
+}

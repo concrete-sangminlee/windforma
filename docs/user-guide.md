@@ -38,6 +38,8 @@ Cp is gauge pressure divided by the reference dynamic pressure. Here, ½ × 1.22
 
 ## Start the local workspace
 
+From 0.13.0, `windforma app` opens the same workspace in a desktop window on Windows, macOS and Linux. [Install and run](install.md) · [Frame analysis](frame-analysis.md) · [Time history analysis](time-history.md)
+
 Download the wheel from the release assets. In a Python 3.11+ virtual environment, open a terminal in the folder containing the wheel and run the two commands below. The server creates the `runs` directory in the current folder. Give `--root` an absolute path to store projects elsewhere. [Release files](https://github.com/concrete-sangminlee/windforma/releases/tag/v0.12.0)
 
 ```sh

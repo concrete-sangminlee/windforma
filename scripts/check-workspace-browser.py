@@ -1,4 +1,4 @@
-"""Verify OpenFOAM setup, structural exports, and matched scenes in the installed browser app."""
+"""Verify OpenFOAM setup, OpenSees analyses, structural exports, and matched scenes in the installed browser app."""
 
 import argparse
 import csv
@@ -6,6 +6,7 @@ from hashlib import sha256
 from io import StringIO
 import json
 from pathlib import Path
+import re
 import subprocess
 import sys
 from time import perf_counter
@@ -15,7 +16,7 @@ from windforma.config import Job
 from windforma.stl import decode_stl
 from windforma.stl_transform import ascii_surface
 from windforma.workspace_design import calculate_worksheet
-from windforma.workspace_example import EXAMPLE_SCHEDULE, TOWER
+from windforma.workspace_example import EXAMPLE_SCHEDULE, FRAME_RECORD, GUST_HISTORY, SEISMIC_RECORD, TOWER
 from windforma.workspace_runs import STL_MESH_ATTEMPT, verify_workspace_stl_mesh
 
 
@@ -25,6 +26,13 @@ SCHEDULE = REPOSITORY / "examples/geometry/trapezoid-stories.csv"
 TAPS = REPOSITORY / "examples/geometry/trapezoid-taps.csv"
 CASE_NAME = "browser-stl-45"
 ISOLATED_NAME = "browser-isolated-45"
+
+
+def follow_navigation(page, name: str) -> None:
+    menu = page.get_by_role("button", name="Open navigation")
+    if menu.is_visible():
+        menu.click()
+    page.get_by_role("navigation", name="Primary").get_by_role("link", name=name, exact=True).click()
 
 
 def audit_accessibility(page, output: Path, stage: str) -> None:
@@ -107,7 +115,7 @@ def check_downloaded_report(page, case: Path, output: Path) -> None:
 
 def check_wind_record(page, url: str, output: Path, *, accessibility: bool) -> None:
     page.goto(url)
-    page.get_by_role("link", name="Wind record", exact=True).click()
+    follow_navigation(page, "Wind record")
     page.get_by_role("link", name="Explore a synthetic record").click()
     page.get_by_text("12.247%", exact=True).wait_for()
     with page.expect_download() as download:
@@ -183,12 +191,19 @@ def check_wind_coherence(page, url: str, output: Path, *, accessibility: bool) -
 
 def check_solved_example(page, url: str, output: Path, *, accessibility: bool) -> None:
     page.goto(url)
-    page.get_by_role("heading", name="Building wind workbench").wait_for()
+    page.get_by_role("heading", name="From wind flow to structural response").wait_for()
     page.locator(".example-card img").evaluate("image => image.decode()")
     assert page.evaluate("document.documentElement.scrollWidth === innerWidth")
     style = page.locator('link[rel="stylesheet"]').get_attribute("href")
     assert "immutable" in page.request.get(f"{url}{style}").headers["cache-control"]
-    assert page.request.get(f"{url}/workspace.css").headers["cache-control"] == "no-store"
+    assert page.request.get(f"{url}/app.css").headers["cache-control"] == "no-store"
+    menu = page.get_by_role("button", name="Open navigation")
+    primary = page.get_by_role("navigation", name="Primary")
+    assert not primary.is_visible()
+    menu.click()
+    primary.get_by_role("link", name="Frame analysis", exact=True).wait_for()
+    page.keyboard.press("Escape")
+    primary.wait_for(state="hidden")
     if accessibility:
         audit_accessibility(page, output, "workbench")
     page.screenshot(path=output / "workbench-mobile.png")
@@ -198,13 +213,13 @@ def check_solved_example(page, url: str, output: Path, *, accessibility: bool) -
     page.keyboard.press("Enter")
     page.get_by_role("heading", name="Tower and surroundings").wait_for()
     page.get_by_role("group", name="Pressure coefficient colour scale").wait_for()
-    assert page.get_by_role("checkbox", name="Surface Cp samples").is_checked()
-    canvas = page.locator("#case-geometry canvas")
-    unmarked = canvas.evaluate("canvas => canvas.toDataURL()")
+    colour = page.get_by_role("combobox", name="Colour by")
+    assert colour.input_value() == "cp"
+    assert page.locator("#case-geometry canvas").first.evaluate("canvas => canvas.getContext('webgl2') !== null")
     minimum = page.get_by_role("button", name="Minimum Cp")
     minimum.focus()
     page.keyboard.press("Enter")
-    assert canvas.evaluate("canvas => canvas.toDataURL()") != unmarked
+    assert minimum.get_attribute("aria-pressed") == "true"
     check_pressure_face(page, "building_pressure.csv", minimum=True)
     page.get_by_role("button", name="Plan", exact=True).click()
     assert page.get_by_role("button", name="Plan", exact=True).get_attribute("aria-pressed") == "true"
@@ -216,9 +231,12 @@ def check_solved_example(page, url: str, output: Path, *, accessibility: bool) -
     check_pressure_face(page, "context_pressure.csv", minimum=False)
     page.get_by_role("checkbox", name="Surroundings", exact=True).uncheck()
     check_pressure_face(page, "building_pressure.csv", minimum=False)
-    page.get_by_role("checkbox", name="Surface Cp samples").uncheck()
+    colour.select_option("pressure_pa")
+    page.get_by_role("group", name="Gauge pressure colour scale").wait_for()
+    check_pressure_face(page, "building_pressure.csv", minimum=False)
+    colour.select_option("none")
     assert not page.get_by_role("link", name="Source pressure CSV").is_visible()
-    page.get_by_role("checkbox", name="Surface Cp samples").check()
+    colour.select_option("cp")
     page.get_by_role("link", name="Case files", exact=True).click()
     with page.expect_download() as download:
         page.get_by_role("link", name="Structural load transfer CSV").click()
@@ -262,6 +280,7 @@ def check_project_response(page, url: str, case: Path, output: Path, *, accessib
     page.get_by_role("link", name="Story loads", exact=True).click()
     page.locator('input[name="schedule"]').set_input_files(SCHEDULE)
     page.get_by_role("button", name="Calculate story loads").click()
+    page.locator("summary").filter(has_text="Stick model response").click()
     form = page.locator('form[action="/building-response"]')
     fields = {"young": "32", "ix": "5.5", "iy": "7.25", "damping": "1.5", "ramp": "0.7",
               "duration": "3.5", "steps": "700", "mass_0": "140", "mass_1": "145", "mass_2": "150", "mass_3": "115"}
@@ -310,6 +329,192 @@ def check_project_response(page, url: str, case: Path, output: Path, *, accessib
     page.get_by_role("heading", name="Saved building responses").wait_for()
     page.locator(f'a[href="{base.removeprefix(url)}"]').click()
     page.get_by_role("heading", name="Building response", exact=True).wait_for()
+
+
+def check_example_frame(page, url: str, output: Path, *, accessibility: bool) -> None:
+    page.goto(url)
+    follow_navigation(page, "Frame analysis")
+    page.get_by_role("heading", name="Tower moment frame").wait_for()
+    page.get_by_text("All verification checks passed", exact=True).wait_for()
+    record = json.loads(FRAME_RECORD.read_bytes())
+    assert page.get_by_role("region", name="Story response values").locator("tbody tr").count() == len(record["levels"])
+    page.get_by_role("combobox", name="Show").select_option("mode-1")
+    frame = record["frame"]
+    summary = f'{frame["column_count"]} columns · {frame["beam_count"]} beams · mode shape, normalised'
+    page.get_by_role("status").filter(has_text=summary).wait_for()
+    assert not page.get_by_role("slider", name="Time").is_visible()
+    page.get_by_role("combobox", name="Show").select_option("history")
+    assert page.get_by_role("slider", name="Time").is_visible()
+    with page.expect_download() as receipt:
+        page.get_by_role("link", name="Analysis record").click()
+    assert receipt.value.path().read_bytes() == FRAME_RECORD.read_bytes()
+    assert page.evaluate("document.documentElement.scrollWidth === innerWidth")
+    if accessibility:
+        audit_accessibility(page, output, "example-frame")
+    page.screenshot(path=output / "frame-mobile.png", full_page=True)
+
+
+def download_files(page, output: Path, prefix: str, labels) -> dict[str, Path]:
+    files = {}
+    for label, filename in labels:
+        with page.expect_download() as receipt:
+            page.get_by_role("region", name="Analysis files").get_by_role("link", name=label).click()
+        assert receipt.value.suggested_filename == filename
+        files[filename] = output / f"{prefix}-{filename}"
+        receipt.value.save_as(files[filename])
+    return files
+
+
+def check_time_history(page, url: str, output: Path, *, accessibility: bool) -> None:
+    page.goto(url)
+    follow_navigation(page, "Time history")
+    page.get_by_role("heading", name="Earthquake time history", exact=True).wait_for()
+    page.get_by_role("link", name="Open the solved example").click()
+    page.get_by_role("heading", name="Ten-story frame in a synthetic earthquake").wait_for()
+    page.get_by_text("All verification checks passed", exact=True).wait_for()
+    record = json.loads(SEISMIC_RECORD.read_bytes())
+    assert page.get_by_role("region", name="Story response values").locator("tbody tr").count() == len(record["levels"])
+    frame = record["frame"]
+    page.get_by_role("status").filter(has_text=f'{frame["column_count"]} columns · {frame["beam_count"]} beams').wait_for()
+    for title in ("Ground acceleration", "Base shear", "Roof acceleration", "Response spectrum of the record"):
+        page.get_by_role("heading", name=title, exact=True).wait_for()
+    with page.expect_download() as receipt:
+        page.get_by_role("link", name="Analysis record").click()
+    assert receipt.value.path().read_bytes() == SEISMIC_RECORD.read_bytes()
+    assert page.evaluate("document.documentElement.scrollWidth === innerWidth")
+    if accessibility:
+        audit_accessibility(page, output, "example-time-history")
+    page.goto(f"{url}/example/gust-history")
+    page.get_by_role("heading", name="Tower frame in gusting wind").wait_for()
+    page.get_by_role("heading", name="Wind speed", exact=True).wait_for()
+    with page.expect_download() as receipt:
+        page.get_by_role("link", name="Analysis record").click()
+    assert receipt.value.path().read_bytes() == GUST_HISTORY.read_bytes()
+    assert page.evaluate("document.documentElement.scrollWidth === innerWidth")
+    if accessibility:
+        audit_accessibility(page, output, "example-gust-history")
+    page.goto(f"{url}/time-history")
+    if accessibility:
+        audit_accessibility(page, output, "time-history-setup")
+    page.get_by_label("Number of stories").fill("4")
+    page.get_by_label("Mass of the roof (t, optional)").fill("")
+    page.get_by_label("Scale factor along Y").fill("")
+    page.get_by_label("Record source").select_option("upload")
+    page.get_by_role("button", name="Run time history").click()
+    alert = page.get_by_role("alert")
+    alert.wait_for()
+    assert "Choose a record file along X" in alert.text_content()
+    assert page.get_by_label("Number of stories").input_value() == "4"
+    page.get_by_label("Record source").select_option("sample")
+    started = perf_counter()
+    page.get_by_role("button", name="Run time history").click()
+    page.wait_for_url(re.compile(r"/time-history\?result=[0-9a-f]{64}$"), timeout=180000)
+    seconds = perf_counter() - started
+    page.get_by_text("All verification checks passed", exact=True).wait_for()
+    page.get_by_text("Every story is within the limit", exact=True).wait_for()
+    files = download_files(page, output, "earthquake", (
+        ("Analysis record", "time-history.json"), ("Floor time histories", "floor-history.csv"),
+        ("Building model", "building.json"), ("Ground motion X", "ground-motion-x.txt")))
+    args = [sys.executable, "-m", "windforma", "analyze-ground-motion", "--model", files["building.json"],
+            "--record-x", files["ground-motion-x.txt"], "--drift-limit-pct", "1.5"]
+    raw = files["time-history.json"].read_bytes()
+    assert subprocess.check_output(args) == raw
+    assert subprocess.check_output([*args, "--format", "history-csv"]) == files["floor-history.csv"].read_bytes()
+    report = json.loads(raw)
+    assert report["kind"] == "opensees_frame_time_history" and all(report["checks"].values())
+    assert len(report["levels"]) == 4 and set(report["excitation"]["components"]) == {"x"}
+    assert page.evaluate("document.documentElement.scrollWidth === innerWidth")
+    if accessibility:
+        audit_accessibility(page, output, "time-history-results")
+    page.screenshot(path=output / "time-history-mobile.png", full_page=True)
+    page.get_by_role("link", name="← Earthquake time history").click()
+    page.get_by_role("heading", name="Saved earthquake time histories").wait_for()
+    print(json.dumps({"time_history_seconds": seconds, "peak_relative_error": report["errors"]["peak_relative"]}))
+
+
+def check_project_gust(page, case: Path, files: dict[str, Path], output: Path, *, accessibility: bool) -> None:
+    form = page.locator('form[action="/gust-history"]')
+    form.get_by_label("Story drift limit (%, optional)").fill("0.25")
+    started = perf_counter()
+    form.get_by_role("button", name="Run gust time history").click()
+    page.wait_for_url(re.compile(r"/gust-history\?"), timeout=300000)
+    seconds = perf_counter() - started
+    page.get_by_text("All verification checks passed", exact=True).wait_for()
+    gust = download_files(page, output, "gust", (
+        ("Analysis record", "time-history.json"), ("Floor time histories", "floor-history.csv"), ("Wind speed record", "wind-speed.csv")))
+    args = [sys.executable, "-m", "windforma", "analyze-gust", "--case", case, "--loads", files["story-loads.csv"],
+            "--schedule", files["node-schedule.csv"], "--model", files["frame-model.json"], "--wind", gust["wind-speed.csv"],
+            "--drift-limit-pct", "0.25"]
+    raw = gust["time-history.json"].read_bytes()
+    assert subprocess.check_output(args) == raw
+    assert subprocess.check_output([*args, "--format", "history-csv"]) == gust["floor-history.csv"].read_bytes()
+    report = json.loads(raw)
+    assert report["excitation"]["type"] == "wind_gust" and all(report["checks"].values())
+    assert all(report["pressure_transfer_checks"].values()) and report["load_case"] == case.name
+    assert page.evaluate("document.documentElement.scrollWidth === innerWidth")
+    if accessibility:
+        audit_accessibility(page, output, "project-gust-results")
+    page.screenshot(path=output / "gust-mobile.png", full_page=True)
+    page.get_by_role("link", name="← Frame analysis").click()
+    page.get_by_role("heading", name="Saved gust time histories").wait_for()
+    print(json.dumps({"gust_history_seconds": seconds, "peak_load_factor": report["excitation"]["peak_load_factor"]}))
+
+
+def check_project_frame(page, url: str, case: Path, output: Path, *, accessibility: bool) -> None:
+    page.set_viewport_size({"width": 390, "height": 840})
+    page.goto(f"{url}/case?name={case.name}")
+    page.get_by_role("link", name="Story loads", exact=True).click()
+    page.locator('input[name="schedule"]').set_input_files(SCHEDULE)
+    page.get_by_role("button", name="Calculate story loads").click()
+    form = page.locator('form[action="/frame-analysis"]')
+    form.get_by_label("Column lines along X (m)").fill("-4, 2.5, 9")
+    form.get_by_label("Column lines along Y (m)").fill("-6")
+    form.get_by_label("Same mass on every floor (t)").fill("180")
+    assert form.locator('input[name="mass_3"]').input_value() == "180"
+    form.get_by_label("Drift limit (%, optional)").fill("0.2")
+    if accessibility:
+        audit_accessibility(page, output, "project-frame-inputs")
+    with page.expect_response(lambda r: r.request.method == "POST" and r.url.endswith("/frame-analysis")) as invalid:
+        form.get_by_role("button", name="Run frame analysis").click()
+    assert invalid.value.status == 422 and form.locator('input[name="mass_0"]').input_value() == "180"
+    assert "between 2 and" in page.get_by_role("alert").inner_text()
+    form.get_by_label("Column lines along Y (m)").fill("-6, -1.5, 3")
+    start = perf_counter()
+    form.get_by_role("button", name="Run frame analysis").click()
+    page.get_by_text("All verification checks passed", exact=True).wait_for(timeout=120_000)
+    seconds = round(perf_counter() - start, 2)
+    result = page.url
+    assert page.evaluate("document.documentElement.scrollWidth === innerWidth")
+    files = {}
+    for label, filename in (("Analysis record", "frame-response.json"), ("Floor time histories", "frame-history.csv"),
+                            ("Member end forces", "frame-members.csv"), ("Frame model inputs", "frame-model.json"),
+                            ("Story loads", "story-loads.csv"), ("Floor node schedule", "node-schedule.csv")):
+        with page.expect_download() as receipt:
+            page.get_by_role("region", name="Analysis files").get_by_role("link", name=label).click()
+        assert receipt.value.suggested_filename == filename
+        files[filename] = output / ("frame-" + filename.removeprefix("frame-"))
+        receipt.value.save_as(files[filename])
+    args = [sys.executable, "-m", "windforma", "analyze-frame", "--case", case, "--loads", files["story-loads.csv"],
+            "--schedule", files["node-schedule.csv"], "--model", files["frame-model.json"], "--drift-limit-pct", "0.2"]
+    raw = files["frame-response.json"].read_bytes()
+    assert subprocess.check_output(args) == raw
+    assert subprocess.check_output([*args, "--format", "history-csv"]) == files["frame-history.csv"].read_bytes()
+    assert subprocess.check_output([*args, "--format", "member-csv"]) == files["frame-members.csv"].read_bytes()
+    record = json.loads(raw)
+    assert record["kind"] == "opensees_frame_response" and all(record["checks"].values())
+    assert record["load_case"] == case.name and record["drift_check"]["limit_pct"] == 0.2
+    assert len(record["levels"]) == 4 and record["frame"]["column_count"] == 36
+    if accessibility:
+        audit_accessibility(page, output, "project-frame-results")
+    page.set_viewport_size({"width": 1440, "height": 900})
+    page.screenshot(path=output / "frame-desktop.png", full_page=True)
+    page.set_viewport_size({"width": 390, "height": 840})
+    page.get_by_role("link", name="← Case results", exact=True).click()
+    page.get_by_role("heading", name="Saved frame analyses").wait_for()
+    page.locator(f'a[href="{result.removeprefix(url)}"]').click()
+    page.get_by_text("All verification checks passed", exact=True).wait_for()
+    print(json.dumps({"frame_analysis_seconds": seconds, "first_mode_hz": record["modes"][0]["frequency_hz"]}))
+    check_project_gust(page, case, files, output, accessibility=accessibility)
 
 
 def check_model_comparison(page, url: str, case: Path, output: Path, *, accessibility: bool) -> None:
@@ -454,7 +659,7 @@ def check_story_directions(page, url: str, output: Path, *, accessibility: bool)
 
 def check_wind_design(page, url: str, output: Path, *, accessibility: bool) -> None:
     page.goto(url)
-    page.get_by_role("link", name="Wind design", exact=True).click()
+    follow_navigation(page, "Wind design")
     page.get_by_role("heading", name="Wind design", exact=True).wait_for()
     assert page.get_by_text("10-minute mean at 10 m", exact=False).is_visible()
     assert page.get_by_role("cell", name="1.371", exact=True).is_visible()
@@ -595,7 +800,7 @@ def check_roof_uplift(page, url: str, output: Path, *, accessibility: bool) -> N
 
 def check_facade_validation(page, url: str, output: Path, *, accessibility: bool) -> None:
     page.goto(url)
-    page.get_by_role("link", name="Pressure validation").click()
+    follow_navigation(page, "Pressure validation")
     page.get_by_role("heading", name="TPU T114_4 · facade mean pressure").wait_for()
     page.locator("[data-validation-plot]").wait_for(state="visible")
     assert page.locator("[data-validation-position]").count() == 12
@@ -711,18 +916,14 @@ def solve_stl_case(page, name: str) -> dict[str, float]:
     start = perf_counter()
     page.get_by_role("button", name="Create case").click()
     page.get_by_role("heading", name=name, exact=True).wait_for()
-    page.get_by_text("Wind from 45°", exact=False).wait_for()
+    page.locator("#case-geometry").get_by_text("Wind from 45°", exact=True).wait_for(state="attached")
     prepared = perf_counter()
     page.get_by_role("button", name="Build OpenFOAM mesh").click()
-    page.get_by_text("Mesh generation and checks are complete.", exact=True).wait_for(timeout=180_000)
-    page.get_by_role("link", name="Review checked mesh").click()
-    page.get_by_text("Mesh checked", exact=True).wait_for()
+    page.get_by_text("Mesh checked", exact=True).wait_for(timeout=180_000)
     meshed = perf_counter()
     page.get_by_role("button", name="Run OpenFOAM").click()
     page.get_by_role("progressbar").wait_for(timeout=120_000)
-    page.get_by_text("Results are ready.", exact=True).wait_for(timeout=240_000)
-    page.get_by_role("link", name="Open case results").click()
-    page.get_by_text("Numerical checks passed", exact=True).wait_for()
+    page.get_by_text("Numerical checks passed", exact=True).wait_for(timeout=240_000)
     return {"prepare_seconds": round(prepared - start, 2), "mesh_seconds": round(meshed - prepared, 2),
             "solve_and_open_seconds": round(perf_counter() - meshed, 2)}
 
@@ -738,29 +939,28 @@ def check_flow(page, url: str, output: Path, *, accessibility: bool) -> None:
     page.get_by_role("textbox", name="Case name").fill(CASE_NAME)
     if accessibility:
         audit_accessibility(page, output, "tower-setup")
-    pressure_requests = []
-    page.on("request", lambda request: pressure_requests.append(request.url) if "layer=pressure" in request.url else None)
     timings = solve_stl_case(page, CASE_NAME)
     case = output / "cases" / CASE_NAME
     check_downloaded_report(page, case, output)
     assert Job.read_case(case) == Job.read_case(TOWER)
     page.get_by_text("Final iteration 400", exact=False).wait_for()
-    pressure = page.get_by_role("checkbox", name="Surface Cp samples")
-    pressure.wait_for()
-    assert not pressure_requests
-    pressure.check()
-    page.get_by_text("face centres", exact=False).wait_for()
     scale = page.get_by_role("group", name="Pressure coefficient colour scale")
+    scale.wait_for()
+    colour = page.get_by_role("combobox", name="Colour by")
+    assert colour.input_value() == "cp"
     bounds = scale.inner_text()
     surface = page.get_by_label("Pressure surface")
     surface.select_option("context")
     assert scale.inner_text() == bounds
     assert page.get_by_role("checkbox", name="Surroundings").is_checked()
-    pressure.uncheck()
+    page.get_by_role("button", name="Maximum Cp").click()
+    check_pressure_face(page, "context_pressure.csv", minimum=False, source=case)
+    surface.select_option("target")
+    check_pressure_face(page, "building_pressure.csv", minimum=False, source=case)
+    colour.select_option("none")
     scale.wait_for(state="hidden")
-    pressure.check()
-    page.get_by_text("face centres", exact=False).wait_for()
-    assert len(pressure_requests) == 1
+    colour.select_option("cp")
+    scale.wait_for()
     nav = page.get_by_role("navigation", name="On this page")
     for label, section in (("Geometry", "case-geometry"), ("Case tools", "case-tools"),
                            ("Diagnostics", "case-diagnostics"), ("Case files", "case-files")):
@@ -772,7 +972,7 @@ def check_flow(page, url: str, output: Path, *, accessibility: bool) -> None:
     assert page.evaluate("document.documentElement.scrollWidth === innerWidth")
     page.screenshot(path=output / "case-mobile.png", full_page=True)
 
-    page.get_by_role("link", name="Story loads").click()
+    page.get_by_role("link", name="Story loads", exact=True).click()
     schedule = page.get_by_label("Story intervals and structural nodes CSV")
     schedule.set_input_files({"name": "invalid.csv", "mimeType": "text/csv", "buffer": b"id\ninvalid\n"})
     page.get_by_role("button", name="Calculate story loads").click()
@@ -819,6 +1019,7 @@ def check_flow(page, url: str, output: Path, *, accessibility: bool) -> None:
     page.set_viewport_size({"width": 1440, "height": 900})
     page.screenshot(path=output / "structural-desktop.png", full_page=True)
     start = perf_counter()
+    page.locator("summary").filter(has_text="Load import check").click()
     page.get_by_role("button", name="Verify in OpenSees").click()
     page.get_by_text("Import verified", exact=True).wait_for()
     timings["structural_verification_seconds"] = round(perf_counter() - start, 2)
@@ -911,13 +1112,16 @@ def main() -> None:
                 raise RuntimeError("Windforma workspace did not start. See workspace.log.")
             url = line.split()[-1]
             with sync_playwright() as playwright:
-                browser = playwright.chromium.launch(executable_path=args.chromium, headless=True)
+                browser = playwright.chromium.launch(executable_path=args.chromium, headless=True,
+                                                     args=["--enable-unsafe-swiftshader"])
                 try:
                     check_offline_tower(browser, output, args.axe)
                     page = browser.new_page(viewport={"width": 390, "height": 840}, accept_downloads=True)
                     if args.axe:
                         page.add_init_script(path=args.axe)
                     check_solved_example(page, url, output, accessibility=args.axe is not None)
+                    check_example_frame(page, url, output, accessibility=args.axe is not None)
+                    check_time_history(page, url, output, accessibility=args.axe is not None)
                     check_building_response(page, url, output, accessibility=args.axe is not None)
                     check_story_directions(page, url, output, accessibility=args.axe is not None)
                     check_wind_record(page, url, output, accessibility=args.axe is not None)
@@ -931,6 +1135,7 @@ def main() -> None:
                     check_stl_turbulence_form(page, url, output)
                     check_inlet_form(page, url, output)
                     check_flow(page, url, output, accessibility=args.axe is not None)
+                    check_project_frame(page, url, output / "cases" / CASE_NAME, output, accessibility=args.axe is not None)
                     check_project_response(page, url, output / "cases" / CASE_NAME, output, accessibility=args.axe is not None)
                     check_model_comparison(page, url, output / "cases" / CASE_NAME, output, accessibility=args.axe is not None)
                     check_offline_comparison(browser, output / "cases" / CASE_NAME, output)

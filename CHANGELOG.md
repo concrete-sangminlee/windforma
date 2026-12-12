@@ -1,5 +1,14 @@
 # Changelog
 
+## 0.13.0 engineering preview
+
+- Run an earthquake time history in four guided steps: describe the building and frame, choose the built-in sample or upload PEER AT2 or CSV records, and read peak drift, base shear and floor acceleration with a response spectrum. Every run is checked against an independent Newmark solution and the exact solution for the record. [Guide and assumptions](docs/time-history.md)
+- Let verified CFD story loads rise and fall with a wind speed record. The gust time history starts from static equilibrium and reports the mean, standard deviation and peak of the roof response. [Gust loading](docs/time-history.md#gust-time-history-from-cfd-story-loads)
+- Apply simultaneous CFD story loads to a three-dimensional OpenSees moment frame with rigid floors. Review displacement, drift against a limit, vibration modes and member forces, with seven checks repeated in every analysis. [Frame analysis](docs/frame-analysis.md)
+- Work in a redesigned application: a sidebar and command palette, light and dark themes, a WebGL 2 pressure studio with face picking, and animated 3D frame views. `windforma app` opens it in a desktop window or the browser on Windows, macOS and Linux. [Install and run](docs/install.md)
+- Start OpenFOAM through a built-in Docker launcher when no native install is found, and see detected solvers and versions under **Solvers and setup**.
+- `analyze-frame`, `analyze-ground-motion` and `analyze-gust` reproduce every workspace analysis byte for byte from the command line.
+
 ## 0.12.0 engineering preview
 
 - Enter a drift limit in percent to check a pair of models across every attachment and horizontal component. Inspect the governing interval for each model, preserve the criterion in the offline report and JSON, or gate the candidate from the CLI. [Methods and worked 45° case](docs/building-response.md#check-a-project-drift-limit)

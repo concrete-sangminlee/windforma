@@ -130,10 +130,17 @@ def main(argv=None) -> int:
     modes.add_argument("--predictions", type=Path, help="score a CSV containing all held-out predictions")
     modes.add_argument("--baseline-csv", action="store_true", help="write the reference predictions as a submission CSV")
     modes.add_argument("--export-data", type=Path, help="copy the frozen split, native face tables and receipts into a new directory")
-    workspace = commands.add_parser("workspace", help="open the local case browser")
+    launcher_help = ("how OpenFOAM starts: auto (native install, else Docker), native, docker, "
+                     "or the path of a launcher script")
+    workspace = commands.add_parser("workspace", help="serve the workspace for a browser on this computer")
     workspace.add_argument("--root", type=Path, default=Path("runs"), help="directory containing case folders")
     workspace.add_argument("--port", type=int, default=8765, help="local HTTP port")
-    workspace.add_argument("--foam-launcher", default=os.environ.get("WINDFORMA_FOAM_LAUNCHER"))
+    workspace.add_argument("--foam-launcher", default=os.environ.get("WINDFORMA_FOAM_LAUNCHER"), help=launcher_help)
+    app = commands.add_parser("app", help="open the workspace in a desktop window, or in the browser without one")
+    app.add_argument("--root", type=Path, default=Path("runs"), help="directory containing case folders")
+    app.add_argument("--port", type=int, default=0, help="local HTTP port; 0 picks a free one")
+    app.add_argument("--foam-launcher", default=os.environ.get("WINDFORMA_FOAM_LAUNCHER"), help=launcher_help)
+    app.add_argument("--browser", action="store_true", help="use the default browser even when a window toolkit is installed")
     for action, help_text in (
         ("prepare", "write an OpenFOAM case"),
         ("run", "generate, solve and summarize an OpenFOAM case"),
@@ -477,6 +484,36 @@ def main(argv=None) -> int:
     response.add_argument("--model", type=Path, help="cantilever mass, stiffness, damping and timing JSON")
     response.add_argument("--load-case", help="select a single case from the loads CSV")
     response.add_argument("--format", choices=("json", "history-csv"), default="json")
+    frame = commands.add_parser("analyze-frame", help="analyze a rigid-diaphragm OpenSees moment frame under CFD story loads")
+    frame.add_argument("--case", type=Path, help="solved STL case (default: bundled 45-degree tower)")
+    frame.add_argument("--loads", type=Path, help="simultaneous structural load CSV")
+    frame.add_argument("--schedule", type=Path, help="floor node schedule CSV")
+    frame.add_argument("--model", type=Path, help="column lines, sections, masses, damping and timing JSON")
+    frame.add_argument("--load-case", help="select a single case from the loads CSV")
+    frame.add_argument("--drift-limit-pct", help="assess peak story drift against a project limit in percent")
+    frame.add_argument("--require-within-limit", action="store_true",
+                       help="exit with status 2 when any story exceeds the entered drift limit")
+    frame.add_argument("--format", choices=("json", "history-csv", "member-csv"), default="json")
+    ground = commands.add_parser("analyze-ground-motion",
+                                 help="run a linear earthquake time history of a rigid-diaphragm OpenSees moment frame")
+    ground.add_argument("--model", type=Path, help="story heights, masses, column lines, sections and damping JSON (default: bundled ten-story frame)")
+    ground.add_argument("--record-x", type=Path, help="ground acceleration along X: PEER AT2 or CSV with time_s and acceleration_g")
+    ground.add_argument("--record-y", type=Path, help="ground acceleration along Y in the same format and time step")
+    ground.add_argument("--drift-limit-pct", help="assess peak story drift against a project limit in percent")
+    ground.add_argument("--require-within-limit", action="store_true",
+                        help="exit with status 2 when any story exceeds the entered drift limit")
+    ground.add_argument("--format", choices=("json", "history-csv"), default="json")
+    gust = commands.add_parser("analyze-gust", help="run a linear gust time history of the OpenSees frame under CFD story loads")
+    gust.add_argument("--case", type=Path, help="solved STL case (default: bundled 45-degree tower)")
+    gust.add_argument("--loads", type=Path, help="simultaneous structural load CSV")
+    gust.add_argument("--schedule", type=Path, help="floor node schedule CSV")
+    gust.add_argument("--model", type=Path, help="column lines, sections, masses and damping JSON")
+    gust.add_argument("--wind", type=Path, help="wind speed record CSV with time_s and along_wind_m_s (default: bundled record)")
+    gust.add_argument("--load-case", help="select a single case from the loads CSV")
+    gust.add_argument("--drift-limit-pct", help="assess peak story drift against a project limit in percent")
+    gust.add_argument("--require-within-limit", action="store_true",
+                      help="exit with status 2 when any story exceeds the entered drift limit")
+    gust.add_argument("--format", choices=("json", "history-csv"), default="json")
     verify = commands.add_parser("verify-story-import", help="check a structural load CSV in OpenSees against native pressures")
     verify.add_argument("case", type=Path)
     verify.add_argument("loads", type=Path)
@@ -553,6 +590,11 @@ def main(argv=None) -> int:
             return 0
         if args.action == "workspace":
             serve_workspace(args.root, args.port, args.foam_launcher)
+            return 0
+        if args.action == "app":
+            from .desktop import open_app
+
+            open_app(args.root, args.port, args.foam_launcher, browser=args.browser)
             return 0
         if args.action in ("run-transient", "run-stl-transient"):
             case = args.case.resolve()
@@ -943,6 +985,59 @@ def main(argv=None) -> int:
                 print(json.dumps(report, allow_nan=False, separators=(",", ":")))
             else:
                 sys.stdout.write(response_csv(report))
+            return 0 if report["verified"] else 2
+        if args.action == "analyze-frame":
+            from .frame_analysis import analyze_frame, frame_history_csv, member_csv
+            from .workspace_example import FRAME_LOADS, FRAME_MODEL, FRAME_SCHEDULE, TOWER
+
+            if args.case is not None and not all((args.loads, args.schedule, args.model)):
+                raise ValueError("For a project case, supply --loads, --schedule and --model")
+            if args.require_within_limit and args.drift_limit_pct is None:
+                raise ValueError("--require-within-limit requires --drift-limit-pct.")
+            try:
+                report = analyze_frame(
+                    args.case or TOWER, (args.loads or FRAME_LOADS).read_bytes(), (args.schedule or FRAME_SCHEDULE).read_bytes(),
+                    (args.model or FRAME_MODEL).read_bytes(), args.load_case, args.drift_limit_pct,
+                )
+            except (KeyError, TypeError, IndexError) as error:
+                raise ValueError(f"incomplete frame analysis input ({error})") from error
+            if args.format == "json":
+                print(json.dumps(report, allow_nan=False, separators=(",", ":")))
+            else:
+                sys.stdout.write(frame_history_csv(report) if args.format == "history-csv" else member_csv(report))
+            if args.require_within_limit and report["drift_check"]["exceeded_count"]:
+                return 2
+            return 0 if report["verified"] else 2
+        if args.action in ("analyze-ground-motion", "analyze-gust"):
+            from .time_history import analyze_ground_motion, analyze_gust, history_csv
+            from .workspace_example import FRAME_LOADS, FRAME_MODEL, FRAME_SCHEDULE, GUST_RECORD, SEISMIC_MODEL, SEISMIC_RECORDS, TOWER
+
+            if args.require_within_limit and args.drift_limit_pct is None:
+                raise ValueError("--require-within-limit requires --drift-limit-pct.")
+            try:
+                if args.action == "analyze-ground-motion":
+                    chosen = {"x": args.record_x, "y": args.record_y}
+                    if args.model is None and not any(chosen.values()):
+                        chosen = SEISMIC_RECORDS
+                    elif args.model is None or not any(chosen.values()):
+                        raise ValueError("Supply --model together with --record-x, --record-y or both")
+                    report = analyze_ground_motion((args.model or SEISMIC_MODEL).read_bytes(),
+                                                   {axis: path.read_bytes() for axis, path in chosen.items() if path}, args.drift_limit_pct)
+                else:
+                    if args.case is not None and not all((args.loads, args.schedule, args.model)):
+                        raise ValueError("For a project case, supply --loads, --schedule and --model")
+                    report = analyze_gust(
+                        args.case or TOWER, (args.loads or FRAME_LOADS).read_bytes(), (args.schedule or FRAME_SCHEDULE).read_bytes(),
+                        (args.model or FRAME_MODEL).read_bytes(), (args.wind or GUST_RECORD).read_bytes(), args.load_case,
+                        args.drift_limit_pct)
+            except (KeyError, TypeError, IndexError) as error:
+                raise ValueError(f"incomplete time history input ({error})") from error
+            if args.format == "json":
+                print(json.dumps(report, allow_nan=False, separators=(",", ":")))
+            else:
+                sys.stdout.write(history_csv(report))
+            if args.require_within_limit and report["drift_check"]["exceeded_count"]:
+                return 2
             return 0 if report["verified"] else 2
         if args.action == "verify-story-import":
             from .structural_import import verify_story_import
