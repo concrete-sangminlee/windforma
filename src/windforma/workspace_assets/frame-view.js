@@ -308,6 +308,29 @@
             points: spectrum.period_s.map((period, index) => [period, spectrum.pseudo_acceleration_m_s2[axis][index] / GRAVITY]) })),
         });
       }
+      const scalingHost = document.querySelector('[data-chart="scaling"]');
+      if (scalingHost && record.spectrum_scaling) {
+        const scaling = record.spectrum_scaling;
+        const level = scaling.target.required_ratio;
+        const [low, high] = scaling.period_range_s;
+        const curve = (values, factor) => scaling.period_s.map((period, index) => [period, values[index] * factor / GRAVITY]);
+        Charts.chart(scalingHost, {
+          title: "Scaled record against the design spectrum",
+          subtitle: `Both at ${format(scaling.target.damping_ratio * 100, 1)} % damping · scale factor ${format(scaling.factor, 3)} · closest at ${format(scaling.controlling_period_s, 2)} s`,
+          description: "Pseudo-acceleration spectrum of the scaled record and the required design level in g against period, with the scaling period range marked.",
+          xLabel: "Period (s)", yLabel: "Pseudo-acceleration (g)", valueUnit: " g", xDigits: 2, yDigits: 3, yZero: true, xTight: true,
+          references: [
+            { axis: "x", value: low, label: "Scaling period range", text: `From ${format(low, 2)} s`, extend: false },
+            { axis: "x", value: high, text: `to ${format(high, 2)} s`, extend: false },
+          ],
+          series: [
+            { name: scaling.combination === "srss" ? "Scaled record, X and Y combined" : "Scaled record",
+              points: curve(scaling.record_pseudo_acceleration_m_s2, 1) },
+            { name: level === 1 ? "Design spectrum" : `Required level, ${format(level * 100, 1)} % of the design spectrum`, dash: true,
+              points: curve(scaling.target_pseudo_acceleration_m_s2, level) },
+          ],
+        });
+      }
     }
 
     function changeDisplay() {

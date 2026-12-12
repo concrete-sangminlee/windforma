@@ -143,11 +143,21 @@ def main() -> None:
                         view.get_by_role("button", name="Show facade").click()
                         view.get_by_role("heading", name="North facade by span").wait_for()
 
+                    def scaled_earthquake(view):
+                        view.get_by_text("Scale to a design spectrum (optional)", exact=True).click()
+                        view.get_by_label("Short-period design acceleration SDS (g)").fill("0.5")
+                        view.get_by_label("Design acceleration at 1 s, SD1 (g)").fill("0.3")
+                        view.get_by_label("Long-period transition TL (s)").fill("5")
+                        view.get_by_role("button", name="Run time history").click()
+                        view.get_by_role("heading", name="Scaled record against the design spectrum").wait_for(timeout=180000)
+
                     capture("/", "workspace-app-home.jpg", 860)
                     capture("/example", "workspace-pressure-studio.jpg", 860)
                     capture("/example/frame-analysis", "workspace-frame-analysis.jpg", 1130, step=400)
-                    capture("/time-history", "workspace-time-history-setup.jpg", 1420)
+                    capture("/time-history", "workspace-time-history-setup.jpg", 1470)
                     capture("/example/time-history", "workspace-time-history.jpg", 1290, step=974)
+                    capture("/time-history", "workspace-time-history-scaling.jpg", 1000, prepare=scaled_earthquake,
+                            clip='section[aria-labelledby="scaling-heading"]')
                     capture("/example/gust-history", "workspace-gust-history.jpg", 1000, step=80, clip=".chart-grid")
                     capture("/", "workspace-workbench.jpg", 835)
                     capture("/wind-design", "workspace-wind-design.jpg", 1240, prepare=american_edition)

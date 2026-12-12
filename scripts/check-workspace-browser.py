@@ -429,7 +429,38 @@ def check_time_history(page, url: str, output: Path, *, accessibility: bool) -> 
     page.screenshot(path=output / "time-history-mobile.png", full_page=True)
     page.get_by_role("link", name="← Earthquake time history").click()
     page.get_by_role("heading", name="Saved earthquake time histories").wait_for()
-    print(json.dumps({"time_history_seconds": seconds, "peak_relative_error": report["errors"]["peak_relative"]}))
+    page.get_by_text("Scale to a design spectrum (optional)", exact=True).click()
+    page.get_by_label("Short-period design acceleration SDS (g)").fill("0.5")
+    page.get_by_label("Design acceleration at 1 s, SD1 (g)").fill("0.3")
+    page.get_by_role("button", name="Run time history").click()
+    alert = page.get_by_role("alert")
+    alert.wait_for()
+    assert "enter SDS, SD1 and TL" in alert.text_content()
+    assert page.locator("#time-history-setup details").get_attribute("open") is not None
+    page.get_by_label("Long-period transition TL (s)").fill("5")
+    page.get_by_label("Required level (% of design spectrum)").fill("117")
+    page.get_by_role("button", name="Run time history").click()
+    page.wait_for_url(re.compile(r"/time-history\?result=[0-9a-f]{64}$"), timeout=180000)
+    page.get_by_text("All verification checks passed", exact=True).wait_for()
+    page.get_by_role("heading", name="Scaled record against the design spectrum", exact=True).wait_for()
+    assert page.locator('[data-chart="scaling"] path.series').count() == 2
+    scaled = download_files(page, output, "scaled-earthquake", (
+        ("Analysis record", "time-history.json"), ("Building model", "building.json"),
+        ("Ground motion X", "ground-motion-x.txt"), ("Ground motion Y", "ground-motion-y.txt")))
+    raw = scaled["time-history.json"].read_bytes()
+    assert subprocess.check_output([
+        sys.executable, "-m", "windforma", "analyze-ground-motion", "--model", scaled["building.json"],
+        "--record-x", scaled["ground-motion-x.txt"], "--record-y", scaled["ground-motion-y.txt"], "--drift-limit-pct", "1.5",
+        "--design-sds", "0.5", "--design-sd1", "0.3", "--design-long-period", "5", "--scaling-range", "0.2", "1.5",
+        "--scaling-ratio", "1.17"]) == raw
+    scaling = json.loads(raw)["spectrum_scaling"]
+    assert json.loads(raw)["checks"]["spectrum_scaling"] and scaling["combination"] == "srss"
+    assert scaling["target"]["required_ratio"] == 1.17
+    assert page.evaluate("document.documentElement.scrollWidth === innerWidth")
+    if accessibility:
+        audit_accessibility(page, output, "time-history-scaled")
+    print(json.dumps({"time_history_seconds": seconds, "peak_relative_error": report["errors"]["peak_relative"],
+                      "scale_factor": scaling["factor"], "scaling_independent_ratio": scaling["independent_ratio"]}))
 
 
 def check_project_gust(page, case: Path, files: dict[str, Path], output: Path, *, accessibility: bool) -> None:

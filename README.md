@@ -17,7 +17,7 @@ python -m pip install '.[structural,geometry,desktop]'
 windforma app
 ```
 
-**Run your first earthquake.** Choose **Time history** in the sidebar, keep the defaults and choose **Run time history**. Four guided steps describe the building, the frame, the ground motion and the drift limit; the result explains itself in plain language and is checked against two independent solutions. [Time history guide](docs/time-history.md)
+**Run your first earthquake.** Choose **Time history** in the sidebar, keep the defaults and choose **Run time history**. Four guided steps describe the building, the frame, the ground motion and the drift limit; the result explains itself in plain language and is checked against two independent solutions. Enter a design spectrum and the record is scaled to it, with the factor confirmed by a separate check. [Time history guide](docs/time-history.md) · [Scaling to a design spectrum](docs/time-history.md#scale-a-record-to-a-design-spectrum)
 
 The steps below use the published 0.12.0 preview, which predates the application, frame analysis and time histories.
 

@@ -53,7 +53,16 @@ MOTION = (
     ("scale_x", "Scale factor along X", "1", "optional"),
     ("scale_y", "Scale factor along Y", "1", "optional"),
 )
-FIELD_NAMES = tuple(key for key, *_ in (*BUILDING, *FRAME, *MOTION)) + ("motion", "damping", "drift_limit")
+DESIGN = (
+    ("design_sds", "Short-period design acceleration SDS (g)", "", "optional"),
+    ("design_sd1", "Design acceleration at 1 s, SD1 (g)", "", "optional"),
+    ("design_long_period", "Long-period transition TL (s)", "", "optional"),
+    ("scaling_lower", "Range start (× building period)", "0.2", "optional"),
+    ("scaling_upper", "Range end (× building period)", "1.5", "optional"),
+    ("scaling_level", "Required level (% of design spectrum)", "100", "optional"),
+)
+FIELD_NAMES = tuple(key for key, *_ in (*BUILDING, *FRAME, *MOTION, *DESIGN)) + ("motion", "damping", "drift_limit")
+DESIGN_REQUIRED = ("design_sds", "design_sd1", "design_long_period")
 UPLOADS = ("record_x", "record_y")
 CHECKS = (
     ("support_equilibrium", "Support reactions", "Reactions balance a reference lateral load."),
@@ -64,6 +73,8 @@ CHECKS = (
     ("newmark_solution", "Solver agreement", "OpenSees matches an independent Newmark solution at every step."),
     ("time_step_accuracy", "Time step accuracy", "Peak displacements and drifts match the exact solution for this record."),
 )
+SCALING_CHECK = ("spectrum_scaling", "Spectrum scaling",
+                 "An independent Newmark oscillator confirms the scaled record reaches the required level at the controlling period.")
 
 
 def history_url(key=None, **options):
@@ -85,7 +96,8 @@ def setup_form(token, values=None, error=""):
     values = values or {}
     note = f'<p class="form-error" role="alert">{escape(error)}</p>' if error else ""
     fields = {name: "".join(field(values, *row) for row in rows) for name, rows in (("building", BUILDING), ("frame", FRAME),
-                                                                                    ("motion", MOTION))}
+                                                                                    ("motion", MOTION), ("design", DESIGN))}
+    scaling = " open" if any(values.get(key, "").strip() for key in DESIGN_REQUIRED) else ""
     chosen = values.get("motion", "sample")
     options = "".join(f'<option value="{value}"{" selected" if chosen == value else ""}>{label}</option>' for value, label in (
         ("sample", "Built-in sample"), ("upload", "My own records")))
@@ -112,7 +124,18 @@ def setup_form(token, values=None, error=""):
           <select id="motion-source" name="motion">{options}</select></div>
         <label>Record along X<input type="file" name="record_x" accept=".at2,.AT2,.csv,.txt,text/csv,text/plain"></label>
         <label>Record along Y (optional)<input type="file" name="record_y" accept=".at2,.AT2,.csv,.txt,text/csv,text/plain"></label>
-        {fields["motion"]}</div></fieldset>
+        {fields["motion"]}</div>
+      <details{scaling}><summary>Scale to a design spectrum (optional)</summary>
+        <p class="path">A design spectrum states how strongly the ground at your site can shake buildings of each
+        natural period. Enter its three values from your design code or site hazard report and Windforma finds the
+        smallest single factor that lifts the 5 %-damped spectrum of the record to the required level at every period
+        in the range around the building period. Two directions are combined as the square root of the sum of their
+        squares and share one factor, which multiplies the scale factors above.</p>
+        <p class="path">Take the range and the level from the edition of the code you design to. For amplitude-scaled
+        records, ASCE 7-10 and KDS 41 17 00:2022 use 0.2 to 1.5 times the building period. ASCE 7-10 asks for 100 %;
+        KDS asks for 117 % with two directions and 90 % with one, and fixes TL at 5 s. Leave SDS, SD1 and TL empty to
+        skip.</p>
+        <div class="setup-fields">{fields["design"]}</div></details></fieldset>
     <fieldset><legend>4 · Damping and check</legend>
       <p class="path">Damping is the energy the building loses as it sways; 5 % is the usual assumption for concrete
       frames in earthquakes and 2 % for steel. Story drift is how far one floor moves relative to the floor below,
@@ -229,6 +252,23 @@ def drift_limit(values):
     return text
 
 
+def design_options(values):
+    entered = {key: values.get(key, "").strip() for key in DESIGN_REQUIRED}
+    if not any(entered.values()):
+        return []
+    if not all(entered.values()):
+        raise ValueError("To scale to a design spectrum, enter SDS, SD1 and TL, or clear all three.")
+    for key, label in (("design_sds", "design acceleration SDS"), ("design_sd1", "design acceleration SD1"),
+                       ("design_long_period", "long-period transition TL")):
+        number(values, key, label)
+    lower = number(values, "scaling_lower", "start of the scaling range")
+    upper = number(values, "scaling_upper", "end of the scaling range")
+    level = number(values, "scaling_level", "required level in percent")
+    return ["--design-sds", entered["design_sds"], "--design-sd1", entered["design_sd1"],
+            "--design-long-period", entered["design_long_period"], "--scaling-range", repr(lower), repr(upper),
+            "--scaling-ratio", repr(level / 100)]
+
+
 def store_root(parent, name):
     root = parent / name
     if root.is_symlink():
@@ -282,13 +322,14 @@ def run_ground_motion(workspace, values, uploads):
     records, scales = chosen_records(values, uploads)
     model = model_bytes(values, scales)
     limit = drift_limit(values)
+    design = design_options(values)
     inputs = {MODEL: model, **{GROUND[axis]: raw for axis, raw in records.items()}}
 
     def command(staging):
         options = ["analyze-ground-motion", "--model", str(staging / MODEL)]
         for axis in records:
             options += [f"--record-{axis}", str(staging / GROUND[axis])]
-        return options + (["--drift-limit-pct", limit] if limit else [])
+        return options + (["--drift-limit-pct", limit] if limit else []) + design
 
     hashes = {MODEL: "model", **{GROUND[axis]: f"record_{axis}" for axis in records}}
     return run_analysis(store_root(workspace, STORE), inputs, command, hashes, "OpenSees could not complete the time history.")
@@ -417,7 +458,10 @@ def metric_tiles(report):
         floor = ("Peak roof acceleration", f"{abs(acceleration) / GRAVITY_M_S2 * 1000:.2f}", "milli-g", f"{acceleration_axis} direction")
     else:
         strongest, direction = max(((c["peak_ground_acceleration_g"], a.upper()) for a, c in excitation["components"].items()))
-        lead = (("Peak ground acceleration", f"{strongest:.3f}", "g", f'{direction} component · {excitation["duration_s"]:g} s record'),)
+        scaling = report.get("spectrum_scaling")
+        scaled = f' · scaled × {scaling["factor"]:.3f}' if scaling else ""
+        lead = (("Peak ground acceleration", f"{strongest:.3f}", "g",
+                 f'{direction} component · {excitation["duration_s"]:g} s record{scaled}'),)
         floor = ("Peak roof acceleration", f"{abs(acceleration) / GRAVITY_M_S2:.3f}", "g", f"{acceleration_axis} direction · absolute")
     tiles = (
         *lead,
@@ -469,7 +513,11 @@ def check_grid(report):
         "time_step_accuracy": f'Largest peak difference {errors["peak_relative"] * 100:.2f} % (limit '
                               f'{report["tolerances"]["peak_relative"] * 100:g} %).',
     }
-    groups = [(report["checks"], CHECKS)]
+    scaling = report.get("spectrum_scaling")
+    if scaling:
+        notes["spectrum_scaling"] = (f'Ratio {scaling["independent_ratio"]:.4f} at {scaling["controlling_period_s"]:.3f} s '
+                                     f'(tolerance {scaling["independent_tolerance"] * 100:g} %).')
+    groups = [(report["checks"], (*CHECKS, SCALING_CHECK) if scaling else CHECKS)]
     if "pressure_transfer_checks" in report:
         groups.append((report["pressure_transfer_checks"], TRANSFER_CHECKS))
     items = []
@@ -537,7 +585,46 @@ def reading(report):
         strongest = max(c["peak_ground_acceleration_g"] for c in excitation["components"].values())
         points.append(f'The roof accelerated up to <strong>{acceleration / GRAVITY_M_S2:.3f} g</strong>, '
                       f'{acceleration / GRAVITY_M_S2 / strongest:.1f} times the peak ground acceleration.')
+        scaling = report.get("spectrum_scaling")
+        if scaling:
+            low, high = scaling["period_range_s"]
+            points.insert(0, f'The record was multiplied by <strong>{scaling["factor"]:.3f}</strong> so that its 5 %-damped '
+                             f'spectrum stays at or above {required_level(scaling)} from {low:.2f} s to {high:.2f} s. '
+                             f'It only just reaches that level at {scaling["controlling_period_s"]:.2f} s.')
     return '<ul class="reading">' + "".join(f"<li>{point}</li>" for point in points) + "</ul>"
+
+
+def required_level(scaling):
+    ratio = scaling["target"]["required_ratio"]
+    return "the design spectrum" if ratio == 1 else f"{ratio * 100:g} % of the design spectrum"
+
+
+def scaling_section(report):
+    scaling = report.get("spectrum_scaling")
+    if not scaling:
+        return ""
+    target = scaling["target"]
+    low, high = scaling["period_range_s"]
+    periods = " · ".join(f"{axis.upper()} {period:.3f} s" for axis, period in scaling["fundamental_period_s"].items())
+    combined = ("X and Y combined as the square root of the sum of their squares" if scaling["combination"] == "srss"
+                else "single direction")
+    facts = (
+        ("Design spectrum", f'SDS {target["sds_g"]:g} g · SD1 {target["sd1_g"]:g} g · TL {target["long_period_s"]:g} s · '
+                            f'{target["damping_ratio"] * 100:g} % damping'),
+        ("Building period", f"{periods} · the mode that moves the most mass in each direction"),
+        ("Scaling range", f'{low:.3f} s to {high:.3f} s · {target["lower_period_factor"]:g} to {target["upper_period_factor"]:g} × '
+                          f'building period · {scaling["periods_checked"]} periods checked'),
+        ("Rule", f"Record spectrum at or above {required_level(scaling)} · {combined}"),
+        ("Scale factor", f'{scaling["factor"]:.4f} · set at {scaling["controlling_period_s"]:.3f} s'),
+        ("Independent check", f'{scaling["independent_ratio"]:.4f} of the required level at that period · tolerance '
+                              f'{scaling["independent_tolerance"] * 100:g} %'),
+    )
+    grid = '<dl class="fact-grid">' + "".join(f"<div><dt>{label}</dt><dd>{value}</dd></div>" for label, value in facts) + "</dl>"
+    return f'''<section class="diagnostics" aria-labelledby="scaling-heading"><h2 id="scaling-heading">Design spectrum scaling</h2>
+      <p>One factor multiplies the whole record. It is the smallest factor that keeps the 5 %-damped spectrum of the record
+      at or above {required_level(scaling)} at every period between the two markers.</p>
+      <div class="chart-grid"><div class="chart-card" data-chart="scaling"></div></div>
+      <div class="panel padded">{grid}</div></section>'''
 
 
 def assumptions(report, sample):
@@ -552,8 +639,15 @@ def assumptions(report, sample):
         note = "The built-in wind record is synthetic and only demonstrates the workflow." if sample else ""
     else:
         text = ("The same horizontal ground acceleration acts under every column; vertical motion and soil–structure "
-                "interaction are not included. One record is not a design check: codes ask for several records, "
-                "selected and scaled to the site spectrum, combined with gravity loads.")
+                "interaction are not included. ")
+        if "spectrum_scaling" in report:
+            text += ("This record was scaled on its own until its spectrum covers the required level over the whole range, "
+                     "which asks more of one record than a rule applied to the average of several. One scaled record is "
+                     "still not a design check: codes ask for several records selected for the site, state their own "
+                     "period range and level, and combine the response with gravity loads.")
+        else:
+            text += ("One record is not a design check: codes ask for several records, selected and scaled to the site "
+                     "spectrum, combined with gravity loads.")
         note = "The built-in ground motion is synthetic and only demonstrates the workflow; it is not a design motion." if sample else ""
     return f'<p class="assumptions">{shared}{text}</p>' + (f'<p class="assumptions">{note}</p>' if note else "")
 
@@ -606,6 +700,7 @@ def render_history(report, *, heading, context, back, base, extra=""):
       <p>Click any history to move the 3D view to that instant.</p>
       <div class="chart-grid"><div class="chart-card" data-chart="excitation"></div>
         <div class="chart-card" data-chart="shear"></div><div class="chart-card" data-chart="acceleration"></div>{spectrum}</div></section>
+    {scaling_section(report)}
     <section class="diagnostics" aria-labelledby="stories-heading"><h2 id="stories-heading">Story response</h2>
       <p>Largest magnitudes during the record; the analysis record keeps each sign and time. Displacements are at the floor mass centre{"" if gust else ", relative to the ground"};
       drift is the largest value at any plan edge, so floor rotation is included. Story shear is the force the columns
