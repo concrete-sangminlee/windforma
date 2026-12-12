@@ -4,7 +4,7 @@ Open the local workspace from the [quick start](../README.md#quick-start). It op
 
 The workspace is an application with a sidebar, a command palette (Ctrl K or ⌘ K) and light and dark themes. Start it with `windforma app` for a desktop window or `windforma workspace --root runs` for the browser. [Install and run](install.md) · [Frame analysis](frame-analysis.md) · [Time history analysis](time-history.md)
 
-Some captures below predate the 0.13.0 redesign. The steps and numbers still apply.
+Captures of the surroundings comparison, design worksheets, wind records and validation pages predate the 0.13.0 redesign. Their steps and numbers still apply.
 
 ## Open a solved example
 
