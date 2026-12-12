@@ -727,6 +727,8 @@ a.card:hover { border-color: var(--accent); box-shadow: var(--shadow-2); transfo
 .setup-field { display: grid; gap: .3rem; }
 .reading-panel h2 { margin: 0; }
 .setup fieldset > .path { margin: 0 0 .75rem; max-width: 60rem; }
+.setup fieldset > details { margin-top: .6rem; }
+.setup fieldset > details > .path { margin: .1rem 0 .75rem; max-width: 60rem; }
 button[aria-busy="true"] { opacity: .75; cursor: progress; }
 .setup code { font-size: .86em; }
 .transport { position: absolute; left: .6rem; right: .6rem; bottom: .6rem; display: flex; align-items: center; gap: .6rem; padding: .35rem .6rem;

@@ -32,7 +32,7 @@ Windforma does not claim to replace general-purpose structural or CFD suites. It
 | Area | Today | Gap to commercial suites | Next step |
 | --- | --- | --- | --- |
 | Structural model | Regular linear-elastic moment frames with rigid floors | Walls, braces, irregular framing, shells, section libraries and design-code member checks | Braced and wall-frame systems, then a section library |
-| Seismic analysis | Linear time history with one or two horizontal components | Nonlinear hinges and fibres, P-Δ, record selection and scaling to a target spectrum, response-spectrum analysis | Response-spectrum analysis and spectrum-based record scaling, then P-Δ |
+| Seismic analysis | Linear time history with one or two horizontal components, each record scaled to a two-parameter design spectrum on request | Nonlinear hinges and fibres, P-Δ, record selection, suite averaging and spectral matching, response-spectrum analysis | Suites of records with their average and envelope, response-spectrum analysis, then P-Δ |
 | Wind dynamics | Quasi-steady, fully correlated gust loading from a speed record | Spatially correlated buffeting, across-wind and torsional response, code gust-factor procedures | Coherence-weighted story loads using the existing paired-probe analysis |
 | CFD | Steady RANS with screened meshes, plus URANS and LES pilots | Automated meshing of arbitrary sites, validated peak pressures, GPU solvers | Peak-pressure validation against wind-tunnel records |
 | Interface | Browser and desktop workspace with WebGL 2 views and guided forms | Graphical model editing, report builders, multi-user projects | Graphical frame editing and a combined project report |

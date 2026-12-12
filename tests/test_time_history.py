@@ -266,7 +266,7 @@ class ClosedFormTests(unittest.TestCase):
             omega = 2 * pi / periods[index]
             stiffness, mass = np.array([[omega**2]]), np.array([1.0])
             history = newmark_history(stiffness, mass, 2 * ratio * omega, 0.0, -ground[:, None], fine, np.zeros(1))
-            self.assertAlmostEqual(spectrum[index], omega**2 * np.max(np.abs(history[::40])), delta=2e-4 * spectrum[index])
+            self.assertAlmostEqual(spectrum[index], omega**2 * np.max(np.abs(history)), delta=2e-3 * spectrum[index])
 
 
 @unittest.skipUnless(HAS_OPENSEES, "requires numpy and OpenSeesPy")

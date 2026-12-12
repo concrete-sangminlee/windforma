@@ -232,6 +232,24 @@ class ServerTests(unittest.TestCase):
             self.assertEqual(status, 303)
             other = json.loads(workspace.get(headers["Location"] + "&data=1")[2])
             self.assertEqual(set(other["excitation"]["components"]), {"y"})
+            design = {**fields, "scale_x": "1", "scale_y": "1", "design_sds": "0.5", "design_sd1": "0.3", "design_long_period": "5",
+                      "scaling_lower": "0.2", "scaling_upper": "1.5", "scaling_level": "90"}
+            status, _, body = workspace.post("/time-history", {**design, "design_long_period": ""})
+            self.assertEqual(status, 422)
+            self.assertIn("enter SDS, SD1 and TL", body.decode())
+            self.assertIn("<details open>", body.decode())
+            status, headers, _ = workspace.post("/time-history", design)
+            self.assertEqual(status, 303)
+            scaled = json.loads(workspace.get(headers["Location"] + "&data=1")[2])
+            scaling = scaled["spectrum_scaling"]
+            self.assertTrue(scaled["verified"], scaled["checks"])
+            self.assertTrue(scaled["checks"]["spectrum_scaling"])
+            self.assertEqual((scaling["combination"], scaling["target"]["required_ratio"]), ("srss", 0.9))
+            self.assertEqual(scaled["excitation"]["components"]["x"]["scale"], scaling["factor"])
+            page = workspace.get(headers["Location"])[2].decode()
+            for expected in ("Design spectrum scaling", 'data-chart="scaling"', "Spectrum scaling · passed",
+                             f'scaled × {scaling["factor"]:.3f}', "90 % of the design spectrum"):
+                self.assertIn(expected, page)
             folder = history.saved_folder(Path(root), history.STORE, key)
             (folder / history.MODEL).write_bytes(b"{}")
             self.assertEqual(workspace.get(f"{location}&file={history.MODEL}")[0], 400)
@@ -258,6 +276,26 @@ class TimeHistoryFormTests(unittest.TestCase):
         for text in ("0", "-1", "nan", "tight"):
             with self.subTest(text), self.assertRaises(ValueError):
                 history.drift_limit({"drift_limit": text})
+
+    def test_design_spectrum_fields_become_command_options(self):
+        history = workspace_time_history
+        self.assertEqual(history.design_options(HISTORY_VALUES), [])
+        self.assertEqual(history.design_options({"scaling_lower": "0.2", "scaling_upper": "1.5", "scaling_level": "100"}), [])
+        entered = {"design_sds": " 0.5 ", "design_sd1": "0.3", "design_long_period": "5", "scaling_lower": "0.2",
+                   "scaling_upper": "2", "scaling_level": "90"}
+        self.assertEqual(history.design_options(entered), [
+            "--design-sds", "0.5", "--design-sd1", "0.3", "--design-long-period", "5", "--scaling-range", "0.2", "2.0",
+            "--scaling-ratio", "0.9"])
+        cases = {"enter SDS, SD1 and TL": {"design_sd1": ""}, "SDS must be a number": {"design_sds": "half"},
+                 "TL must be greater than 0": {"design_long_period": "0"}, "Enter the start of the scaling range": {"scaling_lower": ""},
+                 "required level in percent must be greater": {"scaling_level": "-5"}}
+        for message, changes in cases.items():
+            with self.subTest(message), self.assertRaisesRegex(ValueError, message):
+                history.design_options({**entered, **changes})
+        form = history.setup_form("token")
+        self.assertIn("<details><summary>Scale to a design spectrum (optional)</summary>", form)
+        self.assertIn("<details open>", history.setup_form("token", {"design_sd1": "0.3"}))
+        self.assertTrue(all(f'name="{key}"' in form for key, *_ in history.DESIGN))
 
     def test_record_choice_follows_the_scale_factors(self):
         history = workspace_time_history
@@ -295,11 +333,44 @@ class TimeHistoryFormTests(unittest.TestCase):
                 self.assertEqual(page.count('<th scope="row">L'), len(report["levels"]))
                 for text in expected:
                     self.assertIn(text, page)
+                self.assertNotIn('data-chart="scaling"', page)
             report["checks"]["time_step_accuracy"] = False
             report["verified"] = False
             failed = history.render_history(report, heading="h", context="c", back=("Back", "/"), base="/x")
             self.assertIn("too coarse for this record", failed)
             self.assertIn("Review verification checks", failed)
+
+    def test_scaled_history_explains_the_factor_and_its_check(self):
+        history = workspace_time_history
+        report = json.loads(SEISMIC_RECORD.read_bytes())
+        report["checks"]["spectrum_scaling"] = True
+        report["spectrum_scaling"] = {
+            "target": {"sds_g": 0.5, "sd1_g": 0.3, "long_period_s": 5.0, "lower_period_factor": 0.2, "upper_period_factor": 1.5,
+                       "required_ratio": 1.0, "damping_ratio": 0.05},
+            "fundamental_period_s": {"x": 1.3371, "y": 1.3652}, "period_range_s": [0.26742, 2.0478], "periods_checked": 90,
+            "combination": "srss", "factor": 1.07891, "controlling_period_s": 0.748639, "independent_ratio": 0.9998,
+            "independent_tolerance": 0.01, "period_s": [0.05, 6.0], "target_pseudo_acceleration_m_s2": [3.0, 0.5],
+            "record_pseudo_acceleration_m_s2": [4.0, 0.6]}
+
+        def render():
+            return history.render_history(report, heading="h", context="c", back=("Back", "/"), base="/x")
+
+        page = render()
+        for expected in ("multiplied by <strong>1.079</strong>", "at or above the design spectrum from 0.27 s to 2.05 s",
+                         "scaled × 1.079", "SDS 0.5 g · SD1 0.3 g · TL 5 s · 5 % damping", "X 1.337 s · Y 1.365 s",
+                         "0.2 to 1.5 × building period · 90 periods checked", "square root of the sum of their squares",
+                         "Spectrum scaling · passed", "Ratio 0.9998 at 0.749 s (tolerance 1 %)", "scaled on its own",
+                         'data-chart="scaling"'):
+            with self.subTest(expected):
+                self.assertIn(expected, page)
+        self.assertEqual(page.count('data-state="passed"'), len(report["checks"]))
+        report["spectrum_scaling"]["target"]["required_ratio"] = 0.9
+        report["spectrum_scaling"]["combination"] = "single_component"
+        report["checks"]["spectrum_scaling"] = False
+        page = render()
+        self.assertIn("at or above 90 % of the design spectrum", page)
+        self.assertIn("single direction", page)
+        self.assertIn("Spectrum scaling · review", page)
 
 
 class SurfaceTests(unittest.TestCase):

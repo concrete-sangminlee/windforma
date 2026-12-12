@@ -39,6 +39,54 @@ Both directions must share one time step and length. A file can hold up to 60,00
 
 The built-in sample is synthetic: filtered noise with a Clough–Penzien spectrum and a rise, strong phase and decay, scaled to 0.25 g along X and 0.18 g along Y. It demonstrates the workflow and is not a design motion. Rebuild it with `python scripts/build-time-history-examples.py`.
 
+## Scale a record to a design spectrum
+
+A design spectrum states how strongly the ground at a site can shake buildings of each natural period. Design codes ask for records that are at least as strong as that spectrum around the period of the building. Open **Scale to a design spectrum** in step 3, enter the three values of the spectrum from your code or site hazard report, and Windforma finds the factor for you.
+
+| Input | Meaning |
+| --- | --- |
+| S<sub>DS</sub> (g) | Design spectral acceleration at short periods |
+| S<sub>D1</sub> (g) | Design spectral acceleration at a period of 1 s |
+| T<sub>L</sub> (s) | Period beyond which the spectrum falls with 1/T². ASCE 7 maps it by region; KDS 41 17 00:2022 fixes it at 5 s |
+| Range start and end | The period range that is checked, as multiples of the building period. Defaults: 0.2 and 1.5 |
+| Required level (%) | How much of the design spectrum the record must reach in that range. Default: 100 |
+
+The design spectrum is the two-parameter spectrum of ASCE 7-10 §11.4.5, ASCE 7-16 §11.4.6 and KDS 41 17 00:2022 §4.2.1 at 5 % damping, with T₀ = 0.2 S<sub>D1</sub>/S<sub>DS</sub> and T<sub>S</sub> = S<sub>D1</sub>/S<sub>DS</sub>:
+
+| Period | Spectral acceleration |
+| --- | --- |
+| T < T₀ | S<sub>DS</sub> (0.4 + 0.6 T / T₀) |
+| T₀ ≤ T ≤ T<sub>S</sub> | S<sub>DS</sub> |
+| T<sub>S</sub> < T ≤ T<sub>L</sub> | S<sub>D1</sub> / T |
+| T > T<sub>L</sub> | S<sub>D1</sub> T<sub>L</sub> / T² |
+
+**How the factor is found.** Windforma computes the 5 %-damped pseudo-acceleration spectrum of the record on at least 100 periods per decade (at least 25 in all) across the range. The spectrum is evaluated between the samples of the record as described under [What the result contains](#what-the-result-contains). With two directions it combines the two spectra as the square root of the sum of their squares (SRSS). The scale factor is the largest ratio of the required level to that spectrum, so the scaled record touches the required level at one period, the controlling period, and lies above it everywhere else in the range. One factor multiplies both directions, on top of the scale factors you entered.
+
+**Which period.** The building period of a direction is the period of the vibration mode that moves the most mass in that direction. The range runs from the range start times the shorter of the two building periods to the range end times the longer one.
+
+**How it is checked.** An independent Newmark oscillator is run at the controlling period with the scaled record. The run is marked verified only if its peak lies within 1 % of the required level. The frame is linear, so every response of the scaled analysis is the unscaled response times the factor.
+
+![The scaled record spectrum against the design spectrum with the scaling range marked](images/workspace-time-history-scaling.jpg)
+
+### Values in design codes
+
+Every code below applies its rule to the average spectrum of a suite of records, not to one record. Windforma scales each record on its own, which is stricter: when every record of a suite is scaled this way, their average meets the same level.
+
+| Code | Period range | Level for amplitude-scaled records | Records |
+| --- | --- | --- | --- |
+| ASCE 7-10 §16.1.3 | 0.2 T to 1.5 T | 100 % of the design spectrum. One direction: the 5 % spectrum. Two directions: the SRSS spectrum | At least 3 |
+| KDS 41 17 00:2022 §7.3.4.1 | 0.2 T to 1.5 T | One direction: 90 %. Two directions: 117 % (1.3 × 90 %) on the SRSS spectrum | At least 3. Design for the largest response with 3 records; the average may be used with 7 or more |
+| ASCE 7-16 §16.2 | From at most 0.2 times the shortest first-mode period to at least 2.0 times the longest | 90 % of the MCE<sub>R</sub> target on the maximum-direction spectrum | At least 11 |
+
+These values were read from ASCE 7-10, an unofficial scan of ASCE 7-16 and the October 2022 edition of KDS 41 17 00. ASCE 7-22 was not checked. Confirm the range, level and number of records in the edition you design to.
+
+Limits of the scaling:
+
+- It does not select records, average a suite or modify the frequency content of a record (spectral matching). The linear procedure of ASCE 7-16 §12.9.2 requires spectrally matched records, which amplitude scaling does not provide.
+- Two directions are combined by SRSS. The maximum-direction spectrum of ASCE 7-16 is not computed, and its requirement that the range covers the modes with 90 % of the mass is not checked.
+- KDS 41 17 00 asks for each pair of records to be analysed twice with the two components exchanged. Run a second analysis with the files swapped.
+- The range must lie between 0.02 s and 10 s and the factor between 0.05 and 20. A factor outside those limits usually points to a unit error or an unsuitable record.
+
 ## What the result contains
 
 | Result | Meaning |
@@ -48,7 +96,8 @@ The built-in sample is synthetic: filtered noise with a Clough–Penzien spectru
 | Peak base shear | Largest total horizontal force in the first-story columns, also given as a share of the building weight |
 | Peak roof acceleration | Absolute acceleration for earthquakes (ground plus structure). In milli-g for wind, the quantity comfort criteria limit |
 | Story table | Peak displacement, drift, acceleration and story shear for every story and direction |
-| Response spectrum | Peak pseudo-acceleration of a simple oscillator for 80 logarithmically spaced periods from 0.05 s to 6 s at the model damping, with the first mode marked. The periods are stated to six significant figures, so every computer evaluates the same values |
+| Response spectrum | Peak pseudo-acceleration of a simple oscillator for 80 logarithmically spaced periods from 0.05 s to 6 s at the model damping, with the first mode marked. The periods are stated to six significant figures, so every computer evaluates the same values. The exact response to a record that varies linearly between samples is evaluated at 40 or more instants per oscillator period, so a peak between two samples is not missed. A record that would need more than 480,000 evaluation steps is evaluated more coarsely, and the analysis record states the value used as `points_per_shortest_period` |
+| Design spectrum scaling | When requested: the scale factor, the controlling period, the building period of each direction, and the scaled record spectrum against the design spectrum |
 | Drift check | Each story against the limit you entered, with the governing story |
 
 Tables show magnitudes. The analysis record keeps the sign and time of every peak.
@@ -73,8 +122,9 @@ The built-in wind record is synthetic: a von Kármán spectrum with a 20 m/s mea
 | Vibration modes | OpenSees frequencies match the condensed floor model within 1 × 10⁻⁶ |
 | Solver agreement | The OpenSees Newmark history matches an independent NumPy Newmark solution of the condensed floor model at every step within 1 × 10⁻⁶ |
 | Time step accuracy | Peak displacements and drifts match the exact solution for a record that varies linearly between samples within 2 % |
+| Spectrum scaling | Only when a design spectrum is entered: an independent Newmark oscillator at the controlling period reaches the required level within 1 % |
 
-The first five checks show that the two programs solve the same equations. The last check is different: it compares the numerical method with the exact modal solution, so a time step that is too coarse fails even though both solvers agree. The analysis step is chosen automatically at 25 steps per period of the mode that brings the effective mass to 90 %, then checked.
+The first five checks show that the two programs solve the same equations. The time step check is different: it compares the numerical method with the exact modal solution, so a time step that is too coarse fails even though both solvers agree. The analysis step is chosen automatically at 25 steps per period of the mode that brings the effective mass to 90 %, then checked.
 
 A record is marked verified only when every check passes. The workspace shows a warning above the results when the time step check fails.
 
@@ -95,6 +145,18 @@ windforma analyze-gust \
   --schedule node-schedule.csv --model frame-model.json \
   --wind wind-speed.csv > gust-history.json
 ```
+
+To scale the records to a design spectrum, add the three values of the spectrum. The range and level are optional and default to 0.2 to 1.5 times the building period and a ratio of 1:
+
+```sh
+windforma analyze-ground-motion \
+  --model building.json \
+  --record-x RSN6_H1.AT2 --record-y RSN6_H2.AT2 \
+  --design-sds 0.5 --design-sd1 0.3 --design-long-period 5 \
+  --scaling-range 0.2 1.5 --scaling-ratio 1.17 > time-history.json
+```
+
+The record then holds a `spectrum_scaling` object with the target, the period range, the factor, the controlling period and both spectra, and each component lists its total scale.
 
 Run either command without arguments to reproduce the bundled example. Add `--format history-csv` for floor displacement and drift histories, or `--require-within-limit` to exit with status 2 when a story exceeds the drift limit. Both need the structural extra: `python -m pip install 'windforma[structural]'`.
 
@@ -133,6 +195,6 @@ Set `steps_per_sample` to a whole number to override the automatic time step. Th
 | Ground motion | The same horizontal acceleration under every column. No vertical motion and no soil–structure interaction |
 | Start of the record | Both solvers start at rest with zero acceleration. A record that begins with a large acceleration is caught by the time step check |
 | Gust loading | Quasi-steady and fully correlated: all floors gust together. This overstates along-wind gust loads on a large building. Vortex shedding, across-wind and torsional buffeting and aerodynamic damping are not modelled |
-| Design use | One record is not a design check. Codes ask for several records selected and scaled to the site spectrum, combined with gravity loads. Gust results do not replace a code gust factor or a wind tunnel study |
+| Design use | One record is not a design check, scaled or not. Codes ask for several records selected for the site and scaled to its spectrum, combined with gravity loads. Gust results do not replace a code gust factor or a wind tunnel study |
 
 Stored histories keep at most 30,000 floor samples per analysis. Peaks are always taken from every analysis step.
