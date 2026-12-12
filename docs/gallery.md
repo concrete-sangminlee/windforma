@@ -2,6 +2,24 @@
 
 Follow the solved 40 m tower from surface pressure to the structural response of four attachment nodes. The first three views use the 45° wind case. The design worksheets, atmospheric examples and pressure benchmark have their own inputs and references. [Download the offline tower](https://github.com/concrete-sangminlee/windforma/releases/download/v0.12.0/windforma-tower.html) · [Start the workspace](user-guide.md#start-the-local-workspace)
 
+## Shake a frame through an earthquake
+
+Choose **Time history → Open the solved example**. The ten-story frame reaches a 0.423% story drift and a base shear of 18.4% of its weight under a synthetic 0.25 g record. Press play, or click a history to move the building to that instant. [Time history guide](time-history.md)
+
+![A ten-story frame in a synthetic earthquake with its drift profile and verification status](images/workspace-time-history.jpg)
+
+## Follow gusting wind
+
+The same CFD story loads rise and fall with a three-minute wind speed record. Roof acceleration, the quantity comfort criteria limit, peaks at 14.6 milli-g. [Gust loading and its limits](time-history.md#gust-time-history-from-cfd-story-loads)
+
+![Wind speed, base shear and roof acceleration histories of the tower in gusting wind](images/workspace-gust-history.jpg)
+
+## Analyze the frame
+
+Ninety columns and 120 beams carry the 45° story loads. Switch between the load history, the static deflection and each vibration mode. [Frame analysis](frame-analysis.md)
+
+![The tower moment frame under CFD story loads with its drift profile and roof displacement history](images/workspace-frame-analysis.jpg)
+
 ## Inspect a pressure face
 
 Choose **Target building → Minimum Cp**. The roof marker identifies face 101. Its gauge pressure is −257.54 Pa, and its coordinates take you to data row 102 in the original pressure CSV. [Open the walkthrough](user-guide.md#your-first-result) · [Mobile view](images/workspace-pressure-face-mobile.jpg)
