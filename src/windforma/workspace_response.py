@@ -41,23 +41,23 @@ def trace_plot(times, series, unit, ramp, *, columns=610):
         x = 65 + columns * i / 4
         lines.append(f'<text x="{x:.1f}" y="199" text-anchor="middle">{times[-1]*i/4:g}</text>')
     anchor = 65 + columns * ramp / times[-1]
-    lines.append(f'<path d="M{anchor:.2f} 25v155" stroke="#947750" stroke-dasharray="4 4"/>'
+    lines.append(f'<path class="chart-reference" d="M{anchor:.2f} 25v155" stroke="#947750" stroke-dasharray="4 4"/>'
                  f'<text x="{anchor:.2f}" y="17" text-anchor="middle">Full load</text>')
     def curve(values, style):
         points = " ".join(f"{xs[i]:.2f},{y(values[i]):.2f}" for i in plot_indices(values, columns))
         return f'<polyline points="{points}" fill="none" {style}/>'
 
-    solid = 'stroke="#07585d" stroke-width="2.7"'
+    solid = 'class="chart-line-1" stroke="#07585d" stroke-width="2.7"'
     if "baseline" in series:
         lines.append(curve(series["baseline"], solid))
-        lines.append(curve(series["candidate"], 'stroke="#9b4717" stroke-width="2.2" stroke-dasharray="7 4"'))
+        lines.append(curve(series["candidate"], 'class="chart-line-2" stroke="#9b4717" stroke-width="2.2" stroke-dasharray="7 4"'))
         description = "Solid baseline and dashed candidate OpenSees histories."
     else:
         lines.append(curve(series["analytical"], solid))
         indices = sorted({round(i * (len(times)-1) / 32) for i in range(33)})
         for i in indices:
-            lines.append(f'<circle cx="{xs[i]:.2f}" cy="{y(series["opensees"][i]):.2f}" r="2.7" '
-                         'fill="white" stroke="#9b4717" stroke-width="1.5"/>')
+            lines.append(f'<circle cx="{xs[i]:.2f}" cy="{y(series["opensees"][i]):.2f}" r="3.2" '
+                         'class="chart-point-2" fill="white" stroke="#9b4717" stroke-width="1.5"/>')
         description = "Analytical line and OpenSees samples. All time steps are available in the CSV."
     return (f'<svg class="response-chart" viewBox="0 0 {columns + 94} 225" role="img" aria-label="Time history in {unit}. {description}">'
             + "".join(lines) + f'<text x="9" y="17">{unit}</text><text x="{65 + columns / 2:g}" y="222" text-anchor="middle">'

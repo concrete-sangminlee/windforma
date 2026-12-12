@@ -40,7 +40,7 @@ def response_url(name, key=None, **options):
     return "/building-response?" + urlencode({**query, **options})
 
 
-def setup_form(name, key, token, stories, values=None, error="", *, variant=False):
+def setup_form(name, key, token, stories, values=None, error="", *, variant=False, embedded=False):
     values = values or {}
 
     def field(name, label, default=""):
@@ -52,14 +52,17 @@ def setup_form(name, key, token, stories, values=None, error="", *, variant=Fals
     key_field = "baseline" if variant else "key"
     button = "Calculate and compare" if variant else "Calculate building response"
     masses = "".join(field(f"mass_{i}", f'{s["id"]} · {s["node_xyz_m"][2]:g} m · mass (t)') for i, s in enumerate(stories))
-    return f'''<form method="post" action="/building-response" class="panel setup">
-    <h2>Building response model</h2><p>Enter the stiffness and lumped masses for this case.
+    shell = 'class="setup">' if embedded else 'class="panel setup"><h2>Building response model</h2>'
+    return f'''<form method="post" action="/building-response" {shell}
+    <p>Enter the stiffness and lumped masses for this case.
     All signed loads rise together to full strength, then hold. The reference beam has a fixed base and two independent bending planes.</p>
     {note}<input type="hidden" name="name" value="{escape(name)}"><input type="hidden" name="{key_field}" value="{escape(key)}">
     <input type="hidden" name="token" value="{escape(token)}">
     <fieldset><legend>Beam stiffness</legend><div class="setup-fields">{"".join(field(*f) for f in FIELDS[:3])}</div></fieldset>
     <fieldset><legend>Damping and load history</legend><div class="setup-fields">{"".join(field(*f) for f in FIELDS[3:])}</div></fieldset>
-    <fieldset><legend>Attachment masses</legend><div class="setup-fields">{masses}</div></fieldset>
+    <fieldset><legend>Attachment masses</legend>
+      <label class="fill-all">Same mass at every node (t)<input type="number" step="any" min="0" data-fill-all="mass_"></label>
+      <div class="setup-fields">{masses}</div></fieldset>
     <button class="primary" type="submit">{button}</button>
     <p class="path">Requires the structural extra. Results and replay inputs are saved with the case.</p></form>'''
 

@@ -15,7 +15,7 @@ from secrets import compare_digest, token_urlsafe
 from urllib.parse import parse_qs, quote, urlencode, urlsplit
 from xml.etree.ElementTree import ParseError
 
-from . import pressure_benchmark, workspace_project_response as project_response
+from . import pressure_benchmark, workspace_frame, workspace_project_response as project_response
 from .workspace_benchmark import benchmark_view
 from .abl_profile import inlet_profile
 from .case import prepare_case
@@ -43,7 +43,8 @@ from .workspace_design import (
     CLADDING_SETUP_PATH, ROOF_SETUP_PATH, DESIGN_LIMIT, TITLE as DESIGN_TITLE, calculate_worksheet, design_template, render_design,
 )
 from .workspace_example import (
-    EXAMPLE_NAME, EXAMPLE_ROOT, EXAMPLE_SCHEDULE, matches_tower_surface, prepare_tower_case, tower_setup_values,
+    EXAMPLE_NAME, EXAMPLE_ROOT, EXAMPLE_SCHEDULE, FRAME_LOADS, FRAME_MODEL, FRAME_RECORD, FRAME_SCHEDULE,
+    matches_tower_surface, prepare_tower_case, tower_setup_values,
 )
 from .workspace_force import TITLE as FORCE_DIAGNOSTICS_TITLE, render_force_report
 from .workspace_geometry import STL_LIMIT, geometry_upload, inspect_geometry, multipart_upload, render_geometry_form
@@ -55,7 +56,12 @@ from .workspace_setup import (
 )
 from .workspace_story import STORY_LIMIT, StoryExports, render_story_form, render_study_story_result, story_export_urls
 from .workspace_story_directions import render_direction, selected_csv
+from .workspace_shell import icon, mark_current, render_error, render_page
 from .workspace_static import ASSETS, STATIC_TYPES, static_asset, static_url
+from .workspace_studio import render_studio
+from .workspace_surface import surface_scene
+from .workspace_system import render_system
+from .system_check import describe, resolve_launcher
 from .building_response import response_csv
 from .workspace_response import response_view
 from .drift_check import DriftLimitError, with_drift_check
@@ -287,33 +293,45 @@ def render_workspace(root: Path, search: str = "", status: str = "", page: int =
         pager = (f'<nav class="pager" aria-label="Case pages">{previous}<span aria-current="page">'
                  f'{page:,} / {page_count:,} pages</span>{following}</nav>')
     sample_image = static_url("example-scene.webp")
+    cards = "".join(
+        f'<a class="card" href="{url}"><span class="card-icon">{icon(symbol, 20)}</span><h2>{title}</h2><p>{text}</p>'
+        f'<span class="card-foot">{action} {icon("arrow", 15)}</span></a>'
+        for url, symbol, title, text, action in (
+            ("/new", "new", "Rectangular building", "Set width, depth, height and wind, then mesh and solve in OpenFOAM.", "Create case"),
+            ("/new-stl", "stl", "Imported geometry", "Check an STL building with optional surroundings and run it.", "Import STL"),
+            ("/example/frame-analysis", "frame", "Structural frame", "Apply CFD story loads to an OpenSees moment frame.", "Open frame analysis"),
+            ("/wind-design", "design", "Design wind", "Turn site wind inputs into profile, cladding and roof pressures.", "Open wind design"),
+        ))
     return render_page("Cases", f'''
     <section class="start-hero" aria-labelledby="workspace-heading">
       <div class="start-copy">
-        <h1 id="workspace-heading">Building wind workbench</h1>
-        <p>Set up an OpenFOAM case, inspect facade pressures, and export loads for structural analysis.</p>
+        <p class="eyebrow">Building wind workbench</p>
+        <h1 id="workspace-heading">From wind flow to structural response</h1>
+        <p>Run the wind flow in OpenFOAM, inspect facade pressures in 3D, and carry story loads into an OpenSees frame analysis.</p>
         <div class="intro-actions">
           <a class="primary" href="/new">Create case</a>
           <a class="secondary" href="/new-stl">Import STL</a>
         </div>
+        <ol class="pipeline" aria-label="Workflow">
+          <li><strong>OpenFOAM</strong> wind flow</li><li>Surface pressure</li><li>Story loads</li>
+          <li><strong>OpenSees</strong> frame response</li></ol>
       </div>
       <a class="example-card" href="/example">
         <img src="{sample_image}" alt="" width="720" height="400" fetchpriority="high">
-        <span><strong>Open solved example</strong><small>3D pressures, convergence and CSV exports</small></span>
+        <span><strong>Open solved example</strong><small>3D pressures, convergence, story loads and frame response</small></span>
         <span class="example-arrow" aria-hidden="true"></span>
       </a>
     </section>
+    <section aria-label="Start a task" class="card-grid">{cards}</section>
     <section class="case-library" aria-labelledby="library-heading">
       <div class="library-heading">
         <div><h2 id="library-heading">Saved cases</h2><p class="path">{escape(str(root))}</p></div>
         <div class="intro-actions"><a class="secondary" href="/studies">Wind direction studies</a>
-          <a class="secondary" href="/pressure-benchmark">Pressure benchmark</a>
-          <a class="secondary" href="/geometry">Check STL</a>
-          <a class="secondary" href="/wind-record">Wind record</a></div>
+          <a class="secondary" href="/geometry">Check STL</a></div>
       </div>
       {filters}
       <p class="count">{total} cases</p>
-      <div class="panel">{cases}</div>
+      <div class="panel table-scroll">{cases}</div>
       {pager}
     </section>''')
 
@@ -667,8 +685,8 @@ def render_ground_roughness(report: dict) -> str:
       <div class="terrain-axis">North ↑</div><svg class="terrain-grid" viewBox="0 0 {width} {height}" role="img"
         aria-label="Mapped ground roughness, north up, ranging from {low:g} to {high:g} metres">
         <defs><pattern id="terrain-mask" width="6" height="6" patternUnits="userSpaceOnUse"
-          patternTransform="scale({max(width,height)/400:g})"><rect width="6" height="6" fill="#f6f7f8"/>
-          <path d="M-1 1L1 -1M0 6L6 0M5 7L7 5" stroke="#d8dcde" fill="none"/></pattern></defs>
+          patternTransform="scale({max(width,height)/400:g})"><rect class="terrain-mask-fill" width="6" height="6" fill="#f6f7f8"/>
+          <path class="terrain-mask-line" d="M-1 1L1 -1M0 6L6 0M5 7L7 5" stroke="#d8dcde" fill="none"/></pattern></defs>
         <rect width="{width}" height="{height}" fill="url(#terrain-mask)"/>{"".join(tiles)}</svg><div class="terrain-key">{key}</div>
       <figcaption>Maximum assigned z₀ per block of up to {stride} × {stride} raster cells.
       The face mapping CSV gives each native wall value.</figcaption></figure>
@@ -773,7 +791,9 @@ def render_case(root: Path, name: str, runs: LocalRuns | None = None, token: str
         exports = (f'<li><a href="/pressure-report?{escape(query_base)}">'
                    'Download offline pressure report <span>HTML</span></a></li>') + exports
     controls = runs.controls(folder, token, case_url(name), entry.status) if runs is not None else ""
-    preview = render_shape_preview(f"/shape?{query_base}", pressure=example) if preview_surface(folder) else ""
+    preview = (render_studio(f"/surface?{query_base}", name, f"/download?{query_base}")
+               if preview_surface(folder) or (report.get("kind") != "empty_abl" and is_case_file(folder / "inputs.json")
+                                              and not is_case_file(folder / ".windforma-empty-abl")) else "")
     history = (render_residual_history(f"/history?{query_base}", report.get("turbulence_model"))
                if is_case_file(folder / HISTORY_FILE) else "")
     time_loads = (f'<a class="secondary" href="/transient-loads?{escape(query_base)}">Loads by time window</a>'
@@ -826,6 +846,7 @@ def render_case(root: Path, name: str, runs: LocalRuns | None = None, token: str
         <p>Bundled OpenFOAM results for a 40 m tower and neighboring building under a 45° wind.</p>
         <a class="primary" href="/new-tower">Run this example</a>
         <a class="secondary" href="/example/structural-import">OpenSees verification</a>
+        <a class="secondary" href="/example/frame-analysis">Frame analysis</a>
         <a class="secondary" href="/example/building-response">Building response</a>
         <a class="secondary" href="/download?name=tower&amp;example=1&amp;file=story-loads.csv">Download story loads</a>
       </div>""" if example else ""
@@ -846,36 +867,6 @@ def render_case(root: Path, name: str, runs: LocalRuns | None = None, token: str
     {render_case_inputs(folder, entry.status in ('prepared', 'meshed', 'transient_pending'), transient=transient)}
     {diagnostic_section}
     {files_section}''')
-
-
-def render_page(title: str, content: str, *, extra_css: str | None = None) -> str:
-    stylesheet = static_url("workspace.css")
-    extra_style = f'<link rel="stylesheet" href="{static_url(extra_css)}">' if extra_css else ""
-    destinations = (("/", "Cases"), ("/wind-design", "Wind design"), ("/validation", "Pressure validation"))
-    navigation = []
-    for url, label in destinations:
-        current = ' aria-current="page"' if title == label else ""
-        navigation.append(f'<a href="{url}"{current}>{label}</a>')
-    return f'''<!doctype html>
-<html lang="en">
-<head>
-  <meta charset="utf-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>{escape(title)} · Windforma</title>
-  <link rel="stylesheet" href="{stylesheet}">{extra_style}
-</head>
-<body>
-  <a class="skip-link" href="#workspace-main">Skip to content</a>
-  <header class="masthead"><div class="frame workbar">
-    <a class="brand" href="/"><span aria-hidden="true"></span>Windforma</a>
-    <nav aria-label="Workspace">{"".join(navigation)}</nav>
-  </div></header>
-  <main class="frame" id="workspace-main" tabindex="-1">
-    {content}
-    <p class="scope">Numerical checks describe solver behavior. Engineering design requires physical validation.</p>
-  </main>
-</body>
-</html>'''
 
 
 def tap_geometry(report: dict) -> bool | None:
@@ -914,6 +905,18 @@ class WorkspaceHandler(BaseHTTPRequestHandler):
             route = urlsplit(self.path)
         except ValueError:
             self.send_error(400)
+            return
+        if route.path in ("/system", "/system.json"):
+            report = describe(self.runs.launcher)
+            if route.path == "/system":
+                self.send_page(render_page("Solvers and setup", render_system(report), scripts=("system.js",)))
+            else:
+                brief = {key: {"available": report[key]["available"], "summary": report[key]["summary"]}
+                         for key in ("openfoam", "opensees")}
+                self.send_content(json.dumps(brief).encode("utf-8"), "application/json; charset=utf-8", 200)
+            return
+        if route.path == "/cases.json":
+            self.send_case_index()
             return
         if route.path == "/pressure-benchmark":
             try:
@@ -1024,6 +1027,12 @@ class WorkspaceHandler(BaseHTTPRequestHandler):
                     return
                 self.send_page(render_page("Building response", page))
             return
+        if route.path == "/frame-analysis":
+            self.show_project_frame(route.query)
+            return
+        if route.path == "/example/frame-analysis":
+            self.show_example_frame(route.query)
+            return
         if route.path == "/example/structural-import":
             report = read_report(EXAMPLE_ROOT / EXAMPLE_NAME / "structural-import.json")
             if not report:
@@ -1047,7 +1056,7 @@ class WorkspaceHandler(BaseHTTPRequestHandler):
             self.send_page(render_page("Run the tower example", setup_form(self.token, tower_setup_values(self.root), tower=True)))
         elif route.path == "/geometry":
             self.send_page(render_page("Check STL geometry", render_geometry_form(self.token)))
-        elif route.path in ("/", "/case", "/solve-status", "/shape", "/pressure-report", "/history", "/story", "/study-story",
+        elif route.path in ("/", "/case", "/solve-status", "/shape", "/surface", "/pressure-report", "/history", "/story", "/study-story",
                             "/story-directions", "/story-export", "/studies", "/study", "/new-study", "/study-loads", "/study-progress",
                             "/transient-loads", "/force-diagnostics", "/wall-range", "/pressure-taps", "/duplicate",
                             "/compare-cases", "/compare-pressure"):
@@ -1081,6 +1090,9 @@ class WorkspaceHandler(BaseHTTPRequestHandler):
                         return
                     if route.path == "/shape":
                         self.send_shape(names[0] if len(names) == 1 else "", query)
+                        return
+                    if route.path == "/surface":
+                        self.send_surface(names[0] if len(names) == 1 else "", query)
                         return
                     if route.path == "/history":
                         self.send_history(names[0] if len(names) == 1 else "", query)
@@ -1162,7 +1174,7 @@ class WorkspaceHandler(BaseHTTPRequestHandler):
             self.compare_pressure_taps()
             return
         run_routes = ("/solve", "/mesh", "/solve-stl")
-        if self.path not in ("/building-response", "/structural-import", "/new", "/new-tower", "/new-study", "/run-study", "/duplicate", "/wind-design", CLADDING_SETUP_PATH, ROOF_SETUP_PATH, *run_routes):
+        if self.path not in ("/building-response", "/frame-analysis", "/structural-import", "/new", "/new-tower", "/new-study", "/run-study", "/duplicate", "/wind-design", CLADDING_SETUP_PATH, ROOF_SETUP_PATH, *run_routes):
             self.send_error(404)
             return
         if self.headers.get_content_type() != "application/x-www-form-urlencoded":
@@ -1170,12 +1182,12 @@ class WorkspaceHandler(BaseHTTPRequestHandler):
             return
         try:
             limit = 3 * DESIGN_LIMIT + 8192 if self.path in ("/wind-design", CLADDING_SETUP_PATH, ROOF_SETUP_PATH) else 8192
-            if self.path in ("/new-tower", "/building-response"):
+            if self.path in ("/new-tower", "/building-response", "/frame-analysis"):
                 limit = 32768
             body = self.read_post_body(limit)
             if body is None:
                 return
-            fields = {"/building-response": project_response.MAX_NODES + 10, "/new": 24, "/new-tower": len(STL_SETUP_FIELDS) + 2, CLADDING_SETUP_PATH: FIELD_LIMIT, ROOF_SETUP_PATH: FIELD_LIMIT}.get(self.path, 16)
+            fields = {"/building-response": project_response.MAX_NODES + 10, "/frame-analysis": project_response.MAX_NODES + 20, "/new": 24, "/new-tower": len(STL_SETUP_FIELDS) + 2, CLADDING_SETUP_PATH: FIELD_LIMIT, ROOF_SETUP_PATH: FIELD_LIMIT}.get(self.path, 16)
             query = parse_qs(body.decode("utf-8"), errors="strict", max_num_fields=fields,
                              keep_blank_values=True)
             if any(len(items) != 1 for items in query.values()):
@@ -1192,6 +1204,9 @@ class WorkspaceHandler(BaseHTTPRequestHandler):
             return
         if self.path == "/building-response":
             self.calculate_project_response(values)
+            return
+        if self.path == "/frame-analysis":
+            self.calculate_project_frame(values)
             return
         if self.path == "/structural-import":
             self.check_structural_import(values)
@@ -1822,6 +1837,132 @@ class WorkspaceHandler(BaseHTTPRequestHandler):
             return
         self.show_story(name, report=report, exports=exports, schedule_name=schedule_name, study=study)
 
+    def send_frame_file(self, report: dict, raw: bytes, filename: str, inputs) -> None:
+        from .frame_analysis import frame_history_csv, member_csv
+
+        if filename == workspace_frame.RECORD:
+            data = raw
+        elif filename == workspace_frame.HISTORY:
+            data = frame_history_csv(report).encode()
+        elif filename == workspace_frame.MEMBERS:
+            data = member_csv(report).encode()
+        elif filename in workspace_frame.INPUT_HASHES:
+            data = inputs(filename)
+        else:
+            raise ValueError("Unknown frame analysis file.")
+        mime = "text/csv" if filename.endswith(".csv") else "application/json"
+        self.send_content(data, mime + "; charset=utf-8", 200, attachment=filename)
+
+    @staticmethod
+    def frame_downloads(base: str) -> list[tuple[str, str, str]]:
+        files = ((workspace_frame.RECORD, "Analysis record"), (workspace_frame.HISTORY, "Floor time histories"),
+                 (workspace_frame.MEMBERS, "Member end forces"), (workspace_frame.MODEL, "Frame model inputs"),
+                 (workspace_frame.LOADS, "Story loads"), (workspace_frame.SCHEDULE, "Floor node schedule"))
+        joiner = "" if base.endswith("?") else "&"
+        return [(label, f"{base}{joiner}file={filename}", filename.rsplit(".", 1)[1].upper()) for filename, label in files]
+
+    def show_example_frame(self, query_string: str) -> None:
+        try:
+            query = parse_qs(query_string, max_num_fields=2, keep_blank_values=True)
+            if set(query) - {"file", "data"} or any(len(v) != 1 for v in query.values()):
+                raise ValueError("Choose one frame analysis file.")
+            raw = FRAME_RECORD.read_bytes()
+            report = json.loads(raw)
+            if report.get("kind") != "opensees_frame_response":
+                raise OSError("The bundled frame analysis is unavailable.")
+            if "data" in query:
+                self.send_content(raw, "application/json; charset=utf-8", 200)
+                return
+            if "file" in query:
+                sources = {workspace_frame.MODEL: FRAME_MODEL, workspace_frame.LOADS: FRAME_LOADS, workspace_frame.SCHEDULE: FRAME_SCHEDULE}
+                self.send_frame_file(report, raw, query["file"][0], lambda filename: sources[filename].read_bytes())
+                return
+        except OSError:
+            self.send_error(503, "The bundled frame analysis is unavailable")
+            return
+        except (ValueError, KeyError, TypeError):
+            self.send_error(400, "Invalid frame analysis request")
+            return
+        frame = report["frame"]
+        context = (f'Bundled tower · wind from {report["wind_from_deg"]:g}° · {len(frame["column_lines_x_m"]) - 1} × '
+                   f'{len(frame["column_lines_y_m"]) - 1} bays · {len(report["levels"])} stories · CFD story loads from OpenFOAM')
+        body = workspace_frame.render_frame(
+            report, heading="Tower moment frame", context=context, back=("Solved example", "/example"),
+            data_url="/example/frame-analysis?data=1", downloads=self.frame_downloads("/example/frame-analysis?"))
+        self.send_page(render_page("Frame analysis", body))
+
+    def show_project_frame(self, query_string: str) -> None:
+        try:
+            query = parse_qs(query_string, max_num_fields=4, keep_blank_values=True)
+            if not {"name", "result"} <= query.keys() or any(len(v) != 1 for v in query.values()):
+                raise ValueError("Choose a case and a saved frame analysis.")
+            name, key = query.pop("name")[0], query.pop("result")[0]
+            case = self.stored_case_folder(name, {})
+            if case is None or not is_case_file(case / "stl-summary.json"):
+                self.send_error(404)
+                return
+            folder = workspace_frame.saved_folder(case, key)
+            raw = workspace_frame.read_saved_file(folder / workspace_frame.RECORD, key)
+            report = json.loads(raw)
+            if query == {"data": ["1"]}:
+                self.send_content(raw, "application/json; charset=utf-8", 200)
+                return
+            if "file" in query:
+                if len(query) != 1:
+                    raise ValueError("Choose one frame analysis file.")
+
+                def saved_input(filename):
+                    digest = report["sha256"][workspace_frame.INPUT_HASHES[filename]]
+                    return workspace_frame.read_saved_file(folder / filename, digest)
+
+                self.send_frame_file(report, raw, query["file"][0], saved_input)
+                return
+            if query:
+                raise ValueError("Unknown frame analysis option.")
+            changed = sha256((case / "stl-summary.json").read_bytes()).hexdigest() != report["sha256"]["source_summary"]
+        except FileNotFoundError:
+            self.send_error(404, "Saved frame analysis unavailable")
+            return
+        except (ValueError, OSError, KeyError, TypeError):
+            self.send_error(400, "Invalid saved frame analysis request")
+            return
+        frame = report["frame"]
+        load_case = "" if report["load_case"] == name else f'{report["load_case"]} · '
+        context = (f'{name} · {load_case}wind from {report["wind_from_deg"]:g}° · '
+                   f'{len(frame["column_lines_x_m"]) - 1} × {len(frame["column_lines_y_m"]) - 1} bays · {len(report["levels"])} stories')
+        base = workspace_frame.frame_url(name, key)
+        body = workspace_frame.render_frame(
+            report, heading="Frame analysis", context=context, back=("Case results", case_url(name)),
+            data_url=base + "&data=1", downloads=self.frame_downloads(base), source_changed=changed)
+        self.send_page(render_page("Frame analysis", body))
+
+    def calculate_project_frame(self, values: dict[str, str]) -> None:
+        name, key = values.get("name", ""), values.get("key", "")
+        folder = self.stored_case_folder(name, {})
+        if folder is None or not is_case_file(folder / "stl-summary.json"):
+            self.send_error(404)
+            return
+        loads, schedule, record = (self.story_exports.get(name, key, part) for part in ("csv", "schedule", "json"))
+        if loads is None or schedule is None or record is None:
+            self.show_story(name, error="The export has expired. Calculate the story loads again.", status=410)
+            return
+        source = json.loads(record)
+        if source["screening_status"] != "screening_checks_passed":
+            self.show_story(name, error="Frame analysis requires a screened pressure case.", status=422)
+            return
+        stories = source["stories"]
+        try:
+            model = workspace_frame.model_bytes(values, stories)
+            limit = workspace_frame.drift_limit(values)
+            result = workspace_frame.run_frame_analysis(folder, loads, schedule, model, source["source_summary_sha256"], limit)
+        except (OSError, ValueError) as error:
+            form = workspace_frame.setup_form(name, key, self.token, stories, values, str(error))
+            back = escape(case_url(name))
+            intro = f'<nav class="case-nav"><a href="{back}">← Case results</a></nav><div class="page-head"><h1>Review frame inputs</h1></div>'
+            self.send_page(render_page("Review frame inputs", intro + form), 422)
+            return
+        self.redirect_page(workspace_frame.frame_url(name, result))
+
     def calculate_project_response(self, values: dict[str, str]) -> None:
         name, key = values.get("name", ""), values.get("key", "")
         folder = self.stored_case_folder(name, {})
@@ -2049,7 +2190,23 @@ class WorkspaceHandler(BaseHTTPRequestHandler):
         self.send_page(render_page(title, setup_form(self.token, values, error, tower=tower)), status)
 
     def send_page(self, page: str, status: int = 200) -> None:
-        self.send_content(page.encode("utf-8", errors="replace"), "text/html; charset=utf-8", status)
+        try:
+            path = urlsplit(self.path).path
+        except ValueError:
+            path = "/"
+        self.send_content(mark_current(page, path).encode("utf-8", errors="replace"), "text/html; charset=utf-8", status)
+
+    def send_error(self, code: int, message: str | None = None, explain: str | None = None) -> None:
+        if self.command == "HEAD" or code < 400 or not hasattr(self, "root"):
+            super().send_error(code, message, explain)
+            return
+        try:
+            reason, detail = self.responses[code]
+        except KeyError:
+            reason, detail = "Error", ""
+        self.log_error("code %d, message %s", code, message or reason)
+        page = render_error(code, reason, message or detail)
+        self.send_content(page.encode("utf-8", errors="replace"), "text/html; charset=utf-8", code)
 
     def send_content(self, content: bytes, content_type: str, status: int, *, attachment: str | None = None,
                      cache_control: str = "no-store") -> None:
@@ -2068,6 +2225,19 @@ class WorkspaceHandler(BaseHTTPRequestHandler):
         self.send_header("X-Content-Type-Options", "nosniff")
         self.end_headers()
         self.wfile.write(content)
+
+    def send_case_index(self) -> None:
+        entries = []
+        try:
+            for folder in case_folders(self.root)[:400]:
+                entries.append({"label": folder.name, "url": case_url(folder.name), "group": "Case"})
+            for study in study_library(self.root)[:100]:
+                name = study.directory.name
+                entries.append({"label": name, "url": case_url(name).replace("/case?", "/study?", 1), "group": "Direction study"})
+        except OSError:
+            entries = []
+        self.send_content(json.dumps(entries, ensure_ascii=False).encode("utf-8", errors="replace"),
+                          "application/json; charset=utf-8", 200)
 
     def send_solver_progress(self, name: str) -> None:
         folder = named_case_folder(self.root, name)
@@ -2109,6 +2279,10 @@ class WorkspaceHandler(BaseHTTPRequestHandler):
             saved = project_response.saved_links(folder, name)
         except (ValueError, OSError):
             saved = '<p class="form-error">Saved building responses are unavailable.</p>'
+        try:
+            saved += workspace_frame.saved_links(folder, name)
+        except (ValueError, OSError):
+            saved += '<p class="form-error">Saved frame analyses are unavailable.</p>'
         return render_case(self.root, name, self.runs, self.token, return_url=listing_url(*listing_options(query)), saved_responses=saved)
 
     def result_folder(self, name: str, query: dict) -> Path | None:
@@ -2257,6 +2431,20 @@ class WorkspaceHandler(BaseHTTPRequestHandler):
         body = json.dumps(data, separators=(",", ":"), allow_nan=False).encode("utf-8")
         self.send_content(body, "application/json; charset=utf-8", 200)
 
+    def send_surface(self, name: str, query: dict) -> None:
+        folder = self.result_folder(name, query)
+        if folder is None:
+            self.send_error(404)
+            return
+        try:
+            scene = surface_scene(folder)
+            body = json.dumps(scene, separators=(",", ":"), allow_nan=False).encode("utf-8")
+        except (OSError, OverflowError, ValueError) as error:
+            body = json.dumps({"error": str(error)}, ensure_ascii=False).encode("utf-8")
+            self.send_content(body, "application/json; charset=utf-8", 422)
+            return
+        self.send_content(body, "application/json; charset=utf-8", 200)
+
     def send_history(self, name: str, query: dict) -> None:
         folder = self.result_folder(name, query)
         if folder is None or not is_case_file(folder / HISTORY_FILE):
@@ -2305,15 +2493,20 @@ class WorkspaceHandler(BaseHTTPRequestHandler):
                 remaining -= len(part)
 
 
-def serve_workspace(root: Path, port: int, launcher: str | None = None) -> None:
+def workspace_server(root: Path, port: int, launcher: str | None = None) -> ThreadingHTTPServer:
     if not 0 <= port <= 65535:
         raise ValueError("workspace port must be between 0 and 65535")
     root = root.resolve()
     if root.exists() and not root.is_dir():
         raise ValueError("workspace root must be a directory")
     root.mkdir(parents=True, exist_ok=True)
-    handler = partial(WorkspaceHandler, root=root, token=token_urlsafe(32), runs=LocalRuns(launcher), exports=StoryExports())
-    with ThreadingHTTPServer(("127.0.0.1", port), handler) as server:
+    handler = partial(WorkspaceHandler, root=root, token=token_urlsafe(32), runs=LocalRuns(resolve_launcher(launcher)),
+                      exports=StoryExports())
+    return ThreadingHTTPServer(("127.0.0.1", port), handler)
+
+
+def serve_workspace(root: Path, port: int, launcher: str | None = None) -> None:
+    with workspace_server(root, port, launcher) as server:
         print(f"Windforma workspace: http://127.0.0.1:{server.server_port}", flush=True)
         try:
             server.serve_forever()

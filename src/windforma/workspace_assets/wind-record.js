@@ -1,5 +1,6 @@
 const traceCanvas = document.querySelector("[data-wind-trace]");
 const trace = JSON.parse(traceCanvas.dataset.windTrace);
+const themeColor = (name, fallback) => window.WindformaTheme ? window.WindformaTheme.color(name, fallback) : fallback;
 
 function drawWindTrace() {
   const width = traceCanvas.clientWidth;
@@ -25,17 +26,17 @@ function drawWindTrace() {
   const x = t => left + (t - start) / (end - start) * (right - left);
   const y = v => bottom - (v - low + pad) / (high - low + 2 * pad) * (bottom - top);
   if (trace.window) {
-    ctx.fillStyle = "#f7df99";
+    ctx.fillStyle = themeColor("--warning-soft", "#f7df99");
     ctx.fillRect(x(trace.window[0]), top, Math.max(2, x(trace.window[1]) - x(trace.window[0])), bottom - top);
   }
-  ctx.strokeStyle = "#71868b";
+  ctx.strokeStyle = themeColor("--chart-axis", "#71868b");
   ctx.setLineDash([4, 4]);
   ctx.beginPath();
   ctx.moveTo(left, y(trace.mean));
   ctx.lineTo(right, y(trace.mean));
   ctx.stroke();
   ctx.setLineDash([]);
-  ctx.strokeStyle = "#076e67";
+  ctx.strokeStyle = themeColor("--series-1", "#076e67");
   ctx.lineWidth = 2;
   ctx.beginPath();
   trace.points.forEach(([time, speed], i) => {
@@ -43,7 +44,7 @@ function drawWindTrace() {
     else ctx.lineTo(x(time), y(speed));
   });
   ctx.stroke();
-  ctx.fillStyle = "#344c52";
+  ctx.fillStyle = themeColor("--chart-text", "#344c52");
   ctx.fillText("m/s", 3, 14);
   ctx.textAlign = "right";
   ctx.fillText(format(high), left - 6, y(high) + 4);
@@ -54,3 +55,4 @@ function drawWindTrace() {
 }
 
 new ResizeObserver(drawWindTrace).observe(traceCanvas);
+if (window.WindformaTheme) window.WindformaTheme.onChange(drawWindTrace);

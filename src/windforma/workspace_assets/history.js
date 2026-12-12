@@ -3,7 +3,8 @@ const historyCanvas = historyPanel.querySelector("canvas");
 const plot = historyCanvas.getContext("2d");
 const historyStatus = historyPanel.querySelector("[data-history-status]");
 const filters = [...historyPanel.querySelectorAll("[data-series]")];
-const seriesColors = ["#146455", "#954617", "#37558d"];
+const seriesColors = [["--series-1", "#146455"], ["--series-2", "#954617"], ["--series-3", "#37558d"]];
+const themeColor = (name, fallback) => window.WindformaTheme ? window.WindformaTheme.color(name, fallback) : fallback;
 let series;
 
 function logResidual(value) { return Math.log10(Math.max(value, 1e-12)); }
@@ -29,8 +30,8 @@ function drawHistory() {
   const x = (index) => bounds.left + (index - start) / Math.max(1, end - start) * (bounds.right - bounds.left);
   const y = (value) => bounds.bottom - (value - lower) / (upper - lower) * (bounds.bottom - bounds.top);
   plot.font = `${11 * ratio}px system-ui`;
-  plot.fillStyle = "#495d64";
-  plot.strokeStyle = "#ccd9db";
+  plot.fillStyle = themeColor("--chart-text", "#495d64");
+  plot.strokeStyle = themeColor("--chart-grid", "#ccd9db");
   plot.lineWidth = ratio;
   plot.textAlign = "right";
   plot.textBaseline = "middle";
@@ -50,8 +51,8 @@ function drawHistory() {
 
   filters.forEach((checkbox, index) => {
     if (!checkbox.checked) return;
-    plot.strokeStyle = seriesColors[index];
-    plot.lineWidth = 1.6 * ratio;
+    plot.strokeStyle = themeColor(...seriesColors[index]);
+    plot.lineWidth = 2 * ratio;
     plot.beginPath();
     for (let row = 0; row < series.length; row++) {
       const point = series[row];
@@ -66,6 +67,7 @@ function drawHistory() {
 
 if (plot) {
   new ResizeObserver(drawHistory).observe(historyCanvas);
+  if (window.WindformaTheme) window.WindformaTheme.onChange(drawHistory);
   filters.forEach((checkbox) => checkbox.addEventListener("change", drawHistory));
   fetch(historyPanel.dataset.historyUrl).then(async response => {
     const data = await response.json();

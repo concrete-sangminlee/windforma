@@ -130,10 +130,17 @@ def main(argv=None) -> int:
     modes.add_argument("--predictions", type=Path, help="score a CSV containing all held-out predictions")
     modes.add_argument("--baseline-csv", action="store_true", help="write the reference predictions as a submission CSV")
     modes.add_argument("--export-data", type=Path, help="copy the frozen split, native face tables and receipts into a new directory")
-    workspace = commands.add_parser("workspace", help="open the local case browser")
+    launcher_help = ("how OpenFOAM starts: auto (native install, else Docker), native, docker, "
+                     "or the path of a launcher script")
+    workspace = commands.add_parser("workspace", help="serve the workspace for a browser on this computer")
     workspace.add_argument("--root", type=Path, default=Path("runs"), help="directory containing case folders")
     workspace.add_argument("--port", type=int, default=8765, help="local HTTP port")
-    workspace.add_argument("--foam-launcher", default=os.environ.get("WINDFORMA_FOAM_LAUNCHER"))
+    workspace.add_argument("--foam-launcher", default=os.environ.get("WINDFORMA_FOAM_LAUNCHER"), help=launcher_help)
+    app = commands.add_parser("app", help="open the workspace in a desktop window, or in the browser without one")
+    app.add_argument("--root", type=Path, default=Path("runs"), help="directory containing case folders")
+    app.add_argument("--port", type=int, default=0, help="local HTTP port; 0 picks a free one")
+    app.add_argument("--foam-launcher", default=os.environ.get("WINDFORMA_FOAM_LAUNCHER"), help=launcher_help)
+    app.add_argument("--browser", action="store_true", help="use the default browser even when a window toolkit is installed")
     for action, help_text in (
         ("prepare", "write an OpenFOAM case"),
         ("run", "generate, solve and summarize an OpenFOAM case"),
@@ -563,6 +570,11 @@ def main(argv=None) -> int:
             return 0
         if args.action == "workspace":
             serve_workspace(args.root, args.port, args.foam_launcher)
+            return 0
+        if args.action == "app":
+            from .desktop import open_app
+
+            open_app(args.root, args.port, args.foam_launcher, browser=args.browser)
             return 0
         if args.action in ("run-transient", "run-stl-transient"):
             case = args.case.resolve()
