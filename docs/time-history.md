@@ -60,7 +60,7 @@ The design spectrum is the two-parameter spectrum of ASCE 7-10 §11.4.5, ASCE 7-
 | T<sub>S</sub> < T ≤ T<sub>L</sub> | S<sub>D1</sub> / T |
 | T > T<sub>L</sub> | S<sub>D1</sub> T<sub>L</sub> / T² |
 
-**How the factor is found.** Windforma computes the 5 %-damped pseudo-acceleration spectrum of the record on at least 100 periods per decade (at least 25 in all) across the range. With two directions it combines the two spectra as the square root of the sum of their squares (SRSS). The scale factor is the largest ratio of the required level to that spectrum, so the scaled record touches the required level at one period, the controlling period, and lies above it everywhere else in the range. One factor multiplies both directions, on top of the scale factors you entered.
+**How the factor is found.** Windforma computes the 5 %-damped pseudo-acceleration spectrum of the record on at least 100 periods per decade (at least 25 in all) across the range. The spectrum is evaluated between the samples of the record as described under [What the result contains](#what-the-result-contains). With two directions it combines the two spectra as the square root of the sum of their squares (SRSS). The scale factor is the largest ratio of the required level to that spectrum, so the scaled record touches the required level at one period, the controlling period, and lies above it everywhere else in the range. One factor multiplies both directions, on top of the scale factors you entered.
 
 **Which period.** The building period of a direction is the period of the vibration mode that moves the most mass in that direction. The range runs from the range start times the shorter of the two building periods to the range end times the longer one.
 
@@ -96,7 +96,7 @@ Limits of the scaling:
 | Peak base shear | Largest total horizontal force in the first-story columns, also given as a share of the building weight |
 | Peak roof acceleration | Absolute acceleration for earthquakes (ground plus structure). In milli-g for wind, the quantity comfort criteria limit |
 | Story table | Peak displacement, drift, acceleration and story shear for every story and direction |
-| Response spectrum | Peak pseudo-acceleration of a simple oscillator for 80 logarithmically spaced periods from 0.05 s to 6 s at the model damping, with the first mode marked. The periods are stated to six significant figures, so every computer evaluates the same values. The exact response to a record that varies linearly between samples is evaluated at 40 or more instants per oscillator period, so a peak between two samples is not missed |
+| Response spectrum | Peak pseudo-acceleration of a simple oscillator for 80 logarithmically spaced periods from 0.05 s to 6 s at the model damping, with the first mode marked. The periods are stated to six significant figures, so every computer evaluates the same values. The exact response to a record that varies linearly between samples is evaluated at 40 or more instants per oscillator period, so a peak between two samples is not missed. A record that would need more than 480,000 evaluation steps is evaluated more coarsely, and the analysis record states the value used as `points_per_shortest_period` |
 | Design spectrum scaling | When requested: the scale factor, the controlling period, the building period of each direction, and the scaled record spectrum against the design spectrum |
 | Drift check | Each story against the limit you entered, with the governing story |
 
