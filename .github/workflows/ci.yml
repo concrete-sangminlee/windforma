@@ -384,6 +384,7 @@ jobs:
         run: |
           python -m unittest discover -s tests -p test_frame_analysis.py -v
           python -m unittest discover -s tests -p test_time_history.py -v
+          python -m unittest discover -s tests -p test_design_spectrum.py -v
       - name: Solve matched scenes and verify exported structural loads in OpenSees through the browser
         run: |
           python scripts/check-workspace-browser.py runs/ci-workspace \
