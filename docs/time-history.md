@@ -14,7 +14,7 @@ A time history follows a building through an event, step by step. Windforma shak
 
 1. Start the workspace with `windforma app` or `windforma workspace --root runs`, then choose **Time history** in the sidebar.
 2. Choose **Open the solved example** to see a finished ten-story analysis, or stay on the form.
-3. Leave the defaults and choose **Run time history**. A 24 s record of a ten-story frame takes a few seconds.
+3. Leave the defaults and choose **Run time history**. A 24 s record of a ten-story frame takes a few seconds. A sheet names the step OpenSees is working on and counts the time steps of the analysis as they are solved.
 4. Read **What the result says**, then press play in the 3D view. Click any history chart to move the building to that instant.
 
 ![The four-step earthquake form: building, frame, ground motion, damping and check](images/workspace-time-history-setup.jpg)
@@ -183,6 +183,18 @@ The building model for `analyze-ground-motion` is version 1 JSON:
 ```
 
 Set `steps_per_sample` to a whole number to override the automatic time step. The time step check still applies.
+
+### Follow a long run from a script
+
+Set `WINDFORMA_PROGRESS=1` to receive a line on standard error when each stage starts, and about 200 more spread over the transient analysis. The workspace reads the same lines to draw its progress sheet. The result on standard output is byte-identical with and without the variable.
+
+```text
+windforma-progress {"stage": "model"}
+windforma-progress {"stage": "transient", "done": 1200, "total": 2400}
+windforma-progress {"stage": "report"}
+```
+
+Stages are `model`, `scaling` when a design spectrum is given, `transfer` for a gust analysis, `transient`, `newmark`, `exact`, `spectrum` and `report`. The workspace gives the transient stage 85 % of its ring, close to its measured share of the run time in the bundled two-direction example, and shares the rest between the checks that follow. The ring estimates work done. No result depends on it.
 
 ## Assumptions and limits
 

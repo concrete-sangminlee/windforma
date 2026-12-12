@@ -6,7 +6,7 @@ from pathlib import Path
 from xml.etree import ElementTree
 
 from .config import Job
-from .mesh import FACADES
+from .mesh import FACADES, horizontal_axis, outer_patch
 from .stl import decode_stl
 from .surface import ascii_values
 
@@ -17,6 +17,7 @@ PRESSURE_LIMIT = 64 * 1024 * 1024
 FACE_LIMIT = 400_000
 LABELS = {"building": "Target building", "context": "Surroundings", "roof": "Roof", "east": "East facade",
           "west": "West facade", "north": "North facade", "south": "South facade"}
+DOMAIN_SIDES = {"x_low": (-1, 0, 0), "x_high": (1, 0, 0), "y_low": (0, -1, 0), "y_high": (0, 1, 0)}
 
 
 def regular_file(path: Path) -> bool:
@@ -175,6 +176,15 @@ def part(case: Path, name: str, role: str, notes: list[str]) -> dict | None:
     return {"id": name, "label": LABELS.get(name, name), "role": role, **surface}
 
 
+def flow_domain(job: Job) -> dict:
+    building = job.building
+    towards_x, towards_y = job.wind.direction
+    xs, _, _ = horizontal_axis(building.width_m, building.height_m, towards_x, job.solver.cells_per_height, domain=job.domain)
+    ys, _, _ = horizontal_axis(building.depth_m, building.height_m, towards_y, job.solver.cells_per_height, domain=job.domain)
+    return {"low": [xs[0], ys[0], 0.0], "high": [xs[-1], ys[-1], building.height_m * (1 + job.domain.above_roof_h)],
+            "patches": {side: outer_patch(offset, job.wind.direction) for side, offset in DOMAIN_SIDES.items()}}
+
+
 def surface_scene(case: Path) -> dict:
     notes: list[str] = []
     parts = []
@@ -230,4 +240,5 @@ def surface_scene(case: Path) -> dict:
         scene["wind"] = {"from_deg": wind.from_deg, "towards_xy": wind.direction, "reference_speed_m_s": wind.reference_speed_m_s,
                          "reference_height_m": wind.reference_height_m, "dynamic_pressure_pa": wind.dynamic_pressure_pa}
         scene["building"] = {"height_m": job.building.height_m}
+        scene["domain"] = flow_domain(job)
     return scene

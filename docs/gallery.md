@@ -77,6 +77,7 @@ A uniform ground map and a stepped map use the same empty-domain mesh. Their dow
 | Engineering task | Open the screen | Read the guide |
 | --- | --- | --- |
 | Set up a tower or import an STL | [Tower setup](images/workspace-tower-setup.jpg) · [Mobile import](images/workspace-setup-mobile.jpg) | [Workspace](workspace.md#run-the-tower-example) |
+| Watch a run in progress | [Live run panel](images/workspace-run-monitor.jpg) · [Flow domain](images/workspace-flow-domain.jpg) | [Live panel](workspace.md#watch-a-run-while-it-works) |
 | Compare surroundings | [Isolated and surrounded cases](images/workspace-context-comparison.jpg) | [Scene comparison](workspace.md#compare-the-effect-of-surroundings) |
 | Inspect design wall pressure | [Wall cladding worksheet](images/workspace-wall-cladding.jpg) | [Design worksheets](wind-design.md) |
 | Inspect wind-tunnel evidence | [TPU facade and height bands](images/workspace-tpu-tap-bands.jpg) | [TPU validation](tpu-validation.md) |

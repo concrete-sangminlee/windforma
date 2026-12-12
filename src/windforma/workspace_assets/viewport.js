@@ -857,7 +857,7 @@
       setBands(count) { state.bands = count; buildLuts(); invalidate(); },
       ramp(name) { return state.theme.ramps[name] || []; },
       ink() { return state.theme.ink; },
-      refit() { measure(); fit(); },
+      refit(animate = false) { measure(); fit(animate); },
       setHome(view, apply = true) {
         home = { ...PRESETS.iso, ...view };
         if (apply) setView("iso", false);

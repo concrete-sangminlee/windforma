@@ -5,7 +5,7 @@ Windforma focuses on building wind engineering from geometry and site inputs to 
 ## 1. First engineering project
 
 - **Delivered.** Wall cladding inputs are editable in the browser, including the wind speed basis, component locations and areas, and coefficient sources. The form and the CLI use the same calculation and exports. [Wind design](wind-design.md#exterior-wall-cladding)
-- **Delivered.** The solved tower opens as an editable project with bundled geometry and wind inputs. The browser workflow covers mesh checks, solver progress, pressure review and structural export. Interrupted STL meshes can restart in a new case using verified inputs. [Run the tower example](workspace.md#run-the-tower-example)
+- **Delivered.** The solved tower opens as an editable project with bundled geometry and wind inputs. The browser workflow covers mesh checks, a live view of every solver step with residual and force charts, pressure review and structural export. Interrupted STL meshes can restart in a new case using verified inputs. [Run the tower example](workspace.md#run-the-tower-example)
 - The automated browser run checks the reference story report against the CLI and records elapsed preparation, meshing, solving and load transfer times. Measure first-time engineers’ task completion, elapsed time, actions and input failures with their own geometry.
 
 ## 2. Design coverage and structural review
@@ -35,7 +35,7 @@ Windforma does not claim to replace general-purpose structural or CFD suites. It
 | Seismic analysis | Linear time history with one or two horizontal components, each record scaled to a two-parameter design spectrum on request | Nonlinear hinges and fibres, P-Δ, record selection, suite averaging and spectral matching, response-spectrum analysis | Suites of records with their average and envelope, response-spectrum analysis, then P-Δ |
 | Wind dynamics | Quasi-steady, fully correlated gust loading from a speed record | Spatially correlated buffeting, across-wind and torsional response, code gust-factor procedures | Coherence-weighted story loads using the existing paired-probe analysis |
 | CFD | Steady RANS with screened meshes, plus URANS and LES pilots | Automated meshing of arbitrary sites, validated peak pressures, GPU solvers | Peak-pressure validation against wind-tunnel records |
-| Interface | Browser and desktop workspace with WebGL 2 views and guided forms | Graphical model editing, report builders, multi-user projects | Graphical frame editing and a combined project report |
+| Interface | Browser and desktop workspace with WebGL 2 views, guided forms and live run monitoring from the solver logs | Graphical model editing, live flow-field previews during a solve, report builders, multi-user projects | Graphical frame editing and a combined project report |
 | Platforms | Linux tested in CI; Windows and macOS through Docker | Signed installers and native solver builds | Packaged desktop installers |
 
 ## 4. Open-source release
