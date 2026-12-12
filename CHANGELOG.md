@@ -7,7 +7,7 @@
 - Apply simultaneous CFD story loads to a three-dimensional OpenSees moment frame with rigid floors. Review displacement, drift against a limit, vibration modes and member forces, with seven checks repeated in every analysis. [Frame analysis](docs/frame-analysis.md)
 - Work in a redesigned application: a sidebar and command palette, light and dark themes, a WebGL 2 pressure studio with face picking, and animated 3D frame views. `windforma app` opens it in a desktop window or the browser on Windows, macOS and Linux. [Install and run](docs/install.md)
 - Start OpenFOAM through a built-in Docker launcher when no native install is found, and see detected solvers and versions under **Solvers and setup**.
-- `analyze-frame`, `analyze-ground-motion` and `analyze-gust` reproduce every workspace analysis byte for byte from the command line.
+- `analyze-frame`, `analyze-ground-motion` and `analyze-gust` reproduce every workspace analysis byte for byte from the command line on the same computer.
 
 ## 0.12.0 engineering preview
 

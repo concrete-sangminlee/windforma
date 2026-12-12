@@ -80,7 +80,7 @@ A record is marked verified only when every check passes. The workspace shows a 
 
 ## Command line
 
-The workspace runs the same commands and stores their output unchanged, so a saved analysis and a command-line run with the same inputs are byte-identical.
+The workspace runs the same commands and stores their output unchanged, so a saved analysis and a command-line run with the same inputs are byte-identical on the same computer. Between computers the last digits can differ, because processors and linear algebra libraries round differently; every analysis repeats its verification checks wherever it runs.
 
 ```sh
 windforma analyze-ground-motion \

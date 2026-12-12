@@ -174,8 +174,10 @@
     const count = runPanel.querySelector("[data-run-count]");
     const meter = runPanel.querySelector("progress");
     const update = async () => {
+      const request = new AbortController();
+      const deadline = setTimeout(() => request.abort(), 20000);
       try {
-        const response = await fetch(runPanel.dataset.progressUrl, { cache: "no-store" });
+        const response = await fetch(runPanel.dataset.progressUrl, { cache: "no-store", signal: request.signal });
         if (response.status === 404) {
           message.textContent = "The case could not be found.";
           return;
@@ -203,6 +205,8 @@
       } catch (error) {
         setTimeout(update, 4000);
         return;
+      } finally {
+        clearTimeout(deadline);
       }
       setTimeout(update, 2000);
     };
