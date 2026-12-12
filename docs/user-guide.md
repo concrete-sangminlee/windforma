@@ -92,7 +92,7 @@ Open a solved steady STL case, or choose a solved direction inside a study. Unde
 
 Check the numerical screening label. Windforma compares each included input, geometry and CSV with the solve's SHA-256 digest when available. A changed file with a recorded digest blocks export. Older reports identify missing digest coverage. Each STL is limited to 32 MiB and each pressure CSV to 16 MiB. Surface previews sample the geometry and retain both pressure extremes. The embedded CSV keeps every original row.
 
-To characterize a measured approach wind before setting the CFD inputs, open **Wind record** from the home page. For two synchronized instruments choose **Compare paired probes** to inspect how their fluctuations relate at each frequency. [Single-record walkthrough](wind-record.md) · [Paired-probe guide](wind-coherence.md)
+To characterize a measured approach wind before setting the CFD inputs, choose **Wind record** in the sidebar. For two synchronized instruments choose **Compare paired probes** to inspect how their fluctuations relate at each frequency. [Single-record walkthrough](wind-record.md) · [Paired-probe guide](wind-coherence.md)
 
 ## Give loads to a structural engineer
 

@@ -86,11 +86,14 @@ def main() -> None:
                         page.wait_for_timeout(600)
                         geometry.screenshot(path=args.output / filename, quality=93, animations="disabled")
 
-                    def capture(path, filename, height, step=None, clip=None):
-                        context = browser.new_context(viewport={"width": 1360, "height": height}, device_scale_factor=2,
+                    def capture(path, filename, height, step=None, clip=None, prepare=None, width=1360):
+                        context = browser.new_context(viewport={"width": width, "height": height}, device_scale_factor=2,
                                                       reduced_motion="reduce")
                         view = context.new_page()
                         view.goto(url + path, wait_until="networkidle")
+                        if prepare is not None:
+                            prepare(view)
+                            view.wait_for_load_state("networkidle")
                         if step is not None:
                             view.get_by_role("status").filter(has_text="columns ·").wait_for()
                             slider = view.get_by_role("slider", name="Time")
@@ -105,12 +108,58 @@ def main() -> None:
                         target.screenshot(path=args.output / filename, type="jpeg", quality=86, animations="disabled")
                         context.close()
 
+                    def american_edition(view):
+                        view.get_by_role("link", name="ASCE/SEI 7-22").click()
+                        view.get_by_text("3-second gust at 10 m", exact=False).wait_for()
+
+                    def cladding_form(view):
+                        view.get_by_role("link", name="Create wall cladding worksheet").click()
+                        view.get_by_role("link", name="Load example inputs").click()
+                        view.get_by_role("group", name="Component 1", exact=True).wait_for()
+
+                    def phase_delay(view):
+                        view.get_by_role("link", name="Explore a known phase delay").click()
+                        slider = view.get_by_role("slider", name="Frequency bin")
+                        slider.fill("3")
+                        slider.dispatch_event("input")
+                        view.locator("#coherence-reading").get_by_text("Phase -90°", exact=False).wait_for()
+                        slider.blur()
+
+                    def facade_runs(baseline, candidate, chart, settings=False):
+                        def prepare(view):
+                            view.get_by_label("Baseline").select_option(label=baseline)
+                            view.get_by_label("Candidate").select_option(label=candidate)
+                            view.get_by_label("Chart").select_option(label=chart)
+                            view.get_by_role("button", name="Compare runs").click()
+                            view.locator("[data-validation-plot]").wait_for(state="visible")
+                            if settings:
+                                view.get_by_text("Compare model settings", exact=True).click()
+                                view.get_by_role("region", name="Selected model settings").wait_for()
+                        return prepare
+
+                    def tap_bands(view):
+                        view.get_by_label("OpenFOAM run").select_option(label="SST · 117,987 cells · logarithmic inlet")
+                        view.get_by_role("combobox", name="Facade", exact=True).select_option("north")
+                        view.get_by_role("button", name="Show facade").click()
+                        view.get_by_role("heading", name="North facade by span").wait_for()
+
                     capture("/", "workspace-app-home.jpg", 860)
                     capture("/example", "workspace-pressure-studio.jpg", 860)
                     capture("/example/frame-analysis", "workspace-frame-analysis.jpg", 1130, step=400)
                     capture("/time-history", "workspace-time-history-setup.jpg", 1420)
                     capture("/example/time-history", "workspace-time-history.jpg", 1290, step=974)
                     capture("/example/gust-history", "workspace-gust-history.jpg", 1000, step=80, clip=".chart-grid")
+                    capture("/", "workspace-workbench.jpg", 835)
+                    capture("/wind-design", "workspace-wind-design.jpg", 1240, prepare=american_edition)
+                    capture("/wind-design?view=cladding", "workspace-wall-cladding.jpg", 1000)
+                    capture("/wind-design?view=cladding", "workspace-guided-cladding.jpg", 1160, prepare=cladding_form)
+                    capture("/wind-record?example=1", "workspace-wind-record.jpg", 1150)
+                    capture("/wind-coherence", "workspace-wind-coherence.jpg", 1100, prepare=phase_delay)
+                    capture("/validation", "workspace-tpu-validation.jpg", 1110,
+                            prepare=facade_runs("Oblique box · fine", "Wind-aligned STL · pilot", "Mean Cp"))
+                    capture("/validation", "workspace-tpu-sensitivity.jpg", 1460,
+                            prepare=facade_runs("Wind-aligned STL · pilot", "Wind-aligned STL · SST upwind", "Signed error", settings=True))
+                    capture("/tap-validation", "workspace-tpu-tap-bands.jpg", 1240, prepare=tap_bands)
                 finally:
                     browser.close()
         finally:

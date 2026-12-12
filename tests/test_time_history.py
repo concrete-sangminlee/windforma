@@ -8,7 +8,7 @@ import unittest
 
 from windforma.time_history import (
     GRAVITY_M_S2, KIND, LIMITS, analyze_ground_motion, analyze_gust, exact_history, history_csv, modal_recurrence,
-    newmark_history, rayleigh, read_building, read_ground_motion, response_spectrum,
+    newmark_history, rayleigh, read_building, read_ground_motion, response_spectrum, spectrum_periods,
 )
 from windforma.workspace_example import (
     FRAME_LOADS, FRAME_MODEL, FRAME_SCHEDULE, GUST_HISTORY, GUST_RECORD, SEISMIC_MODEL, SEISMIC_RECORD, SEISMIC_RECORDS, TOWER,
@@ -243,14 +243,22 @@ class ClosedFormTests(unittest.TestCase):
                                    np.stack((50 * np.sin(6 * coarse), 20 * np.cos(11 * coarse)), axis=1), 0.02, start)
         self.assertLess(np.max(np.abs(sampled - reference[::64])), 1e-2 * np.max(np.abs(reference)))
 
+    def test_spectrum_periods_are_decimal_values_on_a_logarithmic_grid(self):
+        periods = spectrum_periods().tolist()
+        self.assertEqual((len(periods), periods[0], periods[-1]), (80, 0.05, 6.0))
+        self.assertEqual(periods, [float(f"{period:.6g}") for period in periods])
+        self.assertEqual(periods, SEISMIC["response_spectrum"]["period_s"])
+        ratio = (6.0 / 0.05) ** (1 / 79)
+        for shorter, longer in zip(periods, periods[1:]):
+            self.assertAlmostEqual(longer / shorter, ratio, delta=2e-5)
+
     def test_response_spectrum_matches_fine_step_integration(self):
         import numpy as np
 
         dt, ratio = 0.01, 0.05
         record = np.array(read_ground_motion(SEISMIC_RECORDS["x"].read_bytes())["acceleration_m_s2"][:1201])
         periods, spectrum = response_spectrum(record, dt, ratio)
-        self.assertAlmostEqual(periods[0], 0.05)
-        self.assertAlmostEqual(periods[-1], 6.0)
+        self.assertEqual((periods[0], periods[-1]), (0.05, 6.0))
         fine = dt / 40
         times = np.arange(0, dt * (len(record) - 1) + fine / 2, fine)
         ground = np.interp(times, np.arange(len(record)) * dt, record)
@@ -278,6 +286,10 @@ class OpenSeesTimeHistoryTests(unittest.TestCase):
                 for axis in ("x", "y"):
                     self.assertAlmostEqual(level[quantity][axis]["signed"], saved[quantity][axis]["signed"], delta=scale)
         self.assertEqual(report["response_spectrum"]["period_s"], SEISMIC["response_spectrum"]["period_s"])
+        for axis in ("x", "y"):
+            for value, saved in zip(report["response_spectrum"]["pseudo_acceleration_m_s2"][axis],
+                                    SEISMIC["response_spectrum"]["pseudo_acceleration_m_s2"][axis], strict=True):
+                self.assertAlmostEqual(value, saved, delta=1e-9)
 
     def test_symmetric_frame_moves_only_along_the_shaken_axis(self):
         report = analyze_ground_motion(model(), {"x": pulse(0.02, 301, 0.5)})

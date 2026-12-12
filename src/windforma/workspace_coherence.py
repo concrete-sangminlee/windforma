@@ -52,7 +52,7 @@ def coherence_results(report: dict) -> str:
     <div><dt>Averaged segments</dt><dd>{report["segment_count"]}</dd></div>
     <div><dt>Segment duration</dt><dd>{report["segment_duration_s"]:.5g}<small>s</small></dd></div>
     <div><dt>Sample interval</dt><dd>{report["time_step_s"]:.5g}<small>s</small></dd></div></dl>
-    <figure class="wind-trace"><figcaption id="coherence-caption">Co-coherence (solid teal) and quadrature coherence (dashed purple) on a scale from −1 to +1.</figcaption>
+    <figure class="wind-trace"><figcaption id="coherence-caption">Co-coherence (solid line) and quadrature coherence (dashed line) on a scale from −1 to +1.</figcaption>
     <canvas id="coherence-plot" role="img" aria-labelledby="coherence-caption" width="800" height="200"></canvas></figure>
     <div class="coherence-inspector">{inspector}</div>
     <p>Negative quadrature at a quarter-period delay means B lags A. Missing bins have negligible power.

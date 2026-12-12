@@ -57,7 +57,7 @@ windforma analyze-frame \
   --drift-limit-pct 0.25 > frame-response.json
 ```
 
-Run `windforma analyze-frame` without arguments to reproduce the bundled tower. `--format history-csv` writes floor histories and `--format member-csv` writes the end forces of every column and beam. `--require-within-limit` exits with status 2 when a story exceeds the drift limit. The workspace stores the command output unchanged, so both routes give byte-identical records for the same inputs.
+Run `windforma analyze-frame` without arguments to reproduce the bundled tower. `--format history-csv` writes floor histories and `--format member-csv` writes the end forces of every column and beam. `--require-within-limit` exits with status 2 when a story exceeds the drift limit. The workspace stores the command output unchanged, so both routes give byte-identical records for the same inputs on the same computer. Between computers the last digits can differ, and each analysis repeats its checks wherever it runs.
 
 ## Assumptions and limits
 

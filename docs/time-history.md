@@ -48,7 +48,7 @@ The built-in sample is synthetic: filtered noise with a Clough–Penzien spectru
 | Peak base shear | Largest total horizontal force in the first-story columns, also given as a share of the building weight |
 | Peak roof acceleration | Absolute acceleration for earthquakes (ground plus structure). In milli-g for wind, the quantity comfort criteria limit |
 | Story table | Peak displacement, drift, acceleration and story shear for every story and direction |
-| Response spectrum | Peak pseudo-acceleration of a simple oscillator for 80 periods from 0.05 s to 6 s at the model damping, with the first mode marked |
+| Response spectrum | Peak pseudo-acceleration of a simple oscillator for 80 logarithmically spaced periods from 0.05 s to 6 s at the model damping, with the first mode marked. The periods are stated to six significant figures, so every computer evaluates the same values |
 | Drift check | Each story against the limit you entered, with the governing story |
 
 Tables show magnitudes. The analysis record keeps the sign and time of every peak.
@@ -80,7 +80,7 @@ A record is marked verified only when every check passes. The workspace shows a 
 
 ## Command line
 
-The workspace runs the same commands and stores their output unchanged, so a saved analysis and a command-line run with the same inputs are byte-identical.
+The workspace runs the same commands and stores their output unchanged, so a saved analysis and a command-line run with the same inputs are byte-identical on the same computer. Between computers the last digits can differ, because processors and linear algebra libraries round differently; every analysis repeats its verification checks wherever it runs.
 
 ```sh
 windforma analyze-ground-motion \
