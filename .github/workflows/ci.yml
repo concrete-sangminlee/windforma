@@ -380,6 +380,10 @@ jobs:
         run: |
           python -m unittest discover -s tests -p test_building_response.py -v
           python -m unittest discover -s tests -p test_workspace_project_response.py -v
+      - name: Reproduce the frame analysis and the time histories against independent solutions
+        run: |
+          python -m unittest discover -s tests -p test_frame_analysis.py -v
+          python -m unittest discover -s tests -p test_time_history.py -v
       - name: Solve matched scenes and verify exported structural loads in OpenSees through the browser
         run: |
           python scripts/check-workspace-browser.py runs/ci-workspace \

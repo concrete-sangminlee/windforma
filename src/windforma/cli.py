@@ -494,6 +494,26 @@ def main(argv=None) -> int:
     frame.add_argument("--require-within-limit", action="store_true",
                        help="exit with status 2 when any story exceeds the entered drift limit")
     frame.add_argument("--format", choices=("json", "history-csv", "member-csv"), default="json")
+    ground = commands.add_parser("analyze-ground-motion",
+                                 help="run a linear earthquake time history of a rigid-diaphragm OpenSees moment frame")
+    ground.add_argument("--model", type=Path, help="story heights, masses, column lines, sections and damping JSON (default: bundled ten-story frame)")
+    ground.add_argument("--record-x", type=Path, help="ground acceleration along X: PEER AT2 or CSV with time_s and acceleration_g")
+    ground.add_argument("--record-y", type=Path, help="ground acceleration along Y in the same format and time step")
+    ground.add_argument("--drift-limit-pct", help="assess peak story drift against a project limit in percent")
+    ground.add_argument("--require-within-limit", action="store_true",
+                        help="exit with status 2 when any story exceeds the entered drift limit")
+    ground.add_argument("--format", choices=("json", "history-csv"), default="json")
+    gust = commands.add_parser("analyze-gust", help="run a linear gust time history of the OpenSees frame under CFD story loads")
+    gust.add_argument("--case", type=Path, help="solved STL case (default: bundled 45-degree tower)")
+    gust.add_argument("--loads", type=Path, help="simultaneous structural load CSV")
+    gust.add_argument("--schedule", type=Path, help="floor node schedule CSV")
+    gust.add_argument("--model", type=Path, help="column lines, sections, masses and damping JSON")
+    gust.add_argument("--wind", type=Path, help="wind speed record CSV with time_s and along_wind_m_s (default: bundled record)")
+    gust.add_argument("--load-case", help="select a single case from the loads CSV")
+    gust.add_argument("--drift-limit-pct", help="assess peak story drift against a project limit in percent")
+    gust.add_argument("--require-within-limit", action="store_true",
+                      help="exit with status 2 when any story exceeds the entered drift limit")
+    gust.add_argument("--format", choices=("json", "history-csv"), default="json")
     verify = commands.add_parser("verify-story-import", help="check a structural load CSV in OpenSees against native pressures")
     verify.add_argument("case", type=Path)
     verify.add_argument("loads", type=Path)
@@ -985,6 +1005,37 @@ def main(argv=None) -> int:
                 print(json.dumps(report, allow_nan=False, separators=(",", ":")))
             else:
                 sys.stdout.write(frame_history_csv(report) if args.format == "history-csv" else member_csv(report))
+            if args.require_within_limit and report["drift_check"]["exceeded_count"]:
+                return 2
+            return 0 if report["verified"] else 2
+        if args.action in ("analyze-ground-motion", "analyze-gust"):
+            from .time_history import analyze_ground_motion, analyze_gust, history_csv
+            from .workspace_example import FRAME_LOADS, FRAME_MODEL, FRAME_SCHEDULE, GUST_RECORD, SEISMIC_MODEL, SEISMIC_RECORDS, TOWER
+
+            if args.require_within_limit and args.drift_limit_pct is None:
+                raise ValueError("--require-within-limit requires --drift-limit-pct.")
+            try:
+                if args.action == "analyze-ground-motion":
+                    chosen = {"x": args.record_x, "y": args.record_y}
+                    if args.model is None and not any(chosen.values()):
+                        chosen = SEISMIC_RECORDS
+                    elif args.model is None or not any(chosen.values()):
+                        raise ValueError("Supply --model together with --record-x, --record-y or both")
+                    report = analyze_ground_motion((args.model or SEISMIC_MODEL).read_bytes(),
+                                                   {axis: path.read_bytes() for axis, path in chosen.items() if path}, args.drift_limit_pct)
+                else:
+                    if args.case is not None and not all((args.loads, args.schedule, args.model)):
+                        raise ValueError("For a project case, supply --loads, --schedule and --model")
+                    report = analyze_gust(
+                        args.case or TOWER, (args.loads or FRAME_LOADS).read_bytes(), (args.schedule or FRAME_SCHEDULE).read_bytes(),
+                        (args.model or FRAME_MODEL).read_bytes(), (args.wind or GUST_RECORD).read_bytes(), args.load_case,
+                        args.drift_limit_pct)
+            except (KeyError, TypeError, IndexError) as error:
+                raise ValueError(f"incomplete time history input ({error})") from error
+            if args.format == "json":
+                print(json.dumps(report, allow_nan=False, separators=(",", ":")))
+            else:
+                sys.stdout.write(history_csv(report))
             if args.require_within_limit and report["drift_check"]["exceeded_count"]:
                 return 2
             return 0 if report["verified"] else 2
