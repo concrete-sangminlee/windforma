@@ -8,6 +8,7 @@ from math import ceil, hypot, isclose, isfinite, pi
 from pathlib import Path
 import re
 
+from .design_spectrum import TARGET_DAMPING, combined_spectrum, design_spectrum, read_target, scale_factor, scaling_periods, scaling_range
 from .frame_analysis import (DOF, LINES, MAX_ELEMENTS, MAX_LINES, Frame, applied_resultant, drift_assessment, drift_fields,
                              element_count, governing, modal_rows, number, read_frame_model, solve_modes, solve_static,
                              transfer_loads)
@@ -27,6 +28,10 @@ MAX_LEVELS = 80
 STORED_LEVEL_SAMPLES = 30000
 SPECTRUM_PERIODS = 80
 SPECTRUM_RANGE_S = (0.05, 6.0)
+SPECTRUM_POINTS_PER_PERIOD = 40
+SPECTRUM_MAX_STEPS = 480000
+SCALING_CHECK_POINTS = 100
+SCALING_TOLERANCE = 0.01
 LIMITS = {"reciprocity_relative": 1e-9, "frequency_relative": 1e-6, "kinematics_relative": 1e-9, "solver_relative": 1e-6,
           "peak_relative": 0.02, "displacement_floor_m": 1e-9, "rotation_floor_rad": 1e-10, "drift_ratio_floor": 1e-10}
 SECTION_KEYS = ("youngs_modulus_pa", "column_width_x_m", "column_depth_y_m", "beam_width_m", "beam_depth_m")
@@ -205,14 +210,24 @@ def spectrum_periods():
     return np.array([float(f"{period:.6g}") for period in np.geomspace(*SPECTRUM_RANGE_S, SPECTRUM_PERIODS)])
 
 
-def response_spectrum(acceleration, dt, ratio):
+def spectrum_substeps(samples, dt, shortest_period):
+    wanted = ceil(SPECTRUM_POINTS_PER_PERIOD * dt / shortest_period - 1e-9)
+    return max(1, min(wanted, SPECTRUM_MAX_STEPS // (samples - 1)))
+
+
+def response_spectrum(acceleration, dt, ratio, periods=None):
     import numpy as np
 
-    periods = spectrum_periods()
+    periods = spectrum_periods() if periods is None else np.asarray(periods, dtype=float)
+    record = np.asarray(acceleration, dtype=float)
+    substeps = spectrum_substeps(len(record), dt, float(periods.min()))
+    step = dt / substeps
+    if substeps > 1:
+        record = np.interp(np.arange((len(record) - 1) * substeps + 1) * step, np.arange(len(record)) * dt, record)
     omega = 2 * pi / periods
-    (a, b, c, d), (a1, b1, c1, d1) = modal_recurrence(omega, np.full_like(omega, ratio), dt)
+    (a, b, c, d), (a1, b1, c1, d1) = modal_recurrence(omega, np.full_like(omega, ratio), step)
     q, v, peak = np.zeros_like(omega), np.zeros_like(omega), np.zeros_like(omega)
-    for before, after in zip(acceleration, acceleration[1:]):
+    for before, after in zip(record, record[1:]):
         q, v = a * q + b * v - c * before - d * after, a1 * q + b1 * v - c1 * before - d1 * after
         peak = np.maximum(peak, np.abs(q))
     return periods, omega**2 * peak
@@ -287,6 +302,49 @@ def significant_period(omega, shapes, mass, directions):
         share = np.cumsum((shapes.T @ (mass * influence))**2) / mass[d::3].sum()
         index = max(index, int(np.searchsorted(share, MASS_TARGET)))
     return 2 * pi / float(omega[min(index, len(omega) - 1)])
+
+
+def direction_periods(omega, shapes, mass, axes):
+    import numpy as np
+
+    periods = {}
+    for axis in axes:
+        d = AXES.index(axis)
+        periods[axis] = 2 * pi / float(omega[int(np.argmax((shapes[d::3].T @ mass[d::3])**2))])
+    return periods
+
+
+def spectrum_scaling(records, dt, target, fundamental):
+    import numpy as np
+
+    lower, upper = scaling_range(target, fundamental)
+    grid = scaling_periods(lower, upper)
+    spectra = {axis: response_spectrum(values, dt, TARGET_DAMPING, grid)[1] for axis, values in records.items()}
+    shape = (target["sds_g"], target["sd1_g"], target["long_period_s"])
+    factor, index = scale_factor(spectra, design_spectrum(grid, *shape), target["required_ratio"], GRAVITY_M_S2)
+    controlling = float(grid[index])
+    omega = 2 * pi / controlling
+    substeps = max(1, ceil(SCALING_CHECK_POINTS * dt / controlling - 1e-9))
+    samples = len(next(iter(records.values())))
+    times = np.arange((samples - 1) * substeps + 1) * (dt / substeps)
+    ground = np.column_stack([np.interp(times, np.arange(samples) * dt, factor * values) for values in records.values()])
+    count = ground.shape[1]
+    history = newmark_history(omega**2 * np.eye(count), np.ones(count), 2 * TARGET_DAMPING * omega, 0.0, -ground,
+                              dt / substeps, np.zeros(count))
+    independent = omega**2 * float(np.sqrt(np.sum(np.max(np.abs(history), axis=0)**2)))
+    required = target["required_ratio"] * float(design_spectrum(controlling, *shape)) * GRAVITY_M_S2
+    display = spectrum_periods()
+    shown = {axis: factor * response_spectrum(values, dt, TARGET_DAMPING, display)[1] for axis, values in records.items()}
+    return {
+        "target": {**target, "damping_ratio": TARGET_DAMPING}, "fundamental_period_s": fundamental,
+        "period_range_s": [lower, upper], "periods_checked": len(grid),
+        "combination": "single_component" if len(records) == 1 else "srss", "factor": factor,
+        "controlling_period_s": controlling, "independent_ratio": independent / required,
+        "independent_tolerance": SCALING_TOLERANCE,
+        "period_s": display.tolist(),
+        "target_pseudo_acceleration_m_s2": (design_spectrum(display, *shape) * GRAVITY_M_S2).tolist(),
+        "record_pseudo_acceleration_m_s2": combined_spectrum(shown).tolist(),
+    }
 
 
 def substeps_for(requested, record_dt, period, samples):
@@ -382,11 +440,14 @@ def stored_stride(samples, substeps, levels):
     return substeps * max(1, ceil(samples * levels / STORED_LEVEL_SAMPLES))
 
 
-def solve(ops, frame, stories, modes, ratio, requested, record_dt, samples, directions, forcing_for, excite_for, preload=0.0):
+def solve(ops, frame, stories, modes, ratio, requested, record_dt, samples, directions, forcing_for, excite_for, preload=0.0,
+          before_forcing=None):
     import numpy as np
 
     checks, errors, static, flexibility, omega, shapes, loads = model_checks(ops, frame, stories, modes)
     stiffness, mass, reduced_omega, reduced_shapes = condensed_system(frame, flexibility)
+    if before_forcing is not None:
+        before_forcing(reduced_omega, reduced_shapes, mass)
     errors["modal_frequency_relative"] = float(np.max(np.abs(omega / reduced_omega[:len(omega)] - 1)))
     checks["modal_frequencies"] = errors["modal_frequency_relative"] <= LIMITS["frequency_relative"]
     alpha, beta = rayleigh(float(omega[0]), ratio)
@@ -412,8 +473,9 @@ def solve(ops, frame, stories, modes, ratio, requested, record_dt, samples, dire
     return checks, errors, summary, stiffness, times, displacement, acceleration, static
 
 
-def analyze_ground_motion(model_raw: bytes, records: dict[str, bytes], drift_limit_pct=None) -> dict:
+def analyze_ground_motion(model_raw: bytes, records: dict[str, bytes], drift_limit_pct=None, target=None) -> dict:
     model = read_building(model_raw)
+    target = None if target is None else read_target(target)
     if set(records) != set(model["record_scale"]):
         raise ValueError("Provide one ground motion file for each direction that has a scale factor")
     motions = {axis: read_ground_motion(records[axis]) for axis in AXES if axis in records}
@@ -446,12 +508,23 @@ def analyze_ground_motion(model_raw: bytes, records: dict[str, bytes], drift_lim
                     engine.pattern("UniformExcitation", d, d, "-accel", d)
         return excite
 
+    scaling = {}
+
+    def scale_to_target(omega, shapes, mass):
+        scaling.update(spectrum_scaling(scaled, record_dt, target, direction_periods(omega, shapes, mass, list(scaled))))
+        for axis in scaled:
+            scaled[axis] = scaling["factor"] * scaled[axis]
+
     try:
         checks, errors, summary, stiffness, times, displacement, acceleration, _ = solve(
             ops, frame, reference_pattern(frame, stories), model["modes"], model["damping_ratio"], model["steps_per_sample"],
-            record_dt, samples, [d for d, axis in enumerate(AXES) if axis in scaled], forcing_for, excite_for)
+            record_dt, samples, [d for d, axis in enumerate(AXES) if axis in scaled], forcing_for, excite_for,
+            before_forcing=scale_to_target if target is not None else None)
     finally:
         ops.wipe()
+    if scaling:
+        errors["spectrum_scaling_relative"] = abs(scaling["independent_ratio"] - 1)
+        checks["spectrum_scaling"] = errors["spectrum_scaling_relative"] <= SCALING_TOLERANCE
     stride = stored_stride(samples, summary["steps_per_sample"], len(frame.zs))
     ground = {axis: np.interp(times, record_times, values) for axis, values in scaled.items()}
     spectra = {}
@@ -459,7 +532,7 @@ def analyze_ground_motion(model_raw: bytes, records: dict[str, bytes], drift_lim
         periods, spectrum = response_spectrum(values, record_dt, model["damping_ratio"])
         spectra[axis] = spectrum.tolist()
     components = {axis: {"format": m["format"], "sha256": m["sha256"], "time_step_s": m["dt_s"], "samples": samples,
-                         "scale": model["record_scale"][axis],
+                         "scale": model["record_scale"][axis] * scaling.get("factor", 1.0),
                          "peak_ground_acceleration_m_s2": float(np.max(np.abs(scaled[axis]))),
                          "peak_ground_acceleration_g": float(np.max(np.abs(scaled[axis]))) / GRAVITY_M_S2}
                   for axis, m in motions.items()}
@@ -473,8 +546,12 @@ def analyze_ground_motion(model_raw: bytes, records: dict[str, bytes], drift_lim
     }
     report = assemble(frame, header, stiffness, times, stride, displacement, acceleration, ground, drift_limit_pct)
     report["ground_acceleration_m_s2"] = {axis: values[::stride].tolist() for axis, values in ground.items()}
-    report["response_spectrum"] = {"damping_ratio": model["damping_ratio"], "period_s": periods.tolist(),
-                                   "pseudo_acceleration_m_s2": spectra}
+    report["response_spectrum"] = {
+        "damping_ratio": model["damping_ratio"], "period_s": periods.tolist(), "pseudo_acceleration_m_s2": spectra,
+        "points_per_shortest_period": float(periods[0]) * spectrum_substeps(samples, record_dt, float(periods[0])) / record_dt,
+    }
+    if scaling:
+        report["spectrum_scaling"] = scaling
     return report
 
 

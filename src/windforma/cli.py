@@ -24,6 +24,7 @@ from .box_solver import solve_prepared_box
 from .case import prepare_case
 from .comparison import compare_cases
 from .config import Job, RANS_MODELS, STL_TURBULENCE_ADVECTION, TransientPlan
+from .design_spectrum import DEFAULT_PERIOD_FACTORS, DEFAULT_REQUIRED_RATIO, TARGET_KEYS
 from .dfsem import DfsemInlet
 from .directional import STUDY_FILE, prepare_directions, run_directions
 from .directional_envelope import directional_envelope, pressure_envelope
@@ -502,6 +503,13 @@ def main(argv=None) -> int:
     ground.add_argument("--drift-limit-pct", help="assess peak story drift against a project limit in percent")
     ground.add_argument("--require-within-limit", action="store_true",
                         help="exit with status 2 when any story exceeds the entered drift limit")
+    ground.add_argument("--design-sds", type=float, help="scale the records to a design spectrum: short-period acceleration SDS in g")
+    ground.add_argument("--design-sd1", type=float, help="design spectral acceleration at 1 s, SD1, in g")
+    ground.add_argument("--design-long-period", type=float, help="long-period transition TL of the design spectrum in s")
+    ground.add_argument("--scaling-range", type=float, nargs=2, metavar=("LOWER", "UPPER"), default=DEFAULT_PERIOD_FACTORS,
+                        help="scaling period range as factors of the fundamental period (default: 0.2 1.5)")
+    ground.add_argument("--scaling-ratio", type=float, default=DEFAULT_REQUIRED_RATIO,
+                        help="smallest allowed ratio of the scaled record spectrum to the design spectrum (default: 1)")
     ground.add_argument("--format", choices=("json", "history-csv"), default="json")
     gust = commands.add_parser("analyze-gust", help="run a linear gust time history of the OpenSees frame under CFD story loads")
     gust.add_argument("--case", type=Path, help="solved STL case (default: bundled 45-degree tower)")
@@ -1021,8 +1029,13 @@ def main(argv=None) -> int:
                         chosen = SEISMIC_RECORDS
                     elif args.model is None or not any(chosen.values()):
                         raise ValueError("Supply --model together with --record-x, --record-y or both")
+                    design = (args.design_sds, args.design_sd1, args.design_long_period)
+                    if any(value is not None for value in design) and None in design:
+                        raise ValueError("To scale to a design spectrum, supply --design-sds, --design-sd1 and --design-long-period")
+                    target = None if design[0] is None else dict(zip(TARGET_KEYS, (*design, *args.scaling_range, args.scaling_ratio)))
                     report = analyze_ground_motion((args.model or SEISMIC_MODEL).read_bytes(),
-                                                   {axis: path.read_bytes() for axis, path in chosen.items() if path}, args.drift_limit_pct)
+                                                   {axis: path.read_bytes() for axis, path in chosen.items() if path},
+                                                   args.drift_limit_pct, target)
                 else:
                     if args.case is not None and not all((args.loads, args.schedule, args.model)):
                         raise ValueError("For a project case, supply --loads, --schedule and --model")
