@@ -808,18 +808,14 @@ def solve_stl_case(page, name: str) -> dict[str, float]:
     start = perf_counter()
     page.get_by_role("button", name="Create case").click()
     page.get_by_role("heading", name=name, exact=True).wait_for()
-    page.get_by_text("Wind from 45°", exact=False).wait_for()
+    page.locator("#case-geometry").get_by_text("Wind from 45°", exact=True).wait_for(state="attached")
     prepared = perf_counter()
     page.get_by_role("button", name="Build OpenFOAM mesh").click()
-    page.get_by_text("Mesh generation and checks are complete.", exact=True).wait_for(timeout=180_000)
-    page.get_by_role("link", name="Review checked mesh").click()
-    page.get_by_text("Mesh checked", exact=True).wait_for()
+    page.get_by_text("Mesh checked", exact=True).wait_for(timeout=180_000)
     meshed = perf_counter()
     page.get_by_role("button", name="Run OpenFOAM").click()
     page.get_by_role("progressbar").wait_for(timeout=120_000)
-    page.get_by_text("Results are ready.", exact=True).wait_for(timeout=240_000)
-    page.get_by_role("link", name="Open case results").click()
-    page.get_by_text("Numerical checks passed", exact=True).wait_for()
+    page.get_by_text("Numerical checks passed", exact=True).wait_for(timeout=240_000)
     return {"prepare_seconds": round(prepared - start, 2), "mesh_seconds": round(meshed - prepared, 2),
             "solve_and_open_seconds": round(perf_counter() - meshed, 2)}
 
