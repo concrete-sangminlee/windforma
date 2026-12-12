@@ -477,6 +477,16 @@ def main(argv=None) -> int:
     response.add_argument("--model", type=Path, help="cantilever mass, stiffness, damping and timing JSON")
     response.add_argument("--load-case", help="select a single case from the loads CSV")
     response.add_argument("--format", choices=("json", "history-csv"), default="json")
+    frame = commands.add_parser("analyze-frame", help="analyze a rigid-diaphragm OpenSees moment frame under CFD story loads")
+    frame.add_argument("--case", type=Path, help="solved STL case (default: bundled 45-degree tower)")
+    frame.add_argument("--loads", type=Path, help="simultaneous structural load CSV")
+    frame.add_argument("--schedule", type=Path, help="floor node schedule CSV")
+    frame.add_argument("--model", type=Path, help="column lines, sections, masses, damping and timing JSON")
+    frame.add_argument("--load-case", help="select a single case from the loads CSV")
+    frame.add_argument("--drift-limit-pct", help="assess peak story drift against a project limit in percent")
+    frame.add_argument("--require-within-limit", action="store_true",
+                       help="exit with status 2 when any story exceeds the entered drift limit")
+    frame.add_argument("--format", choices=("json", "history-csv", "member-csv"), default="json")
     verify = commands.add_parser("verify-story-import", help="check a structural load CSV in OpenSees against native pressures")
     verify.add_argument("case", type=Path)
     verify.add_argument("loads", type=Path)
@@ -943,6 +953,28 @@ def main(argv=None) -> int:
                 print(json.dumps(report, allow_nan=False, separators=(",", ":")))
             else:
                 sys.stdout.write(response_csv(report))
+            return 0 if report["verified"] else 2
+        if args.action == "analyze-frame":
+            from .frame_analysis import analyze_frame, frame_history_csv, member_csv
+            from .workspace_example import FRAME_LOADS, FRAME_MODEL, FRAME_SCHEDULE, TOWER
+
+            if args.case is not None and not all((args.loads, args.schedule, args.model)):
+                raise ValueError("For a project case, supply --loads, --schedule and --model")
+            if args.require_within_limit and args.drift_limit_pct is None:
+                raise ValueError("--require-within-limit requires --drift-limit-pct.")
+            try:
+                report = analyze_frame(
+                    args.case or TOWER, (args.loads or FRAME_LOADS).read_bytes(), (args.schedule or FRAME_SCHEDULE).read_bytes(),
+                    (args.model or FRAME_MODEL).read_bytes(), args.load_case, args.drift_limit_pct,
+                )
+            except (KeyError, TypeError, IndexError) as error:
+                raise ValueError(f"incomplete frame analysis input ({error})") from error
+            if args.format == "json":
+                print(json.dumps(report, allow_nan=False, separators=(",", ":")))
+            else:
+                sys.stdout.write(frame_history_csv(report) if args.format == "history-csv" else member_csv(report))
+            if args.require_within_limit and report["drift_check"]["exceeded_count"]:
+                return 2
             return 0 if report["verified"] else 2
         if args.action == "verify-story-import":
             from .structural_import import verify_story_import

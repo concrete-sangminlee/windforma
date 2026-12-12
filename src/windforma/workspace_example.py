@@ -14,6 +14,10 @@ EXAMPLE_NAME = "tower"
 TOWER = EXAMPLE_ROOT / EXAMPLE_NAME
 SURFACES = TOWER / "constant/triSurface"
 EXAMPLE_SCHEDULE = TOWER / "trapezoid-stories.csv"
+FRAME_SCHEDULE = TOWER / "frame-floors.csv"
+FRAME_LOADS = TOWER / "frame-story-loads.csv"
+FRAME_MODEL = TOWER / "frame-model.json"
+FRAME_RECORD = TOWER / "frame-response.json"
 
 
 def tower_setup_values(root: Path) -> dict[str, str]:

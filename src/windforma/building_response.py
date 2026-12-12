@@ -42,10 +42,17 @@ def cantilever_reference(z, mass, rigidity, forces, moments, damping, ramp, time
     flexibility = low**2 * (3 * high - low) / (6 * rigidity)
     moment_flexibility = np.where(h <= a, h**2, a * (2 * h - a)) / (2 * rigidity)
     static = flexibility @ forces + moment_flexibility @ moments
+    omega, history = ramp_response(flexibility, mass, static, damping, ramp, times)
+    return omega, static, history
+
+
+def ramp_response(flexibility, mass, static, damping, ramp, times):
+    import numpy as np
+
     root_mass = np.sqrt(mass)
     compliance, vectors = np.linalg.eigh(root_mass[:, None] * flexibility * root_mass)
     if np.any(compliance <= 0):
-        raise ValueError("Cantilever mass-weighted flexibility must be positive definite")
+        raise ValueError("Mass-weighted flexibility must be positive definite")
     omega = 1 / np.sqrt(compliance[::-1])
     modes = vectors[:, ::-1]
     decay = damping * omega[0]
@@ -60,7 +67,7 @@ def cantilever_reference(z, mass, rigidity, forces, moments, damping, ramp, time
     factor = (unit_ramp(times) - unit_ramp(np.maximum(times - ramp, 0))) / ramp
     amplitudes = modes.T @ (root_mass * static)
     history = ((factor * amplitudes) @ modes.T) / root_mass
-    return omega, static, history
+    return omega, history
 
 
 def opensees_plane(ops, z, mass, young, inertia, forces, moments, model, steps, *, static=False):
