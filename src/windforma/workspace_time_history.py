@@ -17,7 +17,7 @@ from urllib.parse import urlencode
 from .analysis_progress import GUST_STAGES, PROGRESS, ground_stages
 from .frame_analysis import MAX_LINES, element_count
 from .progress import PREFIX, VARIABLE
-from .time_history import GRAVITY_M_S2, KIND, MAX_BYTES, MAX_LEVELS
+from .time_history import GRAVITY_KEY, GRAVITY_M_S2, KIND, MAX_BYTES, MAX_LEVELS
 from .workspace_example import GUST_RECORD, SEISMIC_RECORDS
 from .workspace_frame import TRANSFER_CHECKS, bar, drift_banner, frame_stage, mode_table, peak, read_saved_file
 from .workspace_runs import analysis_sheet
@@ -66,7 +66,9 @@ DESIGN = (
     ("scaling_upper", "Range end (× building period)", "1.5", "optional"),
     ("scaling_level", "Required level (% of design spectrum)", "100", "optional"),
 )
-FIELD_NAMES = tuple(key for key, *_ in (*BUILDING, *FRAME, *MOTION, *DESIGN)) + ("motion", "damping", "drift_limit")
+GRAVITY = (("include", "Include"), ("omit", "Leave out"))
+FIELD_NAMES = tuple(key for key, *_ in (*BUILDING, *FRAME, *MOTION, *DESIGN)) + ("motion", "damping", "gravity", "gravity_factor",
+                                                                                 "drift_limit")
 DESIGN_REQUIRED = ("design_sds", "design_sd1", "design_long_period")
 UPLOADS = ("record_x", "record_y")
 CHECKS = (
@@ -75,6 +77,8 @@ CHECKS = (
     ("diaphragm_kinematics", "Rigid floors", "Every column top follows its floor."),
     ("flexibility_reciprocity", "Reciprocity", "The floor flexibility matrix is symmetric."),
     ("modal_frequencies", "Vibration modes", "OpenSees frequencies match the condensed floor model."),
+    ("p_delta_stiffness", "Gravity (P-Δ)",
+     "OpenSees under gravity gives the sway and column shear of an independent geometric stiffness of the story weights."),
     ("newmark_solution", "Solver agreement", "OpenSees matches an independent Newmark solution at every step."),
     ("time_step_accuracy", "Time step accuracy", "Peak displacements and drifts match the exact solution for this record."),
 )
@@ -106,6 +110,8 @@ def setup_form(token, values=None, error=""):
     chosen = values.get("motion", "sample")
     options = "".join(f'<option value="{value}"{" selected" if chosen == value else ""}>{label}</option>' for value, label in (
         ("sample", "Built-in sample"), ("upload", "My own records")))
+    weight = values.get("gravity", GRAVITY[0][0])
+    gravity = "".join(f'<option value="{value}"{" selected" if weight == value else ""}>{label}</option>' for value, label in GRAVITY)
     return f'''<form method="post" action="/time-history" enctype="multipart/form-data" class="panel setup" id="time-history-setup"
       data-busy="Running OpenSees…" data-analysis-progress="/analysis-progress"><input type="hidden" name="progress">
     <h2>Set up an earthquake time history</h2>
@@ -141,11 +147,17 @@ def setup_form(token, values=None, error=""):
         KDS asks for 117 % with two directions and 90 % with one, and fixes TL at 5 s. Leave SDS, SD1 and TL empty to
         skip.</p>
         <div class="setup-fields">{fields["design"]}</div></details></fieldset>
-    <fieldset><legend>4 · Damping and check</legend>
+    <fieldset><legend>4 · Damping, gravity and check</legend>
       <p class="path">Damping is the energy the building loses as it sways; 5 % is the usual assumption for concrete
       frames in earthquakes and 2 % for steel. Story drift is how far one floor moves relative to the floor below,
       divided by the story height: enter the limit from your design code to see every story against it.</p>
+      <p class="path">When a floor sways, the weight above it no longer sits straight over the columns and pushes the
+      story further over. This is the P-Δ effect. Include it to let the weight of every floor mass act on the columns.
+      Change the factor if your gravity load combination differs from the mass that moves in an earthquake.</p>
       <div class="setup-fields">{field(values, "damping", "Damping (% of critical)", "5", "number")}
+        <div class="setup-field"><label for="gravity-effect">Weight of the building (P-Δ)</label>
+          <select id="gravity-effect" name="gravity">{gravity}</select></div>
+        {field(values, "gravity_factor", "Gravity load (× floor weight)", "1", "optional")}
         {field(values, "drift_limit", "Story drift limit (%, optional)", "1.5", "optional")}</div></fieldset>
     <button class="primary" type="submit">Run time history</button>
     <p class="path">Requires the structural extra. The analysis time step is chosen and checked automatically; a
@@ -238,11 +250,21 @@ def model_bytes(values, scales):
         "beam_width_m": number(values, "beam_width", "beam width"),
         "beam_depth_m": number(values, "beam_depth", "beam depth"),
         "damping_ratio": damping / 100,
+        **gravity_factor(values),
         "modes": min(3 * stories, 12),
         "record_scale": scales,
         "steps_per_sample": None,
     }
     return (json.dumps(model, indent=2) + "\n").encode()
+
+
+def gravity_factor(values):
+    choice = values.get("gravity", "")
+    if choice == "omit":
+        return {}
+    if choice != "include":
+        raise ValueError("Choose whether to include the weight of the building (P-Δ).")
+    return {GRAVITY_KEY: number(values, "gravity_factor", "gravity load factor")}
 
 
 def drift_limit(values):
@@ -389,7 +411,7 @@ def run_ground_motion(workspace, values, uploads, progress=""):
         return options + (["--drift-limit-pct", limit] if limit else []) + design
 
     hashes = {MODEL: "model", **{GROUND[axis]: f"record_{axis}" for axis in records}}
-    return watched(progress, ground_stages(bool(design)), lambda watch: run_analysis(
+    return watched(progress, ground_stages(bool(design), GRAVITY_KEY in json.loads(model)), lambda watch: run_analysis(
         store_root(workspace, STORE), inputs, command, hashes, "OpenSees could not complete the time history.", watch))
 
 
@@ -420,7 +442,8 @@ def summary_label(report):
         return (f'{wind["mean_speed_m_s"]:.1f} m/s mean · gusts to {wind["peak_speed_m_s"]:.1f} m/s · {wind["duration_s"]:g} s · '
                 f'roof {abs(value) * 1000:.1f} mm {axis} · {state}')
     strongest = max(c["peak_ground_acceleration_g"] for c in report["excitation"]["components"].values())
-    return (f'{len(report["levels"])} stories · {strongest:.3f} g · {report["excitation"]["duration_s"]:g} s · '
+    gravity = " · P-Δ" if "p_delta" in report else ""
+    return (f'{len(report["levels"])} stories · {strongest:.3f} g · {report["excitation"]["duration_s"]:g} s{gravity} · '
             f'roof {abs(value) * 1000:.1f} mm {axis} · {state}')
 
 
@@ -529,7 +552,7 @@ def metric_tiles(report):
         ("Peak story drift", f"{abs(drift) * 100:.3f}", "%", f"{escape(story)} · {axis} direction"),
         ("Peak base shear", f"{abs(shear) / 1000:,.0f}", "kN", f"{shear_axis} direction · {abs(shear) / weight * 100:.1f} % of weight"),
         floor,
-        ("First mode", f'{mode["period_s"]:.3f}', "s", f'{mode["frequency_hz"]:.3f} Hz'),
+        ("First mode", f'{mode["period_s"]:.3f}', "s", f'{mode["frequency_hz"]:.3f} Hz' + (" · with P-Δ" if "p_delta" in report else "")),
     )
     return '<dl class="metrics">' + "".join(
         f'<div><dt>{label}</dt><dd>{value}<small>{unit}</small><span class="metric-note">{note}</span></dd></div>'
@@ -573,11 +596,14 @@ def check_grid(report):
         "time_step_accuracy": f'Largest peak difference {errors["peak_relative"] * 100:.2f} % (limit '
                               f'{report["tolerances"]["peak_relative"] * 100:g} %).',
     }
+    if "p_delta_relative" in errors:
+        notes["p_delta_stiffness"] = f'Relative error {errors["p_delta_relative"]:.1e}.'
     scaling = report.get("spectrum_scaling")
     if scaling:
         notes["spectrum_scaling"] = (f'Ratio {scaling["independent_ratio"]:.4f} at {scaling["controlling_period_s"]:.3f} s '
                                      f'(tolerance {scaling["independent_tolerance"] * 100:g} %).')
-    groups = [(report["checks"], (*CHECKS, SCALING_CHECK) if scaling else CHECKS)]
+    shown = tuple(check for check in CHECKS if check[0] != "p_delta_stiffness" or "p_delta" in report)
+    groups = [(report["checks"], (*shown, SCALING_CHECK) if scaling else shown)]
     if "pressure_transfer_checks" in report:
         groups.append((report["pressure_transfer_checks"], TRANSFER_CHECKS))
     items = []
@@ -603,6 +629,9 @@ def model_facts(report):
         scales = " · ".join(f'{axis.upper()} × {c["scale"]:g}' for axis, c in excitation["components"].items())
         record = f'{excitation["duration_s"]:g} s · {first["samples"]:,} samples every {first["time_step_s"]:g} s · scale {scales}'
         solvers = f'OpenSees {escape(str(report["opensees_version"]))}'
+    gravity = report.get("p_delta")
+    weight = (f'P-Δ included · {gravity["total_load_n"] / 1000:,.0f} kN on the columns · {gravity["gravity_load_factor"]:g} × floor weight'
+              if gravity else "Not included · first-order analysis")
     facts = (
         ("Frame", f'{len(frame["column_lines_x_m"]) - 1} × {len(frame["column_lines_y_m"]) - 1} bays · {len(report["levels"])} stories'),
         ("Members", f'{frame["column_count"]} columns · {frame["beam_count"]} beams'),
@@ -612,6 +641,7 @@ def model_facts(report):
         ("Young’s modulus", f'{model["youngs_modulus_pa"] / 1e9:g} GPa · ν {model["poisson_ratio"]:g}'),
         ("Total mass", f"{mass / 1000:,.0f} t · weight {mass * GRAVITY_M_S2 / 1000:,.0f} kN"),
         ("Damping", f'Rayleigh · {damping["ratio"] * 100:g} % of critical at {anchors[0]:.3f} s and {anchors[1]:.3f} s'),
+        ("Gravity", weight),
         ("Record", record),
         ("Analysis step", f'{report["time_step_s"]:.4g} s · {report["steps_per_sample"]} per record sample · '
                           f'histories stored every {report["stored_step_s"]:.4g} s'),
@@ -645,6 +675,12 @@ def reading(report):
         strongest = max(c["peak_ground_acceleration_g"] for c in excitation["components"].values())
         points.append(f'The roof accelerated up to <strong>{acceleration / GRAVITY_M_S2:.3f} g</strong>, '
                       f'{acceleration / GRAVITY_M_S2 / strongest:.1f} times the peak ground acceleration.')
+        gravity = report.get("p_delta")
+        if gravity:
+            largest = gravity["largest_stability_coefficient"]
+            points.append(f'The weight of the building on the swaying columns (P-Δ) is included. It lengthens the first period by '
+                          f'{(gravity["period_ratio"] - 1) * 100:.1f} %, and the largest stability coefficient is '
+                          f'<strong>θ = {largest["value"]:.3f}</strong> in {escape(largest["story"])} along {largest["axis"].upper()}.')
         scaling = report.get("spectrum_scaling")
         if scaling:
             low, high = scaling["period_range_s"]
@@ -687,10 +723,67 @@ def scaling_section(report):
       <div class="panel padded">{grid}</div></section>'''
 
 
+def gravity_verdict(block):
+    value = block["largest_stability_coefficient"]["value"]
+    small, cap = f'{block["negligible_below"]:.2f}', f'{block["largest_code_limit"]:.2f}'
+    if value <= block["negligible_below"]:
+        return "within", f"θ is at most {small}", (
+            f"ASCE 7-16 §12.8.7 lets P-Δ be left out when θ does not exceed {small}. It is included here all the same, and it "
+            "changes this frame only slightly.")
+    if value <= block["largest_code_limit"]:
+        return "review", f"θ is above {small}", (
+            f"P-Δ matters for this frame: above θ = {small} design codes require it, as this analysis includes it. ASCE 7-16 "
+            f"also caps θ at 0.5 / (β C<sub>d</sub>), never more than {cap}. Check that cap for your structural system.")
+    return "exceeded", f"θ is above {cap}", (
+        f"θ = {cap} is the highest value ASCE 7-16 accepts for any structural system. This frame is too flexible for the "
+        "weight it carries. Stiffen it before relying on the result.")
+
+
+def gravity_section(report):
+    block = report.get("p_delta")
+    if not block:
+        return ""
+    largest = block["largest_stability_coefficient"]
+    period, first = report["modes"][0]["period_s"], block["first_order_period_s"][0]
+    state, label, verdict = gravity_verdict(block)
+    facts = (
+        ("Gravity load on the columns", f'{block["total_load_n"] / 1000:,.0f} kN · {block["gravity_load_factor"]:g} × floor weight'),
+        ("First period", f'{period:.3f} s with P-Δ · {first:.3f} s without · {(block["period_ratio"] - 1) * 100:+.2f} %'),
+        ("Largest stability coefficient", f'θ = {largest["value"]:.3f} · {escape(largest["story"])} · {largest["axis"].upper()} direction'),
+        ("Sideways buckling", f'at {block["critical_load_factor"]:,.1f} × this gravity load'),
+        ("Method", "Floor weights act on pin-ended struts at every column line, shared by tributary plan area. "
+                   "The frame members themselves stay first-order."),
+    )
+    grid = '<dl class="fact-grid">' + "".join(f"<div><dt>{name}</dt><dd>{value}</dd></div>" for name, value in facts) + "</dl>"
+    rows = "".join(
+        f'<tr><th scope="row">{escape(row["id"])}</th><td>{row["load_above_n"] / 1000:,.0f}</td>'
+        + "".join(f'<td>{row["stability_coefficient"][axis]:.4f}</td>' for axis in GROUND) + "</tr>"
+        for row in reversed(block["stories"]))
+    return f'''<section class="diagnostics" aria-labelledby="gravity-heading"><h2 id="gravity-heading">Gravity and sway stability (P-Δ)</h2>
+      <p>The weight above a story acts on its columns while the floors sway, which softens the frame and lengthens its
+      periods. The stability coefficient θ = P Δ / (V h) compares that extra push with the lateral force on the story:
+      P is the weight above, h the story height, and Δ the first-order drift under lateral forces V in proportion to
+      floor mass times height.</p>
+      <p class="drift-summary"><span class="status {state}">{label}</span> {verdict}</p>
+      <div class="panel padded">{grid}</div>
+      <div class="panel table-scroll" role="region" aria-label="Story stability values" tabindex="0"><table>
+        <thead><tr><th scope="col">Story</th><th scope="col">Weight above (kN)</th><th scope="col">θ along X</th>
+          <th scope="col">θ along Y</th></tr></thead><tbody>{rows}</tbody></table></div></section>'''
+
+
 def assumptions(report, sample):
-    shared = ("Linear elastic members with rigid floor diaphragms and fixed column bases. Gravity load, second-order (P-Δ) "
-              "effects, yielding, cracking and foundation flexibility are not modelled, so the result holds only while the "
-              "structure stays elastic. ")
+    if "p_delta" in report:
+        shared = ("Linear elastic members with rigid floor diaphragms and fixed column bases. Gravity enters only as the "
+                  "linearised story P-Δ effect of the floor weights: member bowing (P-δ), axial shortening, yielding, cracking "
+                  "and foundation flexibility are not modelled, so the result holds only while the structure stays elastic. ")
+    elif report["excitation"]["type"] == "wind_gust":
+        shared = ("Linear elastic members with rigid floor diaphragms and fixed column bases. Gravity load, second-order (P-Δ) "
+                  "effects, yielding, cracking and foundation flexibility are not modelled, so the result holds only while the "
+                  "structure stays elastic. ")
+    else:
+        shared = ("Linear elastic members with rigid floor diaphragms and fixed column bases. Gravity load and its second-order "
+                  "(P-Δ) effect were left out of this run. Yielding, cracking and foundation flexibility are not modelled, so "
+                  "the result holds only while the structure stays elastic. ")
     if report["excitation"]["type"] == "wind_gust":
         text = ("Every story load follows the squared ratio of wind speed to its record mean, with all floors gusting "
                 "together. This overstates along-wind gust loads on a large building, and it does not capture vortex "
@@ -764,7 +857,8 @@ def render_history(report, *, heading, context, back, base, extra=""):
     <section class="diagnostics" aria-labelledby="stories-heading"><h2 id="stories-heading">Story response</h2>
       <p>Largest magnitudes during the record; the analysis record keeps each sign and time. Displacements are at the floor mass centre{"" if gust else ", relative to the ground"};
       drift is the largest value at any plan edge, so floor rotation is included. Story shear is the force the columns
-      of that story carry.</p>{story_table(report)}</section>
+      of that story carry{", including the P-Δ shear of the weight above" if "p_delta" in report else ""}.</p>{story_table(report)}</section>
+    {gravity_section(report)}
     <section class="diagnostics" aria-labelledby="modes-heading"><h2 id="modes-heading">Vibration modes</h2>{mode_table(report)}</section>
     <section class="diagnostics" aria-labelledby="checks-heading"><h2 id="checks-heading">Verification</h2>
       <p>Every run is solved three ways: by OpenSees, by an independent Newmark solution of the floor model, and by the

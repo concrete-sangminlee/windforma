@@ -62,6 +62,6 @@ Run `windforma analyze-frame` without arguments to reproduce the bundled tower. 
 ## Assumptions and limits
 
 - Linear elastic prismatic members, rigid floor diaphragms and fixed column bases.
-- No gravity load, second-order (P-Δ) effects, cracking or foundation flexibility.
+- No gravity load, second-order (P-Δ) effects, cracking or foundation flexibility. The [earthquake time history](time-history.md#gravity-and-the-p-δ-effect) can include P-Δ.
 - One steady CFD field supplies the loads. The ramp-and-hold history shows how the frame responds to that load pattern; it is not a gust or resonant wind-load assessment.
 - Rectangular solid sections on a regular grid. Walls, braces, setbacks and irregular framing are not modelled.

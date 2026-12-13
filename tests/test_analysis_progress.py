@@ -76,6 +76,8 @@ class AnalysisProgressTests(unittest.TestCase):
         runs.finish(KEY, False)
         self.assertEqual(runs.status(KEY), {"state": "idle"})
         self.assertNotIn("scaling", [key for key, _ in ground_stages(False)])
+        self.assertEqual([key for key, _ in ground_stages(True, True)][:4], ["model", "gravity", "scaling", "transient"])
+        self.assertNotIn("gravity", [key for key, _ in ground_stages(True)])
 
     def test_keeps_a_bounded_number_of_runs(self):
         runs = AnalysisProgress()

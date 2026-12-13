@@ -48,7 +48,7 @@ SYSTEM = {
 HISTORY_VALUES = {"stories": "3", "story_height": "3.5", "first_story_height": "4.5", "floor_mass": "150", "roof_mass": "",
                   "bays_x": "2", "bay_x": "6", "bays_y": "1", "bay_y": "7", "column_width": "0.5", "column_depth": "0.6",
                   "beam_width": "0.3", "beam_depth": "0.5", "youngs_modulus": "30", "scale_x": "1.2", "scale_y": "",
-                  "damping": "5", "motion": "sample", "drift_limit": "2"}
+                  "damping": "5", "gravity": "include", "gravity_factor": "1", "motion": "sample", "drift_limit": "2"}
 HAS_OPENSEES = find_spec("numpy") is not None and find_spec("openseespy") is not None
 INLINE_SCRIPT = re.compile(r'<script(?![^>]*\bsrc=)(?![^>]*type="application/json")')
 
@@ -212,7 +212,7 @@ class ServerTests(unittest.TestCase):
                 with self.subTest(path=path):
                     self.assertEqual(workspace.get(path)[0], expected)
             setup = workspace.get("/time-history")[2].decode()
-            for expected in ("1 · Building", "2 · Frame", "3 · Ground motion", "4 · Damping and check", 'enctype="multipart/form-data"'):
+            for expected in ("1 · Building", "2 · Frame", "3 · Ground motion", "4 · Damping, gravity and check", 'name="gravity"', "Weight of the building (P-Δ)", 'enctype="multipart/form-data"'):
                 self.assertIn(expected, setup)
             status, _, body = workspace.post("/time-history", {**HISTORY_VALUES, "stories": "0", "token": workspace.token("/time-history")})
             self.assertEqual(status, 422)
@@ -244,22 +244,39 @@ class ServerTests(unittest.TestCase):
             self.assertEqual(record["excitation"]["components"]["x"]["scale"], 1.2)
             self.assertEqual(record["drift_check"]["limit_pct"], 2)
             self.assertEqual([level["height_m"] for level in record["levels"]], [4.5, 3.5, 3.5])
+            self.assertTrue(record["checks"]["p_delta_stiffness"])
+            self.assertEqual(record["p_delta"]["gravity_load_factor"], 1.0)
             page = workspace.get(location)[2].decode()
             self.assertIn("3 stories", page)
             self.assertIn("Every story is within the limit", page)
+            for expected in ("Gravity and sway stability (P-Δ)", "Gravity (P-Δ) · passed", "P-Δ included", "θ is at most 0.10",
+                             'aria-label="Story stability values"'):
+                self.assertIn(expected, page)
+            self.assertIn(" · P-Δ · roof ", workspace.get("/time-history")[2].decode())
             self.assertEqual(workspace.get(f"{location}&file={history.GROUND['x']}")[2], SEISMIC_RECORDS["x"].read_bytes())
             self.assertEqual(workspace.get(f"{location}&file={history.GROUND['y']}")[0], 400)
             model = workspace.get(f"{location}&file={history.MODEL}")[2]
             self.assertEqual(sha256(model).hexdigest(), record["sha256"]["model"])
             self.assertIn(key, workspace.get("/time-history")[2].decode())
-            upload = {**fields, "motion": "upload", "scale_x": "", "scale_y": "0.8"}
+            upload = {**fields, "motion": "upload", "scale_x": "", "scale_y": "0.8", "gravity": "omit", "gravity_factor": ""}
             status, _, body = workspace.post("/time-history", upload)
             self.assertEqual(status, 422)
             self.assertIn("Choose a record file along Y", body.decode())
+            self.assertIn('<option value="omit" selected>Leave out</option>', body.decode())
             status, headers, _ = workspace.post("/time-history", upload, [("record_y", "motion.csv", SEISMIC_RECORDS["y"].read_bytes())])
             self.assertEqual(status, 303)
             other = json.loads(workspace.get(headers["Location"] + "&data=1")[2])
             self.assertEqual(set(other["excitation"]["components"]), {"y"})
+            self.assertTrue(other["verified"], other["checks"])
+            self.assertNotIn("p_delta", other)
+            first_order = workspace.get(headers["Location"])[2].decode()
+            self.assertIn("Not included · first-order analysis", first_order)
+            self.assertIn("were left out of this run", first_order)
+            self.assertNotIn("Gravity and sway stability", first_order)
+            self.assertNotIn("Gravity (P-Δ) ·", first_order)
+            status, _, body = workspace.post("/time-history", {**fields, "gravity": ""})
+            self.assertEqual(status, 422)
+            self.assertIn("Choose whether to include the weight of the building", body.decode())
             design = {**fields, "scale_x": "1", "scale_y": "1", "design_sds": "0.5", "design_sd1": "0.3", "design_long_period": "5",
                       "scaling_lower": "0.2", "scaling_upper": "1.5", "scaling_level": "90"}
             status, _, body = workspace.post("/time-history", {**design, "design_long_period": ""})
@@ -291,11 +308,17 @@ class TimeHistoryFormTests(unittest.TestCase):
         self.assertEqual(model["story_mass_kg"], [150000.0, 150000.0, 150000.0])
         self.assertEqual((model["column_lines_x_m"], model["column_lines_y_m"]), ([-6.0, 0.0, 6.0], [-3.5, 3.5]))
         self.assertEqual((model["damping_ratio"], model["modes"], model["record_scale"]), (0.05, 9, {"x": 1.2}))
+        self.assertEqual(model["p_delta_gravity_factor"], 1.0)
+        self.assertEqual(history.gravity_factor({"gravity": "include", "gravity_factor": " 1.2 "}), {"p_delta_gravity_factor": 1.2})
+        self.assertEqual(history.gravity_factor({"gravity": "omit", "gravity_factor": "nonsense"}), {})
+        self.assertNotIn("p_delta_gravity_factor", read_building(history.model_bytes({**HISTORY_VALUES, "gravity": "omit"}, {"x": 1.0})))
         roof = read_building(history.model_bytes({**HISTORY_VALUES, "roof_mass": "90", "stories": "40", "first_story_height": ""}, {"y": -1}))
         self.assertEqual((roof["story_mass_kg"][-1], roof["story_heights_m"][0], roof["modes"]), (90000.0, 3.5, 12))
         cases = {"whole number from 1 to 80": {"stories": "81"}, "bays along Y": {"bays_y": "1.5"}, "story height": {"story_height": "0"},
                  "below 100 %": {"damping": "100"}, "percent of critical": {"damping": "five"}, "floor mass must be a number": {"floor_mass": "heavy"},
-                 "workspace runs up to": {"stories": "80", "bays_x": "6", "bays_y": "6"}}
+                 "workspace runs up to": {"stories": "80", "bays_x": "6", "bays_y": "6"},
+                 "Enter the gravity load factor": {"gravity_factor": ""}, "gravity load factor must be greater than 0": {"gravity_factor": "0"},
+                 "whether to include the weight": {"gravity": "sometimes"}}
         for message, changes in cases.items():
             with self.subTest(message), self.assertRaisesRegex(ValueError, message):
                 history.model_bytes({**HISTORY_VALUES, **changes}, {"x": 1.0})
@@ -348,7 +371,10 @@ class TimeHistoryFormTests(unittest.TestCase):
 
     def test_bundled_histories_render_every_section_from_the_record(self):
         history = workspace_time_history
-        for source, expected in ((SEISMIC_RECORD, ("0.250", "relative to the ground", "Ground motion X", "times the peak ground acceleration")),
+        for source, expected in ((SEISMIC_RECORD, ("0.250", "relative to the ground", "Ground motion X", "times the peak ground acceleration",
+                                                   "Gravity and sway stability (P-Δ)", "θ = 0.023", "with P-Δ · 1.365 s without",
+                                                   "at 50.1 × this gravity load", "including the P-Δ shear of the weight above",
+                                                   "linearised story P-Δ effect")),
                                  (GUST_HISTORY, ("milli-g", "Wind speed record", "all floors gusting together", "Pressure integration"))):
             report = json.loads(source.read_bytes())
             page = history.render_history(report, heading="Heading <1>", context=history.history_context(report),
@@ -358,7 +384,7 @@ class TimeHistoryFormTests(unittest.TestCase):
                 self.assertNotIn(' style="', page)
                 self.assertTrue(history.uses_sample(report))
                 self.assertEqual(page.count('data-state="passed"'), len(report["checks"]) + len(report.get("pressure_transfer_checks", {})))
-                self.assertEqual(page.count('<th scope="row">L'), len(report["levels"]))
+                self.assertEqual(page.count('<th scope="row">L'), len(report["levels"]) * (2 if "p_delta" in report else 1))
                 for text in expected:
                     self.assertIn(text, page)
                 self.assertNotIn('data-chart="scaling"', page)
@@ -367,6 +393,26 @@ class TimeHistoryFormTests(unittest.TestCase):
             failed = history.render_history(report, heading="h", context="c", back=("Back", "/"), base="/x")
             self.assertIn("too coarse for this record", failed)
             self.assertIn("Review verification checks", failed)
+
+    def test_gravity_section_reads_the_stability_coefficient_against_code_levels(self):
+        history = workspace_time_history
+        report = json.loads(SEISMIC_RECORD.read_bytes())
+        section = history.gravity_section(report)
+        for expected in ('<span class="status within">θ is at most 0.10</span>', "21,182 kN · 1 × floor weight", "+0.92 %",
+                         "θ = 0.023 · L02 · Y direction", "<td>21,182</td><td>0.0138</td><td>0.0143</td>"):
+            self.assertIn(expected, section)
+        self.assertEqual(section.count("<tr><th scope=\"row\">"), len(report["levels"]))
+        report["p_delta"]["largest_stability_coefficient"]["value"] = 0.18
+        self.assertIn('<span class="status review">θ is above 0.10</span>', history.gravity_section(report))
+        self.assertIn("never more than 0.25", history.gravity_section(report))
+        report["p_delta"]["largest_stability_coefficient"].update(value=0.31, story="<L05>")
+        flexible = history.gravity_section(report)
+        self.assertIn('<span class="status exceeded">θ is above 0.25</span>', flexible)
+        self.assertIn("Stiffen it before relying on the result", flexible)
+        self.assertIn("&lt;L05&gt;", flexible)
+        self.assertNotIn("<L05>", flexible)
+        del report["p_delta"]
+        self.assertEqual(history.gravity_section(report), "")
 
     def test_scaled_history_explains_the_factor_and_its_check(self):
         history = workspace_time_history

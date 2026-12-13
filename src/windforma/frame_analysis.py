@@ -237,10 +237,12 @@ def solve_static(ops, frame, loads):
     return reaction, state, error / scale, columns, beams, flexibility
 
 
-def solve_modes(ops, frame, requested):
+def solve_modes(ops, frame, requested, prepare=None):
     import numpy as np
 
     frame.build(ops)
+    if prepare is not None:
+        prepare()
     available = 3 * len(frame.zs)
     equations = 6 * frame.per_level * len(frame.zs)
     if 2 * requested <= available:

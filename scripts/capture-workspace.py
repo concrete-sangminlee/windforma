@@ -159,10 +159,12 @@ def main() -> None:
                     capture("/example", "workspace-pressure-studio.jpg", 860)
                     capture("/example", "workspace-flow-domain.jpg", 860, prepare=flow_domain, clip="#case-geometry")
                     capture("/example/frame-analysis", "workspace-frame-analysis.jpg", 1130, step=400)
-                    capture("/time-history", "workspace-time-history-setup.jpg", 1470)
+                    capture("/time-history", "workspace-time-history-setup.jpg", 1560)
                     capture("/example/time-history", "workspace-time-history.jpg", 1290, step=974)
                     capture("/time-history", "workspace-time-history-scaling.jpg", 1000, prepare=scaled_earthquake,
                             clip='section[aria-labelledby="scaling-heading"]')
+                    capture("/example/time-history", "workspace-time-history-gravity.jpg", 1000,
+                            clip='section[aria-labelledby="gravity-heading"]', width=1180)
                     capture("/example/gust-history", "workspace-gust-history.jpg", 1000, step=80, clip=".chart-grid")
                     capture("/", "workspace-workbench.jpg", 835)
                     capture("/wind-design", "workspace-wind-design.jpg", 1240, prepare=american_edition)
