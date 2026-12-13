@@ -289,7 +289,7 @@ windforma analyze-ground-motion-suite \
 
 The command prints the suite record. `--reports-dir` names a new or empty folder that receives the full time history of every record as `record-01.json`, `record-02.json` and so on; the suite record lists the SHA-256 of each. `--scaling each-record` scales every record on its own instead of the average, `--names` defaults to the file names, and `--format story-csv` prints the story table. The design spectrum, drift limit and `--require-within-limit` options work as for one record, with the drift limit applied to the design values.
 
-Run any of these commands without arguments to reproduce its bundled example. Add `--format history-csv` for floor displacement and drift histories, or `--require-within-limit` to exit with status 2 when a story exceeds the drift limit. All of them need the structural extra: `python -m pip install 'windforma[structural]'`.
+Run `analyze-ground-motion` or `analyze-gust` without arguments to reproduce its bundled example. Without arguments, `analyze-ground-motion-suite` runs the seven bundled records as supplied; add `--design-sds 0.5 --design-sd1 0.3 --design-long-period 5 --drift-limit-pct 1.5` to reproduce the bundled suite. Add `--format history-csv` for floor displacement and drift histories, or `--require-within-limit` to exit with status 2 when a story exceeds the drift limit. All of them need the structural extra: `python -m pip install 'windforma[structural]'`.
 
 The building model for `analyze-ground-motion` is version 1 JSON:
 
