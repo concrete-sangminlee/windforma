@@ -75,6 +75,7 @@ NAVIGATION = (
 
 SECTIONS = (
     ("/example/time-history", "history"), ("/time-history", "history"),
+    ("/example/response-spectrum", "history"), ("/response-spectrum", "history"),
     ("/example/gust-history", "history"), ("/gust-history", "history"),
     ("/example/frame-analysis", "frame"), ("/frame-analysis", "frame"),
     ("/example/building-response", "response"), ("/building-response", "response"),

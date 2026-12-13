@@ -9,7 +9,8 @@ import sys
 
 from windforma.time_history import GRAVITY_M_S2
 from windforma.workspace_example import (GUST_HISTORY, GUST_RECORD, SEISMIC_MODEL, SEISMIC_RECORD, SEISMIC_RECORDS,
-                                         SUITE_DESIGN, SUITE_DRIFT_LIMIT_PCT, SUITE_RECORD, SUITE_RECORDS, SUITE_TARGET)
+                                         SPECTRUM_RECORD, SUITE_DESIGN, SUITE_DRIFT_LIMIT_PCT, SUITE_RECORD, SUITE_RECORDS,
+                                         SUITE_TARGET)
 
 
 STEP_S = 0.01
@@ -139,6 +140,10 @@ def main():
     peak = max(component["peak_ground_acceleration_m_s2"] for component in report["excitation"]["components"].values())
     print(f"peak ground acceleration {peak / GRAVITY_M_S2:.3f} g")
     build_suite()
+    modal = solved(SPECTRUM_RECORD, "analyze-response-spectrum", "--drift-limit-pct", SUITE_DRIFT_LIMIT_PCT,
+                   "--design-system", SUITE_DESIGN["system"].replace("_", "-"), "--seismic-class", SUITE_DESIGN["seismic_class"])
+    print("response spectrum base shear " + ", ".join(f"{axis.upper()} {row['base_shear_n'] / 1000:.0f} kN"
+                                                      for axis, row in modal["directions"].items()))
     GUST_RECORD.parent.mkdir(exist_ok=True)
     GUST_RECORD.write_bytes(wind_speed())
     gust = solved(GUST_HISTORY, "analyze-gust")

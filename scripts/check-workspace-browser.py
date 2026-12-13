@@ -18,7 +18,7 @@ from windforma.stl_transform import ascii_surface
 from windforma.surface_preview import PREVIEW_FOLDER
 from windforma.workspace_design import calculate_worksheet
 from windforma.workspace_example import (
-    EXAMPLE_SCHEDULE, FRAME_RECORD, GUST_HISTORY, SEISMIC_RECORD, SUITE_RECORD, SUITE_RECORDS, TOWER,
+    EXAMPLE_SCHEDULE, FRAME_RECORD, GUST_HISTORY, SEISMIC_RECORD, SPECTRUM_RECORD, SUITE_RECORD, SUITE_RECORDS, TOWER,
 )
 from windforma.workspace_runs import STL_MESH_ATTEMPT, verify_workspace_stl_mesh
 
@@ -27,6 +27,8 @@ REPOSITORY = Path(__file__).resolve().parents[1]
 GEOMETRY = REPOSITORY / "examples/geometry/trapezoid.stl"
 SCHEDULE = REPOSITORY / "examples/geometry/trapezoid-stories.csv"
 TAPS = REPOSITORY / "examples/geometry/trapezoid-taps.csv"
+FURTHEST = r"Time history at \d+\.\d\d s, when the roof is furthest from rest · displacement × [\d,]+"
+MODE_SHAPE = r"Mode \d+ · \d+\.\d{3} s · (sway [XY]|torsion) · mode shape, normalised"
 CASE_NAME = "browser-stl-45"
 ISOLATED_NAME = "browser-isolated-45"
 
@@ -70,7 +72,8 @@ PRINT_STATE = """() => {
 }"""
 
 
-def check_printed_report(page, output: Path, stage: str, record: bytes, *, view: bool, reduced_motion: bool = False) -> None:
+def check_printed_report(page, output: Path, stage: str, record: bytes, *, view: bool, reduced_motion: bool = False,
+                         legend: str = FURTHEST) -> None:
     page.emulate_media(reduced_motion="reduce" if reduced_motion else "no-preference")
     page.get_by_role("button", name="Print report").wait_for()
     page.locator(".chart-plot svg path.series").first.wait_for()
@@ -88,13 +91,13 @@ def check_printed_report(page, output: Path, stage: str, record: bytes, *, view:
     assert printed["charts"] and printed["charts"] != before["charts"], printed["charts"]
     assert printed["caption"] == (1 if view else 0) and len(printed["drawn"]) == (1 if view else 0), printed
     assert all(share > 0.01 and abs(stretch - 1) < 0.02 for share, stretch in printed["drawn"]), printed["drawn"]
-    furthest = r"Time history at \d+\.\d\d s, when the roof is furthest from rest · displacement × [\d,]+"
-    assert not view or re.fullmatch(furthest, printed["legend"]), printed["legend"]
+    assert not view or re.fullmatch(legend, printed["legend"]), printed["legend"]
     pages = len(re.findall(rb"/Type\s*/Page\b", target.read_bytes()))
     assert target.read_bytes().startswith(b"%PDF") and 2 <= pages <= 8, pages
     after = page.evaluate(PRINT_STATE)
     assert (after["printing"], after["theme"], after["charts"], after["sheet"]) == (False, "dark", before["charts"], 0), after
     page.get_by_role("button", name="Switch to light theme").click()
+    page.wait_for_function("() => document.getAnimations().every(animation => !(animation instanceof CSSTransition))")
     page.emulate_media(reduced_motion="no-preference")
 
 
@@ -317,6 +320,118 @@ def check_solved_example(page, url: str, output: Path, *, accessibility: bool) -
         audit_accessibility(page, output, "example-structural-import")
 
 
+def check_response_spectrum(page, url: str, output: Path, *, accessibility: bool) -> None:
+    page.goto(f"{url}/time-history")
+    page.get_by_role("link", name="Open the solved response spectrum analysis").click()
+    page.get_by_role("heading", name="Ten-story frame under a design spectrum").wait_for()
+    page.get_by_text("All verification checks passed", exact=True).wait_for()
+    bundled = json.loads(SPECTRUM_RECORD.read_bytes())
+    chart = page.locator('[data-chart="spectrum-modes"]')
+    chart.locator("path.series").first.wait_for()
+    marked = sum(row["effective_mass_ratio"] >= 0.01 for direction in bundled["directions"].values() for row in direction["modes"])
+    assert chart.locator("circle.marker:not([visibility])").count() == marked and chart.locator("path.series").count() == 1
+    for name in ("spectrum-drift", "spectrum-shear"):
+        page.locator(f'[data-chart="{name}"] path.series').first.wait_for()
+        assert page.locator(f'[data-chart="{name}"] path.series').count() == len(bundled["directions"])
+    assert page.get_by_role("region", name="Combined story response values").locator("tbody tr").count() == len(bundled["levels"])
+    modes = page.get_by_role("region", name="Modes along X")
+    first = bundled["directions"]["x"]["modes"][0]
+    assert modes.locator("tbody tr").first.locator("th").inner_text() == str(first["mode"])
+    modes.get_by_role("button", name="Animate").first.click()
+    assert page.locator("#frame-display").input_value() == f'mode-{first["mode"]}'
+    assert re.fullmatch(MODE_SHAPE, page.locator("[data-frame-caption]").inner_text())
+    with page.expect_download() as receipt:
+        page.get_by_role("link", name="Analysis record").click()
+    assert receipt.value.path().read_bytes() == SPECTRUM_RECORD.read_bytes()
+    page.get_by_role("heading", name="Design values to KDS 41 17 00:2022", exact=True).wait_for()
+    page.get_by_text("Within the KDS allowable drift", exact=True).wait_for()
+    for label in ("Modes included · met", "Combination of the modes · met", "Level of the spectrum · met", "Sway stability · met",
+                  "Modal response · passed", "All of the mass · passed"):
+        page.get_by_text(label, exact=True).wait_for()
+    assert page.evaluate("document.documentElement.scrollWidth === innerWidth")
+    check_printed_report(page, output, "example-response-spectrum", SPECTRUM_RECORD.read_bytes(), view=True, legend=MODE_SHAPE)
+    if accessibility:
+        audit_accessibility(page, output, "example-response-spectrum")
+    page.get_by_role("link", name="Set up an earthquake time history").click()
+    page.get_by_label("Number of stories").fill("5")
+    spectrum = page.locator("#time-history-setup details").filter(has_text="Design spectrum of the analysis")
+    assert spectrum.get_attribute("open") is None and page.get_by_label("Records along X").is_visible()
+    page.get_by_label("Record source").select_option("spectrum")
+    assert spectrum.get_attribute("open") is not None
+    for label in ("Records along X", "Directions of each record", "Required level (% of design spectrum)", "Damping (% of critical)"):
+        assert not page.get_by_label(label).is_visible(), label
+    page.get_by_role("button", name="Run analysis").click()
+    alert = page.get_by_role("alert")
+    alert.wait_for()
+    assert "enter SDS, SD1 and TL under Design spectrum of the analysis" in alert.text_content()
+    assert page.get_by_label("Record source").input_value() == "spectrum" and not page.get_by_label("Records along X").is_visible()
+    assert page.get_by_label("Number of stories").input_value() == "5"
+    page.get_by_label("Short-period design acceleration SDS (g)").fill("0.5")
+    page.get_by_label("Design acceleration at 1 s, SD1 (g)").fill("0.3")
+    page.get_by_label("Long-period transition TL (s)").fill("5")
+    page.get_by_text("Design values to KDS 41 17 00 (optional)", exact=True).click()
+    page.get_by_label("Structural system").select_option("steel_intermediate_moment_frame")
+    page.get_by_label("Seismic class").select_option("ii")
+    if accessibility:
+        audit_accessibility(page, output, "response-spectrum-setup")
+    started = perf_counter()
+    page.get_by_role("button", name="Run analysis").click(no_wait_after=True)
+    page.wait_for_url(re.compile(r"/response-spectrum\?result=[0-9a-f]{64}$"), timeout=180000)
+    seconds = perf_counter() - started
+    page.get_by_role("heading", name="Response spectrum analysis", exact=True).wait_for()
+    page.get_by_text("All verification checks passed", exact=True).wait_for()
+    files = download_files(page, output, "response-spectrum", (
+        ("Analysis record", "response-spectrum.json"), ("Combined story response", "story-response.csv"),
+        ("Modal response", "modal-response.csv"), ("KDS design values of every story", "design-values.csv"),
+        ("Building model", "building.json")))
+    args = [sys.executable, "-m", "windforma", "analyze-response-spectrum", "--model", files["building.json"], "--design-sds", "0.5",
+            "--design-sd1", "0.3", "--design-long-period", "5", "--drift-limit-pct", "1.5",
+            "--design-system", "steel-intermediate-moment-frame", "--seismic-class", "ii"]
+    raw = files["response-spectrum.json"].read_bytes()
+    assert subprocess.check_output(args) == raw
+    for style, filename in (("story-csv", "story-response.csv"), ("modes-csv", "modal-response.csv"), ("design-csv", "design-values.csv")):
+        assert subprocess.check_output([*args, "--format", style]) == files[filename].read_bytes(), filename
+    report = json.loads(raw)
+    assert report["kind"] == "opensees_frame_response_spectrum" and all(report["checks"].values())
+    assert len(report["levels"]) == 5 and set(report["directions"]) == {"x", "y"} and report["combination"]["rule"] == "cqc"
+    assert report["model"]["damping_ratio"] == 0.05 and report["p_delta"]["gravity_load_factor"] == 1
+    design = report["seismic_design"]
+    weight = 9.80665 * sum(level["mass_kg"] for level in report["levels"])
+    longest = 1.4 * 0.0724 * sum(level["height_m"] for level in report["levels"]) ** 0.8
+    for axis, direction in report["directions"].items():
+        shares = [row["effective_mass_ratio"] for row in direction["modes"]]
+        assert abs(sum(shares) - 1) < 1e-5 and abs(direction["mass_ratio"] - 1) < 1e-9
+        alone = [row["base_shear_n"] for row in direction["modes"]]
+        root, total = sum(value**2 for value in alone) ** 0.5, sum(map(abs, alone))
+        assert 0.98 * root < direction["base_shear_n"] < total, (root, direction["base_shear_n"], total)
+        for row in direction["modes"]:
+            period = row["period_s"]
+            ordinate = 0.5 * (0.4 + 0.6 * period / 0.12) if period < 0.12 else min(0.5, 0.3 / period)
+            assert abs(row["spectral_acceleration_g"] - ordinate) <= 1e-12
+            inertia = row["effective_mass_ratio"] * weight * ordinate
+            assert inertia * (1 - 1e-9) <= row["base_shear_n"] <= 1.08 * inertia, (row["mode"], inertia, row["base_shear_n"])
+        period = min(direction["fundamental_period_s"], longest)
+        coefficient = max(min(0.5, 0.3 / period) / 4.5, 0.044 * 0.5, 0.01)
+        expected = max(direction["base_shear_n"] / 4.5, 0.85 * coefficient * weight)
+        assert abs(design["directions"][axis]["design_base_shear_n"] - expected) <= 1e-9 * expected
+    worst = max(level["drift_ratio"][axis]["value"] for level in report["levels"] for axis in report["directions"]) * 4 / 4.5
+    assert abs(design["drift"]["governing"]["design_drift_ratio"] - worst) <= 1e-12 and design["drift"]["allowable_ratio"] == 0.020
+    page.get_by_text("Within the KDS allowable drift" if worst <= 0.020 else "Above the KDS allowable drift", exact=True).wait_for()
+    assert all(row["met"] for row in design["conditions"])
+    page.get_by_text("All of them are met.", exact=False).wait_for()
+    assert page.get_by_role("region", name="Combined story response values").locator("tbody tr").count() == 5
+    assert page.evaluate("document.documentElement.scrollWidth === innerWidth")
+    check_printed_report(page, output, "response-spectrum", raw, view=True, legend=MODE_SHAPE)
+    if accessibility:
+        audit_accessibility(page, output, "response-spectrum-results")
+    page.screenshot(path=output / "response-spectrum-mobile.png", full_page=True)
+    page.get_by_role("link", name="← Earthquake time history").click()
+    page.get_by_role("heading", name="Saved response spectrum analyses").wait_for()
+    assert page.get_by_role("link", name=re.compile(r"^5 stories · SDS 0\.5 g · SD1 0\.3 g · P-Δ · KDS design values")).count() == 1
+    print(json.dumps({"response_spectrum_seconds": seconds, "modal_static_relative": report["errors"]["modal_static_relative"],
+                      "modal_completeness": report["errors"]["modal_completeness"]}))
+
+
 def check_building_response(page, url: str, output: Path, *, accessibility: bool) -> None:
     page.goto(url + "/example")
     page.get_by_role("link", name="Building response", exact=True).click()
@@ -470,14 +585,14 @@ def check_time_history(page, url: str, output: Path, *, accessibility: bool) -> 
     page.get_by_label("Mass of the roof (t, optional)").fill("")
     page.get_by_label("Scale factor along Y").fill("")
     page.get_by_label("Record source").select_option("upload")
-    page.get_by_role("button", name="Run time history").click()
+    page.get_by_role("button", name="Run analysis").click()
     alert = page.get_by_role("alert")
     alert.wait_for()
     assert "Choose a record file along X" in alert.text_content()
     assert page.get_by_label("Number of stories").input_value() == "4"
     page.get_by_label("Record source").select_option("sample")
     started = perf_counter()
-    page.get_by_role("button", name="Run time history").click(no_wait_after=True)
+    page.get_by_role("button", name="Run analysis").click(no_wait_after=True)
     page.wait_for_url(re.compile(r"/time-history\?result=[0-9a-f]{64}$"), timeout=180000)
     seconds = perf_counter() - started
     page.get_by_text("All verification checks passed", exact=True).wait_for()
@@ -504,7 +619,7 @@ def check_time_history(page, url: str, output: Path, *, accessibility: bool) -> 
     page.get_by_text("Scale to a design spectrum (optional)", exact=True).click()
     page.get_by_label("Short-period design acceleration SDS (g)").fill("0.5")
     page.get_by_label("Design acceleration at 1 s, SD1 (g)").fill("0.3")
-    page.get_by_role("button", name="Run time history").click()
+    page.get_by_role("button", name="Run analysis").click()
     alert = page.get_by_role("alert")
     alert.wait_for()
     assert "enter SDS, SD1 and TL" in alert.text_content()
@@ -514,7 +629,7 @@ def check_time_history(page, url: str, output: Path, *, accessibility: bool) -> 
     page.get_by_label("Long-period transition TL (s)").fill("5")
     page.get_by_label("Required level (% of design spectrum)").fill("117")
     page.get_by_label("Weight of the building (P-Δ)").select_option("omit")
-    page.get_by_role("button", name="Run time history").click(no_wait_after=True)
+    page.get_by_role("button", name="Run analysis").click(no_wait_after=True)
     page.wait_for_url(re.compile(r"/time-history\?result=[0-9a-f]{64}$"), timeout=180000)
     page.get_by_text("All verification checks passed", exact=True).wait_for()
     page.get_by_role("heading", name="Scaled record against the design spectrum", exact=True).wait_for()
@@ -588,7 +703,7 @@ def check_record_suite(page, url: str, output: Path, *, accessibility: bool) -> 
     page.get_by_label("Structural system").select_option("rc_special_moment_frame")
     page.get_by_label("Seismic class").select_option("special")
     started = perf_counter()
-    page.get_by_role("button", name="Run time history").click(no_wait_after=True)
+    page.get_by_role("button", name="Run analysis").click(no_wait_after=True)
     page.wait_for_url(re.compile(r"/time-history\?suite=[0-9a-f]{64}$"), timeout=600000)
     seconds = perf_counter() - started
     page.get_by_role("heading", name="Earthquake record suite", exact=True).wait_for()
@@ -1380,6 +1495,7 @@ def main() -> None:
                     check_example_frame(page, url, output, accessibility=args.axe is not None)
                     check_time_history(page, url, output, accessibility=args.axe is not None)
                     check_record_suite(page, url, output, accessibility=args.axe is not None)
+                    check_response_spectrum(page, url, output, accessibility=args.axe is not None)
                     check_building_response(page, url, output, accessibility=args.axe is not None)
                     check_story_directions(page, url, output, accessibility=args.axe is not None)
                     check_wind_record(page, url, output, accessibility=args.axe is not None)

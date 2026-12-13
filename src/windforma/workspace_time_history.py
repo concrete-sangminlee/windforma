@@ -76,7 +76,9 @@ DESIGN = (
     ("scaling_level", "Required level (% of design spectrum)", "100", "optional"),
 )
 GRAVITY = (("include", "Include"), ("omit", "Leave out"))
-SOURCES = (("sample", "Built-in sample"), ("suite", "Built-in suite of seven records"), ("upload", "My own records"))
+SPECTRUM_SOURCE = "spectrum"
+SOURCES = (("sample", "Built-in sample"), ("suite", "Built-in suite of seven records"), ("upload", "My own records"),
+           (SPECTRUM_SOURCE, "No record: design spectrum only"))
 SUITE_SCALING = ((SUITE_MEAN, "The average of the suite"), (EACH_RECORD, "Each record on its own"))
 ORIENTATIONS = (("supplied", "As supplied"), ("both", "Also with X and Y exchanged"))
 SYSTEM_CHOICES = (("", "No design values"), *(
@@ -88,6 +90,7 @@ CLASS_CHOICES = (("", "Choose a class"), *(
 FIELD_NAMES = tuple(key for key, *_ in (*BUILDING, *FRAME, *MOTION, *DESIGN)) + (
     "motion", "orientation", "suite_scaling", "design_system", "seismic_class", "damping", "gravity", "gravity_factor", "drift_limit")
 DESIGN_REQUIRED = ("design_sds", "design_sd1", "design_long_period")
+RECORDS_ONLY = ("scaling_lower", "scaling_upper", "scaling_level", "damping")
 UPLOADS = ("record_x", "record_y")
 CHECKS = (
     ("support_equilibrium", "Support reactions", "Reactions balance a reference lateral load."),
@@ -120,7 +123,8 @@ def gust_url(name, frame, key, **options):
 def field(values, key, label, default, kind):
     attributes = 'type="number" step="1" min="1"' if kind == "whole" else 'type="number" step="any"'
     required = "" if kind == "optional" else " required"
-    return f'<label>{escape(label)}<input name="{key}" {attributes}{required} value="{escape(values.get(key, default))}"></label>'
+    shown = " data-for-records" if key in RECORDS_ONLY else ""
+    return f'<label{shown}>{escape(label)}<input name="{key}" {attributes}{required} value="{escape(values.get(key, default))}"></label>'
 
 
 def setup_form(token, values=None, error=""):
@@ -128,8 +132,8 @@ def setup_form(token, values=None, error=""):
     note = f'<p class="form-error" role="alert">{escape(error)}</p>' if error else ""
     fields = {name: "".join(field(values, *row) for row in rows) for name, rows in (("building", BUILDING), ("frame", FRAME),
                                                                                     ("motion", MOTION), ("design", DESIGN))}
-    scaling = " open" if any(values.get(key, "").strip() for key in DESIGN_REQUIRED) else ""
     chosen = values.get("motion", "sample")
+    scaling = " open" if chosen == SPECTRUM_SOURCE or any(values.get(key, "").strip() for key in DESIGN_REQUIRED) else ""
     options = "".join(f'<option value="{value}"{" selected" if chosen == value else ""}>{label}</option>' for value, label in SOURCES)
     turned = values.get("orientation", ORIENTATIONS[0][0])
     turns = "".join(f'<option value="{value}"{" selected" if turned == value else ""}>{label}</option>' for value, label in ORIENTATIONS)
@@ -145,7 +149,7 @@ def setup_form(token, values=None, error=""):
                      for value, label in CLASS_CHOICES)
     designing = " open" if system or grade else ""
     return f'''<form method="post" action="/time-history" enctype="multipart/form-data" class="panel setup" id="time-history-setup"
-      data-busy="Running OpenSees…" data-analysis-progress="/analysis-progress"><input type="hidden" name="progress">
+      data-source="{escape(chosen)}" data-busy="Running OpenSees…" data-analysis-progress="/analysis-progress"><input type="hidden" name="progress">
     <h2>Set up an earthquake time history</h2>
     <p>Four short steps. The defaults describe a ten-story concrete frame, so you can run it as it is and change one
     value at a time.</p>
@@ -170,28 +174,38 @@ def setup_form(token, values=None, error=""):
       <p class="path">An earthquake does not know which way a building faces. KDS 41 17 00 therefore asks for every record
       of a suite to be run a second time with its X and Y files exchanged. Choose that under <strong>Directions of each
       record</strong>: each record then counts with the larger of its two peaks, and the run takes twice as long.</p>
+      <p class="path">No record at hand? Choose <strong>No record: design spectrum only</strong>. Windforma then runs a
+      response spectrum analysis: it reads from the design spectrum how hard an earthquake pushes each vibration mode of
+      the frame and combines the peaks of all modes. It needs only SDS, SD1 and TL, takes under a second, and gives
+      peak values in place of histories. The scale factors then multiply the spectrum; leave them at 1.</p>
       <div class="setup-fields"><div class="setup-field"><label for="motion-source">Record source</label>
           <select id="motion-source" name="motion">{options}</select></div>
-        <label>Records along X<input type="file" name="record_x" multiple accept=".at2,.AT2,.csv,.txt,text/csv,text/plain"></label>
-        <label>Records along Y (optional)<input type="file" name="record_y" multiple accept=".at2,.AT2,.csv,.txt,text/csv,text/plain"></label>
+        <label data-for-records>Records along X<input type="file" name="record_x" multiple accept=".at2,.AT2,.csv,.txt,text/csv,text/plain"></label>
+        <label data-for-records>Records along Y (optional)<input type="file" name="record_y" multiple accept=".at2,.AT2,.csv,.txt,text/csv,text/plain"></label>
         {fields["motion"]}
-        <div class="setup-field"><label for="record-orientation">Directions of each record</label>
+        <div class="setup-field" data-for-records><label for="record-orientation">Directions of each record</label>
           <select id="record-orientation" name="orientation">{turns}</select></div></div>
-      <details{scaling}><summary>Scale to a design spectrum (optional)</summary>
-        <p class="path">A design spectrum states how strongly the ground at your site can shake buildings of each
+      <details{scaling} data-design-spectrum><summary><span data-for-records>Scale to a design spectrum (optional)</span><span
+        data-for-spectrum>Design spectrum of the analysis</span></summary>
+        <p class="path" data-for-spectrum>A design spectrum states how strongly the ground at your site can shake
+        buildings of each natural period. Enter its three values from your design code or site hazard report:
+        S<sub>DS</sub> is the plateau for short periods, S<sub>D1</sub> the value at a period of one second, and
+        T<sub>L</sub> the period beyond which the spectrum falls faster; KDS 41 17 00 fixes T<sub>L</sub> at 5 s. The
+        spectrum belongs to 5 % damping, so the analysis uses 5 % for every mode.</p>
+        <p class="path" data-for-records>A design spectrum states how strongly the ground at your site can shake buildings of each
         natural period. Enter its three values from your design code or site hazard report and Windforma finds the
         smallest single factor that lifts the 5 %-damped spectrum of the record to the required level at every period
         in the range around the building period. Two directions are combined as the square root of the sum of their
         squares and share one factor, which multiplies the scale factors above.</p>
-        <p class="path">Take the range and the level from the edition of the code you design to. For amplitude-scaled
+        <p class="path" data-for-records>Take the range and the level from the edition of the code you design to. For amplitude-scaled
         records, ASCE 7-10 and KDS 41 17 00:2022 use 0.2 to 1.5 times the building period. ASCE 7-10 asks for 100 %;
         KDS asks for 117 % with two directions and 90 % with one, and fixes TL at 5 s. Leave SDS, SD1 and TL empty to
         skip.</p>
-        <p class="path">Design codes apply this rule to the average spectrum of a suite. With several records Windforma
+        <p class="path" data-for-records>Design codes apply this rule to the average spectrum of a suite. With several records Windforma
         therefore fits every record to the design spectrum and lifts them together until their average reaches the
         required level. Scaling each record on its own asks more of every record.</p>
         <div class="setup-fields">{fields["design"]}
-          <div class="setup-field"><label for="suite-scaling">With several records, scale</label>
+          <div class="setup-field" data-for-records><label for="suite-scaling">With several records, scale</label>
             <select id="suite-scaling" name="suite_scaling">{modes}</select></div></div></details>
       <details{designing}><summary>Design values to KDS 41 17 00 (optional)</summary>
         <p class="path">The analysis is elastic: it assumes that nothing in the frame yields. A real frame is designed
@@ -201,7 +215,8 @@ def setup_form(token, values=None, error=""):
         Story drift is the elastic drift times C<sub>d</sub> / R, compared with the allowable drift of the seismic
         class.</p>
         <p class="path">Choose the system and the class of your building and Windforma states these design values
-        beside the elastic response. They need the design spectrum above and a suite of at least three records. The
+        beside the elastic response. They need the design spectrum above and either a suite of at least three records
+        or a response spectrum analysis. The
         seismic class follows the importance of the building in KDS 41 10 05: importance (special) gives class
         Special, importance (1) class I, and importance (2) or (3) class II.</p>
         <div class="setup-fields"><div class="setup-field"><label for="design-system">Structural system</label>
@@ -209,9 +224,11 @@ def setup_form(token, values=None, error=""):
           <div class="setup-field"><label for="seismic-class">Seismic class</label>
             <select id="seismic-class" name="seismic_class">{grades}</select></div></div></details></fieldset>
     <fieldset><legend>4 · Damping, gravity and check</legend>
-      <p class="path">Damping is the energy the building loses as it sways; 5 % is the usual assumption for concrete
-      frames in earthquakes and 2 % for steel. Story drift is how far one floor moves relative to the floor below,
-      divided by the story height: enter the limit from your design code to see every story against it.</p>
+      <p class="path"><span data-for-records>Damping is the energy the building loses as it sways; 5 % is the usual
+      assumption for concrete frames in earthquakes and 2 % for steel.</span><span data-for-spectrum>Damping is the
+      energy the building loses as it sways; the design spectrum already contains 5 %.</span> Story drift is how far
+      one floor moves relative to the floor below, divided by the story height: enter the limit from your design code
+      to see every story against it.</p>
       <p class="path">When a floor sways, the weight above it no longer sits straight over the columns and pushes the
       story further over. This is the P-Δ effect. Include it to let the weight of every floor mass act on the columns.
       Change the factor if your gravity load combination differs from the mass that moves in an earthquake.</p>
@@ -220,10 +237,12 @@ def setup_form(token, values=None, error=""):
           <select id="gravity-effect" name="gravity">{gravity}</select></div>
         {field(values, "gravity_factor", "Gravity load (× floor weight)", "1", "optional")}
         {field(values, "drift_limit", "Story drift limit (%, optional)", "1.5", "optional")}</div></fieldset>
-    <button class="primary" type="submit">Run time history</button>
-    <p class="path">Requires the structural extra. The analysis time step is chosen and checked automatically; a
-    24-second record of a ten-story frame takes a few seconds.</p></form>
-    {analysis_sheet("Running the earthquake time history")}'''
+    <button class="primary" type="submit">Run analysis</button>
+    <p class="path">Requires the structural extra. <span data-for-records>The analysis time step is chosen and checked
+    automatically; a 24-second record of a ten-story frame takes a few seconds.</span><span data-for-spectrum>A response
+    spectrum analysis of a ten-story frame takes about a second.</span></p></form>
+    {analysis_sheet("Running the earthquake analysis")}
+    <script src="{static_url("time-history-form.js")}" defer></script>'''
 
 
 def number(values, key, label, *, low=0.0, optional=False):
@@ -270,7 +289,7 @@ def distinct(names):
     return result
 
 
-def chosen_suite(values, uploads):
+def direction_scales(values):
     scales = {}
     for axis in GROUND:
         text = values.get(f"scale_{axis}", "").strip()
@@ -281,6 +300,11 @@ def chosen_suite(values, uploads):
                 raise ValueError(f"The scale factor along {axis.upper()} must be a number.") from error
             if not isfinite(scales[axis]) or scales[axis] == 0:
                 raise ValueError(f"The scale factor along {axis.upper()} must not be zero. Clear it to leave the direction out.")
+    return scales
+
+
+def chosen_suite(values, uploads):
+    scales = direction_scales(values)
     if values.get("motion") == "sample":
         suite = [("Built-in sample", {axis: SEISMIC_RECORDS[axis].read_bytes() for axis in scales})]
     elif values.get("motion") == "suite":
@@ -302,7 +326,7 @@ def chosen_suite(values, uploads):
         names = distinct([record_name(used[0][index][0], index + 1) for index in range(count)])
         suite = [(names[index], {axis: files[axis][index][1] for axis in scales}) for index in range(count)]
     else:
-        raise ValueError("Choose the built-in sample, the built-in suite or your own records.")
+        raise ValueError("Choose the built-in sample, the built-in suite, your own records or the design spectrum only.")
     if not scales:
         raise ValueError("Choose at least one ground motion direction.")
     if any(len(raw) > UPLOAD_LIMIT for _, records in suite for raw in records.values()):
@@ -387,7 +411,7 @@ def design_options(values):
             "--scaling-ratio", repr(level / 100)]
 
 
-def code_design(values, suite, scaled):
+def design_choice(values):
     system, grade = values.get("design_system", ""), values.get("seismic_class", "")
     if not system:
         if grade:
@@ -397,12 +421,17 @@ def code_design(values, suite, scaled):
         raise ValueError("Choose the structural system for the design values from the list.")
     if grade not in CLASSES:
         raise ValueError("Choose the seismic class of the building for the design values.")
-    if len(suite) < FEWEST_RECORDS:
-        raise ValueError(f"Design values need a suite of at least {FEWEST_RECORDS} records. Choose the built-in suite or "
-                         f"upload {FEWEST_RECORDS} or more records.")
-    if not scaled:
-        raise ValueError("Design values need the design spectrum: enter SDS, SD1 and TL under Scale to a design spectrum.")
     return ["--design-system", system.replace("_", "-"), "--seismic-class", grade]
+
+
+def code_design(values, suite, scaled):
+    options = design_choice(values)
+    if options and len(suite) < FEWEST_RECORDS:
+        raise ValueError(f"Design values need a suite of at least {FEWEST_RECORDS} records. Choose the built-in suite, upload "
+                         f"{FEWEST_RECORDS} or more records, or choose the design spectrum only.")
+    if options and not scaled:
+        raise ValueError("Design values need the design spectrum: enter SDS, SD1 and TL under Scale to a design spectrum.")
+    return options
 
 
 def store_root(parent, name):
@@ -674,16 +703,18 @@ def saved_section(rows, url_for, heading, anchor):
             f'<ul class="link-list">{links}</ul></section>')
 
 
-def setup_page(token, workspace, values=None, error=""):
+def setup_page(token, workspace, values=None, error="", spectra=""):
     saved = saved_section(saved_histories(workspace, STORE), history_url, "Saved earthquake time histories", "saved-histories")
     suites = saved_section(saved_histories(workspace, SUITE_STORE, SUITE_RECORD, SUITE_KIND, suite_label), suite_url,
                            "Saved record suites", "saved-suites")
     return f'''<div class="page-head"><div><p class="eyebrow">OpenSees time history</p><h1>Earthquake time history</h1>
       <p>Shake a building frame with a recorded ground motion and follow every floor through time: displacement, story
-      drift, floor acceleration and base shear, each checked against an independent solution.</p></div>
+      drift, floor acceleration and base shear, each checked against an independent solution. Without a record, a
+      response spectrum analysis gives the peak response to a design spectrum.</p></div>
       <div class="head-actions"><a class="secondary" href="/example/time-history">Open the solved example</a>
-        <a class="secondary" href="/example/time-history-suite">Open the solved suite of seven records</a></div></div>
-    {setup_form(token, values, error)}{suites}{saved}
+        <a class="secondary" href="/example/time-history-suite">Open the solved suite of seven records</a>
+        <a class="secondary" href="/example/response-spectrum">Open the solved response spectrum analysis</a></div></div>
+    {setup_form(token, values, error)}{suites}{spectra}{saved}
     <section class="diagnostics" aria-labelledby="wind-entry"><h2 id="wind-entry">Wind gust time history</h2>
       <div class="panel padded"><p>Gust loading starts from a frame analysis under CFD story loads. Open a saved frame
       analysis of your case and add a wind speed record there, or study the

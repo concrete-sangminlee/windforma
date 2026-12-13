@@ -7,6 +7,7 @@ import json
 from math import ceil, hypot, isclose, isfinite, pi
 from pathlib import Path
 import re
+from typing import NamedTuple
 
 from . import progress
 from .design_spectrum import TARGET_DAMPING, combined_spectrum, design_spectrum, read_target, scale_factor, scaling_periods, scaling_range
@@ -460,8 +461,23 @@ def stored_stride(samples, substeps, levels):
     return substeps * max(1, ceil(samples * levels / STORED_LEVEL_SAMPLES))
 
 
-def solve(ops, frame, stories, modes, ratio, requested, record_dt, samples, directions, forcing_for, excite_for, preload=0.0,
-          before_forcing=None, gravity=None):
+class LinearModel(NamedTuple):
+    checks: dict
+    errors: dict
+    static: object
+    loads: dict
+    elastic: object
+    stiffness: object
+    mass: object
+    omega: object
+    shapes: object
+    reduced_omega: object
+    reduced_shapes: object
+    floors: object
+    second_order: dict | None
+
+
+def linear_model(ops, frame, stories, modes, gravity=None) -> LinearModel:
     import numpy as np
 
     progress.report("model")
@@ -487,11 +503,21 @@ def solve(ops, frame, stories, modes, ratio, requested, record_dt, samples, dire
         lateral = [row[0] for row in loads["diaphragm"]]
         second_order = p_delta.summary(frame, gravity, p_delta.stability_coefficients(frame, elastic, gravity, lateral),
                                        factor, first_order, omega)
-    if before_forcing is not None:
-        before_forcing(reduced_omega, reduced_shapes, mass)
     checks["modal_frequencies"] = errors["modal_frequency_relative"] <= LIMITS["frequency_relative"]
     if second_order is not None:
         checks["p_delta_stiffness"] = errors["p_delta_relative"] <= LIMITS["solver_relative"]
+    return LinearModel(checks, errors, static, loads, elastic, stiffness, mass, omega, shapes, reduced_omega, reduced_shapes, floors,
+                       second_order)
+
+
+def solve(ops, frame, stories, modes, ratio, requested, record_dt, samples, directions, forcing_for, excite_for, preload=0.0,
+          before_forcing=None, gravity=None):
+    import numpy as np
+
+    (checks, errors, static, loads, elastic, stiffness, mass, omega, shapes, reduced_omega, reduced_shapes, floors,
+     second_order) = linear_model(ops, frame, stories, modes, gravity)
+    if before_forcing is not None:
+        before_forcing(reduced_omega, reduced_shapes, mass)
     alpha, beta = rayleigh(float(omega[0]), ratio)
     substeps = substeps_for(requested, record_dt, significant_period(reduced_omega, reduced_shapes, mass, directions), samples)
     start = preload * static.reshape(-1)

@@ -20,6 +20,16 @@ The same suite, read as a reinforced concrete intermediate moment frame in seism
 
 ![Design values of the bundled suite: what they say, the design base shear step by step and the design values of every story](images/workspace-design-values.jpg)
 
+## Design without a record
+
+Choose **Time history → Open the solved response spectrum analysis**. No earthquake record is needed: the design spectrum states how hard each vibration mode is pushed, and the peaks of all 30 modes are combined. Two modes in each direction already move 90% of the mass. The elastic base shear of 4,019 kN along X becomes a design base shear of 965 kN, and the design story drift is 0.437% against 1.5% allowed. [Response spectrum analysis](time-history.md#response-spectrum-analysis)
+
+![A ten-story frame under a design spectrum: the peak values, the drift and KDS checks, what the result says and the vibration modes placed on the design spectrum](images/workspace-response-spectrum.jpg)
+
+Each dot on the spectrum is a mode. **Animate** in the modes table shows how the frame sways in it, beside the combined drift and shear of every story.
+
+![The first vibration mode of the frame in 3D beside the combined story drift and the combined story shear of each direction](images/workspace-response-spectrum-modes.jpg)
+
 ## Print the calculation report
 
 Choose **Print report** on a result. The page is laid out again for A4 paper or a PDF, with the software versions, the SHA-256 of the analysis record and lines for who prepared and checked it. [What the printed report contains](time-history.md#print-the-calculation-report)

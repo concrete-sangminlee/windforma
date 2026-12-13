@@ -412,7 +412,8 @@ def drift_banner(report):
             f'({row["signed_peak_pct"]:+.4f} % at {row["time_s"]:g} s).</p>')
 
 
-def frame_stage(data_url, displays):
+def frame_stage(data_url, displays, charts=("drift", "roof")):
+    side = "".join(f'<div class="chart-card" data-chart="{name}"></div>' for name in charts)
     return f'''<div class="frame-layout" data-frame="{escape(data_url)}">
       <section class="frame-stage" data-frame-stage aria-labelledby="frame-view-heading">
         <h2 id="frame-view-heading" class="visually-hidden">3D frame response</h2>
@@ -452,10 +453,7 @@ def frame_stage(data_url, displays):
         </div>
         <p class="stage-caption" data-frame-caption></p>
       </section>
-      <div class="frame-side">
-        <div class="chart-card" data-chart="drift"></div>
-        <div class="chart-card" data-chart="roof"></div>
-      </div>
+      <div class="frame-side">{side}</div>
     </div>'''
 
 

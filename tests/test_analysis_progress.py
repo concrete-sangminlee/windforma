@@ -7,7 +7,7 @@ import unittest
 from unittest.mock import patch
 
 from windforma import progress, workspace_time_history
-from windforma.analysis_progress import GUST_STAGES, LIMIT, AnalysisProgress, ground_stages, suite_stages
+from windforma.analysis_progress import GUST_STAGES, LIMIT, AnalysisProgress, ground_stages, spectrum_stages, suite_stages
 
 
 KEY = "0123456789abcdef0123456789abcdef"
@@ -89,6 +89,20 @@ class AnalysisProgressTests(unittest.TestCase):
         self.assertEqual([key for key, _ in ground_stages(True, True)][:5], ["model", "gravity", "scaling", "reference", "transient"])
         self.assertNotIn("gravity", [key for key, _ in ground_stages(True)])
         self.assertEqual([key for key, _ in GUST_STAGES], ["transfer", "model", "reference", "transient", "report"])
+
+    def test_response_spectrum_run_lists_its_stages_and_finishes(self):
+        self.assertEqual([key for key, _ in spectrum_stages()], ["model", "modes", "verification", "report"])
+        self.assertEqual([key for key, _ in spectrum_stages(True)], ["model", "gravity", "modes", "verification", "report"])
+        runs = AnalysisProgress()
+        watch = runs.watch(KEY, spectrum_stages(True))
+        for stage in ("model", "gravity", "modes"):
+            watch({"stage": stage})
+        status = runs.status(KEY)
+        self.assertEqual([stage["state"] for stage in status["stages"]], ["done", "done", "active", "pending", "pending"])
+        self.assertIn("design spectrum", status["message"])
+        runs.finish(KEY, True)
+        status = runs.status(KEY)
+        self.assertEqual((status["state"], status["message"]), ("finished", "The analysis is ready"))
 
     def test_suite_progress_counts_finished_records_and_the_part_inside_the_current_one(self):
         runs = AnalysisProgress()

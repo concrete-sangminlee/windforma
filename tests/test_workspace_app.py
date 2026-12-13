@@ -14,7 +14,9 @@ from threading import Thread
 import unittest
 from unittest.mock import patch
 
-from windforma import desktop, foam_docker, system_check, workspace_frame, workspace_suite, workspace_time_history
+from windforma import (
+    desktop, foam_docker, system_check, workspace_frame, workspace_spectrum, workspace_suite, workspace_time_history,
+)
 from windforma.config import Job
 from windforma.frame_analysis import MAX_LINES
 from windforma.mesh import block_mesh
@@ -22,10 +24,11 @@ from windforma.runner import foam_command
 from windforma.stl_mesh import background_mesh
 from windforma.workspace import workspace_server
 from windforma.seismic_design import KEY as DESIGN_KEY, design_csv
+from windforma.spectrum_analysis import modes_csv, story_csv
 from windforma.time_history import read_building
 from windforma.workspace_example import (
     FRAME_LOADS, FRAME_MODEL, FRAME_RECORD, FRAME_SCHEDULE, GUST_HISTORY, GUST_RECORD, SEISMIC_MODEL, SEISMIC_RECORD, SEISMIC_RECORDS,
-    SUITE_RECORD, SUITE_RECORDS, TOWER,
+    SPECTRUM_RECORD, SUITE_RECORD, SUITE_RECORDS, TOWER,
 )
 from windforma.workspace_shell import mark_current, render_page, report_sheet, section_key
 from windforma.workspace_static import STATIC_TYPES, static_asset
@@ -135,7 +138,8 @@ class ServerTests(unittest.TestCase):
     def test_pages_obey_the_content_security_policy_and_expose_engine_state(self):
         paths = ["/", "/system", "/new", "/new-stl", "/example", "/example/frame-analysis", "/example/building-response",
                  "/example/structural-import", "/wind-design", "/validation", "/pressure-benchmark", "/wind-record", "/studies",
-                 "/time-history", "/example/time-history", "/example/time-history-suite", "/example/gust-history"]
+                 "/time-history", "/example/time-history", "/example/time-history-suite", "/example/response-spectrum",
+                 "/example/gust-history"]
         with TemporaryDirectory() as root, patch("windforma.workspace.describe", return_value=SYSTEM), Workspace(root) as workspace:
             for path in paths:
                 with self.subTest(path=path):
@@ -202,6 +206,7 @@ class ServerTests(unittest.TestCase):
         pages = (("/example/time-history", history.RECORD, "OpenSees earthquake time history", "OpenSees"),
                  ("/example/gust-history", history.RECORD, "OpenSees gust time history", "OpenFOAM build"),
                  ("/example/time-history-suite", history.SUITE_RECORD, "OpenSees earthquake record suite", "OpenSees"),
+                 ("/example/response-spectrum", workspace_spectrum.RECORD, "OpenSees response spectrum analysis", "OpenSees"),
                  ("/example/frame-analysis", workspace_frame.RECORD, "OpenSees frame analysis", "OpenFOAM build"))
         with TemporaryDirectory() as root, Workspace(root) as workspace:
             for path, record, analysis, solver in pages:
@@ -290,6 +295,121 @@ class ServerTests(unittest.TestCase):
             for expected in ('href="/example/time-history-suite"', 'name="suite_scaling"', 'name="record_x" multiple'):
                 self.assertIn(expected, setup)
             self.assertNotIn("Saved record suites", setup)
+
+    def test_bundled_response_spectrum_serves_its_record_and_files(self):
+        spectrum = workspace_spectrum
+        record = json.loads(SPECTRUM_RECORD.read_bytes())
+        base = "/example/response-spectrum"
+        with TemporaryDirectory() as root, patch("windforma.workspace.describe", return_value=SYSTEM), Workspace(root) as workspace:
+            status, _, body = workspace.get(base)
+            page = body.decode()
+            self.assertEqual(status, 200)
+            for expected in ("<title>Response spectrum analysis · Windforma</title>", "Ten-story frame under a design spectrum",
+                             f'data-spectrum="{base}?data=1"', f'data-frame="{base}?data=1"', "Try your own building",
+                             "/spectrum-view.js?v=", "/frame-view.js?v=", 'data-nav="history" aria-current="page"'):
+                self.assertIn(expected, page)
+            self.assertNotIn("/response-spectrum?result=", page)
+            self.assertEqual(workspace.get(f"{base}?data=1")[2], SPECTRUM_RECORD.read_bytes())
+            self.assertEqual(workspace.get(f"{base}?file={spectrum.RECORD}")[2], SPECTRUM_RECORD.read_bytes())
+            self.assertEqual(workspace.get(f"{base}?file={spectrum.MODEL}")[2], SEISMIC_MODEL.read_bytes())
+            for filename, content in ((spectrum.STORIES, story_csv(record)), (spectrum.MODES, modes_csv(record)),
+                                      (spectrum.DESIGN_FILE, design_csv(record))):
+                status, headers, body = workspace.get(f"{base}?file={filename}")
+                self.assertEqual(status, 200)
+                self.assertIn(filename, headers["Content-Disposition"])
+                self.assertTrue(headers["Content-Type"].startswith("text/csv"))
+                self.assertEqual(body.decode(), content)
+                self.assertIn(f'href="{base}?file={filename}"', page)
+            for path, expected in ((f"{base}?file=inputs.json", 400), (f"{base}?data=2", 400), (f"{base}?record=1", 400),
+                                   (f"{base}?file={spectrum.MODEL}&data=1", 400), (f"{base}?file=ground-motion-x.csv", 400),
+                                   ("/response-spectrum?result=" + "0" * 64, 404), ("/response-spectrum?result=..", 400),
+                                   ("/response-spectrum", 400), ("/response-spectrum?other=1", 400)):
+                with self.subTest(path=path):
+                    self.assertEqual(workspace.get(path)[0], expected)
+            setup = workspace.get("/time-history")[2].decode()
+            for expected in ('href="/example/response-spectrum"', '<option value="spectrum">No record: design spectrum only</option>',
+                             'data-source="sample"', "/time-history-form.js?v=", ">Run analysis</button>"):
+                self.assertIn(expected, setup)
+            self.assertNotIn("Saved response spectrum analyses", setup)
+
+    @unittest.skipUnless(HAS_OPENSEES, "requires numpy and OpenSeesPy")
+    def test_design_spectrum_alone_runs_stores_and_replays_a_response_spectrum_analysis(self):
+        spectrum = workspace_spectrum
+        with TemporaryDirectory() as root, Workspace(root) as workspace:
+            fields = {**HISTORY_VALUES, "motion": "spectrum", "scale_y": "1", "token": workspace.token("/time-history"),
+                      "progress": "e" * 32}
+            del fields["damping"]
+            status, _, body = workspace.post("/time-history", fields)
+            self.assertEqual(status, 422)
+            page = body.decode()
+            for expected in ("enter SDS, SD1 and TL under Design spectrum of the analysis", 'data-source="spectrum"',
+                             "<details open data-design-spectrum>",
+                             '<option value="spectrum" selected>No record: design spectrum only</option>'):
+                self.assertIn(expected, page)
+            fields.update(design_sds="0.5", design_sd1="0.3", design_long_period="5")
+            for changes, message in (({"scale_x": "", "scale_y": ""}, "Choose at least one direction"),
+                                     ({"design_sd1": "0"}, "SD1 must be greater than 0"),
+                                     ({"design_long_period": "0.2"}, "TL must be at least SD1/SDS"),
+                                     ({"design_system": "rc_special_moment_frame"}, "Choose the seismic class"),
+                                     ({"drift_limit": "-1"}, "drift limit")):
+                with self.subTest(message):
+                    status, _, body = workspace.post("/time-history", {**fields, **changes})
+                    self.assertEqual(status, 422)
+                    self.assertIn(message, body.decode())
+            status, headers, _ = workspace.post("/time-history", fields)
+            self.assertEqual(status, 303)
+            location = headers["Location"]
+            self.assertTrue(location.startswith("/response-spectrum?result="))
+            self.assertEqual(json.loads(workspace.get(f"/analysis-progress?id={'e' * 32}")[2])["state"], "finished")
+            key = location.rsplit("=", 1)[1]
+            self.assertEqual(workspace.post("/time-history", fields)[1]["Location"], location)
+            raw = workspace.get(location + "&data=1")[2]
+            self.assertEqual(sha256(raw).hexdigest(), key)
+            record = json.loads(raw)
+            self.assertTrue(record["verified"], record["checks"])
+            self.assertEqual(record["kind"], "opensees_frame_response_spectrum")
+            self.assertEqual({axis: direction["spectrum_scale"] for axis, direction in record["directions"].items()},
+                             {"x": 1.2, "y": 1.0})
+            self.assertEqual((record["model"]["damping_ratio"], record["combination"]["rule"]), (0.05, "cqc"))
+            self.assertEqual(record["drift_check"]["limit_pct"], 2)
+            self.assertEqual(record["p_delta"]["gravity_load_factor"], 1.0)
+            self.assertNotIn(DESIGN_KEY, record)
+            page = workspace.get(location)[2].decode()
+            for expected in ("<h1>Response spectrum analysis</h1>", "3 stories", "Every story is within the limit",
+                             f"{spectrum.RECORD} · SHA-256 <code>{key}</code>", "Modal response · passed", "All of the mass · passed",
+                             "Gravity (P-Δ) · passed", "X × 1.2 · Y × 1", "Choose Design values to KDS 41 17 00"):
+                self.assertIn(expected, page)
+            self.assertNotIn("design-values.csv", page)
+            self.assertEqual(workspace.get(f"{location}&file={spectrum.RECORD}")[2], raw)
+            self.assertEqual(workspace.get(f"{location}&file={spectrum.STORIES}")[2].decode(), story_csv(record))
+            self.assertEqual(workspace.get(f"{location}&file={spectrum.MODES}")[2].decode(), modes_csv(record))
+            self.assertEqual(workspace.get(f"{location}&file={spectrum.DESIGN_FILE}")[0], 400)
+            model = workspace.get(f"{location}&file={spectrum.MODEL}")[2]
+            self.assertEqual(sha256(model).hexdigest(), record["sha256"]["model"])
+            setup = workspace.get("/time-history")[2].decode()
+            self.assertIn("Saved response spectrum analyses", setup)
+            self.assertIn(f'href="/response-spectrum?result={key}"', setup)
+            self.assertIn("3 stories · SDS 0.5 g · SD1 0.3 g · P-Δ · roof ", setup)
+            code = {**fields, "scale_x": "1", "gravity": "omit", "drift_limit": "", "design_system": "steel_special_moment_frame",
+                    "seismic_class": "ii"}
+            status, headers, _ = workspace.post("/time-history", code)
+            self.assertEqual(status, 303)
+            designed = json.loads(workspace.get(headers["Location"] + "&data=1")[2])
+            block = designed[DESIGN_KEY]
+            self.assertEqual((block["method"], block["combination"], block["system"]["key"], block["seismic_class"]["key"]),
+                             ("response_spectrum", "cqc", "steel_special_moment_frame", "ii"))
+            self.assertNotIn("p_delta", designed)
+            self.assertNotIn("drift_check", designed)
+            page = workspace.get(headers["Location"])[2].decode()
+            for expected in ("Design values to KDS 41 17 00:2022", "Conditions KDS attaches to a response spectrum analysis",
+                             "Not included · first-order analysis", "design-values.csv"):
+                self.assertIn(expected, page)
+            self.assertEqual(workspace.get(headers["Location"] + f"&file={spectrum.DESIGN_FILE}")[2].decode(), design_csv(designed))
+            folder = workspace_time_history.saved_folder(Path(root), spectrum.STORE, key)
+            (folder / spectrum.MODEL).write_bytes(b"{}")
+            self.assertEqual(workspace.get(f"{location}&file={spectrum.MODEL}")[0], 400)
+            (folder / spectrum.RECORD).write_bytes(b"{}")
+            self.assertEqual(workspace.get(location)[0], 400)
 
     @unittest.skipUnless(HAS_OPENSEES, "requires numpy and OpenSeesPy")
     def test_record_suite_form_runs_every_record_and_replays_each_report(self):
@@ -541,7 +661,7 @@ class ServerTests(unittest.TestCase):
             status, _, body = workspace.post("/time-history", {**design, "design_long_period": ""})
             self.assertEqual(status, 422)
             self.assertIn("enter SDS, SD1 and TL", body.decode())
-            self.assertIn("<details open>", body.decode())
+            self.assertIn("<details open data-design-spectrum>", body.decode())
             status, headers, _ = workspace.post("/time-history", design)
             self.assertEqual(status, 303)
             scaled = json.loads(workspace.get(headers["Location"] + "&data=1")[2])
@@ -557,6 +677,113 @@ class ServerTests(unittest.TestCase):
             folder = history.saved_folder(Path(root), history.STORE, key)
             (folder / history.MODEL).write_bytes(b"{}")
             self.assertEqual(workspace.get(f"{location}&file={history.MODEL}")[0], 400)
+
+
+class ResponseSpectrumPageTests(unittest.TestCase):
+    def setUp(self):
+        self.report = json.loads(SPECTRUM_RECORD.read_bytes())
+
+    def render(self, report, extra=""):
+        return workspace_spectrum.render_spectrum(report, heading="Heading <1>", back=("Back", "/time-history"),
+                                                  base="/example/response-spectrum", digest="d" * 64, extra=extra)
+
+    def test_bundled_record_renders_every_section(self):
+        report = self.report
+        page = self.render(report, "<p>extra</p>")
+        self.assertIn("Heading &lt;1&gt;", page)
+        self.assertNotIn(' style="', page)
+        self.assertIsNone(INLINE_SCRIPT.search(page))
+        x, y = report["directions"]["x"], report["directions"]["y"]
+        for expected in ("All verification checks passed", "What the result says", "Design spectrum and the modes",
+                         'data-spectrum="/example/response-spectrum?data=1"', 'data-mark-share="0.01"',
+                         'data-frame="/example/response-spectrum?data=1"', 'data-chart="spectrum-modes"',
+                         'data-chart="spectrum-drift"', 'data-chart="spectrum-shear"', 'aria-label="Modes along X"',
+                         'aria-label="Modes along Y"', 'aria-label="Combined story response values"',
+                         "Every story is within the limit", "Within the KDS allowable drift", "Design values to KDS 41 17 00:2022",
+                         "Conditions KDS attaches to a response spectrum analysis", "Gravity and sway stability (P-Δ)",
+                         "including the P-Δ shear of the weight above", "Modal response · passed", "All of the mass · passed",
+                         "Gravity (P-Δ) · passed", "CQC · 30 modes · correlation for 5 % damping", "X × 1 · Y × 1",
+                         "SDS 0.5 g · SD1 0.3 g · TL 5 s · plateau from 0.120 s to 0.600 s · 5 % damping",
+                         "KDS 41 17 00:2022 Eq. (4.2-1) to (4.2-3)", "complete quadratic combination (CQC)",
+                         f'<strong>{x["base_shear_n"] / 1000:,.0f} kN</strong> along X',
+                         f'<strong>{y["base_shear_n"] / 1000:,.0f} kN</strong> along Y',
+                         "2 modes along X and 2 modes along Y would already reach that", "(§7.3.3.5(1))",
+                         "/example/response-spectrum?file=modal-response.csv", "/example/response-spectrum?file=design-values.csv",
+                         "2 × 2 bays · 10 stories · design spectrum SDS 0.5 g, SD1 0.3 g along X and Y", "<p>extra</p>"):
+            self.assertIn(expected, page)
+        self.assertEqual((page.count('data-state="passed"'), page.count('data-state="review"')), (8 + 5, 0))
+        shown = sum(row["effective_mass_ratio"] >= workspace_spectrum.SHOWN_MASS_SHARE for row in x["modes"] + y["modes"])
+        modes, stories, design = (page.index(f'id="{name}-heading"') for name in ("modes", "stories", "design"))
+        self.assertEqual(page.count('<tr><th scope="row">', modes, stories), shown)
+        self.assertEqual(page.count('<tr><th scope="row">', stories, design), len(report["levels"]))
+        animated = sum(row["mode"] <= len(report["modes"]) and row["effective_mass_ratio"] >= workspace_spectrum.SHOWN_MASS_SHARE
+                       for row in x["modes"] + y["modes"])
+        self.assertEqual(page.count("data-show-mode="), animated)
+        self.assertGreater(animated, 2)
+        self.assertNotIn("were combined by SRSS", page)
+        self.assertNotIn("entered for the frame is not used", page)
+        self.assertEqual(workspace_spectrum.summary_label(report),
+                         f'10 stories · SDS 0.5 g · SD1 0.3 g · P-Δ · KDS design values · roof '
+                         f'{y["roof_displacement_m"] * 1000:.1f} mm Y · verified')
+
+    def test_page_reads_one_direction_without_gravity_limit_or_design_values(self):
+        report = self.report
+        del report["directions"]["x"], report["p_delta"], report["drift_check"], report[DESIGN_KEY]
+        del report["checks"]["p_delta_stiffness"]
+        for level in report["levels"]:
+            for key in ("displacement_m", "drift_ratio", "story_shear_n"):
+                del level[key]["x"]
+        report["model"]["damping_ratio"] = 0.02
+        page = self.render(report)
+        for expected in ("design spectrum SDS 0.5 g, SD1 0.3 g along Y", "Not included · first-order analysis", "Y × 1 · each direction",
+                         "Choose Design values to KDS 41 17 00 when you set up a run",
+                         "The damping of 2 % entered for the frame is not used.", '<th scope="col">Shear Y (kN)</th>'):
+            self.assertIn(expected, page)
+        for missing in ("Modes along X", "Of drift limit", "drift-summary", "Design values to KDS 41 17 00:2022",
+                        "Gravity and sway stability", "Gravity (P-Δ) ·", "including the P-Δ shear", "design-values.csv",
+                        "Displacement X (mm)"):
+            self.assertNotIn(missing, page)
+        self.assertEqual(page.count('data-state="passed"'), 7)
+        self.assertEqual(workspace_spectrum.summary_label(report),
+                         f'10 stories · SDS 0.5 g · SD1 0.3 g · roof {report["directions"]["y"]["roof_displacement_m"] * 1000:.1f} mm Y · '
+                         'verified')
+
+    def test_page_reports_failed_checks_exceeded_drift_and_misjudged_close_modes(self):
+        report = self.report
+        report["verified"] = False
+        report["checks"]["modal_static_response"] = False
+        report["combination"].update(rule="srss", close_modes=True)
+        check = report["drift_check"]
+        row = check["intervals"][check["governing_index"]]
+        row.update(status="exceeds", utilization_pct=120.0)
+        check["exceeded_count"] = 1
+        block = report[DESIGN_KEY]
+        block["combination"] = "srss"
+        for condition in block["conditions"]:
+            if condition["key"] == "combination":
+                condition.update(met=False, rule="srss", close_modes=True)
+        page = self.render(report)
+        for expected in ("Review verification checks", "Modal response · review", "1 story direction above the limit",
+                         "were combined by SRSS", "run the analysis again with CQC", "square root of the sum of squares (SRSS)",
+                         "KDS asks for CQC in that case (§7.3.3.5(1))", "SRSS · 30 modes</dd>"):
+            self.assertIn(expected, page)
+        self.assertNotIn("correlation for 5 % damping", page)
+        self.assertTrue(workspace_spectrum.summary_label(report).endswith("review checks"))
+        report["combination"]["close_modes"] = False
+        self.assertNotIn("were combined by SRSS", self.render(report))
+
+    def test_modes_with_a_negligible_share_are_counted_but_not_listed(self):
+        report = self.report
+        modes = report["directions"]["x"]["modes"]
+        hidden = sum(row["effective_mass_ratio"] < workspace_spectrum.SHOWN_MASS_SHARE for row in modes)
+        page = self.render(report)
+        if hidden:
+            self.assertIn(f"{hidden} more mode{'s' if hidden != 1 else ''} along X each carry less than 0.05 % of the mass", page)
+        modes[-1]["effective_mass_ratio"] = 1e-5
+        modes[-2]["effective_mass_ratio"] = 2e-5
+        again = self.render(report)
+        self.assertIn(f"{hidden + 2} more modes along X each carry less than 0.05 % of the mass", again)
+        self.assertEqual(again.count('<tr><th scope="row">'), page.count('<tr><th scope="row">') - 2)
 
 
 class RecordSuitePageTests(unittest.TestCase):
@@ -754,8 +981,8 @@ class TimeHistoryFormTests(unittest.TestCase):
             with self.subTest(message), self.assertRaisesRegex(ValueError, message):
                 history.design_options({**entered, **changes})
         form = history.setup_form("token")
-        self.assertIn("<details><summary>Scale to a design spectrum (optional)</summary>", form)
-        self.assertIn("<details open>", history.setup_form("token", {"design_sd1": "0.3"}))
+        self.assertIn("<details data-design-spectrum><summary><span data-for-records>Scale to a design spectrum (optional)</span>", form)
+        self.assertIn("<details open data-design-spectrum>", history.setup_form("token", {"design_sd1": "0.3"}))
         self.assertTrue(all(f'name="{key}"' in form for key, *_ in history.DESIGN))
 
     def test_record_choice_follows_the_scale_factors(self):
@@ -771,7 +998,7 @@ class TimeHistoryFormTests(unittest.TestCase):
                  ("at least one ground motion", {"motion": "upload", "scale_x": "", "scale_y": ""}, {}),
                  ("record file along X", {"motion": "upload", "scale_x": "1"}, {}),
                  ("scale factor along Y for", {"motion": "upload", "scale_x": "1"}, {"x": [("a", b"a")], "y": [("b", b"b")]}),
-                 ("built-in sample, the built-in suite or your own", {"motion": "other", "scale_x": "1"}, {}),
+                 ("the built-in suite, your own records or the design spectrum only", {"motion": "other", "scale_x": "1"}, {}),
                  ("exceeds 8 MiB", {"motion": "upload", "scale_x": "1"}, {"x": [("a", bytes(history.UPLOAD_LIMIT + 1))]}),
                  ("same number of record files along X and Y", {"motion": "upload", "scale_x": "1", "scale_y": "1"},
                   {"x": [("a", b"a"), ("b", b"b")], "y": [("a", b"a")]}),
