@@ -2,7 +2,7 @@
 
 Open **Open solved example → Building response** in the Windforma workspace. Select **Global Y**, **roof · 38 m** and **Lateral displacement**, then choose **Show response**. Under the prescribed load, the top attachment moves 12.535 mm toward negative Y at 0.660 s. Change the quantity to **Node-to-node drift** to inspect the differential movement between the upper two attachments.
 
-The saved example opens with the base Python installation. **Download time histories** exports all 801 times for each of four attachments and both bending planes. Each row contains the applied load factor, both signed displacements in metres and both dimensionless drift ratios. **Model inputs** gives the stiffness, masses and timing used to produce the curves. [Download all inputs and outputs](https://github.com/concrete-sangminlee/windforma/releases/download/v0.12.0/windforma-tower-response-v1.zip)
+The saved example opens with the base Python installation. **Download time histories** exports all 801 times for each of four attachments and both bending planes. Each row contains the applied load factor, both signed displacements in metres and both dimensionless drift ratios. **Model inputs** gives the stiffness, masses and timing used to produce the curves. [Download all inputs and outputs](https://github.com/concrete-sangminlee/windforma/releases/download/v0.13.0/windforma-tower-response-v1.zip)
 
 ![Building response workspace showing the selectable axis, attachment node, signed time history and time-step comparison](images/tower-response-workspace.png)
 
@@ -62,7 +62,7 @@ windforma compare-building-responses baseline.json candidate.json > comparison.j
 2. Open the file in a browser. The chart captures your selected view. **Global X** and **Global Y** list all attachments, static displacements, first-mode frequencies, signed peaks and peak times. Use the browser’s **Print** command for paper or PDF. The report and downloads work offline with JavaScript disabled.
 3. Choose **Source records** and save **Baseline JSON**, **Candidate JSON** and **Comparison JSON**. Compare their contents with the archived model assumptions and input fingerprints. The two original JSON files contain the full time histories. Matching and verification gates also apply to HTML exports. A report with **Review required** lists the differences and includes the records for investigation.
 
-The downloadable example uses the **45° tower** with Iₓ increased from 6 to 7.5 m⁴. Under the prescribed 0.5 s ramp, its signed roof Y peak changes from **−12.535 mm at 0.660 s** to **−9.390 mm at 0.620 s**. The peak magnitude falls by 25.09%. These results describe the illustrative model and applied loading. [Download the worked comparison](https://github.com/concrete-sangminlee/windforma/releases/download/v0.12.0/windforma-response-comparison.html)
+The downloadable example uses the **45° tower** with Iₓ increased from 6 to 7.5 m⁴. Under the prescribed 0.5 s ramp, its signed roof Y peak changes from **−12.535 mm at 0.660 s** to **−9.390 mm at 0.620 s**. The peak magnitude falls by 25.09%. These results describe the illustrative model and applied loading. [Download the worked comparison](https://github.com/concrete-sangminlee/windforma/releases/download/v0.13.0/windforma-response-comparison.html)
 
 To export another view from the same two records, use the base Windforma CLI. The default view shows the highest attachment’s Y displacement. The workspace also records a warning if the current case summary differs from the archived source at export.
 
@@ -134,10 +134,10 @@ The frequency tolerance is one part per million for every mode. Static displacem
 
 ## Reproduce the verification
 
-To inspect the saved result, install the release wheel and run `windforma workspace --root runs`. For a fresh solve, install the structural extra in a Linux x86-64 CPython 3.12 environment. From the directory containing the release wheel, run the following commands. [Release files](https://github.com/concrete-sangminlee/windforma/releases/tag/v0.12.0)
+To inspect the saved result, install the release wheel and run `windforma workspace --root runs`. For a fresh solve, install the structural extra in a Linux x86-64 CPython 3.12 environment. From the directory containing the release wheel, run the following commands. [Release files](https://github.com/concrete-sangminlee/windforma/releases/tag/v0.13.0)
 
 ```sh
-python -m pip install './windforma-0.12.0-py3-none-any.whl[structural]'
+python -m pip install './windforma-0.13.0-py3-none-any.whl[structural]'
 windforma verify-building-response > result.json
 windforma verify-building-response --format history-csv > response-history.csv
 ```
