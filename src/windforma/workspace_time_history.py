@@ -19,6 +19,7 @@ from .analysis_progress import GUST_STAGES, PROGRESS, ground_stages, suite_stage
 from .frame_analysis import MAX_LINES, element_count
 from .progress import PREFIX, VARIABLE
 from .record_suite import EACH_RECORD, KIND as SUITE_KIND, MOST, NAME_LENGTH, SUITE_MEAN
+from .seismic_design import CLASSES, FEWEST_RECORDS, KEY as DESIGN_KEY, SYSTEMS
 from .time_history import GRAVITY_KEY, GRAVITY_M_S2, KIND, MAX_BYTES, MAX_LEVELS
 from .workspace_example import GUST_RECORD, SEISMIC_RECORDS, SUITE_RECORDS
 from .workspace_frame import TRANSFER_CHECKS, bar, drift_banner, engines, frame_stage, mode_table, peak, read_saved_file
@@ -78,8 +79,14 @@ GRAVITY = (("include", "Include"), ("omit", "Leave out"))
 SOURCES = (("sample", "Built-in sample"), ("suite", "Built-in suite of seven records"), ("upload", "My own records"))
 SUITE_SCALING = ((SUITE_MEAN, "The average of the suite"), (EACH_RECORD, "Each record on its own"))
 ORIENTATIONS = (("supplied", "As supplied"), ("both", "Also with X and Y exchanged"))
-FIELD_NAMES = tuple(key for key, *_ in (*BUILDING, *FRAME, *MOTION, *DESIGN)) + ("motion", "orientation", "suite_scaling", "damping",
-                                                                                 "gravity", "gravity_factor", "drift_limit")
+SYSTEM_CHOICES = (("", "No design values"), *(
+    (key, f'{row["name"]} · R {row["response_modification"]:g} · Cd {row["deflection_amplification"]:g}')
+    for key, row in SYSTEMS.items()))
+CLASS_CHOICES = (("", "Choose a class"), *(
+    (key, f'{row["name"]} · IE {row["importance_factor"]:g} · allowable drift {row["allowable_drift_ratio"] * 100:g} %')
+    for key, row in CLASSES.items()))
+FIELD_NAMES = tuple(key for key, *_ in (*BUILDING, *FRAME, *MOTION, *DESIGN)) + (
+    "motion", "orientation", "suite_scaling", "design_system", "seismic_class", "damping", "gravity", "gravity_factor", "drift_limit")
 DESIGN_REQUIRED = ("design_sds", "design_sd1", "design_long_period")
 UPLOADS = ("record_x", "record_y")
 CHECKS = (
@@ -131,6 +138,12 @@ def setup_form(token, values=None, error=""):
                     for value, label in SUITE_SCALING)
     weight = values.get("gravity", GRAVITY[0][0])
     gravity = "".join(f'<option value="{value}"{" selected" if weight == value else ""}>{label}</option>' for value, label in GRAVITY)
+    system, grade = values.get("design_system", ""), values.get("seismic_class", "")
+    systems = "".join(f'<option value="{value}"{" selected" if system == value else ""}>{escape(label)}</option>'
+                      for value, label in SYSTEM_CHOICES)
+    grades = "".join(f'<option value="{value}"{" selected" if grade == value else ""}>{escape(label)}</option>'
+                     for value, label in CLASS_CHOICES)
+    designing = " open" if system or grade else ""
     return f'''<form method="post" action="/time-history" enctype="multipart/form-data" class="panel setup" id="time-history-setup"
       data-busy="Running OpenSees…" data-analysis-progress="/analysis-progress"><input type="hidden" name="progress">
     <h2>Set up an earthquake time history</h2>
@@ -179,7 +192,22 @@ def setup_form(token, values=None, error=""):
         required level. Scaling each record on its own asks more of every record.</p>
         <div class="setup-fields">{fields["design"]}
           <div class="setup-field"><label for="suite-scaling">With several records, scale</label>
-            <select id="suite-scaling" name="suite_scaling">{modes}</select></div></div></details></fieldset>
+            <select id="suite-scaling" name="suite_scaling">{modes}</select></div></div></details>
+      <details{designing}><summary>Design values to KDS 41 17 00 (optional)</summary>
+        <p class="path">The analysis is elastic: it assumes that nothing in the frame yields. A real frame is designed
+        to yield in a controlled way during a strong earthquake, so KDS 41 17 00:2022 divides the elastic forces by the
+        response modification factor R of the structural system and multiplies them by the importance factor
+        I<sub>E</sub> of the building. The base shear may not fall below 85 % of the equivalent static base shear.
+        Story drift is the elastic drift times C<sub>d</sub> / R, compared with the allowable drift of the seismic
+        class.</p>
+        <p class="path">Choose the system and the class of your building and Windforma states these design values
+        beside the elastic response. They need the design spectrum above and a suite of at least three records. The
+        seismic class follows the importance of the building in KDS 41 10 05: importance (special) gives class
+        Special, importance (1) class I, and importance (2) or (3) class II.</p>
+        <div class="setup-fields"><div class="setup-field"><label for="design-system">Structural system</label>
+            <select id="design-system" name="design_system">{systems}</select></div>
+          <div class="setup-field"><label for="seismic-class">Seismic class</label>
+            <select id="seismic-class" name="seismic_class">{grades}</select></div></div></details></fieldset>
     <fieldset><legend>4 · Damping, gravity and check</legend>
       <p class="path">Damping is the energy the building loses as it sways; 5 % is the usual assumption for concrete
       frames in earthquakes and 2 % for steel. Story drift is how far one floor moves relative to the floor below,
@@ -359,6 +387,24 @@ def design_options(values):
             "--scaling-ratio", repr(level / 100)]
 
 
+def code_design(values, suite, scaled):
+    system, grade = values.get("design_system", ""), values.get("seismic_class", "")
+    if not system:
+        if grade:
+            raise ValueError("Choose the structural system for the design values, or clear the seismic class.")
+        return []
+    if system not in SYSTEMS:
+        raise ValueError("Choose the structural system for the design values from the list.")
+    if grade not in CLASSES:
+        raise ValueError("Choose the seismic class of the building for the design values.")
+    if len(suite) < FEWEST_RECORDS:
+        raise ValueError(f"Design values need a suite of at least {FEWEST_RECORDS} records. Choose the built-in suite or "
+                         f"upload {FEWEST_RECORDS} or more records.")
+    if not scaled:
+        raise ValueError("Design values need the design spectrum: enter SDS, SD1 and TL under Scale to a design spectrum.")
+    return ["--design-system", system.replace("_", "-"), "--seismic-class", grade]
+
+
 def store_root(parent, name):
     root = parent / name
     if root.is_symlink():
@@ -507,10 +553,12 @@ def run_ground_motion(workspace, values, uploads, progress=""):
     model = model_bytes(values, scales)
     limit = drift_limit(values)
     design = design_options(values)
+    code = code_design(values, suite, design)
     stages = ground_stages(bool(design), GRAVITY_KEY in json.loads(model))
     exchange = exchange_choice(values, suite, scales)
     if len(suite) > 1:
-        return suite_url(run_suite(workspace, model, suite, limit, design, suite_scaling(values), exchange, stages, progress))
+        return suite_url(run_suite(workspace, model, suite, limit, design + code, suite_scaling(values), exchange, stages,
+                                   progress))
     records = suite[0][1]
     inputs = {MODEL: model, **{GROUND[axis]: raw for axis, raw in records.items()}}
 
@@ -588,7 +636,8 @@ def suite_label(summary):
     state = "verified" if summary["verified"] else "review checks"
     gravity = " · P-Δ" if "p_delta" in summary else ""
     turned = " · X and Y exchanged" if statistic.get("components_exchanged") else ""
-    return (f'{statistic["record_count"]} records{turned} · {rule} · {len(summary["levels"])} stories{gravity} · '
+    code = " · KDS design values" if DESIGN_KEY in summary else ""
+    return (f'{statistic["record_count"]} records{turned} · {rule} · {len(summary["levels"])} stories{gravity}{code} · '
             f'roof {value * 1000:.1f} mm {axis} · {state}')
 
 

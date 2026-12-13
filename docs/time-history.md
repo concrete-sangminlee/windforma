@@ -25,7 +25,7 @@ The form has four steps.
 | --- | --- | --- |
 | 1 · Building | Stories, story height, mass of each floor | The mass is everything that moves with the floor: slab, beams, finishes, walls and the part of the live load your code counts for earthquakes |
 | 2 · Frame | Bays and bay widths in X and Y, column and beam sizes, Young's modulus | Columns stand at every grid crossing. Concrete is close to 30 GPa and steel to 200 GPa |
-| 3 · Ground motion | The built-in sample, the built-in suite of seven records or your own records, a scale factor per direction and, for several records, whether each also runs with X and Y exchanged | A scale factor multiplies the record. Clear it to leave that direction out. Several records run as a [suite](#run-a-suite-of-records) |
+| 3 · Ground motion | The built-in sample, the built-in suite of seven records or your own records, a scale factor per direction and, for several records, whether each also runs with X and Y exchanged. Optional: a design spectrum, and the structural system and seismic class for KDS design values | A scale factor multiplies the record. Clear it to leave that direction out. Several records run as a [suite](#run-a-suite-of-records), and a suite can state [design values](#design-values-to-kds-41-17-002022) |
 | 4 · Damping, gravity and check | Damping in percent of critical, whether the weight of the building acts on the columns, optional story drift limit | 5 % is the usual assumption for concrete frames in earthquakes and 2 % for steel. [Gravity and the P-Δ effect](#gravity-and-the-p-δ-effect) is included unless you leave it out |
 
 ### Ground motion files
@@ -158,9 +158,11 @@ Record k is multiplied by b · a<sub>k</sub>, on top of the scale factors of the
 | Design spectrum scaling | The scaled spectrum of every record, their average and the required level, with the scaling range marked. Without a design spectrum: the spectra of the records as supplied |
 | Records | One row per record: checks, scale factor, peak ground acceleration, roof displacement, largest drift and base shear. In a saved suite each row opens the full time history of that record, and of its second run when the directions were exchanged |
 | Design story response | The design value of displacement, drift, acceleration and story shear for every story and direction, and each story against the drift limit you entered |
+| Design values to KDS 41 17 00:2022 | Only when a structural system and a seismic class were chosen: the design base shear step by step, the design shear, displacement and drift of every story against the allowable drift, and the conditions of the code. [Design values](#design-values-to-kds-41-17-002022) |
 | Gravity and sway stability | As for one record. It depends on the frame and its weight, not on the records |
 | `suite.json` | The suite record: every peak of every record, the mean, the largest value, the design value, the scaling and the checks |
 | `story-response.csv` | One row per story, response and direction with the design value, the mean, the largest value, its record, and one column per record |
+| `design-values.csv` | Only with KDS design values: one row per story and direction with the design story shear, displacement, drift, the allowable drift and the share of it that is used |
 
 A suite is verified only when every record passes all of its own checks and, when the suite is scaled by its average, the suite scaling check passes.
 
@@ -170,6 +172,108 @@ Limits of a suite run:
 - KDS 41 17 00 does not state how the two runs of an exchanged record are combined. Windforma takes the larger of the two for each record; confirm that this suits your project.
 - The mean is the arithmetic mean of the peak magnitudes. Other statistics, such as a median or a mean plus one standard deviation, are not offered.
 - All records share one building model, one damping ratio and the scale factors of the form.
+
+## Design values to KDS 41 17 00:2022
+
+Everything above is **elastic**: the analysis assumes that nothing in the frame yields, however strong the shaking. A real frame is designed to yield in a controlled way during a rare earthquake, so a design code does not use the elastic forces as they are. It divides them by a factor that depends on how the frame is built, and it multiplies the reduced displacements back up to estimate how far the yielding frame really moves. Windforma makes this conversion for the Korean seismic design code for buildings, KDS 41 17 00:2022, and states the result beside the elastic response of a suite.
+
+![Design values of the bundled suite: what they say, the design base shear step by step and the design values of every story](images/workspace-design-values.jpg)
+
+Open **Design values to KDS 41 17 00 (optional)** in step 3 and make two choices. They need a suite of at least three records and a design spectrum, because the code compares the result with a base shear that follows from that spectrum.
+
+| Structural system | Row of Table 6.2-1 | R | C<sub>d</sub> | Approximate period T<sub>a</sub>, Eq. (7.2-6) |
+| --- | --- | --- | --- | --- |
+| Reinforced concrete special moment frame | 3-h | 8 | 5.5 | 0.0466 h<sub>n</sub><sup>0.9</sup> |
+| Reinforced concrete intermediate moment frame | 3-i | 5 | 4.5 | 0.0466 h<sub>n</sub><sup>0.9</sup> |
+| Reinforced concrete ordinary moment frame | 3-j | 3 | 2.5 | 0.0466 h<sub>n</sub><sup>0.9</sup> |
+| Steel special moment frame | 3-a | 8 | 5.5 | 0.0724 h<sub>n</sub><sup>0.8</sup> |
+| Steel intermediate moment frame | 3-b | 4.5 | 4 | 0.0724 h<sub>n</sub><sup>0.8</sup> |
+| Steel ordinary moment frame | 3-c | 3.5 | 3 | 0.0724 h<sub>n</sub><sup>0.8</sup> |
+
+R is the response modification factor: the more a frame can yield without losing strength, the larger R and the smaller the design forces. C<sub>d</sub> is the deflection amplification factor that turns the displacement under those reduced forces into the displacement of the yielding frame. h<sub>n</sub> is the height of the building in metres.
+
+| Seismic class | Importance factor I<sub>E</sub>, Table 2.2-1 | Allowable story drift, Table 8.2-1 |
+| --- | --- | --- |
+| Special | 1.5 | 0.010 h<sub>sx</sub> |
+| I | 1.2 | 0.015 h<sub>sx</sub> |
+| II | 1.0 | 0.020 h<sub>sx</sub> |
+
+The seismic class follows from the importance of the building: Table 2.2-1 assigns importance (special) to class Special, importance (1) to class I and importance (2) and (3) to class II. Importance itself is defined in KDS 41 10 05, which was not read for Windforma, so take it from your project. h<sub>sx</sub> is the story height.
+
+### How the values are computed
+
+| Step | What Windforma does | KDS 41 17 00:2022 |
+| --- | --- | --- |
+| 1 | Takes the elastic design value of the suite for every response: the mean of the peaks with seven or more records, the largest with fewer | §7.3.4.1(1) |
+| 2 | Multiplies story shears and overturning moments by I<sub>E</sub> / R | §7.3.4.2(1) |
+| 3 | Finds the base shear of the equivalent static method, V = C<sub>s</sub> W, for each direction. C<sub>s</sub> = S<sub>DS</sub> / (R / I<sub>E</sub>), at most S<sub>D1</sub> / ((R / I<sub>E</sub>) T) up to T<sub>L</sub> and S<sub>D1</sub> T<sub>L</sub> / ((R / I<sub>E</sub>) T²) beyond it, and at least 0.044 S<sub>DS</sub> I<sub>E</sub> and 0.01 | Eq. (7.2-1) to (7.2-5) |
+| 4 | Uses for T the period of the analysis model in that direction, but no more than C<sub>u</sub> T<sub>a</sub>. C<sub>u</sub> runs from 1.7 for S<sub>D1</sub> ≤ 0.1 to 1.4 for S<sub>D1</sub> ≥ 0.3 | §7.2.3, Table 7.2-1 |
+| 5 | Compares the reduced base shear V<sub>t</sub> of step 2 with 0.85 V. If it is smaller, every force in that direction is multiplied by C<sub>m</sub> = 0.85 V / V<sub>t</sub>. Drift is not | §7.3.3.5(2), Eq. (7.3-9) |
+| 6 | Multiplies elastic displacements and story drifts by C<sub>d</sub> / R | Eq. (7.2-13) |
+| 7 | Compares the design story drift of every story with the allowable drift of the seismic class | Table 8.2-1 |
+| 8 | Divides the elastic stability coefficient θ of every story by I<sub>E</sub> and compares it with 0.10, below which P-Δ may be ignored, and with the limit θ<sub>max</sub> = 0.5 / C<sub>d</sub>, at most 0.25 | Eq. (7.2-14), (7.2-15) |
+
+W is the effective weight of the building. Windforma takes the floor masses of the model times g, so the masses you enter have to represent the weight that the code counts.
+
+**Why displacements are multiplied by C<sub>d</sub> / R.** Eq. (7.2-13) gives the design displacement as δ<sub>x</sub> = C<sub>d</sub> δ<sub>xe</sub> / I<sub>E</sub>, where δ<sub>xe</sub> is the elastic displacement under the reduced design forces. Those forces are the elastic ones times I<sub>E</sub> / R, and the frame is linear, so δ<sub>xe</sub> is the elastic displacement times I<sub>E</sub> / R. The importance factor cancels: δ<sub>x</sub> = elastic displacement × C<sub>d</sub> / R. A more important building is held to a smaller allowable drift instead.
+
+**Why forces can go up again.** A time history with a long model period or weak records can give a base shear far below the equivalent static method. The code does not allow a design below 85 % of that method, and step 5 raises the forces to it. Drift keeps the value of step 6.
+
+### The bundled example
+
+The solved suite of seven records is read as a reinforced concrete intermediate moment frame (R = 5, C<sub>d</sub> = 4.5) in seismic class I (I<sub>E</sub> = 1.2). Forces are multiplied by 1.2 / 5 = 0.24 and displacements by 4.5 / 5 = 0.9.
+
+| Quantity | Along X | Along Y |
+| --- | --- | --- |
+| Effective weight W | 21,182 kN | 21,182 kN |
+| Longest period for V: C<sub>u</sub> T<sub>a</sub> = 1.4 × 0.0466 × 40<sup>0.9</sup> | 1.805 s | 1.805 s |
+| Period of the analysis model T | 1.349 s | 1.378 s |
+| C<sub>s</sub> = 0.3 / ((5 / 1.2) T), Eq. (7.2-3) | 0.0534 | 0.0523 |
+| Equivalent static base shear V | 1,130 kN | 1,107 kN |
+| Elastic base shear of the suite | 3,619 kN | 2,825 kN |
+| Reduced base shear V<sub>t</sub> | 869 kN | 678 kN |
+| 85 % of V | 961 kN | 941 kN |
+| C<sub>m</sub> | 1.106 | 1.388 |
+| Design base shear | 961 kN | 941 kN |
+
+In both directions the reduced base shear is below 85 % of the equivalent static one, so the 85 % rule governs the forces. The design story drift is 0.409 % × 0.9 = 0.368 % in the third story along X, a quarter of the 1.5 % allowed for class I. The largest stability coefficient is 0.019, far below 0.10.
+
+The bundled suite is scaled to 100 % of the design spectrum and each record runs in one orientation, so its result page shows two conditions as open. Run the same suite the way KDS asks for two directions, scaled to 117 % and with X and Y exchanged, and the elastic base shear rises to 4,441 kN along X and 4,393 kN along Y. The reduced values, 1,066 kN and 1,054 kN, are then above 85 % of V, C<sub>m</sub> is 1 and they are the design base shears. The design story drift becomes 0.466 % in the third story along Y. The bundled records are synthetic and only demonstrate the workflow.
+
+### Conditions that are checked
+
+KDS attaches conditions to a linear time history. The result page lists the ones Windforma can see in the run as **met** or **open**, and `suite.json` holds them under `seismic_design.conditions`. An open condition does not stop the run: it tells you what separates the result from the procedure of the code.
+
+| Condition | Met when | KDS 41 17 00:2022 |
+| --- | --- | --- |
+| Number of records | Always, because design values are refused for fewer than three records. The mean is used with seven or more | §7.3.4.1(1) |
+| Scaling level | The required level is at least 117 % for two directions (1.3 × 90 % on the SRSS spectrum) or 90 % for one direction. These are the levels for recorded motions scaled in amplitude | §7.3.4.1(2), (3) |
+| Scaling range | The spectra are compared over 0.2 T to 1.5 T or more | §7.3.4.1(2) |
+| Long-period transition | T<sub>L</sub> is 5 s | §7.2.2 |
+| Both orientations | With two directions: every record also ran with X and Y exchanged | §7.3.4.1(2) |
+| Sway stability | The weight of the building acts in the analysis (P-Δ) and θ of every story is within θ<sub>max</sub> | Eq. (7.2-14), (7.2-15), §7.3.3.6 |
+
+### Readings and limits
+
+Where the code leaves room, Windforma states its reading:
+
+- C<sub>m</sub> is found for each direction from the design value of the base shear of the suite, and applied to the design values of that direction.
+- Drift is taken at the plan edge that moves most. KDS names the drift at the mass centre, and at the corners for plan irregularity H-1 in seismic design categories C and D (§7.2.8.1); the edge value is never smaller.
+- Eq. (7.2-14) divides by C<sub>d</sub> the drift that Eq. (7.2-13) multiplied by C<sub>d</sub> / I<sub>E</sub>, which leaves the elastic stability coefficient divided by I<sub>E</sub>.
+- §7.3.3.6 says for the response spectrum method that P-Δ is not considered again when the analysis includes it. Windforma reads the same for a time history, so a run with P-Δ does not amplify its drift a second time. Without P-Δ the stability condition stays open.
+
+What the design values do not include:
+
+- Accidental torsion, the combination of the two directions for member design, the vertical seismic force and the special seismic loads with the overstrength factor Ω<sub>0</sub>. The code asks for all of them; Windforma does not compute them.
+- Whether the structural system is permitted for the height and the seismic design category of the building.
+- Member forces and member design. The values are story shears, overturning moments, displacements and drifts.
+- Systems other than the six moment frames above. Walls, braced frames and dual systems are not offered.
+- The alternatives for the approximate period: two thirds of the formula for moment frames whose infill walls stiffen them, and 0.1 N for moment frames of up to 12 stories (Eq. 7.2-7). The plain formula is always used.
+- The reduction factor τ that Eq. (7.2-12) applies to the overturning moment of the equivalent static method.
+- The other scaling levels of §7.3.4.1(2), 110 % for spectrally matched motions and 80 % for motions from a site response analysis. The scaling condition assumes recorded motions scaled in amplitude.
+- Nonlinear analysis. The conversion belongs to the linear procedure, and KDS does not reduce a nonlinear time history by R.
+
+The factors were read from the October 2022 edition of KDS 41 17 00. Confirm them, and every condition above, in the edition you design to.
 
 ## Gravity and the P-Δ effect
 
@@ -232,6 +336,7 @@ Limits of the P-Δ model:
 | Gravity and sway stability | When P-Δ is included: the gravity load on the columns, the first period with and without it, the stability coefficient θ of every story and direction, and the factor on the gravity load at which the frame would buckle sideways |
 | Drift check | Each story against the limit you entered, with the governing story |
 | Record suite | With several records: the design value of every response and the spread between the records. [Suite results and files](#suite-results-and-files) |
+| Design values | For a suite with a structural system and a seismic class: story shears, displacements and drifts converted to the design values of KDS 41 17 00:2022. [Design values](#design-values-to-kds-41-17-002022) |
 
 Tables show magnitudes. The analysis record keeps the sign and time of every peak.
 
@@ -337,7 +442,21 @@ windforma analyze-ground-motion-suite \
 
 The command prints the suite record. `--reports-dir` names a new or empty folder that receives the full time history of every record as `record-01.json`, `record-02.json` and so on; the suite record lists the SHA-256 of each. `--scaling each-record` scales every record on its own instead of the average, `--names` defaults to the file names, and `--format story-csv` prints the story table. `--exchange-components` runs every record a second time with its X and Y files exchanged and writes those records as `record-01-exchanged.json` and so on. The design spectrum, drift limit and `--require-within-limit` options work as for one record, with the drift limit applied to the design values.
 
-Run `analyze-ground-motion` or `analyze-gust` without arguments to reproduce its bundled example. Without arguments, `analyze-ground-motion-suite` runs the seven bundled records as supplied; add `--design-sds 0.5 --design-sd1 0.3 --design-long-period 5 --drift-limit-pct 1.5` to reproduce the bundled suite. Add `--format history-csv` for floor displacement and drift histories, or `--require-within-limit` to exit with status 2 when a story exceeds the drift limit. All of them need the structural extra: `python -m pip install 'windforma[structural]'`.
+For the [design values of KDS 41 17 00:2022](#design-values-to-kds-41-17-002022) add the structural system and the seismic class to a suite of three or more records with a design spectrum:
+
+```sh
+windforma analyze-ground-motion-suite \
+  --model building.json \
+  --records-x kobe-x.at2 northridge-x.at2 chichi-x.at2 \
+  --records-y kobe-y.at2 northridge-y.at2 chichi-y.at2 \
+  --design-sds 0.5 --design-sd1 0.3 --design-long-period 5 \
+  --scaling-ratio 1.17 --exchange-components \
+  --design-system rc-special-moment-frame --seismic-class i > suite.json
+```
+
+`--design-system` takes `rc-special-moment-frame`, `rc-intermediate-moment-frame`, `rc-ordinary-moment-frame`, `steel-special-moment-frame`, `steel-intermediate-moment-frame` or `steel-ordinary-moment-frame`, and `--seismic-class` takes `special`, `i` or `ii`. The suite record then holds a `seismic_design` object with every step, and `--format design-csv` prints the design values of every story. The drift limit of `--drift-limit-pct` and `--require-within-limit` still refer to the elastic design values.
+
+Run `analyze-ground-motion` or `analyze-gust` without arguments to reproduce its bundled example. Without arguments, `analyze-ground-motion-suite` runs the seven bundled records as supplied; add `--design-sds 0.5 --design-sd1 0.3 --design-long-period 5 --drift-limit-pct 1.5 --design-system rc-intermediate-moment-frame --seismic-class i` to reproduce the bundled suite. Add `--format history-csv` for floor displacement and drift histories, or `--require-within-limit` to exit with status 2 when a story exceeds the drift limit. All of them need the structural extra: `python -m pip install 'windforma[structural]'`.
 
 The building model for `analyze-ground-motion` is version 1 JSON:
 
@@ -396,6 +515,6 @@ windforma-progress {"stage": "statistics"}
 | Ground motion | The same horizontal acceleration under every column. No vertical motion and no soil–structure interaction |
 | Start of the record | Both solvers start at rest with zero acceleration. A record that begins with a large acceleration is caught by the time step check |
 | Gust loading | Quasi-steady and fully correlated: all floors gust together. This overstates along-wind gust loads on a large building. Vortex shedding, across-wind and torsional buffeting and aerodynamic damping are not modelled |
-| Design use | One record is not a design check, scaled or not. A suite gives the mean or the largest response that codes ask for, but the records still have to be selected for the site, and the response combined with gravity loads and the other requirements of the code. Gust results do not replace a code gust factor or a wind tunnel study |
+| Design use | One record is not a design check, scaled or not. A suite gives the mean or the largest response that codes ask for, and for KDS 41 17 00:2022 the design values that follow from it, but the records still have to be selected for the site, and the response combined with gravity loads and the other requirements of the code. [What the design values do not include](#readings-and-limits) Gust results do not replace a code gust factor or a wind tunnel study |
 
 Stored histories keep at most 30,000 floor samples per analysis. Peaks are always taken from every analysis step.

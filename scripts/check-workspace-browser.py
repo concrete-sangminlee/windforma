@@ -508,7 +508,9 @@ def check_time_history(page, url: str, output: Path, *, accessibility: bool) -> 
     alert = page.get_by_role("alert")
     alert.wait_for()
     assert "enter SDS, SD1 and TL" in alert.text_content()
-    assert page.locator("#time-history-setup details").get_attribute("open") is not None
+    choices = page.locator("#time-history-setup details")
+    assert choices.filter(has_text="Scale to a design spectrum (optional)").get_attribute("open") is not None
+    assert choices.filter(has_text="Design values to KDS 41 17 00 (optional)").get_attribute("open") is None
     page.get_by_label("Long-period transition TL (s)").fill("5")
     page.get_by_label("Required level (% of design spectrum)").fill("117")
     page.get_by_label("Weight of the building (P-Δ)").select_option("omit")
@@ -558,6 +560,16 @@ def check_record_suite(page, url: str, output: Path, *, accessibility: bool) -> 
     with page.expect_download() as receipt:
         page.get_by_role("link", name="Suite record").click()
     assert receipt.value.path().read_bytes() == SUITE_RECORD.read_bytes()
+    design = page.get_by_role("region", name="Design values of every story")
+    assert design.locator("tbody tr").count() == len(bundled["levels"])
+    page.get_by_role("heading", name="Design values to KDS 41 17 00:2022", exact=True).wait_for()
+    page.get_by_text("Within the KDS allowable drift", exact=True).wait_for()
+    page.get_by_text("2 of them are open", exact=False).wait_for()
+    for label in ("Scaling level · open", "Both orientations · open", "Sway stability · met"):
+        page.get_by_text(label, exact=True).wait_for()
+    with page.expect_download() as receipt:
+        page.get_by_role("link", name="KDS design values of every story").click()
+    assert receipt.value.path().read_text().splitlines()[0].startswith("story_id,top_z_m,direction,design_story_shear_n")
     assert page.evaluate("document.documentElement.scrollWidth === innerWidth")
     check_printed_report(page, output, "example-record-suite", SUITE_RECORD.read_bytes(), view=False)
     if accessibility:
@@ -570,7 +582,11 @@ def check_record_suite(page, url: str, output: Path, *, accessibility: bool) -> 
     page.get_by_label("Short-period design acceleration SDS (g)").fill("0.5")
     page.get_by_label("Design acceleration at 1 s, SD1 (g)").fill("0.3")
     page.get_by_label("Long-period transition TL (s)").fill("5")
+    page.get_by_label("Required level (% of design spectrum)").fill("117")
     assert page.get_by_label("With several records, scale").input_value() == "suite_mean"
+    page.get_by_text("Design values to KDS 41 17 00 (optional)", exact=True).click()
+    page.get_by_label("Structural system").select_option("rc_special_moment_frame")
+    page.get_by_label("Seismic class").select_option("special")
     started = perf_counter()
     page.get_by_role("button", name="Run time history").click(no_wait_after=True)
     page.wait_for_url(re.compile(r"/time-history\?suite=[0-9a-f]{64}$"), timeout=600000)
@@ -580,17 +596,38 @@ def check_record_suite(page, url: str, output: Path, *, accessibility: bool) -> 
     page.get_by_text("Suite scaling · passed", exact=True).wait_for()
     page.get_by_role("heading", name="Scaled records against the design spectrum", exact=True).wait_for()
     files = download_files(page, output, "suite", (
-        ("Suite record", "suite.json"), ("Story response of every record", "story-response.csv"), ("Building model", "building.json")))
+        ("Suite record", "suite.json"), ("Story response of every record", "story-response.csv"),
+        ("KDS design values of every story", "design-values.csv"), ("Building model", "building.json")))
     check_printed_report(page, output, "record-suite", files["suite.json"].read_bytes(), view=False)
     args = [sys.executable, "-m", "windforma", "analyze-ground-motion-suite", "--model", files["building.json"],
             "--records-x", *(paths["x"] for _, paths in SUITE_RECORDS), "--records-y", *(paths["y"] for _, paths in SUITE_RECORDS),
             "--names", *(name for name, _ in SUITE_RECORDS), "--drift-limit-pct", "1.5", "--design-sds", "0.5",
-            "--design-sd1", "0.3", "--design-long-period", "5", "--exchange-components"]
+            "--design-sd1", "0.3", "--design-long-period", "5", "--scaling-ratio", "1.17", "--exchange-components",
+            "--design-system", "rc-special-moment-frame", "--seismic-class", "special"]
     raw = files["suite.json"].read_bytes()
     assert subprocess.check_output(args) == raw
     assert subprocess.check_output([*args, "--format", "story-csv"]) == files["story-response.csv"].read_bytes()
+    assert subprocess.check_output([*args, "--format", "design-csv"]) == files["design-values.csv"].read_bytes()
     summary = json.loads(raw)
     scaling = summary["spectrum_scaling"]
+    design = summary["seismic_design"]
+    assert all(row["met"] for row in design["conditions"]) and design["stability"]["within"]
+    page.get_by_role("heading", name="Design values to KDS 41 17 00:2022", exact=True).wait_for()
+    page.get_by_text("All of them are met.", exact=False).wait_for()
+    weight = 9.80665 * sum(level["mass_kg"] for level in summary["levels"])
+    longest = 1.4 * 0.0466 * sum(level["height_m"] for level in summary["levels"]) ** 0.9
+    for axis, direction in design["directions"].items():
+        period = min(scaling["fundamental_period_s"][axis], longest)
+        coefficient = max(min(0.5, 0.3 / period) * 1.5 / 8, 0.044 * 0.5 * 1.5, 0.01)
+        reduced = summary["base_shear_n"][axis]["design"] * 1.5 / 8
+        expected = max(reduced, 0.85 * coefficient * weight)
+        assert abs(direction["design_base_shear_n"] - expected) <= 1e-9 * expected
+        first = design["levels"][0]["design_story_shear_n"][axis]
+        assert abs(first - direction["design_base_shear_n"]) <= 1e-6 * expected
+    worst = max(level["peak_drift_ratio"][axis]["design"] for level in summary["levels"] for axis in design["directions"]) * 5.5 / 8
+    assert abs(design["drift"]["governing"]["design_drift_ratio"] - worst) <= 1e-12
+    assert design["drift"]["allowable_ratio"] == 0.010 and design["drift"]["within"] == (worst <= 0.010)
+    page.get_by_text("Within the KDS allowable drift" if worst <= 0.010 else "Above the KDS allowable drift", exact=True).wait_for()
     assert summary["kind"] == "opensees_frame_time_history_suite" and all(summary["checks"].values())
     assert (summary["statistic"]["rule"], len(summary["records"]), len(summary["levels"])) == ("mean", len(SUITE_RECORDS), 3)
     assert (summary["statistic"]["components_exchanged"], summary["statistic"]["analysis_count"]) == (True, 2 * len(SUITE_RECORDS))
@@ -632,7 +669,10 @@ def check_record_suite(page, url: str, output: Path, *, accessibility: bool) -> 
     page.get_by_role("heading", name="Saved record suites").wait_for()
     print(json.dumps({"record_suite_seconds": seconds, "suite_factor": scaling["suite_factor"],
                       "suite_independent_ratio": scaling["independent_ratio"],
-                      "largest_peak_relative_error": summary["errors"]["largest_peak_relative"]}))
+                      "largest_peak_relative_error": summary["errors"]["largest_peak_relative"],
+                      "design_base_shear_kn": {axis: direction["design_base_shear_n"] / 1000
+                                               for axis, direction in design["directions"].items()},
+                      "design_drift_pct": worst * 100}))
 
 
 def check_project_gust(page, case: Path, files: dict[str, Path], output: Path, *, accessibility: bool) -> None:

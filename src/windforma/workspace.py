@@ -1962,6 +1962,7 @@ class WorkspaceHandler(BaseHTTPRequestHandler):
 
     def show_record_suite(self, path: str, query: dict) -> None:
         from .record_suite import KIND, story_csv
+        from .seismic_design import KEY as DESIGN_KEY, design_csv
         from . import workspace_suite
 
         history = workspace_time_history
@@ -1994,6 +1995,8 @@ class WorkspaceHandler(BaseHTTPRequestHandler):
                 data = raw
             elif filename == history.SUITE_STORIES:
                 data = story_csv(summary).encode()
+            elif filename == workspace_suite.DESIGN_FILE and DESIGN_KEY in summary:
+                data = design_csv(summary).encode()
             else:
                 data = sources[filename].read_bytes()
                 if sha256(data).hexdigest() != summary["sha256"]["model"]:

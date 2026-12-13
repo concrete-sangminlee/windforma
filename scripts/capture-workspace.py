@@ -86,7 +86,7 @@ def main() -> None:
                         page.wait_for_timeout(600)
                         geometry.screenshot(path=args.output / filename, quality=93, animations="disabled")
 
-                    def capture(path, filename, height, step=None, clip=None, prepare=None, width=1360):
+                    def capture(path, filename, height, step=None, clip=None, prepare=None, width=1360, top=None):
                         context = browser.new_context(viewport={"width": width, "height": height}, device_scale_factor=2,
                                                       reduced_motion="reduce")
                         view = context.new_page()
@@ -101,6 +101,8 @@ def main() -> None:
                             slider.dispatch_event("input")
                         if clip:
                             view.locator(clip).scroll_into_view_if_needed()
+                        elif top:
+                            view.locator(top).evaluate("node => node.scrollIntoView({block: 'start'})")
                         else:
                             view.evaluate("for (const node of document.querySelectorAll('*')) if (node.scrollTop) node.scrollTop = 0")
                         view.wait_for_timeout(800)
@@ -173,7 +175,7 @@ def main() -> None:
                     capture("/example", "workspace-pressure-studio.jpg", 860)
                     capture("/example", "workspace-flow-domain.jpg", 860, prepare=flow_domain, clip="#case-geometry")
                     capture("/example/frame-analysis", "workspace-frame-analysis.jpg", 1130, step=400)
-                    capture("/time-history", "workspace-time-history-setup.jpg", 1740)
+                    capture("/time-history", "workspace-time-history-setup.jpg", 1790)
                     capture("/example/time-history", "workspace-time-history.jpg", 1290, step=974)
                     capture("/time-history", "workspace-time-history-scaling.jpg", 1000, prepare=scaled_earthquake,
                             clip='section[aria-labelledby="scaling-heading"]')
@@ -183,6 +185,8 @@ def main() -> None:
                     capture("/example/time-history-suite", "workspace-record-suite.jpg", 1490)
                     capture("/example/time-history-suite", "workspace-record-suite-scaling.jpg", 1000,
                             clip='section[aria-labelledby="spectra-heading"]', width=1180)
+                    capture("/example/time-history-suite", "workspace-design-values.jpg", 1900,
+                            top='section[aria-labelledby="design-heading"]', width=1440)
                     capture("/time-history", "workspace-record-suite-exchanged.jpg", 1000, prepare=exchanged_suite,
                             clip='section[aria-labelledby="records-heading"]')
                     capture("/example/gust-history", "workspace-gust-history.jpg", 1000, step=80, clip=".chart-grid")

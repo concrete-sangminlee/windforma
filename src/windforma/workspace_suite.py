@@ -2,8 +2,10 @@
 
 from html import escape
 
+from .seismic_design import KEY as DESIGN_KEY
 from .time_history import GRAVITY_M_S2
 from .workspace_frame import bar, engines
+from .workspace_seismic_design import DESIGN_FILE, design_banner, design_section, kilo
 from .workspace_shell import icon, report_actions, report_sheet
 from .workspace_static import static_url
 from .workspace_time_history import (GROUND, MODEL, SUITE_RECORD, SUITE_STORIES, gravity_section, required_level, shared_assumptions,
@@ -55,8 +57,9 @@ def suite_tiles(summary):
                                     + (" · each run twice, X and Y exchanged" if exchanged(summary) else "")),
         ("Design roof displacement", f"{roof * 1000:,.1f}", "mm",
          f"{roof_axis} direction · single records {min(values) * 1000:,.1f} to {max(values) * 1000:,.1f} mm"),
-        ("Design story drift", f"{drift * 100:.3f}", "%", f"{escape(story)} · {drift_axis} direction"),
-        ("Design base shear", f"{shear / 1000:,.0f}", "kN", f"{shear_axis} direction · {shear / weight(summary) * 100:.1f} % of weight"),
+        ("Design story drift", f"{drift * 100:.3f}", "%", f"{escape(story)} · {drift_axis} direction · elastic"),
+        ("Design base shear", f"{shear / 1000:,.0f}", "kN",
+         f"{shear_axis} direction · elastic · {shear / weight(summary) * 100:.1f} % of weight"),
         ("Design roof acceleration", f"{acceleration / GRAVITY_M_S2:.3f}", "g", f"{acceleration_axis} direction · absolute"),
         ("First mode", f'{mode["period_s"]:.3f}', "s", f'{mode["frequency_hz"]:.3f} Hz' + (" · with P-Δ" if "p_delta" in summary else "")),
     )
@@ -108,6 +111,7 @@ def suite_reading(summary):
     values = summary["levels"][-1]["peak_displacement_m"][roof_axis.lower()]
     drift, story, drift_axis = governing_drift(summary)
     shear, _ = suite_design(summary, "base_shear_n")
+    code = summary.get(DESIGN_KEY)
     if statistic["rule"] == "mean":
         rule = (f'The suite holds {count} records, so the design value of every response is the <strong>mean of its {count} '
                 f'peaks</strong>. With fewer than {statistic["mean_from"]} records it would be the largest peak.')
@@ -127,11 +131,25 @@ def suite_reading(summary):
         f'{min(values["values"]) * 1000:,.1f} mm to {max(values["values"]) * 1000:,.1f} mm; the largest comes from '
         f'{escape(values["largest_record"])}.',
         f'The design story drift is <strong>{drift * 100:.3f} %</strong> in {escape(story)} along {drift_axis}. '
-        'Compare it with the drift limit of your design code.',
+        + ("KDS judges it after multiplying by C<sub>d</sub> / R." if code else "Compare it with the drift limit of your design code."),
         f'The design base shear is <strong>{shear / 1000:,.0f} kN</strong>, {shear / weight(summary) * 100:.1f} % of the building weight.',
         f'The records disagree: the largest roof displacement is {max(values["values"]) / min(values["values"]):.1f} times the '
         'smallest. That spread is the reason design codes ask for several records instead of one.',
     ]
+    if code:
+        shears = " and ".join(f'{kilo(direction["design_base_shear_n"])} kN along {axis.upper()}'
+                              for axis, direction in code["directions"].items())
+        points.append(
+            'Every value above is <strong>elastic</strong>: the analysis assumes that nothing yields. For design, KDS reduces the '
+            f'forces and converts the drift: the design base shear becomes <strong>{shears}</strong> and the design story drift '
+            f'<strong>{code["drift"]["governing"]["design_drift_ratio"] * 100:.3f} %</strong>. '
+            '<a class="screen-only" href="#design-heading">Design values to KDS 41 17 00</a>')
+    else:
+        points.append(
+            'Every value above is <strong>elastic</strong>: the analysis assumes that nothing yields. Design codes reduce elastic '
+            'forces by a factor for the structural system before members are designed.'
+            + (" Choose Design values to KDS 41 17 00 when you set up a run to have that done." if "spectrum_scaling" in summary
+               else " Scale the suite to a design spectrum and choose Design values to KDS 41 17 00 to have that done."))
     return '<ul class="reading">' + "".join(f"<li>{point}</li>" for point in points) + "</ul>"
 
 
@@ -301,9 +319,10 @@ def suite_assumptions(summary, sample):
     return f'<p class="assumptions">{shared_assumptions(summary)}{text}</p>' + (f'<p class="assumptions">{note}</p>' if note else "")
 
 
-def suite_downloads(base):
+def suite_downloads(base, summary):
     joiner = "&" if "?" in base else "?"
     files = ((SUITE_RECORD, "Suite record", "JSON"), (SUITE_STORIES, "Story response of every record", "CSV"),
+             *(((DESIGN_FILE, "KDS design values of every story", "CSV"),) if DESIGN_KEY in summary else ()),
              (MODEL, "Building model", "JSON"))
     return "".join(f'<li><a href="{escape(base + joiner + "file=" + filename)}">{label} <span>{kind}</span></a></li>'
                    for filename, label, kind in files)
@@ -344,6 +363,7 @@ def render_suite(summary, *, heading, back, base, link, sample, digest, extra=""
     {count_notice(summary)}
     {suite_tiles(summary)}
     {suite_banner(summary)}
+    {design_banner(summary)}
     <section class="panel padded reading-panel" aria-labelledby="reading-heading"><h2 id="reading-heading">What the result says</h2>
       {suite_reading(summary)}</section>
     <section class="diagnostics" aria-labelledby="profile-heading" data-suite="{escape(base + joiner + "data=1")}">
@@ -359,12 +379,13 @@ def render_suite(summary, *, heading, back, base, link, sample, digest, extra=""
       that story carry{", including the P-Δ shear of the weight above" if "p_delta" in summary else ""}. Peaks of different
       records and stories do not occur at the same instant. The story response file lists every record beside the mean and
       the largest value.</p>{story_table(summary)}</section>
+    {design_section(summary)}
     {gravity_section(summary)}
     <section class="diagnostics" aria-labelledby="checks-heading"><h2 id="checks-heading">Verification</h2>
       <p>Every record is solved three ways: by OpenSees, by an independent Newmark solution of the floor model, and by the
       exact solution for a record that varies linearly between samples.</p>{suite_checks(summary)}</section>
     <section class="diagnostics" aria-labelledby="model-heading"><h2 id="model-heading">Model and assumptions</h2>
       <div class="panel padded">{suite_facts(summary)}{suite_assumptions(summary, sample)}</div></section>
-    <section class="exports" aria-labelledby="suite-files"><h2 id="suite-files">Analysis files</h2><ul>{suite_downloads(base)}</ul></section>
+    <section class="exports" aria-labelledby="suite-files"><h2 id="suite-files">Analysis files</h2><ul>{suite_downloads(base, summary)}</ul></section>
     {extra}
     <script src="{static_url("charts.js")}" defer></script><script src="{static_url("suite-view.js")}" defer></script>'''
