@@ -15,6 +15,7 @@ from playwright.sync_api import sync_playwright
 from windforma.config import Job
 from windforma.stl import decode_stl
 from windforma.stl_transform import ascii_surface
+from windforma.surface_preview import PREVIEW_FOLDER
 from windforma.workspace_design import calculate_worksheet
 from windforma.workspace_example import EXAMPLE_SCHEDULE, FRAME_RECORD, GUST_HISTORY, SEISMIC_RECORD, TOWER
 from windforma.workspace_runs import STL_MESH_ATTEMPT, verify_workspace_stl_mesh
@@ -967,7 +968,14 @@ def solve_stl_case(page, name: str) -> dict[str, float]:
     monitor.locator('[role="progressbar"][aria-valuenow]').wait_for(timeout=120_000)
     monitor.locator("[data-run-count]").filter(has_text=re.compile(r"Iteration [\d,]+ of [\d,]+")).wait_for(timeout=120_000)
     assert monitor.locator("[data-run-stages] li").count() >= 3
+    studio = page.locator("#case-geometry")
+    studio.locator("[data-live]").filter(has_text=re.compile(r"Live preview\s*Iteration [\d,]+ of [\d,]+")).wait_for(timeout=120_000)
+    studio.get_by_role("group", name="Pressure coefficient colour scale").filter(has_text="· iteration").wait_for()
+    assert "not a result" in studio.locator("[data-studio-status]").inner_text()
+    assert studio.get_by_role("combobox", name="Colour by").input_value() == "cp"
     page.get_by_text("Numerical checks passed", exact=True).wait_for(timeout=240_000)
+    studio.get_by_role("group", name="Pressure coefficient colour scale").filter(has_not_text="iteration").wait_for()
+    assert page.locator("#case-geometry [data-live]").is_hidden()
     return {"prepare_seconds": round(prepared - start, 2), "mesh_seconds": round(meshed - prepared, 2),
             "solve_and_open_seconds": round(perf_counter() - meshed, 2)}
 
@@ -985,6 +993,7 @@ def check_flow(page, url: str, output: Path, *, accessibility: bool) -> None:
         audit_accessibility(page, output, "tower-setup")
     timings = solve_stl_case(page, CASE_NAME)
     case = output / "cases" / CASE_NAME
+    assert not (case / PREVIEW_FOLDER).exists()
     check_downloaded_report(page, case, output)
     assert Job.read_case(case) == Job.read_case(TOWER)
     page.get_by_text("Final iteration 400", exact=False).wait_for()

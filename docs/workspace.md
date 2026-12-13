@@ -51,13 +51,31 @@ The capture shows the second of three wind directions of the tower example part-
 | Residuals | How much the solution still changes from one iteration to the next, on a logarithmic axis | Lines that fall and then flatten mean the solver is settling |
 | Along-wind force | The total force on the building in the wind direction at each iteration | A flat line means the load has stopped changing. The axis follows the latest 60 % of the iterations so the start-up swing does not hide the settled part |
 | Mesh cells | The cell count after each refinement step during meshing | The count grows as the mesh is fitted to the building |
+| Live pressure in the 3D view | The wall pressure OpenFOAM holds at a recent iteration, drawn on the building and its surroundings | A badge names the iteration and marks the picture as unconverged. See [Watch the pressure settle](#watch-the-pressure-settle) |
 | Latest OpenFOAM output | The last ten lines of the active log | For readers who want the solver's own words |
 
 The percentage counts work done. It does not measure convergence. The solver takes 90 % of the ring, counted as iterations against the configured maximum, and the steps after it share the last 10 %. In a direction study the ring covers all directions together. The time left comes from the pace of the latest 20 iterations. A direction study adds the average duration of its finished directions for each one still waiting, so it shows no estimate until the first direction is done. Numerical screening still decides whether a finished run passes.
 
 A pill in the top bar follows the run from every other page and returns to it when selected. It keeps the outcome for 45 seconds after the run ends. If a step fails, the panel stops, marks the step it stopped at and keeps the reason on screen with a link to the failed run.
 
-Pressure and velocity fields appear once the solve has finished and its surfaces are exported. A live preview of the flow field is not available.
+### Watch the pressure settle
+
+![The tower and its neighbour coloured by pressure coefficient part-way through a solve, with a badge that names the iteration and says the pressure is not a result](images/workspace-live-pressure.jpg)
+
+While a steady solve runs, the 3D view below the panel colours the building with the pressure at a recent iteration. The picture changes as the solution settles, about twenty times in a run. It is there to show early that the wind strikes the intended faces and that the solve is heading somewhere sensible. It is not a result.
+
+| Question | Answer |
+| --- | --- |
+| Where do the values come from? | OpenFOAM writes the wall pressure of the building, and of the surroundings when the case has them, every `iterations / 20` iterations, rounded up. The page shows a sample only after the solver log confirms that iteration is complete |
+| How are they converted? | Exactly as in the final map: the solver's kinematic pressure times the air density gives pascals, and dividing by the reference dynamic pressure gives C<sub>p</sub> |
+| How do I know it is not final? | A badge on the view reads **Live preview** with the iteration, the colour scale carries the same iteration, and a saved image prints it in the caption. The automatic scale follows each sample, so early pictures can use a wider range |
+| Does sampling change the answer? | No. Two single-process solves of the tower mesh, one with sampling and one without, wrote identical force and moment histories and identical residuals at every one of 400 iterations |
+| What is kept? | Nothing. The samples are deleted when the run ends, whether it finished or failed, so case archives and exports contain the checked result only |
+| What if the run fails? | The last picture stays on screen, relabelled **Preview stopped**, until you leave the page |
+
+The comparison uses one processor because repeated two-processor runs of the tower were not identical to each other, with or without sampling. Their forces differed by up to a few parts in ten thousand in the early iterations and agreed to three parts in ten billion at the last one.
+
+When the run ends the page reloads and the view shows the exported surface with its checked pressures, the face-by-face CSV rows and the numerical screening. Velocity and the flow around the building are still shown only after the solve. Time-accurate runs and empty-domain runs do not write samples. A rectangular case prepared with an earlier version solves as before and shows no live picture.
 
 ### See the flow domain before you run
 
@@ -139,7 +157,7 @@ Choose **Pressure validation** in the sidebar. Select the baseline, candidate an
 
 ## Reproduce the captures
 
-The browser acceptance script solves the example with and without surroundings in OpenFOAM and checks the live panel during the solve. The capture script opens the saved results and takes the desktop, mobile, comparison and structural export screenshots in a new directory, together with the frame, time history, design, wind record and validation pages.
+The browser acceptance script solves the example with and without surroundings in OpenFOAM and checks the live panel and the live pressure picture during the solve. The capture script opens the saved results and takes the desktop, mobile, comparison and structural export screenshots in a new directory, together with the frame, time history, design, wind record and validation pages.
 
 ```bash
 python -m pip install '.[structural]' 'playwright==1.62.0'

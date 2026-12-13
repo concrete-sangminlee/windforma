@@ -35,7 +35,7 @@ Windforma does not claim to replace general-purpose structural or CFD suites. It
 | Seismic analysis | Linear time history with one or two horizontal components, each record scaled to a two-parameter design spectrum on request | Nonlinear hinges and fibres, P-Δ, record selection, suite averaging and spectral matching, response-spectrum analysis | Suites of records with their average and envelope, response-spectrum analysis, then P-Δ |
 | Wind dynamics | Quasi-steady, fully correlated gust loading from a speed record | Spatially correlated buffeting, across-wind and torsional response, code gust-factor procedures | Coherence-weighted story loads using the existing paired-probe analysis |
 | CFD | Steady RANS with screened meshes, plus URANS and LES pilots | Automated meshing of arbitrary sites, validated peak pressures, GPU solvers | Peak-pressure validation against wind-tunnel records |
-| Interface | Browser and desktop workspace with WebGL 2 views, guided forms and live run monitoring from the solver logs | Graphical model editing, live flow-field previews during a solve, report builders, multi-user projects | Graphical frame editing and a combined project report |
+| Interface | Browser and desktop workspace with WebGL 2 views, guided forms and live run monitoring from the solver logs and a live wall-pressure preview during a solve | Graphical model editing, live velocity-field previews, report builders, multi-user projects | Graphical frame editing and a combined project report |
 | Platforms | Linux tested in CI; Windows and macOS through Docker | Signed installers and native solver builds | Packaged desktop installers |
 
 ## 4. Open-source release

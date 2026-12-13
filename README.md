@@ -47,7 +47,7 @@ windforma app --foam-launcher docker
 
 [![A ten-story frame in a synthetic earthquake with its drift profile, roof displacement history and verification status](docs/images/workspace-time-history.jpg)](docs/time-history.md)
 
-**Watch the solver work.** While a three-direction study runs, the page lists each OpenFOAM step and plots the residuals and the along-wind force from the solver logs. A pill in the top bar follows the run from every other page. [What each reading means](docs/workspace.md#watch-a-run-while-it-works)
+**Watch the solver work.** While a three-direction study runs, the page lists each OpenFOAM step and plots the residuals and the along-wind force from the solver logs. A pill in the top bar follows the run from every other page. During a single solve the 3D view also colours the building with the pressure at a recent iteration, labelled as unconverged. [What each reading means](docs/workspace.md#watch-a-run-while-it-works) · [Watch the pressure settle](docs/workspace.md#watch-the-pressure-settle)
 
 [![A direction study in progress with its progress ring, wind direction chips, OpenFOAM steps and live residual and force charts](docs/images/workspace-run-monitor.jpg)](docs/workspace.md#watch-a-run-while-it-works)
 

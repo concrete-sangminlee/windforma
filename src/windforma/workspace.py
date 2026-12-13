@@ -62,7 +62,7 @@ from .workspace_story_directions import render_direction, selected_csv
 from .workspace_shell import icon, mark_current, render_error, render_page
 from .workspace_static import ASSETS, STATIC_TYPES, static_asset, static_url
 from .workspace_studio import render_studio
-from .workspace_surface import surface_scene
+from .workspace_surface import live_surface, surface_scene
 from .workspace_system import render_system
 from .system_check import describe, resolve_launcher
 from .building_response import response_csv
@@ -222,6 +222,16 @@ def since_iteration(query: dict) -> int:
     if len(values) != 1 or not values[0].isascii() or not values[0].isdigit() or len(values[0]) > 12:
         raise ValueError("unexpected iteration cursor")
     return int(values[0])
+
+
+def sample_iteration(query: dict) -> int | None:
+    values = query.get("live")
+    if values is None:
+        return None
+    text = values[0] if len(values) == 1 else ""
+    if not text.isascii() or not text.isdigit() or len(text) > 12 or query.get("values", ["1"]) != ["1"]:
+        raise ValueError("unexpected live sample")
+    return int(text)
 
 
 def case_url(name: str, study: str | None = None) -> str:
@@ -2649,9 +2659,14 @@ class WorkspaceHandler(BaseHTTPRequestHandler):
         if folder is None:
             self.send_error(404)
             return
+        sample = sample_iteration(query)
         try:
-            scene = surface_scene(folder)
+            scene = (surface_scene(folder) if sample is None
+                     else live_surface(folder, sample, geometry=query.get("values") != ["1"]))
             body = json.dumps(scene, separators=(",", ":"), allow_nan=False).encode("utf-8")
+        except FileNotFoundError:
+            self.send_error(404)
+            return
         except (OSError, OverflowError, ValueError) as error:
             body = json.dumps({"error": str(error)}, ensure_ascii=False).encode("utf-8")
             self.send_content(body, "application/json; charset=utf-8", 422)
