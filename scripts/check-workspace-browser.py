@@ -414,7 +414,7 @@ def check_time_history(page, url: str, output: Path, *, accessibility: bool) -> 
     assert page.get_by_label("Number of stories").input_value() == "4"
     page.get_by_label("Record source").select_option("sample")
     started = perf_counter()
-    page.get_by_role("button", name="Run time history").click()
+    page.get_by_role("button", name="Run time history").click(no_wait_after=True)
     page.wait_for_url(re.compile(r"/time-history\?result=[0-9a-f]{64}$"), timeout=180000)
     seconds = perf_counter() - started
     page.get_by_text("All verification checks passed", exact=True).wait_for()
@@ -446,7 +446,7 @@ def check_time_history(page, url: str, output: Path, *, accessibility: bool) -> 
     assert page.locator("#time-history-setup details").get_attribute("open") is not None
     page.get_by_label("Long-period transition TL (s)").fill("5")
     page.get_by_label("Required level (% of design spectrum)").fill("117")
-    page.get_by_role("button", name="Run time history").click()
+    page.get_by_role("button", name="Run time history").click(no_wait_after=True)
     page.wait_for_url(re.compile(r"/time-history\?result=[0-9a-f]{64}$"), timeout=180000)
     page.get_by_text("All verification checks passed", exact=True).wait_for()
     page.get_by_role("heading", name="Scaled record against the design spectrum", exact=True).wait_for()
@@ -474,7 +474,7 @@ def check_project_gust(page, case: Path, files: dict[str, Path], output: Path, *
     form = page.locator('form[action="/gust-history"]')
     form.get_by_label("Story drift limit (%, optional)").fill("0.25")
     started = perf_counter()
-    form.get_by_role("button", name="Run gust time history").click()
+    form.get_by_role("button", name="Run gust time history").click(no_wait_after=True)
     page.wait_for_url(re.compile(r"/gust-history\?"), timeout=300000)
     seconds = perf_counter() - started
     page.get_by_text("All verification checks passed", exact=True).wait_for()
