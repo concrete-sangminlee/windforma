@@ -10,6 +10,7 @@ from .abl_profile import KEPSILON_C1, KEPSILON_C2, equilibrium_sigma_epsilon, in
 from .config import Job, RANS_C_MU, TransientPlan, VON_KARMAN, Wind
 from .dfsem import DfsemInlet, PROFILE_FILE, dfsem_boundary_data
 from .mesh import FACADES, block_mesh, foam_vector
+from .surface_preview import preview_function
 
 
 DIMENSIONS = {
@@ -103,6 +104,8 @@ def control_dict(job: Job, *, obstacle: bool = True, load_patches: tuple[str, ..
     groups = {"buildingLoads": load_patches} if obstacle else {}
     if context_loads:
         groups["contextLoads"] = ("context",)
+    sampled = tuple(patch for patches in groups.values() for patch in patches)
+    preview = preview_function(sampled, job.solver.iterations) if sampled and transient is None else ""
     loads = "".join(f"""
     {name}
     {{
@@ -153,7 +156,7 @@ runTimeModifiable false;
 
 functions
 {{
-{loads}{boundary_flux}    wallYPlus
+{loads}{boundary_flux}{preview}    wallYPlus
     {{
         type yPlus;
         libs (fieldFunctionObjects);

@@ -111,6 +111,8 @@
     const downloads = section.dataset.studioDownload || "";
     const selection = section.querySelector("[data-selection]");
     const facts = section.querySelector("[data-reference]");
+    const liveBadge = section.querySelector("[data-live]");
+    const live = { wanted: null, shown: null, total: null, busy: false, stopped: false };
     let scene, model, range = [-1, 1], pinned = null, hovered = null, windLabel = null, activeExtreme = null;
 
     const drawn = Viewport.create(host, {
@@ -190,7 +192,8 @@
         context.fillRect(x, 0, 1, legendBar.height);
       }
       const spec = FIELDS[name];
-      section.querySelector("[data-legend-title]").textContent = spec.label;
+      section.querySelector("[data-legend-title]").textContent = live.shown === null ? spec.label
+        : `${spec.label} · iteration ${live.shown.toLocaleString("en-US")}`;
       legend.setAttribute("aria-label", `${spec.scale} colour scale`);
       section.querySelector("[data-legend-min]").textContent = `${number(range[0], spec.digits)} suction`;
       section.querySelector("[data-legend-mid]").textContent = "0";
@@ -278,13 +281,16 @@
       const kind = source === "openfoam" ? "OpenFOAM wall faces" : source === "stl" ? "STL triangles" : "faces from the case inputs";
       const parts = [`${target.length.toLocaleString("en-US")} ${kind}`];
       const name = field();
-      if (hasField(name)) {
+      if (live.shown !== null) {
+        parts.unshift(live.stopped ? "Last preview before the run stopped, not a result" : "Live preview of the running solve, not a result");
+      } else if (hasField(name)) {
         const data = targetValues(name);
         const spec = FIELDS[name];
         parts.push(`${spec.short} ${number(Math.min(...data), spec.digits)} to ${number(Math.max(...data), spec.digits)}${spec.unit}`);
       }
       if (scene.wind) parts.push(`Wind from ${number(scene.wind.from_deg, 2)}°`);
-      status.textContent = parts.concat(scene.notes).join(" · ");
+      const text = parts.concat(scene.notes).join(" · ");
+      if (status.textContent !== text) status.textContent = text;
     }
 
     function outline(id, face, color) {
@@ -470,30 +476,110 @@
       }
     }
 
-    function show(data) {
-      scene = data;
-      model = build(scene);
+    function drawSurfaces() {
       const surface = Viewport.parseColor(colorOf("--viewport-surface"), [0.8, 0.82, 0.85, 1]);
       const context = Viewport.parseColor(colorOf("--viewport-context"), [0.66, 0.7, 0.74, 1]);
-      view.addMesh("target", { positions: model.meshes.target.positions, faceIds: model.meshes.target.faceIds, color: surface, pickable: true });
-      const edgeCount = model.meshes.target.edges.length / 6;
       const ink = Viewport.parseColor(colorOf("--viewport-ink"), [0, 0, 0, 1]);
-      if (edgeCount <= EDGE_LIMIT) {
-        view.addLines("edges", { segments: model.meshes.target.edges, color: [ink[0], ink[1], ink[2], 0.28], width: 1 });
-      } else {
-        const toggle = section.querySelector('[data-layer="edges"]');
-        toggle.checked = false;
-        toggle.disabled = true;
-      }
+      const edgeToggle = section.querySelector('[data-layer="edges"]');
       const contextToggle = section.querySelector('[data-layer="context"]');
+      view.addMesh("target", { positions: model.meshes.target.positions, faceIds: model.meshes.target.faceIds, color: surface, pickable: true });
+      if (model.meshes.target.edges.length / 6 <= EDGE_LIMIT) {
+        view.addLines("edges", { segments: model.meshes.target.edges, color: [ink[0], ink[1], ink[2], 0.28], width: 1,
+          visible: edgeToggle.checked });
+      } else {
+        view.remove("edges");
+        edgeToggle.checked = false;
+        edgeToggle.disabled = true;
+      }
       if (model.meshes.context.positions.length) {
-        view.addMesh("context", { positions: model.meshes.context.positions, faceIds: model.meshes.context.faceIds, color: context, pickable: true });
-        view.addLines("context-edges", { segments: model.meshes.context.edges, color: [ink[0], ink[1], ink[2], 0.18], width: 1 });
+        view.addMesh("context", { positions: model.meshes.context.positions, faceIds: model.meshes.context.faceIds, color: context,
+          pickable: true, visible: contextToggle.checked });
+        view.addLines("context-edges", { segments: model.meshes.context.edges, color: [ink[0], ink[1], ink[2], 0.18], width: 1,
+          visible: contextToggle.checked && edgeToggle.checked });
       } else {
         contextToggle.checked = false;
         contextToggle.disabled = true;
         contextToggle.closest("label").hidden = true;
       }
+    }
+
+    function showLive(data) {
+      const complete = data.parts.every(part => part.points);
+      if (complete) {
+        const roles = new Set(data.parts.map(part => part.role));
+        scene.parts = scene.parts.filter(part => !roles.has(part.role)).concat(data.parts);
+        model = build(scene);
+        hover(null);
+        drawSurfaces();
+        pin(null);
+        if (!scene.has_pressure) {
+          scene.has_pressure = true;
+          for (const option of fieldSelect.options) option.disabled = false;
+          fieldSelect.value = "cp";
+        }
+      } else {
+        const known = data.parts.map(values => scene.parts.find(part => part.id === values.id && part.source === "openfoam"));
+        if (known.some((part, index) => !part || part.face_count !== data.parts[index].face_count)) return false;
+        known.forEach((part, index) => {
+          part.cp = data.parts[index].cp;
+          part.pressure_pa = data.parts[index].pressure_pa;
+        });
+      }
+      live.shown = data.iteration;
+      live.total = data.iterations;
+      const buttons = () => Array.from(extremes.querySelectorAll("button"));
+      const focused = buttons().indexOf(document.activeElement);
+      paint();
+      if (focused >= 0 && buttons()[focused]) buttons()[focused].focus();
+      if (pinned && !activeExtreme) selection.replaceChildren(...detail(pinned));
+      markLive();
+      return true;
+    }
+
+    function markLive() {
+      if (live.shown === null) return;
+      liveBadge.hidden = false;
+      liveBadge.dataset.state = live.stopped ? "stopped" : "live";
+      section.querySelector("[data-live-title]").textContent = live.stopped ? "Preview stopped" : "Live preview";
+      section.querySelector("[data-live-count]").textContent =
+        `Iteration ${live.shown.toLocaleString("en-US")} of ${live.total.toLocaleString("en-US")}`;
+      section.querySelector("[data-live-note]").textContent = live.stopped
+        ? "The run stopped here. Not a result." : "Unconverged pressure, not a result.";
+    }
+
+    async function fetchLive() {
+      while (live.wanted !== null && live.wanted !== live.shown) {
+        const url = new URL(section.dataset.studio, location.href);
+        url.searchParams.set("live", String(live.wanted));
+        if (live.shown !== null) url.searchParams.set("values", "1");
+        const response = await fetch(url, { cache: "no-store" });
+        if (!response.ok) return;
+        if (!showLive(await response.json())) live.shown = null;
+      }
+    }
+
+    function followLive() {
+      if (live.busy || !scene || live.wanted === null) return;
+      live.busy = true;
+      fetchLive().catch(idle).finally(() => { live.busy = false; });
+    }
+
+    document.addEventListener("windforma:surface-preview", event => {
+      if (event.detail.stopped) {
+        live.stopped = true;
+        live.wanted = null;
+        markLive();
+        if (live.shown !== null) describe();
+        return;
+      }
+      live.wanted = event.detail.iteration;
+      followLive();
+    });
+
+    function show(data) {
+      scene = data;
+      model = build(scene);
+      drawSurfaces();
       windArrow();
       if (scene.domain && layerOn("domain")) domainBox(true);
       if (scene.wind) {
@@ -517,6 +603,7 @@
       }
       paint();
       pin(null);
+      followLive();
     }
 
     fieldSelect.addEventListener("change", () => {
@@ -575,7 +662,9 @@ for (const button of section.querySelectorAll("[data-view]")) button.addEventLis
         context.fillText(section.querySelector("[data-legend-max]").textContent, x + width, y + 26 * scale);
         context.textAlign = "left";
       }
-      context.fillText(status.textContent, 16 * scale, sheet.height - 16 * scale);
+      const caption = live.shown === null ? status.textContent
+        : `${section.querySelector("[data-live-count]").textContent} · ${status.textContent}`;
+      context.fillText(caption, 16 * scale, sheet.height - 16 * scale);
       sheet.toBlob(blob => {
         const link = document.createElement("a");
         link.href = URL.createObjectURL(blob);

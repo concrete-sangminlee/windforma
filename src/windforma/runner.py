@@ -4,6 +4,8 @@ from pathlib import Path
 import subprocess
 import sys
 
+from .surface_preview import discard_previews
+
 
 def foam_command(directory: Path, command: list[str], launcher: str | None) -> list[str]:
     if launcher == "docker":
@@ -20,4 +22,7 @@ def run_openfoam(directory: Path, ranks: int, launcher: str | None = None, *, st
     if stage is not None:
         args.append(stage)
     command = foam_command(directory, args, launcher)
-    subprocess.run(command, cwd=directory, check=True)
+    try:
+        subprocess.run(command, cwd=directory, check=True)
+    finally:
+        discard_previews(directory)

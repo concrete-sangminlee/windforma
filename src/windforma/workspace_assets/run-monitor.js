@@ -44,7 +44,7 @@
     const arc = ring.querySelector(".run-ring-value");
     const phase = find("phase");
     const state = { since: 0, series: undefined, residuals: [], forces: [], charts: {}, tiles: new Map(), run: null, received: 0,
-      shown: 0, failures: 0, timer: null, clock: null, over: false, busy: false };
+      shown: 0, failures: 0, timer: null, clock: null, over: false, busy: false, preview: null };
     delete ring.dataset.state;
     delete panel.dataset.state;
     if (phase) phase.textContent = "Live";
@@ -199,6 +199,12 @@
         [{ name: "Cells", step: true, points: run.mesh.history.map((count, index) => [index + 1, count]) }]);
     }
 
+    function showPreview(run) {
+      if (!run.preview || run.preview.iteration === state.preview) return;
+      state.preview = run.preview.iteration;
+      document.dispatchEvent(new CustomEvent("windforma:surface-preview", { detail: { iteration: state.preview } }));
+    }
+
     function showLog(run) {
       if (!run.log || !run.log.lines.length) return;
       const text = run.log.lines.join("\n");
@@ -231,6 +237,7 @@
       showSolver(run);
       showMesh(run);
       showLog(run);
+      showPreview(run);
       showProgress(run.progress, run.message || "Running");
       tick();
     }
@@ -259,6 +266,7 @@
         if (settings.reload) setTimeout(() => location.reload(), still ? 0 : 900);
         return;
       }
+      if (state.preview !== null) document.dispatchEvent(new CustomEvent("windforma:surface-preview", { detail: { stopped: true } }));
       for (const item of steps.querySelectorAll('li[data-state="active"]')) {
         item.dataset.state = "stopped";
         item.querySelector(".visually-hidden").textContent = ", stopped here";

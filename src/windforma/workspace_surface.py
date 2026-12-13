@@ -8,7 +8,8 @@ from xml.etree import ElementTree
 from .config import Job
 from .mesh import FACADES, horizontal_axis, outer_patch
 from .stl import decode_stl
-from .surface import ascii_values
+from .surface import ascii_values, surface_field
+from .surface_preview import preview_folder
 
 
 SURFACE_LIMIT = 96 * 1024 * 1024
@@ -35,11 +36,22 @@ def exported_surface(case: Path, name: str) -> Path | None:
 
 
 def polygon_surface(path: Path) -> dict:
+    return piece_surface(surface_piece(path), path)
+
+
+def surface_piece(path: Path, iteration: int | None = None):
     if path.stat().st_size > SURFACE_LIMIT:
         raise ValueError("The surface export exceeds the 96 MiB viewer limit.")
-    piece = ElementTree.parse(path).find("./PolyData/Piece")
+    surface = ElementTree.parse(path)
+    if iteration is not None and ascii_values(surface, "./PolyData/FieldData/DataArray[@Name='TimeValue']", float, path) != [iteration]:
+        raise ValueError("The surface sample belongs to another iteration.")
+    piece = surface.find("./PolyData/Piece")
     if piece is None:
         raise ValueError("The surface export has no polygon geometry.")
+    return piece
+
+
+def piece_surface(piece, path: Path) -> dict:
     points = ascii_values(piece, "./Points/DataArray", float, path)
     polys = ascii_values(piece, "./Polys/DataArray[@Name='connectivity']", int, path)
     offsets = ascii_values(piece, "./Polys/DataArray[@Name='offsets']", int, path)
@@ -174,6 +186,32 @@ def part(case: Path, name: str, role: str, notes: list[str]) -> dict | None:
     if surface is None:
         return None
     return {"id": name, "label": LABELS.get(name, name), "role": role, **surface}
+
+
+def live_surface(case: Path, iteration: int, *, geometry: bool = True) -> dict:
+    job = Job.read_case(case)
+    folder = preview_folder(case)
+    names = ("building", "context") if regular_file(case / "stl-mesh.json") else FACADES
+    density, reference = job.wind.air_density_kg_m3, job.wind.dynamic_pressure_pa
+    parts = []
+    for name in names:
+        path = None if folder is None else folder / str(iteration) / f"{name}.vtp"
+        if path is None or path.parent.is_symlink() or not regular_file(path):
+            if name == "context":
+                continue
+            raise FileNotFoundError("This pressure sample is no longer stored.")
+        try:
+            piece = surface_piece(path, iteration)
+        except ElementTree.ParseError as error:
+            raise ValueError("This pressure sample could not be read.") from error
+        surface = piece_surface(piece, path)
+        pressures = [density * value for value in surface_field(piece, "p", surface["face_count"], 1, path)]
+        item = {"id": name, "face_count": surface["face_count"], "cp": [round(value / reference, 5) for value in pressures],
+                "pressure_pa": [round(value, 3) for value in pressures]}
+        if geometry:
+            item.update(surface, label=LABELS[name], role="context" if name == "context" else "target", source="openfoam")
+        parts.append(item)
+    return {"iteration": iteration, "iterations": job.solver.iterations, "parts": parts}
 
 
 def flow_domain(job: Job) -> dict:

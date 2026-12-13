@@ -8,6 +8,7 @@ from threading import Lock
 from time import time
 
 from .history import RESIDUAL
+from .surface_preview import latest_preview
 
 
 MESH_STAGES = (("surfaceCheck", "Check the STL surface"), ("blockMesh", "Build the background grid"),
@@ -263,6 +264,9 @@ class RunMonitor:
                 forces = [[row[0], row[4]] for row in rows if row[0] > since and row[4] is not None]
                 if forces or any(row[4] is not None for row in rows[-1:]):
                     report["force"] = {"label": "Along-wind force", "unit": "kN", "rows": forces}
+                sample = latest_preview(self.case, report["iteration"])
+                if sample is not None:
+                    report["preview"] = {"iteration": sample}
             return report
 
     def summary(self) -> dict:

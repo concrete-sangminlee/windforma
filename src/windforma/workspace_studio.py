@@ -32,6 +32,8 @@ def render_studio(url: str, name: str, downloads: str = "") -> str:
           <canvas class="legend-bar" width="256" height="8" data-legend-bar aria-hidden="true"></canvas>
           <div class="legend-ticks"><span data-legend-min></span><span data-legend-mid>0</span><span data-legend-max></span></div>
         </div>
+        <div class="studio-live" data-live hidden><p><i aria-hidden="true"></i><strong data-live-title>Live preview</strong>
+          <span data-live-count></span></p><p data-live-note>Unconverged pressure, not a result.</p></div>
         <p class="studio-status" data-studio-status role="status">Loading surface…</p>
         <div class="studio-probe" data-probe hidden></div>
         <noscript><p class="viewport-fallback">The 3D view requires JavaScript. Tables and exports remain available.</p></noscript>
