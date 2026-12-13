@@ -1944,8 +1944,9 @@ class WorkspaceHandler(BaseHTTPRequestHandler):
                    f'{len(frame["column_lines_y_m"]) - 1} bays · {len(report["levels"])} stories · CFD story loads from OpenFOAM')
         body = workspace_frame.render_frame(
             report, heading="Tower moment frame", context=context, back=("Solved example", "/example"),
-            data_url="/example/frame-analysis?data=1", downloads=self.frame_downloads("/example/frame-analysis?"))
-        body += ('<section class="diagnostics" aria-labelledby="gust-heading"><h2 id="gust-heading">Gust time history</h2>'
+            data_url="/example/frame-analysis?data=1", downloads=self.frame_downloads("/example/frame-analysis?"),
+            digest=sha256(raw).hexdigest())
+        body += ('<section class="diagnostics screen-only" aria-labelledby="gust-heading"><h2 id="gust-heading">Gust time history</h2>'
                  '<div class="panel padded"><p>The same frame and story loads under a three-minute gusting wind record. '
                  '<a href="/example/gust-history">Open the solved gust example</a></p></div></section>')
         self.send_page(render_page("Frame analysis", body))
@@ -1968,7 +1969,7 @@ class WorkspaceHandler(BaseHTTPRequestHandler):
             raw = SUITE_RECORD.read_bytes()
             sources = {history.MODEL: SEISMIC_MODEL}
             page = {"heading": "Ten-story frame in seven synthetic earthquakes", "base": path, "link": lambda index, turned=False: None,
-                    "extra": ('<section class="diagnostics" aria-labelledby="next-heading"><h2 id="next-heading">Try your own records</h2>'
+                    "extra": ('<section class="diagnostics screen-only" aria-labelledby="next-heading"><h2 id="next-heading">Try your own records</h2>'
                               '<div class="panel padded"><p>Choose the built-in suite or upload your own records and run them again. '
                               '<a href="/time-history">Set up an earthquake time history</a></p></div></section>')}
         else:
@@ -2004,7 +2005,8 @@ class WorkspaceHandler(BaseHTTPRequestHandler):
             raise ValueError("Unknown record suite option.")
         sample = all(digest in history.sample_hashes() for row in summary["records"] for digest in row["sha256"].values())
         body = workspace_suite.render_suite(summary, heading=page["heading"], back=("Earthquake time history", "/time-history"),
-                                            base=page["base"], link=page["link"], sample=sample, extra=page["extra"])
+                                            base=page["base"], link=page["link"], sample=sample, extra=page["extra"],
+                                            digest=sha256(raw).hexdigest())
         self.send_page(render_page("Record suite", body))
 
     def show_time_history(self, path: str, query_string: str) -> None:
@@ -2027,7 +2029,7 @@ class WorkspaceHandler(BaseHTTPRequestHandler):
                 sources = {history.MODEL: SEISMIC_MODEL, **{history.GROUND[axis]: source for axis, source in SEISMIC_RECORDS.items()}}
                 page = {"heading": "Ten-story frame in a synthetic earthquake", "back": ("Earthquake time history", "/time-history"),
                         "base": path}
-                extra = ('<section class="diagnostics" aria-labelledby="next-heading"><h2 id="next-heading">Try your own building</h2>'
+                extra = ('<section class="diagnostics screen-only" aria-labelledby="next-heading"><h2 id="next-heading">Try your own building</h2>'
                          '<div class="panel padded"><p>Change the stories, the frame or the record and run it again. '
                          '<a href="/time-history">Set up an earthquake time history</a></p></div></section>')
             elif path == "/example/gust-history":
@@ -2102,7 +2104,7 @@ class WorkspaceHandler(BaseHTTPRequestHandler):
             self.send_error(400, "Invalid time history request")
             return
         body = history.render_history(report, heading=page["heading"], context=history.history_context(report),
-                                      back=page["back"], base=page["base"], extra=extra)
+                                      back=page["back"], base=page["base"], extra=extra, digest=sha256(raw).hexdigest())
         self.send_page(render_page("Time history", body))
 
     def calculate_time_history(self) -> None:
@@ -2217,7 +2219,7 @@ class WorkspaceHandler(BaseHTTPRequestHandler):
         base = workspace_frame.frame_url(name, key)
         body = workspace_frame.render_frame(
             report, heading="Frame analysis", context=context, back=("Case results", case_url(name)),
-            data_url=base + "&data=1", downloads=self.frame_downloads(base), source_changed=changed)
+            data_url=base + "&data=1", downloads=self.frame_downloads(base), source_changed=changed, digest=key)
         body += workspace_time_history.gust_panel(
             name, key, self.token, workspace_time_history.saved_histories(folder, workspace_time_history.GUST_STORE))
         self.send_page(render_page("Frame analysis", body))

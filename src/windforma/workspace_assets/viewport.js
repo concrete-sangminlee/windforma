@@ -184,12 +184,17 @@
     const triad = document.createElement("canvas");
     triad.className = "viewport-triad";
     triad.setAttribute("aria-hidden", "true");
-    host.append(canvas, overlay, triad);
+    const sheet = document.createElement("canvas");
+    sheet.className = "viewport-print";
+    sheet.setAttribute("aria-hidden", "true");
+    sheet.width = sheet.height = 0;
+    host.append(canvas, sheet, overlay, triad);
 
     const gl = canvas.getContext("webgl2", { antialias: true, alpha: true, premultipliedAlpha: false, powerPreference: "high-performance" });
     if (!gl) {
       canvas.remove();
       triad.remove();
+      sheet.remove();
       const note = document.createElement("p");
       note.className = "viewport-fallback";
       note.textContent = "The 3D view needs WebGL 2. Enable hardware acceleration or use a current browser. Tables and exports remain available.";
@@ -612,15 +617,28 @@
       gl.depthMask(true);
     }
     function placeLabels() {
+      const placed = [];
       for (const label of labels.values()) {
         const point = label.visible ? project(label.position) : null;
         const shown = !!point && point[2] > -1 && point[2] < 1;
         label.element.hidden = !shown;
         if (!shown) continue;
-        if (!label.width) label.width = label.element.offsetWidth;
+        if (!label.width) {
+          label.width = label.element.offsetWidth;
+          label.height = label.element.offsetHeight;
+          label.offset = parseFloat(getComputedStyle(label.element).marginTop) || 0;
+        }
         const limit = state.width / state.ratio - label.width - 14;
         const x = Math.max(4, Math.min(point[0], limit));
-        label.element.style.transform = `translate(${x.toFixed(1)}px, ${point[1].toFixed(1)}px)`;
+        let top = Math.max(point[1] + label.offset, 4);
+        for (let pass = 0; pass < 2; pass++) {
+          for (const other of placed) {
+            const beside = x < other.x + other.width + 4 && other.x < x + label.width + 4;
+            if (beside && top < other.top + other.height + 3 && other.top < top + label.height + 3) top = other.top + other.height + 3;
+          }
+        }
+        placed.push({ x, top, width: label.width, height: label.height });
+        label.element.style.transform = `translate(${x.toFixed(1)}px, ${(top - label.offset).toFixed(1)}px)`;
       }
     }
     function drawTriad() {
@@ -827,7 +845,10 @@
         labels.set(id, label);
       }
       const className = `viewport-label ${spec.className || ""}`.trim();
-      if (label.element.className !== className) label.element.className = className;
+      if (label.element.className !== className) {
+        label.element.className = className;
+        label.width = 0;
+      }
       if (label.text !== spec.text) {
         label.element.textContent = spec.text;
         label.text = spec.text;
@@ -841,6 +862,27 @@
       draw();
       return new Promise(resolve => canvas.toBlob(resolve, "image/png"));
     }
+    function printable() {
+      if (lost) return;
+      readTheme();
+      if (options.onPrint) options.onPrint();
+      for (const label of labels.values()) label.width = 0;
+      const width = Math.max(1, Math.round(host.clientWidth * 2));
+      const height = Math.max(1, Math.round(host.clientHeight * 2));
+      Object.assign(state, { width, height, ratio: 2 });
+      canvas.width = width;
+      canvas.height = height;
+      draw();
+      sheet.width = width;
+      sheet.height = height;
+      sheet.getContext("2d").drawImage(canvas, 0, 0);
+    }
+    function screened() {
+      sheet.width = sheet.height = 0;
+      for (const label of labels.values()) label.width = 0;
+      resize();
+      invalidate();
+    }
 
     setup();
     resize();
@@ -848,6 +890,8 @@
     new MutationObserver(() => { readTheme(); invalidate(); })
       .observe(document.documentElement, { attributes: true, attributeFilter: ["data-theme"] });
     window.matchMedia("(prefers-color-scheme: dark)").addEventListener("change", () => { readTheme(); invalidate(); });
+    window.addEventListener("beforeprint", printable);
+    window.addEventListener("afterprint", screened);
 
     return {
       canvas, addMesh, addLines, addPoints, update, remove, fit, setView, setProjection, setLabel, project, pick, snapshot,

@@ -161,6 +161,10 @@ def main() -> None:
                         view.get_by_role("button", name="Run time history").click(no_wait_after=True)
                         view.get_by_role("heading", name="Earthquake record suite", exact=True).wait_for(timeout=600000)
 
+                    def printed_report(view):
+                        view.get_by_role("status").filter(has_text="columns ·").wait_for()
+                        view.evaluate("document.body.style.paddingTop = '15mm'; dispatchEvent(new Event('beforeprint'))")
+
                     def flow_domain(view):
                         view.get_by_role("checkbox", name="Flow domain", exact=True).check()
                         view.locator("#case-geometry .viewport-label").filter(has_text="Inlet").first.wait_for(state="attached")
@@ -173,6 +177,7 @@ def main() -> None:
                     capture("/example/time-history", "workspace-time-history.jpg", 1290, step=974)
                     capture("/time-history", "workspace-time-history-scaling.jpg", 1000, prepare=scaled_earthquake,
                             clip='section[aria-labelledby="scaling-heading"]')
+                    capture("/example/time-history", "workspace-print-report.jpg", 972, prepare=printed_report, width=794)
                     capture("/example/time-history", "workspace-time-history-gravity.jpg", 1000,
                             clip='section[aria-labelledby="gravity-heading"]', width=1180)
                     capture("/example/time-history-suite", "workspace-record-suite.jpg", 1490)

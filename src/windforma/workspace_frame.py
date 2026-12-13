@@ -13,7 +13,7 @@ from tempfile import TemporaryDirectory
 from urllib.parse import urlencode
 
 from .frame_analysis import MAX_LINES, element_count, read_frame_model
-from .workspace_shell import icon
+from .workspace_shell import icon, report_actions, report_sheet
 from .workspace_static import static_url
 
 
@@ -320,11 +320,11 @@ def mode_table(report):
             f'<td>{names.get(mode["direction"], escape(str(mode["direction"])))}</td>'
             + "".join(f'<td><span class="utilization">{bar(share[key] * 100)}<span>{share[key] * 100:.1f} %</span></span></td>'
                       for key in ("x", "y", "rz"))
-            + f'<td><button type="button" class="secondary" data-show-mode="{mode["mode"]}">Animate</button></td></tr>')
+            + f'<td class="screen-only"><button type="button" class="secondary" data-show-mode="{mode["mode"]}">Animate</button></td></tr>')
     return f'''<div class="panel table-scroll" role="region" aria-label="Vibration mode values" tabindex="0"><table>
       <thead><tr><th scope="col">Mode</th><th scope="col">Period (s)</th><th scope="col">Frequency (Hz)</th>
         <th scope="col">Dominant motion</th><th scope="col">Mass share X</th><th scope="col">Mass share Y</th>
-        <th scope="col">Inertia share torsion</th><th scope="col"><span class="visually-hidden">3D view</span></th></tr></thead>
+        <th scope="col">Inertia share torsion</th><th scope="col" class="screen-only"><span class="visually-hidden">3D view</span></th></tr></thead>
       <tbody>{"".join(rows)}</tbody></table></div>'''
 
 
@@ -450,6 +450,7 @@ def frame_stage(data_url, displays):
           </div>
           <noscript><p class="viewport-fallback">The 3D view requires JavaScript. Tables and downloads remain available.</p></noscript>
         </div>
+        <p class="stage-caption" data-frame-caption></p>
       </section>
       <div class="frame-side">
         <div class="chart-card" data-chart="drift"></div>
@@ -458,7 +459,12 @@ def frame_stage(data_url, displays):
     </div>'''
 
 
-def render_frame(report, *, heading, context, back, data_url, downloads, source_changed=False):
+def engines(report):
+    solvers = (f'OpenSees {report["opensees_version"]}',)
+    return solvers + ((f'OpenFOAM build {report["openfoam_build"]}',) if "openfoam_build" in report else ())
+
+
+def render_frame(report, *, heading, context, back, data_url, downloads, digest, source_changed=False):
     verified = report["verified"]
     badge = (f'<span class="status {"passed" if verified else "review"}">'
              f'{"All verification checks passed" if verified else "Review verification checks"}</span>')
@@ -469,7 +475,8 @@ def render_frame(report, *, heading, context, back, data_url, downloads, source_
     return f'''
     <nav class="case-nav" aria-label="Case navigation"><a href="{escape(back_url)}">← {escape(back_label)}</a></nav>
     <div class="page-head"><div><p class="eyebrow">OpenSees frame analysis</p><h1>{escape(heading)}</h1>
-      <p>{escape(context)}</p></div><div>{badge}</div></div>
+      <p>{escape(context)}</p></div>{report_actions(badge)}</div>
+    {report_sheet("OpenSees frame analysis", engines(report), RECORD, digest)}
     {stale}
     {metric_tiles(report)}
     {drift_banner(report)}

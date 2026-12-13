@@ -14,6 +14,12 @@ Choose **Time history → Open the solved suite of seven records**. Each thin li
 
 ![Seven records of one frame: the design values, what the result says and the drift profile of every record with the mean and the largest value](images/workspace-record-suite.jpg)
 
+## Print the calculation report
+
+Choose **Print report** on a result. The page is laid out again for A4 paper or a PDF, with the software versions, the SHA-256 of the analysis record and lines for who prepared and checked it. [What the printed report contains](time-history.md#print-the-calculation-report)
+
+![Print layout of a time history: the report sheet, the peak values, what the result says, the frame at its largest roof movement and the drift profile](images/workspace-print-report.jpg)
+
 ## Follow gusting wind
 
 The same CFD story loads rise and fall with a three-minute wind speed record. Roof acceleration, the quantity comfort criteria limit, peaks at 14.6 milli-g. [Gust loading and its limits](time-history.md#gust-time-history-from-cfd-story-loads)

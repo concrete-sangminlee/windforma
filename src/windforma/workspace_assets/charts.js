@@ -60,7 +60,11 @@
     const head = element("div", "chart-head");
     const titles = element("div");
     titles.append(element("h3", "", spec.title));
-    if (spec.subtitle) titles.append(element("p", "", spec.subtitle));
+    if (spec.subtitle) {
+      const subtitle = element("p", "", spec.subtitle);
+      if (spec.hint) subtitle.append(element("span", "screen-only", ` · ${spec.hint}`));
+      titles.append(subtitle);
+    }
     head.append(titles);
     if (spec.series.length > 1 || references.length) {
       const legend = element("ul", "chart-legend");
@@ -144,7 +148,7 @@
       const margin = { left: 52, right: 14, top: 10, bottom: 36 };
       const inner = { width: Math.max(10, width - margin.left - margin.right), height: Math.max(10, height - margin.top - margin.bottom) };
       const rows = decades ? decadeRows(Math.floor(inner.height / 36))
-        : ticks(yDomain[0], yDomain[1], Math.max(2, Math.floor(inner.height / 44)));
+        : ticks(yDomain[0], yDomain[1], Math.max(3, Math.floor(inner.height / 44)));
       const sx = value => margin.left + (value - xDomain[0]) / (xDomain[1] - xDomain[0]) * inner.width;
       const sy = value => margin.top + inner.height - (value - yDomain[0]) / (yDomain[1] - yDomain[0]) * inner.height;
       frame = { width, height, margin, inner, sx, sy };
@@ -299,6 +303,8 @@
       if (spec.onSelect && hoverIndex !== null) spec.onSelect(hoverIndex, spec.series[0].points[hoverIndex]);
     });
     new ResizeObserver(draw).observe(plot);
+    window.addEventListener("beforeprint", draw);
+    window.addEventListener("afterprint", draw);
     draw();
     return {
       setCursor(value) {

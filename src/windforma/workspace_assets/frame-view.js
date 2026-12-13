@@ -18,11 +18,12 @@
     const timeOutput = root.querySelector("[data-time-output]");
     const speedSelect = root.querySelector("[data-speed]");
     const status = root.querySelector("[data-frame-status]");
+    const caption = root.querySelector("[data-frame-caption]");
     const reduced = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
     let record, geometry, view, loadLabel, stored;
     const timeCharts = [];
     const GRAVITY = 9.80665;
-    let playing = false, clock = 0, lastFrame = 0, step = 0, modePhase = Math.PI / 2;
+    let playing = false, clock = 0, lastFrame = 0, step = 0, modePhase = Math.PI / 2, chosen = false, furthest = 0;
 
     const colorOf = name => getComputedStyle(root).getPropertyValue(name).trim();
     const rgba = (name, alpha, fallback) => {
@@ -45,6 +46,15 @@
       const height = zs[zs.length - 1] - base;
       geometry = { xs, ys, zs, members, joints, height, centre: record.frame.mass_center_xy_m,
         plan: Math.max(xs[xs.length - 1] - xs[0], ys[ys.length - 1] - ys[0]) };
+      const roof = record.levels[record.levels.length - 1].history;
+      let reach = -1;
+      roof.ux_m.forEach((ux, index) => {
+        const size = Math.hypot(ux, roof.uy_m[index]);
+        if (size > reach) {
+          reach = size;
+          furthest = index;
+        }
+      });
     }
 
     function place(point, motion, scale, out, offset) {
@@ -127,6 +137,9 @@
       const shown = kind() === "mode" ? "mode shape, normalised" : `displacement × ${format(factor, 0)}`;
       scaleOutput.textContent = kind() === "mode" ? "normalised" : `× ${format(factor, 0)}`;
       status.textContent = `${record.frame.column_count} columns · ${record.frame.beam_count} beams · ${shown}`;
+      const extreme = step === furthest ? ", when the roof is furthest from rest" : "";
+      const instant = kind() === "history" ? ` at ${record.time_s[step].toFixed(2)} s${extreme}` : "";
+      caption.textContent = `${display.selectedOptions[0].textContent}${instant} · ${shown}`;
       if (kind() === "history") {
         const time = record.time_s[step];
         timeInput.value = String(step);
@@ -240,6 +253,7 @@
         display.value = "history";
         changeDisplay();
         setPlaying(false);
+        chosen = true;
         step = index;
         clock = record.time_s[index];
         render();
@@ -254,7 +268,8 @@
       const ground = excitation && excitation.type === "ground_motion";
       timeCharts.push(Charts.chart(roof, {
         title: "Roof displacement",
-        subtitle: `Mass-centre history from the OpenSees Newmark solution${ground ? ", relative to the ground" : ""} · click to move the 3D view to that time`,
+        subtitle: `Mass-centre history from the OpenSees Newmark solution${ground ? ", relative to the ground" : ""}`,
+        hint: "click to move the 3D view to that time",
         description: "Roof displacement in millimetres against time for the X and Y directions.",
         xLabel: "Time (s)", yLabel: "Displacement (mm)", valueUnit: " mm", xDigits: 2, yDigits: 2, yZero: true, xTight: true,
         references: excitation ? [] : [{ axis: "x", value: record.model.ramp_s, label: "Full load reached", text: `Full load ${format(record.model.ramp_s, 2)} s`, extend: false }],
@@ -352,6 +367,16 @@
         label: "Interactive 3D frame view. Drag to orbit, scroll to zoom. Story values are listed in the tables below.",
         onFrame: advance,
         isAnimating: () => playing,
+        onPrint: () => {
+          setPlaying(false);
+          if (kind() === "history" && !chosen) {
+            step = furthest;
+            clock = record.time_s[step];
+          }
+          if (kind() === "mode") modePhase = Math.PI / 2;
+          recolor();
+          render();
+        },
         onView: name => {
           for (const button of root.querySelectorAll("[data-view]")) button.setAttribute("aria-pressed", String(button.dataset.view === name));
         },
@@ -383,9 +408,13 @@
 
     display.addEventListener("change", changeDisplay);
     scaleInput.addEventListener("input", render);
-    playButton.addEventListener("click", () => setPlaying(!playing));
+    playButton.addEventListener("click", () => {
+      chosen = playing;
+      setPlaying(!playing);
+    });
     timeInput.addEventListener("input", () => {
       setPlaying(false);
+      chosen = true;
       step = Number(timeInput.value);
       clock = record.time_s[step];
       render();

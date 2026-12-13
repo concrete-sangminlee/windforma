@@ -39,6 +39,7 @@ ICONS = {
     "fit": '<path d="M4 9V4h5M20 9V4h-5M4 15v5h5M20 15v5h-5"/><rect x="9" y="9" width="6" height="6" rx="1"/>',
     "layers": '<path d="m12 4 9 5-9 5-9-5z"/><path d="m3 14 9 5 9-5"/>',
     "arrow": '<path d="M5 12h14m0 0-5-5m5 5-5 5"/>',
+    "print": '<path d="M7 8V4h10v4M7 17H5.5A1.5 1.5 0 0 1 4 15.5v-6A1.5 1.5 0 0 1 5.5 8h13A1.5 1.5 0 0 1 20 9.5v6a1.5 1.5 0 0 1-1.5 1.5H17"/><path d="M7 13.5h10V20H7z"/>',
 }
 
 NAVIGATION = (
@@ -113,6 +114,28 @@ def release() -> str:
         return version("windforma")
     except PackageNotFoundError:
         return ""
+
+
+def report_actions(badge: str) -> str:
+    return (f'<div class="page-actions">{badge}<button type="button" class="secondary" data-print>'
+            f'{icon("print", 16)}Print report</button></div>')
+
+
+def report_sheet(analysis: str, engines: tuple[str, ...], record: str, digest: str) -> str:
+    build = release()
+    software = " · ".join((f"Windforma {build}" if build else "Windforma", *engines))
+    return f'''<section class="report-sheet" aria-label="Calculation report">
+      <dl class="fact-grid report-facts">
+        <div><dt>Analysis</dt><dd>{escape(analysis)}</dd></div>
+        <div><dt>Software</dt><dd>{escape(software)}</dd></div>
+        <div><dt>Printed</dt><dd data-printed></dd></div>
+        <div class="report-record"><dt>Analysis record</dt><dd>{escape(record)} · SHA-256 <code>{escape(digest)}</code></dd></div>
+      </dl>
+      <dl class="fact-grid report-sign"><div><dt>Prepared by</dt><dd></dd></div><div><dt>Checked by</dt><dd></dd></div>
+        <div><dt>Date</dt><dd></dd></div></dl>
+      <p>Every result in this report comes from the analysis record named above. The SHA-256 fingerprint identifies that
+      file, and the record lists the fingerprints of its input files.</p>
+    </section>'''
 
 
 def navigation() -> str:

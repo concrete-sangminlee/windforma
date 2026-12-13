@@ -21,9 +21,9 @@ from .progress import PREFIX, VARIABLE
 from .record_suite import EACH_RECORD, KIND as SUITE_KIND, MOST, NAME_LENGTH, SUITE_MEAN
 from .time_history import GRAVITY_KEY, GRAVITY_M_S2, KIND, MAX_BYTES, MAX_LEVELS
 from .workspace_example import GUST_RECORD, SEISMIC_RECORDS, SUITE_RECORDS
-from .workspace_frame import TRANSFER_CHECKS, bar, drift_banner, frame_stage, mode_table, peak, read_saved_file
+from .workspace_frame import TRANSFER_CHECKS, bar, drift_banner, engines, frame_stage, mode_table, peak, read_saved_file
 from .workspace_runs import analysis_sheet
-from .workspace_shell import icon
+from .workspace_shell import icon, report_actions, report_sheet
 from .workspace_static import static_url
 
 
@@ -644,7 +644,7 @@ def setup_page(token, workspace, values=None, error=""):
 def gust_panel(name, frame, token, rows, error=""):
     note = f'<p class="form-error" role="alert">{escape(error)}</p>' if error else ""
     saved = saved_section(rows, lambda key: gust_url(name, frame, key), "Saved gust time histories", "saved-gusts")
-    return f'''<section class="diagnostics" aria-labelledby="gust-heading"><h2 id="gust-heading">Gust time history</h2>
+    return f'''<section class="diagnostics screen-only" aria-labelledby="gust-heading"><h2 id="gust-heading">Gust time history</h2>
     <form method="post" action="/gust-history" enctype="multipart/form-data" class="panel setup" id="gust-setup"
       data-busy="Running OpenSees…" data-analysis-progress="/analysis-progress"><input type="hidden" name="progress">
       <p>Let the story loads of this analysis rise and fall with a wind speed record. Each load is multiplied by the
@@ -995,7 +995,7 @@ def downloads(base, report):
     return [(label, f"{base}{joiner}file={filename}", filename.rsplit(".", 1)[1].upper()) for filename, label in files]
 
 
-def render_history(report, *, heading, context, back, base, extra=""):
+def render_history(report, *, heading, context, back, base, digest, extra=""):
     verified = report["verified"]
     gust = report["excitation"]["type"] == "wind_gust"
     badge = (f'<span class="status {"passed" if verified else "review"}">'
@@ -1012,7 +1012,8 @@ def render_history(report, *, heading, context, back, base, extra=""):
     return f'''
     <nav class="case-nav" aria-label="Case navigation"><a href="{escape(back_url)}">← {escape(back_label)}</a></nav>
     <div class="page-head"><div><p class="eyebrow">{eyebrow}</p><h1>{escape(heading)}</h1>
-      <p>{escape(context)}</p></div><div>{badge}</div></div>
+      <p>{escape(context)}</p></div>{report_actions(badge)}</div>
+    {report_sheet(eyebrow, engines(report), RECORD, digest)}
     {warning}
     {metric_tiles(report)}
     {drift_banner(report)}
@@ -1020,7 +1021,7 @@ def render_history(report, *, heading, context, back, base, extra=""):
       {reading(report)}</section>
     {frame_stage(base + joiner + "data=1", '<option value="history">Time history</option>')}
     <section class="diagnostics" aria-labelledby="histories-heading"><h2 id="histories-heading">Histories</h2>
-      <p>Click any history to move the 3D view to that instant.</p>
+      <p class="screen-only">Click any history to move the 3D view to that instant.</p>
       <div class="chart-grid"><div class="chart-card" data-chart="excitation"></div>
         <div class="chart-card" data-chart="shear"></div><div class="chart-card" data-chart="acceleration"></div>{spectrum}</div></section>
     {scaling_section(report)}

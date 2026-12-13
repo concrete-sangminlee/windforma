@@ -3,8 +3,8 @@
 from html import escape
 
 from .time_history import GRAVITY_M_S2
-from .workspace_frame import bar
-from .workspace_shell import icon
+from .workspace_frame import bar, engines
+from .workspace_shell import icon, report_actions, report_sheet
 from .workspace_static import static_url
 from .workspace_time_history import (GROUND, MODEL, SUITE_RECORD, SUITE_STORIES, gravity_section, required_level, shared_assumptions,
                                      suite_design)
@@ -317,7 +317,7 @@ def suite_context(summary):
     return f'{shape} · {statistic["record_count"]} records along {" and ".join(axis.upper() for axis in shaken(summary))}{turned}'
 
 
-def render_suite(summary, *, heading, back, base, link, sample, extra=""):
+def render_suite(summary, *, heading, back, base, link, sample, digest, extra=""):
     verified = summary["verified"]
     badge = (f'<span class="status {"passed" if verified else "review"}">'
              f'{"All verification checks passed" if verified else "Review verification checks"}</span>')
@@ -339,7 +339,8 @@ def render_suite(summary, *, heading, back, base, link, sample, extra=""):
     return f'''
     <nav class="case-nav" aria-label="Case navigation"><a href="{escape(back_url)}">← {escape(back_label)}</a></nav>
     <div class="page-head"><div><p class="eyebrow">OpenSees earthquake record suite</p><h1>{escape(heading)}</h1>
-      <p>{escape(suite_context(summary))}</p></div><div>{badge}</div></div>
+      <p>{escape(suite_context(summary))}</p></div>{report_actions(badge)}</div>
+    {report_sheet("OpenSees earthquake record suite", engines(summary), SUITE_RECORD, digest)}
     {count_notice(summary)}
     {suite_tiles(summary)}
     {suite_banner(summary)}
@@ -351,7 +352,7 @@ def render_suite(summary, *, heading, back, base, link, sample, extra=""):
       <div class="chart-grid">{profiles}</div></section>
     {spectra_section(summary)}
     <section class="diagnostics" aria-labelledby="records-heading"><h2 id="records-heading">Records</h2>
-      <p>Largest magnitudes during {during}. {opened}</p>{records_table(summary, link)}</section>
+      <p>Largest magnitudes during {during}. <span class="screen-only">{opened}</span></p>{records_table(summary, link)}</section>
     <section class="diagnostics" aria-labelledby="stories-heading"><h2 id="stories-heading">Design story response</h2>
       <p>Every value is the {rule} of that response. Displacements are at the floor mass centre, relative to the ground;
       drift is the largest value at any plan edge, so floor rotation is included. Story shear is the force the columns of
