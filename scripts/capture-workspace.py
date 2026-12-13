@@ -165,6 +165,9 @@ def main() -> None:
                             clip='section[aria-labelledby="scaling-heading"]')
                     capture("/example/time-history", "workspace-time-history-gravity.jpg", 1000,
                             clip='section[aria-labelledby="gravity-heading"]', width=1180)
+                    capture("/example/time-history-suite", "workspace-record-suite.jpg", 1490)
+                    capture("/example/time-history-suite", "workspace-record-suite-scaling.jpg", 1000,
+                            clip='section[aria-labelledby="spectra-heading"]', width=1180)
                     capture("/example/gust-history", "workspace-gust-history.jpg", 1000, step=80, clip=".chart-grid")
                     capture("/", "workspace-workbench.jpg", 835)
                     capture("/wind-design", "workspace-wind-design.jpg", 1240, prepare=american_edition)

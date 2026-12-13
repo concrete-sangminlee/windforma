@@ -319,11 +319,13 @@ def modal_rows(frame, omega, reference, shapes):
         levels = shape.reshape(-1, 3)
         peak = max(hypot(ux - rz * dy, uy + rz * dx) for ux, uy, rz in levels
                    for dx in (-frame.plan[0] / 2, frame.plan[0] / 2) for dy in (-frame.plan[1] / 2, frame.plan[1] / 2))
+        axis = int(np.argmax(ratios))
+        scale = (-1 if levels[-1][axis] < 0 else 1) / peak
         rows.append({"mode": index + 1, "period_s": 2 * pi / float(value), "frequency_hz": float(value) / (2 * pi),
                      "reference_frequency_hz": float(reference[index]) / (2 * pi),
                      "effective_mass_ratio": dict(zip(("x", "y", "rz"), ratios, strict=True)),
-                     "direction": ("x", "y", "torsion")[int(np.argmax(ratios))],
-                     "shape": [dict(zip(DOF, (row / peak).tolist(), strict=True)) for row in levels]})
+                     "direction": ("x", "y", "torsion")[axis],
+                     "shape": [dict(zip(DOF, (row * scale).tolist(), strict=True)) for row in levels]})
     return rows
 
 

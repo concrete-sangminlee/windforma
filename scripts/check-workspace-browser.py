@@ -17,7 +17,9 @@ from windforma.stl import decode_stl
 from windforma.stl_transform import ascii_surface
 from windforma.surface_preview import PREVIEW_FOLDER
 from windforma.workspace_design import calculate_worksheet
-from windforma.workspace_example import EXAMPLE_SCHEDULE, FRAME_RECORD, GUST_HISTORY, SEISMIC_RECORD, TOWER
+from windforma.workspace_example import (
+    EXAMPLE_SCHEDULE, FRAME_RECORD, GUST_HISTORY, SEISMIC_RECORD, SUITE_RECORD, SUITE_RECORDS, TOWER,
+)
 from windforma.workspace_runs import STL_MESH_ATTEMPT, verify_workspace_stl_mesh
 
 
@@ -478,6 +480,84 @@ def check_time_history(page, url: str, output: Path, *, accessibility: bool) -> 
         audit_accessibility(page, output, "time-history-scaled")
     print(json.dumps({"time_history_seconds": seconds, "peak_relative_error": report["errors"]["peak_relative"],
                       "scale_factor": scaling["factor"], "scaling_independent_ratio": scaling["independent_ratio"]}))
+
+
+def check_record_suite(page, url: str, output: Path, *, accessibility: bool) -> None:
+    page.goto(f"{url}/time-history")
+    page.get_by_role("link", name="Open the solved suite of seven records").click()
+    page.get_by_role("heading", name="Ten-story frame in seven synthetic earthquakes").wait_for()
+    page.get_by_text("All verification checks passed", exact=True).wait_for()
+    bundled = json.loads(SUITE_RECORD.read_bytes())
+    assert page.get_by_role("region", name="Record response values").locator("tbody tr").count() == len(SUITE_RECORDS)
+    assert page.get_by_role("region", name="Design story response values").locator("tbody tr").count() == len(bundled["levels"])
+    for axis in ("x", "y"):
+        chart = page.locator(f'[data-chart="suite-drift-{axis}"]')
+        chart.locator("path.series").first.wait_for()
+        assert chart.locator("path.series.muted").count() == len(SUITE_RECORDS)
+        assert chart.locator("path.series").count() == len(SUITE_RECORDS) + 2
+    spectra = page.locator('[data-chart="suite-spectra"]')
+    spectra.locator("path.series").first.wait_for()
+    assert spectra.locator("path.series").count() == len(SUITE_RECORDS) + 2
+    with page.expect_download() as receipt:
+        page.get_by_role("link", name="Suite record").click()
+    assert receipt.value.path().read_bytes() == SUITE_RECORD.read_bytes()
+    assert page.evaluate("document.documentElement.scrollWidth === innerWidth")
+    if accessibility:
+        audit_accessibility(page, output, "example-record-suite")
+    page.get_by_role("link", name="Set up an earthquake time history").click()
+    page.get_by_label("Number of stories").fill("3")
+    page.get_by_label("Record source").select_option("suite")
+    page.get_by_text("Scale to a design spectrum (optional)", exact=True).click()
+    page.get_by_label("Short-period design acceleration SDS (g)").fill("0.5")
+    page.get_by_label("Design acceleration at 1 s, SD1 (g)").fill("0.3")
+    page.get_by_label("Long-period transition TL (s)").fill("5")
+    assert page.get_by_label("With several records, scale").input_value() == "suite_mean"
+    started = perf_counter()
+    page.get_by_role("button", name="Run time history").click(no_wait_after=True)
+    page.wait_for_url(re.compile(r"/time-history\?suite=[0-9a-f]{64}$"), timeout=600000)
+    seconds = perf_counter() - started
+    page.get_by_role("heading", name="Earthquake record suite", exact=True).wait_for()
+    page.get_by_text("All verification checks passed", exact=True).wait_for()
+    page.get_by_text("Suite scaling · passed", exact=True).wait_for()
+    page.get_by_role("heading", name="Scaled records against the design spectrum", exact=True).wait_for()
+    files = download_files(page, output, "suite", (
+        ("Suite record", "suite.json"), ("Story response of every record", "story-response.csv"), ("Building model", "building.json")))
+    args = [sys.executable, "-m", "windforma", "analyze-ground-motion-suite", "--model", files["building.json"],
+            "--records-x", *(paths["x"] for _, paths in SUITE_RECORDS), "--records-y", *(paths["y"] for _, paths in SUITE_RECORDS),
+            "--names", *(name for name, _ in SUITE_RECORDS), "--drift-limit-pct", "1.5", "--design-sds", "0.5",
+            "--design-sd1", "0.3", "--design-long-period", "5"]
+    raw = files["suite.json"].read_bytes()
+    assert subprocess.check_output(args) == raw
+    assert subprocess.check_output([*args, "--format", "story-csv"]) == files["story-response.csv"].read_bytes()
+    summary = json.loads(raw)
+    scaling = summary["spectrum_scaling"]
+    assert summary["kind"] == "opensees_frame_time_history_suite" and all(summary["checks"].values())
+    assert (summary["statistic"]["rule"], len(summary["records"]), len(summary["levels"])) == ("mean", len(SUITE_RECORDS), 3)
+    assert scaling["mode"] == "suite_mean" and abs(scaling["independent_ratio"] - 1) <= scaling["independent_tolerance"]
+    assert page.get_by_role("region", name="Record response values").get_by_role("link").count() == len(SUITE_RECORDS)
+    assert page.evaluate("document.documentElement.scrollWidth === innerWidth")
+    if accessibility:
+        audit_accessibility(page, output, "record-suite-results")
+    page.screenshot(path=output / "record-suite-mobile.png", full_page=True)
+    page.get_by_role("link", name="Synthetic 2", exact=True).click()
+    page.get_by_role("heading", name="Synthetic 2 · record 2 of 7", exact=True).wait_for()
+    page.get_by_text("All verification checks passed", exact=True).wait_for()
+    page.get_by_text("This record is one of a suite", exact=False).wait_for()
+    with page.expect_download() as receipt:
+        page.get_by_role("link", name="Analysis record").click()
+    record = receipt.value.path().read_bytes()
+    assert sha256(record).hexdigest() == summary["records"][1]["report_sha256"]
+    assert json.loads(record)["suite_scaling"]["factor"] == scaling["factors"][1]
+    assert page.evaluate("document.documentElement.scrollWidth === innerWidth")
+    if accessibility:
+        audit_accessibility(page, output, "record-suite-record")
+    page.get_by_role("link", name="← Record suite").click()
+    page.get_by_role("heading", name="Earthquake record suite", exact=True).wait_for()
+    page.get_by_role("link", name="← Earthquake time history").click()
+    page.get_by_role("heading", name="Saved record suites").wait_for()
+    print(json.dumps({"record_suite_seconds": seconds, "suite_factor": scaling["suite_factor"],
+                      "suite_independent_ratio": scaling["independent_ratio"],
+                      "largest_peak_relative_error": summary["errors"]["largest_peak_relative"]}))
 
 
 def check_project_gust(page, case: Path, files: dict[str, Path], output: Path, *, accessibility: bool) -> None:
@@ -1184,6 +1264,7 @@ def main() -> None:
                     check_solved_example(page, url, output, accessibility=args.axe is not None)
                     check_example_frame(page, url, output, accessibility=args.axe is not None)
                     check_time_history(page, url, output, accessibility=args.axe is not None)
+                    check_record_suite(page, url, output, accessibility=args.axe is not None)
                     check_building_response(page, url, output, accessibility=args.axe is not None)
                     check_story_directions(page, url, output, accessibility=args.axe is not None)
                     check_wind_record(page, url, output, accessibility=args.axe is not None)

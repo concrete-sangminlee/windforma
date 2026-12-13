@@ -1,13 +1,15 @@
-"""Rebuild the bundled synthetic ground motions and wind speed record with their recorded OpenSees time histories."""
+"""Rebuild the bundled synthetic ground motions and wind speed record, and solve each example with the command a user runs."""
 
-from hashlib import file_digest
+from hashlib import sha256
 import json
 from math import cos, exp, pi, sqrt
 from random import Random
+import subprocess
+import sys
 
-from windforma.time_history import GRAVITY_M_S2, analyze_ground_motion, analyze_gust
-from windforma.workspace_example import (FRAME_LOADS, FRAME_MODEL, FRAME_SCHEDULE, GUST_HISTORY, GUST_RECORD, SEISMIC_MODEL,
-                                         SEISMIC_RECORD, SEISMIC_RECORDS, TOWER)
+from windforma.time_history import GRAVITY_M_S2
+from windforma.workspace_example import (GUST_HISTORY, GUST_RECORD, SEISMIC_MODEL, SEISMIC_RECORD, SEISMIC_RECORDS,
+                                         SUITE_DRIFT_LIMIT_PCT, SUITE_RECORD, SUITE_RECORDS, SUITE_TARGET)
 
 
 STEP_S = 0.01
@@ -22,6 +24,17 @@ FILTER_DAMPING = 0.6
 HARMONICS = 600
 TOP_RAD_S = 120.0
 COMPONENTS = {"x": (20240117, 0.25), "y": (20240118, 0.18)}
+SUITE_STEP_S = 0.02
+SUITE_DURATION_S = 20.0
+SUITE = (
+    (20240201, 0.30, 0.24, 15.0, 9.0),
+    (20240203, 0.24, 0.21, 11.0, 11.0),
+    (20240205, 0.34, 0.25, 19.0, 8.0),
+    (20240207, 0.27, 0.20, 13.0, 10.0),
+    (20240209, 0.22, 0.19, 9.0, 12.0),
+    (20240211, 0.31, 0.27, 17.0, 9.5),
+    (20240213, 0.26, 0.18, 21.0, 8.5),
+)
 WIND_SEED = 20240119
 WIND_STEP_S = 0.25
 WIND_DURATION_S = 180.0
@@ -49,26 +62,26 @@ MODEL = {
 }
 
 
-def spectrum(omega):
-    ground = (GROUND_RAD_S**4 + 4 * GROUND_DAMPING**2 * GROUND_RAD_S**2 * omega**2) / (
-        (GROUND_RAD_S**2 - omega**2)**2 + 4 * GROUND_DAMPING**2 * GROUND_RAD_S**2 * omega**2)
+def spectrum(omega, ground_rad_s):
+    ground = (ground_rad_s**4 + 4 * GROUND_DAMPING**2 * ground_rad_s**2 * omega**2) / (
+        (ground_rad_s**2 - omega**2)**2 + 4 * GROUND_DAMPING**2 * ground_rad_s**2 * omega**2)
     low_cut = omega**4 / ((FILTER_RAD_S**2 - omega**2)**2 + 4 * FILTER_DAMPING**2 * FILTER_RAD_S**2 * omega**2)
     return ground * low_cut
 
 
-def envelope(t):
+def envelope(t, strong_s):
     if t < RISE_S:
         return (t / RISE_S)**2
-    return 1.0 if t <= STRONG_S else exp(-DECAY_PER_S * (t - STRONG_S))
+    return 1.0 if t <= strong_s else exp(-DECAY_PER_S * (t - strong_s))
 
 
-def ground_motion(seed, peak_g):
+def ground_motion(seed, peak_g, step_s=STEP_S, duration_s=DURATION_S, ground_rad_s=GROUND_RAD_S, strong_s=STRONG_S):
     random = Random(seed)
     step = TOP_RAD_S / HARMONICS
     waves = [((j + 0.5) * step, random.uniform(0, 2 * pi)) for j in range(HARMONICS)]
-    amplitudes = [sqrt(2 * spectrum(omega) * step) for omega, _ in waves]
-    times = [k * STEP_S for k in range(round(DURATION_S / STEP_S) + 1)]
-    values = [envelope(t) * sum(a * cos(omega * t + phase) for a, (omega, phase) in zip(amplitudes, waves, strict=True))
+    amplitudes = [sqrt(2 * spectrum(omega, ground_rad_s) * step) for omega, _ in waves]
+    times = [k * step_s for k in range(round(duration_s / step_s) + 1)]
+    values = [envelope(t, strong_s) * sum(a * cos(omega * t + phase) for a, (omega, phase) in zip(amplitudes, waves, strict=True))
               for t in times]
     scale = peak_g / max(map(abs, values))
     rows = ["time_s,acceleration_g", *(f"{t:.2f},{scale * value:.6f}" for t, value in zip(times, values, strict=True))]
@@ -93,39 +106,44 @@ def wind_speed():
     return ("\n".join(rows) + "\n").encode()
 
 
-def require_verified(report, name):
-    if not report["verified"]:
-        failed = [check for check, passed in report["checks"].items() if not passed]
-        raise SystemExit(f"The {name} example did not pass verification: {', '.join(failed)}")
+def solved(path, action, *options):
+    completed = subprocess.run([sys.executable, "-m", "windforma", action, *options], stdout=subprocess.PIPE,
+                               stderr=subprocess.DEVNULL, check=False)
+    if completed.returncode != 0:
+        raise SystemExit(f"The {path.parent.name} example did not pass verification")
+    path.write_bytes(completed.stdout)
+    print(path.parent.name, path.name, sha256(completed.stdout).hexdigest())
+    return json.loads(completed.stdout)
 
 
-def store(path, report):
-    path.write_text(json.dumps(report, allow_nan=False, separators=(",", ":")) + "\n", encoding="utf-8")
-    with path.open("rb") as stream:
-        print(path.parent.name, path.name, file_digest(stream, "sha256").hexdigest())
+def build_suite():
+    SUITE_RECORD.parent.mkdir(exist_ok=True)
+    for (_, paths), (seed, peak_x, peak_y, ground_rad_s, strong_s) in zip(SUITE_RECORDS, SUITE, strict=True):
+        for offset, (axis, peak_g) in enumerate((("x", peak_x), ("y", peak_y))):
+            paths[axis].write_bytes(ground_motion(seed + offset, peak_g, SUITE_STEP_S, SUITE_DURATION_S, ground_rad_s, strong_s))
+    summary = solved(SUITE_RECORD, "analyze-ground-motion-suite", "--drift-limit-pct", SUITE_DRIFT_LIMIT_PCT,
+                     "--design-sds", repr(SUITE_TARGET["sds_g"]), "--design-sd1", repr(SUITE_TARGET["sd1_g"]),
+                     "--design-long-period", repr(SUITE_TARGET["long_period_s"]))
+    scaling = summary["spectrum_scaling"]
+    print(f"suite rule {summary['statistic']['rule']}, scale factors {min(scaling['factors']):.3f} to {max(scaling['factors']):.3f}, "
+          f"controlling period {scaling['controlling_period_s']:.3f} s")
 
 
 def main():
-    model = (json.dumps(MODEL, indent=2) + "\n").encode()
-    records = {axis: ground_motion(*settings) for axis, settings in COMPONENTS.items()}
-    report = analyze_ground_motion(model, records)
-    require_verified(report, "seismic")
     SEISMIC_MODEL.parent.mkdir(exist_ok=True)
-    SEISMIC_MODEL.write_bytes(model)
-    for axis, raw in records.items():
-        SEISMIC_RECORDS[axis].write_bytes(raw)
+    SEISMIC_MODEL.write_bytes((json.dumps(MODEL, indent=2) + "\n").encode())
+    for axis, settings in COMPONENTS.items():
+        SEISMIC_RECORDS[axis].write_bytes(ground_motion(*settings))
+    report = solved(SEISMIC_RECORD, "analyze-ground-motion")
     peak = max(component["peak_ground_acceleration_m_s2"] for component in report["excitation"]["components"].values())
     print(f"peak ground acceleration {peak / GRAVITY_M_S2:.3f} g")
-    store(SEISMIC_RECORD, report)
-    wind = wind_speed()
-    gust = analyze_gust(TOWER, FRAME_LOADS.read_bytes(), FRAME_SCHEDULE.read_bytes(), FRAME_MODEL.read_bytes(), wind)
-    require_verified(gust, "gust")
+    build_suite()
     GUST_RECORD.parent.mkdir(exist_ok=True)
-    GUST_RECORD.write_bytes(wind)
+    GUST_RECORD.write_bytes(wind_speed())
+    gust = solved(GUST_HISTORY, "analyze-gust")
     excitation = gust["excitation"]
     print(f"turbulence intensity {excitation['turbulence_intensity']:.3f}, peak load factor {excitation['peak_load_factor']:.3f}, "
           f"{gust['steps_per_sample']} steps per sample")
-    store(GUST_HISTORY, gust)
 
 
 if __name__ == "__main__":

@@ -1,0 +1,341 @@
+from contextlib import redirect_stderr, redirect_stdout
+import csv
+from hashlib import sha256
+from importlib.util import find_spec
+from io import StringIO
+import json
+from math import fsum, log
+import os
+from pathlib import Path
+from tempfile import TemporaryDirectory
+import unittest
+from unittest.mock import patch
+
+from windforma import progress
+from windforma.cli import main
+from windforma.design_spectrum import DEFAULT_PERIOD_FACTORS, TARGET_DAMPING, TARGET_KEYS, design_spectrum, scaling_periods
+from windforma.record_suite import (
+    CODE_MINIMUM, EACH_RECORD, KIND, MEAN_FROM, MOST, QUANTITIES, SUITE_MEAN, TOTALS, analyze_suite, drift_check, encoded, read_suite,
+    statistic, story_csv, suite_factors, suite_scaling,
+)
+from windforma.time_history import (
+    GRAVITY_M_S2, LIMITS, SCALING_TOLERANCE, analyze_ground_motion, read_ground_motion, response_spectrum,
+)
+from windforma.workspace_example import SEISMIC_MODEL, SUITE_RECORD, SUITE_RECORDS
+
+from test_time_history import model, pulse
+
+
+HAS_NUMPY = find_spec("numpy") is not None
+HAS_OPENSEES = HAS_NUMPY and find_spec("openseespy") is not None
+TARGET = dict(zip(TARGET_KEYS, (0.5, 0.3, 5.0, *DEFAULT_PERIOD_FACTORS, 1.0)))
+BUNDLED = json.loads(SUITE_RECORD.read_bytes())
+PULSES = ((0.4, 0.2), (0.6, 0.15), (0.9, 0.25), (0.5, 0.1), (0.7, 0.3), (0.3, 0.2), (1.1, 0.12))
+
+
+def pulses(count, samples=200):
+    return [(f"Pulse {index}", {"x": pulse(0.02, samples, period, amplitude)})
+            for index, (period, amplitude) in enumerate(PULSES[:count], 1)]
+
+
+class SuiteInputTests(unittest.TestCase):
+    def test_suite_needs_named_records_for_the_scaled_directions(self):
+        building = {"record_scale": {"x": 1.0}}
+        self.assertEqual(read_suite(building, [("A", {"x": b""}), ("B", {"x": b""})]), ["A", "B"])
+        cases = {
+            "2 to 14 ground motion records": [("A", {"x": b""})],
+            "2 to 14 ground motion": [(f"R{index}", {"x": b""}) for index in range(MOST + 1)],
+            "2 to 14": "records",
+            "a name and its files": [("A", {"x": b""}), ("B",)],
+            "1 to 80 printable": [("A", {"x": b""}), ("  ", {"x": b""})],
+            "1 to 80 printable characters": [("A", {"x": b""}), ("B\n", {"x": b""})],
+            "Name every record": [("A", {"x": b""}), ("B" * 81, {"x": b""})],
+            "Name every": [("A", {"x": b""}), (7, {"x": b""})],
+            "Record B needs one file for each direction": [("A", {"x": b""}), ("B", {"x": b"", "y": b""})],
+            "Record B needs one file": [("A", {"x": b""}), ("B", [b""])],
+            "its own name": [("A", {"x": b""}), ("A", {"x": b""})],
+        }
+        for message, suite in cases.items():
+            with self.subTest(message), self.assertRaisesRegex(ValueError, message):
+                read_suite(building, suite)
+
+    def test_design_value_is_the_mean_from_seven_records_and_the_largest_below(self):
+        values, names = [3.0, 9.0, 6.0], ["a", "b", "c"]
+        self.assertEqual(statistic(values, names, "largest"),
+                         {"values": values, "mean": 6.0, "largest": 9.0, "largest_record": "b", "design": 9.0})
+        self.assertEqual(statistic(values, names, "mean")["design"], 6.0)
+        self.assertEqual((MEAN_FROM, CODE_MINIMUM), (7, 3))
+
+    def test_drift_check_reads_the_design_value_against_the_limit(self):
+        def drift(design, largest):
+            return {"design": design, "mean": design, "largest": largest, "largest_record": "b"}
+
+        levels = [{"id": "L01", "peak_drift_ratio": {"x": drift(0.004, 0.006), "y": drift(0.01, 0.011)}},
+                  {"id": "L02", "peak_drift_ratio": {"x": drift(0.012, 0.02), "y": drift(0.002, 0.003)}}]
+        check = drift_check(levels, "1.0")
+        self.assertEqual([row["status"] for row in check["intervals"]], ["within", "at_limit", "exceeds", "within"])
+        self.assertEqual((check["limit_pct"], check["governing_index"], check["exceeded_count"]), (1.0, 2, 1))
+        governing = check["intervals"][2]
+        self.assertEqual((governing["id"], governing["axis"], governing["largest_record"]), ("L02", "x", "b"))
+        self.assertAlmostEqual(governing["utilization_pct"], 120.0, delta=1e-9)
+        self.assertAlmostEqual(governing["largest_pct"], 2.0, delta=1e-12)
+
+
+@unittest.skipUnless(HAS_NUMPY, "requires numpy")
+class SuiteScalingTests(unittest.TestCase):
+    def test_fit_is_the_least_squares_factor_on_a_logarithmic_scale(self):
+        import numpy as np
+
+        goal = np.array([2.0, 3.0, 1.5, 1.0])
+        fit, lift, index = suite_factors([goal / 2, goal * 4, goal], goal, 0.9)
+        np.testing.assert_allclose(fit, [2.0, 0.25, 1.0], rtol=1e-12)
+        self.assertAlmostEqual(lift, 0.9, delta=1e-12)
+        self.assertEqual(index, 0)
+        spectra = np.array([[1.0, 2.5, 0.8, 0.4], [3.0, 2.0, 2.5, 0.9], [0.5, 4.0, 1.2, 1.6]])
+        fit, lift, index = suite_factors(spectra, goal, 1.0)
+        for row, factor in zip(spectra, fit, strict=True):
+            misfit = [fsum(log(scale * value / wanted)**2 for value, wanted in zip(row, goal, strict=True))
+                      for scale in (factor, 0.98 * factor, 1.02 * factor)]
+            self.assertLess(misfit[0], min(misfit[1:]))
+        mean = np.mean(lift * fit[:, None] * spectra, axis=0)
+        self.assertTrue(np.all(mean >= goal * (1 - 1e-12)))
+        self.assertAlmostEqual(mean[index] / goal[index], 1.0, delta=1e-12)
+        self.assertGreater(float(np.min(np.delete(mean / goal, index))), 1.0)
+        with self.assertRaisesRegex(ValueError, "no response at one of the scaling periods"):
+            suite_factors([[1.0, 0.0], [1.0, 1.0]], [1.0, 1.0], 1.0)
+
+    def test_scaled_suite_average_meets_the_target_over_the_whole_range(self):
+        import numpy as np
+
+        names, motions = [], []
+        for name, paths in SUITE_RECORDS[:3]:
+            parsed = {axis: read_ground_motion(path.read_bytes()) for axis, path in paths.items()}
+            names.append(name)
+            motions.append(({axis: np.array(motion["acceleration_m_s2"]) for axis, motion in parsed.items()}, parsed["x"]["dt_s"]))
+        fundamental = {"x": 1.2, "y": 0.9}
+        scaling = suite_scaling(names, motions, {**TARGET, "required_ratio": 0.9}, fundamental)
+        self.assertEqual((scaling["mode"], scaling["combination"], scaling["period_range_s"]), (SUITE_MEAN, "srss", [0.18, 1.8]))
+        self.assertEqual(scaling["target"], {**TARGET, "required_ratio": 0.9, "damping_ratio": TARGET_DAMPING})
+        for factor, fit in zip(scaling["factors"], scaling["fit_factors"], strict=True):
+            self.assertAlmostEqual(factor, scaling["suite_factor"] * fit, delta=1e-12)
+        grid = scaling_periods(0.18, 1.8)
+        self.assertEqual(scaling["periods_checked"], len(grid))
+        scaled = [factor * np.sqrt(sum(response_spectrum(values, dt, TARGET_DAMPING, grid)[1]**2 for values in motion.values()))
+                  for (motion, dt), factor in zip(motions, scaling["factors"], strict=True)]
+        ratio = np.mean(scaled, axis=0) / (design_spectrum(grid, 0.5, 0.3, 5.0) * GRAVITY_M_S2)
+        self.assertAlmostEqual(float(ratio.min()), 0.9, delta=1e-9)
+        self.assertEqual(float(grid[int(np.argmin(ratio))]), scaling["controlling_period_s"])
+        self.assertAlmostEqual(scaling["independent_ratio"], 1.0, delta=SCALING_TOLERANCE)
+        self.assertEqual(len(scaling["record_pseudo_acceleration_m_s2"]), 3)
+        np.testing.assert_allclose(scaling["mean_pseudo_acceleration_m_s2"],
+                                   np.mean(scaling["record_pseudo_acceleration_m_s2"], axis=0), rtol=1e-12)
+        with self.assertRaisesRegex(ValueError, "Record Synthetic 1 would need a scale factor"):
+            suite_scaling(names, motions, {**TARGET, "sds_g": 80.0, "sd1_g": 60.0}, fundamental)
+        single = suite_scaling(names[:2], [({"x": motion["x"]}, dt) for motion, dt in motions[:2]], TARGET, {"x": 1.2})
+        self.assertEqual((single["combination"], single["period_range_s"]), ("single_component", [0.24, 1.8]))
+
+
+class BundledSuiteTests(unittest.TestCase):
+    def test_bundled_suite_states_every_record_and_consistent_design_values(self):
+        statistic_block = BUNDLED["statistic"]
+        self.assertEqual((BUNDLED["schema_version"], BUNDLED["kind"], BUNDLED["verified"]), (1, KIND, True))
+        self.assertEqual(BUNDLED["checks"], {"records_verified": True, "suite_scaling": True})
+        self.assertEqual((statistic_block["rule"], statistic_block["record_count"]), ("mean", len(SUITE_RECORDS)))
+        self.assertEqual(BUNDLED["sha256"]["model"], sha256(SEISMIC_MODEL.read_bytes()).hexdigest())
+        self.assertEqual([row["name"] for row in BUNDLED["records"]], [name for name, _ in SUITE_RECORDS])
+        for row, (_, paths) in zip(BUNDLED["records"], SUITE_RECORDS, strict=True):
+            self.assertTrue(row["verified"])
+            self.assertTrue(all(row["checks"].values()))
+            self.assertEqual(row["sha256"], {f"record_{axis}": sha256(path.read_bytes()).hexdigest() for axis, path in paths.items()})
+            self.assertLessEqual(row["errors"]["peak_relative"], LIMITS["peak_relative"])
+        scaling = BUNDLED["spectrum_scaling"]
+        self.assertEqual([row["scale_factor"] for row in BUNDLED["records"]], scaling["factors"])
+        self.assertLess(BUNDLED["errors"]["spectrum_scaling_relative"], SCALING_TOLERANCE)
+        self.assertEqual(BUNDLED["errors"]["largest_peak_relative"], max(row["errors"]["peak_relative"] for row in BUNDLED["records"]))
+        names = [row["name"] for row in BUNDLED["records"]]
+        blocks = [level[quantity][axis] for level in BUNDLED["levels"] for quantity in QUANTITIES for axis in "xy"]
+        blocks += [BUNDLED[total][axis] for total in TOTALS for axis in "xy"]
+        for block in blocks:
+            self.assertEqual(len(block["values"]), len(names))
+            self.assertAlmostEqual(block["mean"], fsum(block["values"]) / len(names), delta=1e-12 * block["mean"])
+            self.assertEqual(block["largest"], max(block["values"]))
+            self.assertEqual(block["largest_record"], names[block["values"].index(block["largest"])])
+            self.assertEqual(block["design"], block["mean"])
+        check = BUNDLED["drift_check"]
+        self.assertEqual(len(check["intervals"]), 2 * len(BUNDLED["levels"]))
+        governing = check["intervals"][check["governing_index"]]
+        self.assertEqual(governing["design_pct"], max(row["design_pct"] for row in check["intervals"]))
+        self.assertEqual(check["exceeded_count"], 0)
+
+    def test_story_table_lists_every_record_beside_the_design_value(self):
+        rows = list(csv.reader(StringIO(story_csv(BUNDLED))))
+        names = [row["name"] for row in BUNDLED["records"]]
+        self.assertEqual(rows[0], ["story_id", "top_z_m", "quantity", "direction", "design", "mean", "largest", "largest_record", *names])
+        self.assertEqual(len(rows), 1 + len(BUNDLED["levels"]) * len(QUANTITIES) * 2)
+        roof = BUNDLED["levels"][-1]
+        row = next(row for row in rows if row[:4] == [roof["id"], repr(roof["z_m"]), "peak_displacement_m", "x"])
+        block = roof["peak_displacement_m"]["x"]
+        self.assertEqual([float(value) for value in row[8:]], block["values"])
+        self.assertEqual((float(row[4]), float(row[6]), row[7]), (block["design"], block["largest"], block["largest_record"]))
+
+
+@unittest.skipUnless(HAS_OPENSEES, "requires numpy and OpenSeesPy")
+class SuiteAnalysisTests(unittest.TestCase):
+    def test_few_records_take_the_largest_peak_and_keep_every_report(self):
+        suite, kept = pulses(3), {}
+        summary = analyze_suite(model(), suite, drift_limit_pct="1.0", keep=kept.__setitem__)
+        self.assertTrue(summary["verified"], summary["checks"])
+        self.assertEqual(summary["checks"], {"records_verified": True})
+        self.assertEqual((summary["statistic"]["rule"], summary["statistic"]["record_count"]), ("largest", 3))
+        self.assertNotIn("spectrum_scaling", summary)
+        self.assertEqual(len(summary["response_spectra"]["record_pseudo_acceleration_m_s2"]), 3)
+        self.assertEqual(sorted(kept), [0, 1, 2])
+        for index, (name, records) in enumerate(suite):
+            row, report = summary["records"][index], json.loads(kept[index])
+            self.assertEqual((row["name"], row["report_sha256"], row["scale_factor"]), (name, sha256(kept[index]).hexdigest(), 1.0))
+            self.assertEqual(kept[index], encoded(report))
+            self.assertEqual(row["sha256"], {"record_x": sha256(records["x"]).hexdigest()})
+            alone = analyze_ground_motion(model(), records, "1.0")
+            for level, single, design in zip(report["levels"], alone["levels"], summary["levels"], strict=True):
+                for quantity in QUANTITIES:
+                    value = abs(level[quantity]["x"]["signed"])
+                    self.assertAlmostEqual(value, abs(single[quantity]["x"]["signed"]), delta=1e-9 * value + 1e-15)
+                    self.assertEqual(design[quantity]["x"]["values"][index], value)
+                    self.assertEqual(design[quantity]["y"]["values"][index], abs(level[quantity]["y"]["signed"]))
+            self.assertEqual(summary["base_shear_n"]["x"]["values"][index], abs(report["base_shear_n"]["x"]["signed"]))
+        roof = summary["levels"][-1]["peak_displacement_m"]["x"]
+        self.assertEqual((roof["design"], roof["largest_record"]), (max(roof["values"]), "Pulse 1"))
+        self.assertGreater(roof["design"], roof["mean"])
+        check = summary["drift_check"]
+        self.assertEqual(check["limit_pct"], 1.0)
+        self.assertEqual(check["intervals"][check["governing_index"]]["design_pct"],
+                         max(level["peak_drift_ratio"]["x"]["design"] for level in summary["levels"]) * 100)
+
+    def test_seven_records_take_the_mean_of_the_peaks(self):
+        summary = analyze_suite(model(), pulses(7, 120))
+        self.assertTrue(summary["verified"], summary["checks"])
+        self.assertEqual(summary["statistic"]["rule"], "mean")
+        self.assertNotIn("drift_check", summary)
+        for level in summary["levels"]:
+            block = level["peak_displacement_m"]["x"]
+            self.assertEqual(block["design"], block["mean"])
+            self.assertAlmostEqual(block["mean"], fsum(block["values"]) / 7, delta=1e-15)
+            self.assertLess(block["design"], block["largest"])
+
+    def test_suite_scaling_shares_one_factor_and_scales_every_linear_response(self):
+        suite, kept = pulses(3), {}
+        plain = analyze_suite(model(), suite)
+        scaled = analyze_suite(model(), suite, target=TARGET, keep=kept.__setitem__)
+        scaling = scaled["spectrum_scaling"]
+        self.assertTrue(scaled["verified"], scaled["checks"])
+        self.assertEqual(scaled["checks"], {"records_verified": True, "suite_scaling": True})
+        self.assertLess(scaled["errors"]["spectrum_scaling_relative"], SCALING_TOLERANCE)
+        self.assertEqual((scaling["mode"], scaling["combination"]), (SUITE_MEAN, "single_component"))
+        self.assertNotIn("response_spectra", scaled)
+        mode = max(scaled["modes"], key=lambda row: row["effective_mass_ratio"]["x"])
+        self.assertAlmostEqual(scaling["fundamental_period_s"]["x"], mode["period_s"], delta=1e-9)
+        for index, row in enumerate(scaled["records"]):
+            report = json.loads(kept[index])
+            factor = scaling["factors"][index]
+            self.assertEqual(report["suite_scaling"], {"mode": SUITE_MEAN, "factor": factor, "fit_factor": scaling["fit_factors"][index],
+                                                       "suite_factor": scaling["suite_factor"]})
+            self.assertNotIn("spectrum_scaling", report)
+            self.assertNotIn("spectrum_scaling", report["checks"])
+            self.assertEqual((row["scale_factor"], report["excitation"]["components"]["x"]["scale"]), (factor, factor))
+            for level, reference in zip(scaled["levels"], plain["levels"], strict=True):
+                for quantity in QUANTITIES:
+                    expected = factor * reference[quantity]["x"]["values"][index]
+                    self.assertAlmostEqual(level[quantity]["x"]["values"][index], expected, delta=1e-9 * expected + 1e-15)
+
+    def test_each_record_scaling_repeats_the_single_record_rule(self):
+        suite = pulses(2)
+        scaled = analyze_suite(model(), suite, target=TARGET, scaling=EACH_RECORD)
+        scaling = scaled["spectrum_scaling"]
+        self.assertTrue(scaled["verified"], scaled["checks"])
+        self.assertEqual(scaled["checks"], {"records_verified": True})
+        self.assertEqual(scaling["mode"], EACH_RECORD)
+        self.assertNotIn("suite_factor", scaling)
+        for index, (_, records) in enumerate(suite):
+            alone = analyze_ground_motion(model(), records, target=TARGET)
+            self.assertTrue(scaled["records"][index]["checks"]["spectrum_scaling"])
+            self.assertAlmostEqual(scaling["factors"][index], alone["spectrum_scaling"]["factor"], delta=1e-9)
+            self.assertEqual(scaling["record_pseudo_acceleration_m_s2"][index],
+                             alone["spectrum_scaling"]["record_pseudo_acceleration_m_s2"])
+
+    def test_invalid_requests_stop_before_any_analysis(self):
+        suite = pulses(2)
+        with self.assertRaisesRegex(ValueError, "average spectrum or each record on its own"):
+            analyze_suite(model(), suite, target=TARGET, scaling="median")
+        with self.assertRaisesRegex(ValueError, "finite numbers"):
+            analyze_suite(model(), suite, target={"sds_g": 0.5})
+        with self.assertRaisesRegex(ValueError, "2 to 14"):
+            analyze_suite(model(), suite[:1])
+        with self.assertRaisesRegex(ValueError, "not both"):
+            analyze_ground_motion(model(), suite[0][1], target=TARGET, shared=lambda periods: {"factor": 1.0})
+
+    def test_progress_names_the_record_and_its_stage(self):
+        stream = StringIO()
+        with patch.dict(os.environ, {progress.VARIABLE: "1"}), redirect_stderr(stream):
+            analyze_suite(model(), pulses(2, 60), target=TARGET)
+        records = [json.loads(line.removeprefix(progress.PREFIX)) for line in stream.getvalue().splitlines()
+                   if line.startswith(progress.PREFIX)]
+        stages = [(record["stage"], record.get("part")) for record in records if "total" not in record]
+        self.assertEqual(stages, [(f"record-{index}", part) for index in (1, 2)
+                                  for part in ("model", "scaling", "reference", "spectrum", "report")]
+                         + [("statistics", None), ("report", None)])
+        steps = [record for record in records if "total" in record]
+        self.assertEqual({(record["stage"], record["part"]) for record in steps}, {("record-1", "transient"), ("record-2", "transient")})
+        self.assertEqual(progress.SCOPES, [])
+
+
+@unittest.skipUnless(HAS_OPENSEES, "requires numpy and OpenSeesPy")
+class SuiteCommandTests(unittest.TestCase):
+    def run_command(self, *options):
+        output, messages = StringIO(), StringIO()
+        with redirect_stdout(output), redirect_stderr(messages):
+            code = main(["analyze-ground-motion-suite", *options])
+        return code, output.getvalue(), messages.getvalue()
+
+    def test_command_writes_the_summary_and_every_record_report(self):
+        with TemporaryDirectory() as root:
+            folder = Path(root)
+            (folder / "building.json").write_bytes(model())
+            files = []
+            for index, (_, records) in enumerate(pulses(2, 100), 1):
+                files.append(folder / f"motion-{index}.csv")
+                files[-1].write_bytes(records["x"])
+            base = ["--model", str(folder / "building.json"), "--records-x", *map(str, files)]
+            code, output, _ = self.run_command(*base, "--drift-limit-pct", "2", "--reports-dir", str(folder / "reports"),
+                                               "--require-within-limit")
+            summary = json.loads(output)
+            self.assertEqual((code, summary["kind"], summary["verified"]), (0, KIND, True))
+            self.assertEqual([row["name"] for row in summary["records"]], ["motion-1", "motion-2"])
+            self.assertEqual(sorted(path.name for path in (folder / "reports").iterdir()), ["record-01.json", "record-02.json"])
+            for index, row in enumerate(summary["records"], 1):
+                self.assertEqual(sha256((folder / f"reports/record-{index:02d}.json").read_bytes()).hexdigest(), row["report_sha256"])
+            code, output, _ = self.run_command(*base, "--names", "First", "Second", "--format", "story-csv", "--design-sds", "0.5",
+                                               "--design-sd1", "0.3", "--design-long-period", "5", "--scaling", "each-record")
+            self.assertEqual(code, 0)
+            self.assertEqual(output.splitlines()[0].split(",")[-2:], ["First", "Second"])
+            code, output, _ = self.run_command(*base, "--drift-limit-pct", "0.001", "--require-within-limit")
+            self.assertEqual(code, 2)
+            self.assertGreater(json.loads(output)["drift_check"]["exceeded_count"], 0)
+            cases = {
+                "new or empty folder": [*base, "--reports-dir", str(folder / "reports")],
+                "one name for every record": [*base, "--names", "Only"],
+                "same number of records along X and Y": [*base, "--records-y", str(files[0])],
+                "Supply --model together with": ["--records-x", *map(str, files)],
+                "Supply --model together": ["--model", str(folder / "building.json")],
+                "requires --drift-limit-pct": [*base, "--require-within-limit"],
+                "supply --design-sds, --design-sd1 and --design-long-period": [*base, "--design-sds", "0.5"],
+                "2 to 14 ground motion records": ["--model", str(folder / "building.json"), "--records-x", str(files[0])],
+            }
+            for message, options in cases.items():
+                with self.subTest(message):
+                    code, output, messages = self.run_command(*options)
+                    self.assertEqual((code, output), (1, ""))
+                    self.assertIn(message, messages)
+
+
+if __name__ == "__main__":
+    unittest.main()

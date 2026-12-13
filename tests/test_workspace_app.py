@@ -14,7 +14,7 @@ from threading import Thread
 import unittest
 from unittest.mock import patch
 
-from windforma import desktop, foam_docker, system_check, workspace_frame, workspace_time_history
+from windforma import desktop, foam_docker, system_check, workspace_frame, workspace_suite, workspace_time_history
 from windforma.config import Job
 from windforma.frame_analysis import MAX_LINES
 from windforma.mesh import block_mesh
@@ -23,11 +23,14 @@ from windforma.stl_mesh import background_mesh
 from windforma.workspace import workspace_server
 from windforma.time_history import read_building
 from windforma.workspace_example import (
-    FRAME_LOADS, FRAME_MODEL, FRAME_RECORD, FRAME_SCHEDULE, GUST_HISTORY, GUST_RECORD, SEISMIC_MODEL, SEISMIC_RECORD, SEISMIC_RECORDS, TOWER,
+    FRAME_LOADS, FRAME_MODEL, FRAME_RECORD, FRAME_SCHEDULE, GUST_HISTORY, GUST_RECORD, SEISMIC_MODEL, SEISMIC_RECORD, SEISMIC_RECORDS,
+    SUITE_RECORD, SUITE_RECORDS, TOWER,
 )
 from windforma.workspace_shell import mark_current, render_page, section_key
 from windforma.workspace_static import STATIC_TYPES, static_asset
 from windforma.workspace_surface import surface_scene
+
+from test_time_history import pulse
 
 
 RECORD = json.loads(FRAME_RECORD.read_bytes())
@@ -121,7 +124,7 @@ class ServerTests(unittest.TestCase):
     def test_pages_obey_the_content_security_policy_and_expose_engine_state(self):
         paths = ["/", "/system", "/new", "/new-stl", "/example", "/example/frame-analysis", "/example/building-response",
                  "/example/structural-import", "/wind-design", "/validation", "/pressure-benchmark", "/wind-record", "/studies",
-                 "/time-history", "/example/time-history", "/example/gust-history"]
+                 "/time-history", "/example/time-history", "/example/time-history-suite", "/example/gust-history"]
         with TemporaryDirectory() as root, patch("windforma.workspace.describe", return_value=SYSTEM), Workspace(root) as workspace:
             for path in paths:
                 with self.subTest(path=path):
@@ -223,6 +226,125 @@ class ServerTests(unittest.TestCase):
                                                             "token": workspace.token("/time-history")})
             self.assertEqual(status, 404)
 
+    def test_bundled_record_suite_serves_its_summary_and_files(self):
+        history = workspace_time_history
+        summary = json.loads(SUITE_RECORD.read_bytes())
+        base = "/example/time-history-suite"
+        with TemporaryDirectory() as root, patch("windforma.workspace.describe", return_value=SYSTEM), Workspace(root) as workspace:
+            status, _, body = workspace.get(base)
+            page = body.decode()
+            self.assertEqual(status, 200)
+            for expected in ("<title>Record suite · Windforma</title>", "Ten-story frame in seven synthetic earthquakes",
+                             f'data-suite="{base}?data=1"', "Try your own records", "/suite-view.js?v="):
+                self.assertIn(expected, page)
+            self.assertNotIn("/time-history?suite=", page)
+            self.assertEqual(workspace.get(f"{base}?data=1")[2], SUITE_RECORD.read_bytes())
+            self.assertEqual(workspace.get(f"{base}?file={history.SUITE_RECORD}")[2], SUITE_RECORD.read_bytes())
+            self.assertEqual(workspace.get(f"{base}?file={history.MODEL}")[2], SEISMIC_MODEL.read_bytes())
+            status, headers, body = workspace.get(f"{base}?file={history.SUITE_STORIES}")
+            self.assertIn(history.SUITE_STORIES, headers["Content-Disposition"])
+            self.assertTrue(headers["Content-Type"].startswith("text/csv"))
+            self.assertEqual(len(body.decode().splitlines()), 1 + 8 * len(summary["levels"]))
+            for path, expected in ((f"{base}?file=inputs.json", 400), (f"{base}?data=2", 400), (f"{base}?record=1", 400),
+                                   (f"{base}?file={history.MODEL}&data=1", 400), ("/time-history?suite=" + "0" * 64, 404),
+                                   ("/time-history?suite=..", 400), (f"/time-history?suite={'0' * 64}&record=1", 404)):
+                with self.subTest(path=path):
+                    self.assertEqual(workspace.get(path)[0], expected)
+            setup = workspace.get("/time-history")[2].decode()
+            for expected in ('href="/example/time-history-suite"', 'name="suite_scaling"', 'name="record_x" multiple'):
+                self.assertIn(expected, setup)
+            self.assertNotIn("Saved record suites", setup)
+
+    @unittest.skipUnless(HAS_OPENSEES, "requires numpy and OpenSeesPy")
+    def test_record_suite_form_runs_every_record_and_replays_each_report(self):
+        history = workspace_time_history
+        records = [pulse(0.02, 120, 0.4), pulse(0.02, 120, 0.7, 0.3)]
+        files = [("record_x", "고베-far.csv", records[1]), ("record_x", "A near.csv", records[0])]
+        with TemporaryDirectory() as root, Workspace(root) as workspace:
+            fields = {**HISTORY_VALUES, "motion": "upload", "scale_x": "1", "token": workspace.token("/time-history"),
+                      "progress": "e" * 32}
+            status, headers, _ = workspace.post("/time-history", fields, files)
+            self.assertEqual(status, 303)
+            location = headers["Location"]
+            key = location.rsplit("=", 1)[1]
+            self.assertEqual(location, history.suite_url(key))
+            self.assertEqual(json.loads(workspace.get(f"/analysis-progress?id={'e' * 32}")[2])["state"], "finished")
+            self.assertEqual(workspace.post("/time-history", fields, files)[1]["Location"], location)
+            raw = workspace.get(location + "&data=1")[2]
+            self.assertEqual(sha256(raw).hexdigest(), key)
+            summary = json.loads(raw)
+            self.assertTrue(summary["verified"], summary["checks"])
+            self.assertEqual((summary["statistic"]["rule"], [row["name"] for row in summary["records"]]), ("largest", ["A near", "고베-far"]))
+            self.assertEqual([row["sha256"]["record_x"] for row in summary["records"]], [sha256(raw).hexdigest() for raw in records])
+            self.assertEqual(summary["drift_check"]["limit_pct"], 2)
+            self.assertIn("p_delta", summary)
+            page = workspace.get(location)[2].decode()
+            for expected in ("Earthquake record suite", "This suite holds 2 records", "largest of its 2 peaks",
+                             f'<a href="/time-history?suite={key}&amp;record=2">고베-far</a>', "Record spectra",
+                             f'data-suite="/time-history?suite={key}&amp;data=1"', "Gravity and sway stability (P-Δ)",
+                             "The floors do not drift along Y"):
+                self.assertIn(expected, page)
+            self.assertNotIn('data-chart="suite-drift-y"', page)
+            self.assertEqual(workspace.get(f"{location}&file={history.SUITE_RECORD}")[2], raw)
+            model = workspace.get(f"{location}&file={history.MODEL}")[2]
+            self.assertEqual(sha256(model).hexdigest(), summary["sha256"]["model"])
+            stories = workspace.get(f"{location}&file={history.SUITE_STORIES}")[2].decode().splitlines()
+            self.assertEqual((stories[0].split(",")[-2:], len(stories)), (["A near", "고베-far"], 1 + 8 * 3))
+            second = f"{location}&record=2"
+            page = workspace.get(second)[2].decode()
+            for expected in ("고베-far · record 2 of 2", f'href="/time-history?suite={key}"', "← Record suite", "3 stories"):
+                self.assertIn(expected, page)
+            report = workspace.get(second + "&data=1")[2]
+            self.assertEqual(sha256(report).hexdigest(), summary["records"][1]["report_sha256"])
+            self.assertEqual(json.loads(report)["sha256"]["record_x"], sha256(records[1]).hexdigest())
+            self.assertEqual(workspace.get(f"{second}&file={history.GROUND['x']}")[2], records[1])
+            self.assertEqual(workspace.get(f"{location}&record=1&file={history.GROUND['x']}")[2], records[0])
+            self.assertEqual(workspace.get(f"{second}&file={history.MODEL}")[2], model)
+            self.assertIn(history.HISTORY, workspace.get(f"{second}&file={history.HISTORY}")[1]["Content-Disposition"])
+            for path, expected in ((f"{location}&record=3", 404), (f"{location}&record=0", 404), (f"{location}&record=two", 404),
+                                   (f"{second}&file={history.GROUND['y']}", 400), (f"{location}&file={history.GROUND['x']}", 400),
+                                   (f"/time-history?result={key}", 404)):
+                with self.subTest(path=path):
+                    self.assertEqual(workspace.get(path)[0], expected)
+            setup = workspace.get("/time-history")[2].decode()
+            self.assertIn("Saved record suites", setup)
+            self.assertIn(f'href="/time-history?suite={key}"', setup)
+            self.assertIn("2 records · largest peak · 3 stories · P-Δ · roof ", setup)
+            self.assertNotIn("Saved earthquake time histories", setup)
+            design = {**fields, "design_sds": "0.5", "design_sd1": "0.3", "design_long_period": "5", "scaling_lower": "0.2",
+                      "scaling_upper": "1.5", "scaling_level": "90", "gravity": "omit", "gravity_factor": ""}
+            status, _, body = workspace.post("/time-history", {**design, "suite_scaling": "median"}, files)
+            self.assertEqual(status, 422)
+            self.assertIn("by their average or each on its own", body.decode())
+            status, headers, _ = workspace.post("/time-history", {**design, "suite_scaling": "each_record"}, files)
+            self.assertEqual(status, 303)
+            each = json.loads(workspace.get(headers["Location"] + "&data=1")[2])
+            self.assertEqual((each["spectrum_scaling"]["mode"], each["checks"]), ("each_record", {"records_verified": True}))
+            status, headers, _ = workspace.post("/time-history", design, files)
+            self.assertEqual(status, 303)
+            together = json.loads(workspace.get(headers["Location"] + "&data=1")[2])
+            scaling = together["spectrum_scaling"]
+            self.assertTrue(together["verified"], together["checks"])
+            self.assertEqual((scaling["mode"], scaling["target"]["required_ratio"]), ("suite_mean", 0.9))
+            self.assertTrue(together["checks"]["suite_scaling"])
+            self.assertNotIn("p_delta", together)
+            page = workspace.get(headers["Location"])[2].decode()
+            for expected in ("Design spectrum scaling", "Suite scaling · passed", "90 % of the design spectrum"):
+                self.assertIn(expected, page)
+            record_page = workspace.get(headers["Location"] + "&record=1")[2].decode()
+            self.assertIn(f'{scaling["factors"][0]:.3f}', record_page)
+            self.assertIn("This record is one of a suite", record_page)
+            status, _, body = workspace.post("/time-history", {**fields, "scale_y": "1"},
+                                             [*files, ("record_y", "a near.csv", records[0])])
+            self.assertEqual(status, 422)
+            self.assertIn("same number of record files along X and Y", body.decode())
+            folder = history.saved_folder(Path(root), history.SUITE_STORE, key)
+            (folder / history.suite_report(1)).write_bytes(b"{}")
+            self.assertEqual(workspace.get(second)[0], 400)
+            self.assertEqual(workspace.get(f"{location}&record=1")[0], 200)
+            (folder / history.MODEL).write_bytes(b"{}")
+            self.assertEqual(workspace.get(f"{location}&file={history.MODEL}")[0], 400)
+
     @unittest.skipUnless(HAS_OPENSEES, "requires numpy and OpenSeesPy")
     def test_earthquake_form_runs_stores_and_replays_an_analysis(self):
         history = workspace_time_history
@@ -300,6 +422,78 @@ class ServerTests(unittest.TestCase):
             self.assertEqual(workspace.get(f"{location}&file={history.MODEL}")[0], 400)
 
 
+class RecordSuitePageTests(unittest.TestCase):
+    def render(self, summary, link=lambda index: None, sample=True):
+        return workspace_suite.render_suite(summary, heading="Heading <1>", back=("Back", "/time-history"),
+                                            base="/example/time-history-suite", link=link, sample=sample)
+
+    def test_bundled_suite_renders_every_section_from_the_summary(self):
+        summary = json.loads(SUITE_RECORD.read_bytes())
+        page = self.render(summary)
+        self.assertIn("Heading &lt;1&gt;", page)
+        self.assertNotIn(' style="', page)
+        for expected in ("All verification checks passed", "mean of its 7 peaks", "Design spectrum scaling", "lifted together",
+                         "Every story is within the limit", "Every record · passed", "Suite scaling · passed",
+                         'aria-label="Record response values"', 'aria-label="Design story response values"',
+                         "Gravity and sway stability (P-Δ)", "synthetic and only demonstrate the workflow",
+                         "Run the built-in suite from the set-up page", 'data-suite="/example/time-history-suite?data=1"',
+                         'data-chart="suite-drift-x"', 'data-chart="suite-drift-y"', 'data-chart="suite-spectra"',
+                         "/example/time-history-suite?file=story-response.csv", "KDS 41 17 00:2022 §7.3.4.1",
+                         '<th scope="col">Scale factor</th>', "2 × 2 bays · 10 stories · 7 records along X and Y"):
+            self.assertIn(expected, page)
+        self.assertEqual(page.count('<span class="status passed">Passed</span>'), 7)
+        self.assertEqual(page.count('<th scope="row">Synthetic '), 7)
+        self.assertEqual(page.count('data-state="passed"'), 2)
+        self.assertEqual(page.count('<th scope="row">L'), 2 * len(summary["levels"]))
+        self.assertNotIn("This suite holds", page)
+        self.assertNotIn("<a href=\"/time-history?suite", page)
+        linked = self.render(summary, lambda index: f"/time-history?suite=key&record={index + 1}", False)
+        self.assertIn('<a href="/time-history?suite=key&amp;record=7">Synthetic 7</a>', linked)
+        self.assertIn("Open a record to see its histories", linked)
+        self.assertNotIn("synthetic and only demonstrate", linked)
+        self.assertEqual(workspace_time_history.suite_label(summary),
+                         f'7 records · mean of the peaks · 10 stories · P-Δ · roof '
+                         f'{summary["levels"][-1]["peak_displacement_m"]["x"]["design"] * 1000:.1f} mm X · verified')
+
+    def test_suite_page_reads_few_records_failed_checks_and_other_scaling(self):
+        summary = json.loads(SUITE_RECORD.read_bytes())
+        summary["statistic"].update(rule="largest", record_count=2)
+        summary["records"][2].update(verified=False, name="<Record 3>")
+        summary["checks"]["records_verified"] = False
+        summary["verified"] = False
+        summary["drift_check"]["exceeded_count"] = 2
+        summary["spectrum_scaling"]["mode"] = "each_record"
+        del summary["checks"]["suite_scaling"]
+        page = self.render(summary)
+        for expected in ("Review verification checks", "This suite holds 2 records", "at least 3", "largest of its 2 peaks",
+                         "Open these records and review their checks: &lt;Record 3&gt;.", "Every record · review",
+                         "2 story directions above the limit", "Every record was scaled on its own",
+                         "Spectrum of every record at or above", '<span class="status review">Review</span>',
+                         "The design value is the largest peak."):
+            self.assertIn(expected, page)
+        self.assertNotIn("<Record 3>", page)
+        self.assertNotIn("Suite scaling ·", page)
+        self.assertEqual(page.count('data-state="review"'), 1)
+        self.assertIn("review checks", workspace_time_history.suite_label(summary))
+        scaling = summary.pop("spectrum_scaling")
+        summary["response_spectra"] = {"damping_ratio": 0.05, "period_s": scaling["period_s"],
+                                       "record_pseudo_acceleration_m_s2": scaling["record_pseudo_acceleration_m_s2"],
+                                       "mean_pseudo_acceleration_m_s2": scaling["mean_pseudo_acceleration_m_s2"]}
+        del summary["drift_check"], summary["p_delta"]
+        plain = self.render(summary)
+        for expected in ("Record spectra", "No design spectrum was entered", "Not included · first-order analysis"):
+            self.assertIn(expected, plain)
+        for missing in ("Scale factor", "Design spectrum scaling", "drift-summary", "Share of drift limit", "Gravity and sway stability",
+                        "so that direction is not drawn"):
+            self.assertNotIn(missing, plain)
+        for level in summary["levels"]:
+            level["peak_drift_ratio"]["y"].update(largest=2e-19, mean=1e-19, design=2e-19)
+        one_way = self.render(summary)
+        self.assertIn("The floors do not drift along Y, so that direction is not drawn.", one_way)
+        self.assertIn('data-chart="suite-drift-x"', one_way)
+        self.assertNotIn('data-chart="suite-drift-y"', one_way)
+
+
 class TimeHistoryFormTests(unittest.TestCase):
     def test_form_builds_a_centred_frame_and_applies_workspace_limits(self):
         history = workspace_time_history
@@ -350,20 +544,51 @@ class TimeHistoryFormTests(unittest.TestCase):
 
     def test_record_choice_follows_the_scale_factors(self):
         history = workspace_time_history
-        records, scales = history.chosen_records({"motion": "sample", "scale_x": "1", "scale_y": "-0.5"}, {})
+        suite, scales = history.chosen_suite({"motion": "sample", "scale_x": "1", "scale_y": "-0.5"}, {})
         self.assertEqual(scales, {"x": 1.0, "y": -0.5})
-        self.assertEqual(records, {axis: source.read_bytes() for axis, source in SEISMIC_RECORDS.items()})
-        records, scales = history.chosen_records({"motion": "upload", "scale_x": "", "scale_y": "2"}, {"x": b"", "y": b"data"})
-        self.assertEqual((records, scales), ({"y": b"data"}, {"y": 2.0}))
+        self.assertEqual(suite, [("Built-in sample", {axis: source.read_bytes() for axis, source in SEISMIC_RECORDS.items()})])
+        suite, scales = history.chosen_suite({"motion": "upload", "scale_x": "", "scale_y": "2"},
+                                             {"x": [("", b"")], "y": [("motion.at2", b"data")]})
+        self.assertEqual((suite, scales), ([("motion", {"y": b"data"})], {"y": 2.0}))
         cases = (("must not be zero", {"motion": "sample", "scale_x": "0"}, {}),
                  ("at least one", {"motion": "sample", "scale_x": "", "scale_y": ""}, {}),
+                 ("at least one ground motion", {"motion": "upload", "scale_x": "", "scale_y": ""}, {}),
                  ("record file along X", {"motion": "upload", "scale_x": "1"}, {}),
-                 ("scale factor along Y for", {"motion": "upload", "scale_x": "1"}, {"x": b"a", "y": b"b"}),
-                 ("built-in sample or your own", {"motion": "other", "scale_x": "1"}, {}),
-                 ("exceeds 8 MiB", {"motion": "upload", "scale_x": "1"}, {"x": bytes(history.UPLOAD_LIMIT + 1)}))
+                 ("scale factor along Y for", {"motion": "upload", "scale_x": "1"}, {"x": [("a", b"a")], "y": [("b", b"b")]}),
+                 ("built-in sample, the built-in suite or your own", {"motion": "other", "scale_x": "1"}, {}),
+                 ("exceeds 8 MiB", {"motion": "upload", "scale_x": "1"}, {"x": [("a", bytes(history.UPLOAD_LIMIT + 1))]}),
+                 ("same number of record files along X and Y", {"motion": "upload", "scale_x": "1", "scale_y": "1"},
+                  {"x": [("a", b"a"), ("b", b"b")], "y": [("a", b"a")]}),
+                 ("up to 14 records", {"motion": "upload", "scale_x": "1"}, {"x": [(f"r{index}", b"a") for index in range(15)]}))
         for message, values, uploads in cases:
             with self.subTest(message), self.assertRaisesRegex(ValueError, message):
-                history.chosen_records(values, uploads)
+                history.chosen_suite(values, uploads)
+
+    def test_several_records_form_a_named_suite_paired_by_file_name(self):
+        history = workspace_time_history
+        suite, scales = history.chosen_suite({"motion": "suite", "scale_x": "1", "scale_y": ""}, {})
+        self.assertEqual(scales, {"x": 1.0})
+        self.assertEqual(suite, [(name, {"x": paths["x"].read_bytes()}) for name, paths in SUITE_RECORDS])
+        uploads = {"x": [("Kobe_090.AT2", b"k-x"), ("C:\\records\\chi-chi.x.csv", b"c-x"), ("", b""), ("Kobe_090.AT2", b"k2-x")],
+                   "y": [("kobe_000.at2", b"k-y"), ("kobe_000b.at2", b"k2-y"), ("chi-chi.y.csv", b"c-y")]}
+        suite, _ = history.chosen_suite({"motion": "upload", "scale_x": "1", "scale_y": "1"}, uploads)
+        self.assertEqual(suite, [("chi-chi.x", {"x": b"c-x", "y": b"c-y"}), ("Kobe_090", {"x": b"k-x", "y": b"k-y"}),
+                                 ("Kobe_090 (2)", {"x": b"k2-x", "y": b"k2-y"})])
+        self.assertEqual(history.record_name("--\x00 .csv", 3), "Record 3")
+        self.assertEqual(history.record_name("-x" + "n" * 100 + ".at2", 1), "x" + "n" * 71)
+        self.assertEqual(history.distinct(["a", "b", "a", "a"]), ["a", "b", "a (2)", "a (3)"])
+        self.assertEqual(history.distinct(["a", "a (2)", "a"]), ["a", "a (2)", "a (3)"])
+        self.assertEqual((history.refined({}), history.refined({"time_step_refinements": 1})),
+                         ("", " · halved 1 time to meet the time step check"))
+        self.assertIn("halved 2 times", history.refined({"time_step_refinements": 2}))
+        self.assertEqual(history.suite_scaling({}), "suite_mean")
+        self.assertEqual(history.suite_scaling({"suite_scaling": "each_record"}), "each_record")
+        with self.assertRaisesRegex(ValueError, "by their average or each on its own"):
+            history.suite_scaling({"suite_scaling": "median"})
+        form = history.setup_form("token", {"motion": "suite", "suite_scaling": "each_record"})
+        for expected in ('<option value="suite" selected>Built-in suite of seven records</option>', 'name="record_x" multiple',
+                         'name="record_y" multiple', '<option value="each_record" selected>Each record on its own</option>'):
+            self.assertIn(expected, form)
         self.assertEqual(history.gust_wind({"source": "sample"}, b""), GUST_RECORD.read_bytes())
         self.assertEqual(history.gust_wind({"source": "upload"}, b"rows"), b"rows")
         with self.assertRaisesRegex(ValueError, "upload a wind speed CSV"):

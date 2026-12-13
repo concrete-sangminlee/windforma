@@ -19,6 +19,7 @@ STATIC_TYPES = {
     "studio.js": "text/javascript; charset=utf-8",
     "charts.js": "text/javascript; charset=utf-8",
     "frame-view.js": "text/javascript; charset=utf-8",
+    "suite-view.js": "text/javascript; charset=utf-8",
     "system.js": "text/javascript; charset=utf-8",
     "shape.js": "text/javascript; charset=utf-8",
     "history.js": "text/javascript; charset=utf-8",
