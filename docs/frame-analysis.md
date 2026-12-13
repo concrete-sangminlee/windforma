@@ -24,6 +24,8 @@ Start the workspace and choose **Frame analysis** in the sidebar. The bundled 40
 
 Use **Show** to switch between the time history, the static deflection and each vibration mode. **Scale** exaggerates the motion; the factor is always printed beside the slider. Click the roof displacement chart to move the 3D view to that instant.
 
+**Print report** lays the page out for A4 paper or a PDF: a report sheet with the software versions and the SHA-256 of `frame-response.json`, a still of the 3D view, and charts and tables at the width of the paper. [What the printed report contains](time-history.md#print-the-calculation-report)
+
 A vibration mode has no physical sign: the building swings both ways. So that two runs of the same model write the same record, each mode shape is scaled to a largest corner movement of 1 and written with the roof moving in the positive sense of the mode's main axis (X, Y or rotation).
 
 ## Analyze your own case

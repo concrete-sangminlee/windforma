@@ -29,6 +29,30 @@
     }
   });
 
+  let screenTheme = null;
+  function enterPrint() {
+    if (screenTheme) return;
+    screenTheme = root.dataset.theme;
+    root.dataset.theme = "light";
+    root.dataset.printing = "";
+    const printed = new Date().toLocaleString("en-GB", { day: "numeric", month: "long", year: "numeric", hour: "2-digit", minute: "2-digit" });
+    for (const item of document.querySelectorAll("[data-printed]")) item.textContent = printed;
+    for (const table of document.querySelectorAll("main table")) {
+      table.classList.toggle("is-dense", table.offsetWidth > table.parentElement.clientWidth);
+    }
+  }
+  function leavePrint() {
+    if (!screenTheme) return;
+    root.dataset.theme = screenTheme;
+    screenTheme = null;
+    delete root.dataset.printing;
+    for (const table of document.querySelectorAll("table.is-dense")) table.classList.remove("is-dense");
+  }
+  window.addEventListener("beforeprint", enterPrint, { capture: true });
+  window.addEventListener("afterprint", leavePrint, { capture: true });
+  window.matchMedia("print").addEventListener("change", event => { if (!event.matches) leavePrint(); });
+  for (const button of document.querySelectorAll("[data-print]")) button.addEventListener("click", () => window.print());
+
   const sidebarToggle = document.querySelector("[data-sidebar-toggle]");
   const scrim = document.querySelector("[data-sidebar-close]");
   function setSidebar(open) {

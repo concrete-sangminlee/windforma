@@ -26,7 +26,7 @@ from windforma.workspace_example import (
     FRAME_LOADS, FRAME_MODEL, FRAME_RECORD, FRAME_SCHEDULE, GUST_HISTORY, GUST_RECORD, SEISMIC_MODEL, SEISMIC_RECORD, SEISMIC_RECORDS,
     SUITE_RECORD, SUITE_RECORDS, TOWER,
 )
-from windforma.workspace_shell import mark_current, render_page, section_key
+from windforma.workspace_shell import mark_current, render_page, report_sheet, section_key
 from windforma.workspace_static import STATIC_TYPES, static_asset
 from windforma.workspace_surface import surface_scene
 
@@ -115,6 +115,16 @@ class ShellTests(unittest.TestCase):
         self.assertRegex(marked, r'data-nav="frame"[^>]*aria-current="page"|aria-current="page"[^>]*data-nav="frame"')
         self.assertRegex(mark_current(page, "/case"), r'data-nav="cases"[^>]*aria-current="page"')
 
+    def test_report_sheet_names_the_software_the_record_and_who_signs(self):
+        sheet = report_sheet("Analysis <1>", ("OpenSees 3.8.0", "OpenFOAM build <b>"), "record <2>.json", "ab" * 32)
+        self.assertIn("<dt>Analysis</dt><dd>Analysis &lt;1&gt;</dd>", sheet)
+        self.assertRegex(sheet, r"<dt>Software</dt><dd>Windforma[^<·]*· OpenSees 3\.8\.0 · OpenFOAM build &lt;b&gt;</dd>")
+        self.assertIn(f'record &lt;2&gt;.json · SHA-256 <code>{"ab" * 32}</code>', sheet)
+        self.assertIn("<dt>Printed</dt><dd data-printed></dd>", sheet)
+        for signer in ("Prepared by", "Checked by", "Date"):
+            self.assertIn(f"<dt>{signer}</dt><dd></dd>", sheet)
+        self.assertNotIn(' style="', sheet)
+
     def test_every_registered_asset_is_packaged(self):
         for name in STATIC_TYPES:
             self.assertTrue(static_asset(name)[0], name)
@@ -185,6 +195,27 @@ class ServerTests(unittest.TestCase):
             self.assertEqual(workspace.get("/example/frame-analysis?file=inputs.json")[0], 400)
             self.assertEqual(workspace.get("/frame-analysis?name=tower&result=" + "0" * 64)[0], 404)
 
+
+    def test_result_pages_print_the_fingerprint_of_the_record_they_offer(self):
+        history = workspace_time_history
+        pages = (("/example/time-history", history.RECORD, "OpenSees earthquake time history", "OpenSees"),
+                 ("/example/gust-history", history.RECORD, "OpenSees gust time history", "OpenFOAM build"),
+                 ("/example/time-history-suite", history.SUITE_RECORD, "OpenSees earthquake record suite", "OpenSees"),
+                 ("/example/frame-analysis", workspace_frame.RECORD, "OpenSees frame analysis", "OpenFOAM build"))
+        with TemporaryDirectory() as root, Workspace(root) as workspace:
+            for path, record, analysis, solver in pages:
+                with self.subTest(path=path):
+                    page = workspace.get(path)[2].decode()
+                    digest = sha256(workspace.get(f"{path}?file={record}")[2]).hexdigest()
+                    self.assertIn(f"{record} · SHA-256 <code>{digest}</code>", page)
+                    self.assertIn(f"<dt>Analysis</dt><dd>{analysis}</dd>", page)
+                    self.assertRegex(page, rf"<dt>Software</dt><dd>Windforma[^<]*{solver} [^<]+</dd>")
+                    self.assertEqual(page.count(" data-print>"), 1)
+                    self.assertEqual(page.count('class="report-sheet"'), 1)
+            history_page = workspace.get("/example/time-history")[2].decode()
+            self.assertIn('<p class="stage-caption" data-frame-caption></p>', history_page)
+            self.assertIn('<p class="screen-only">Click any history', history_page)
+            self.assertIn('<section class="diagnostics screen-only" aria-labelledby="next-heading">', history_page)
 
     def test_examples_serve_their_time_histories(self):
         history = workspace_time_history
@@ -279,6 +310,7 @@ class ServerTests(unittest.TestCase):
             self.assertEqual(summary["drift_check"]["limit_pct"], 2)
             self.assertIn("p_delta", summary)
             page = workspace.get(location)[2].decode()
+            self.assertIn(f"{history.SUITE_RECORD} · SHA-256 <code>{key}</code>", page)
             for expected in ("Earthquake record suite", "This suite holds 2 records", "largest of its 2 peaks",
                              f'<a href="/time-history?suite={key}&amp;record=2">고베-far</a>', "Record spectra",
                              f'data-suite="/time-history?suite={key}&amp;data=1"', "Gravity and sway stability (P-Δ)",
@@ -296,6 +328,8 @@ class ServerTests(unittest.TestCase):
                 self.assertIn(expected, page)
             report = workspace.get(second + "&data=1")[2]
             self.assertEqual(sha256(report).hexdigest(), summary["records"][1]["report_sha256"])
+            self.assertIn(f'{history.RECORD} · SHA-256 <code>{summary["records"][1]["report_sha256"]}</code>', page)
+            self.assertEqual(workspace.get(f"{second}&file={history.RECORD}")[2], report)
             self.assertEqual(json.loads(report)["sha256"]["record_x"], sha256(records[1]).hexdigest())
             self.assertEqual(workspace.get(f"{second}&file={history.GROUND['x']}")[2], records[1])
             self.assertEqual(workspace.get(f"{location}&record=1&file={history.GROUND['x']}")[2], records[0])
@@ -433,6 +467,8 @@ class ServerTests(unittest.TestCase):
             page = workspace.get(location)[2].decode()
             self.assertIn("3 stories", page)
             self.assertIn("Every story is within the limit", page)
+            self.assertIn(f"{history.RECORD} · SHA-256 <code>{key}</code>", page)
+            self.assertEqual(workspace.get(f"{location}&file={history.RECORD}")[2], raw)
             for expected in ("Gravity and sway stability (P-Δ)", "Gravity (P-Δ) · passed", "P-Δ included", "θ is at most 0.10",
                              'aria-label="Story stability values"'):
                 self.assertIn(expected, page)
@@ -487,7 +523,7 @@ class ServerTests(unittest.TestCase):
 class RecordSuitePageTests(unittest.TestCase):
     def render(self, summary, link=lambda index, turned=False: None, sample=True):
         return workspace_suite.render_suite(summary, heading="Heading <1>", back=("Back", "/time-history"),
-                                            base="/example/time-history-suite", link=link, sample=sample)
+                                            base="/example/time-history-suite", link=link, sample=sample, digest="d" * 64)
 
     def test_bundled_suite_renders_every_section_from_the_summary(self):
         summary = json.loads(SUITE_RECORD.read_bytes())
@@ -575,7 +611,7 @@ class RecordSuitePageTests(unittest.TestCase):
         self.assertEqual(page.count('<span class="status review">Review</span>'), 1)
         self.assertNotIn("choose that under Directions of each record", page)
         linked = workspace_suite.render_suite(
-            summary, heading="Suite", back=("Back", "/time-history"), base="/time-history?suite=k", sample=False,
+            summary, heading="Suite", back=("Back", "/time-history"), base="/time-history?suite=k", sample=False, digest="d" * 64,
             link=lambda index, turned=False: f"/time-history?suite=k&record={index + 1}" + ("&exchanged=1" if turned else ""))
         self.assertIn('<a class="second-run" href="/time-history?suite=k&amp;record=5&amp;exchanged=1" '
                       'aria-label="Synthetic 5, X and Y exchanged">exchanged</a>', linked)
@@ -713,7 +749,7 @@ class TimeHistoryFormTests(unittest.TestCase):
                                  (GUST_HISTORY, ("milli-g", "Wind speed record", "all floors gusting together", "Pressure integration"))):
             report = json.loads(source.read_bytes())
             page = history.render_history(report, heading="Heading <1>", context=history.history_context(report),
-                                          back=("Back", "/time-history"), base="/example/time-history")
+                                          back=("Back", "/time-history"), base="/example/time-history", digest="d" * 64)
             with self.subTest(source=source.parent.name):
                 self.assertIn("Heading &lt;1&gt;", page)
                 self.assertNotIn(' style="', page)
@@ -725,7 +761,7 @@ class TimeHistoryFormTests(unittest.TestCase):
                 self.assertNotIn('data-chart="scaling"', page)
             report["checks"]["time_step_accuracy"] = False
             report["verified"] = False
-            failed = history.render_history(report, heading="h", context="c", back=("Back", "/"), base="/x")
+            failed = history.render_history(report, heading="h", context="c", back=("Back", "/"), base="/x", digest="d" * 64)
             self.assertIn("too coarse for this record", failed)
             self.assertIn("Review verification checks", failed)
 
@@ -762,7 +798,7 @@ class TimeHistoryFormTests(unittest.TestCase):
             "record_pseudo_acceleration_m_s2": [4.0, 0.6]}
 
         def render():
-            return history.render_history(report, heading="h", context="c", back=("Back", "/"), base="/x")
+            return history.render_history(report, heading="h", context="c", back=("Back", "/"), base="/x", digest="d" * 64)
 
         page = render()
         for expected in ("multiplied by <strong>1.079</strong>", "at or above the design spectrum from 0.27 s to 2.05 s",
@@ -901,7 +937,7 @@ class FrameFormTests(unittest.TestCase):
     def test_bundled_analysis_renders_every_section_from_the_record(self):
         page = workspace_frame.render_frame(
             RECORD, heading="Tower <frame>", context="context", back=("Back", "/example"), data_url="/data?a=1&b=2",
-            downloads=[("Record", "/file?x=1&y=2", "JSON")], source_changed=True)
+            downloads=[("Record", "/file?x=1&y=2", "JSON")], source_changed=True, digest="d" * 64)
         self.assertIn("Tower &lt;frame&gt;", page)
         self.assertIn('data-frame="/data?a=1&amp;b=2"', page)
         self.assertIn("All verification checks passed", page)
@@ -911,7 +947,7 @@ class FrameFormTests(unittest.TestCase):
         self.assertNotIn(' style="', page)
         review = workspace_frame.render_frame(
             {**RECORD, "verified": False, "checks": {**RECORD["checks"], "modal_frequencies": False}}, heading="h", context="c",
-            back=("Back", "/"), data_url="/d", downloads=[])
+            back=("Back", "/"), data_url="/d", downloads=[], digest="d" * 64)
         self.assertIn("Review verification checks", review)
         self.assertIn("Modal frequencies · review", review)
 

@@ -46,6 +46,58 @@ def audit_accessibility(page, output: Path, stage: str) -> None:
     assert not violations, f"{stage} accessibility violations: {violations}"
 
 
+PRINT_STATE = """() => {
+    const root = document.documentElement;
+    const shown = selector => [...document.querySelectorAll(selector)].filter(item => item.getClientRects().length).length;
+    const drawn = [...document.querySelectorAll(".viewport-print")].map(sheet => {
+        if (!sheet.width || !sheet.height) return [0, 0];
+        const pixels = sheet.getContext("2d").getImageData(0, 0, sheet.width, sheet.height).data;
+        let inked = 0;
+        for (let index = 3; index < pixels.length; index += 4) if (pixels[index]) inked += 1;
+        const box = sheet.getBoundingClientRect();
+        return [inked / (sheet.width * sheet.height), sheet.width / sheet.height * box.height / box.width];
+    });
+    return {
+        printing: root.hasAttribute("data-printing"), theme: root.dataset.theme,
+        charts: [...document.querySelectorAll(".chart-plot svg")].map(chart => chart.getAttribute("viewBox")),
+        page: document.querySelector("main").getBoundingClientRect().width,
+        widest: Math.max(...[...document.querySelectorAll("main table, main .chart-card, main .panel")].map(item => item.getBoundingClientRect().width)),
+        chrome: shown(".app-sidebar, .app-topbar, .case-nav, .exports, .frame-controls, .transport, main button, .screen-only"),
+        sheet: shown(".report-sheet"), fingerprint: document.querySelector(".report-record code").textContent,
+        printed: document.querySelector("[data-printed]").textContent, caption: shown(".stage-caption"), drawn,
+        legend: [...document.querySelectorAll(".stage-caption")].map(item => item.textContent).join(""),
+    };
+}"""
+
+
+def check_printed_report(page, output: Path, stage: str, record: bytes, *, view: bool, reduced_motion: bool = False) -> None:
+    page.emulate_media(reduced_motion="reduce" if reduced_motion else "no-preference")
+    page.get_by_role("button", name="Print report").wait_for()
+    page.locator(".chart-plot svg path.series").first.wait_for()
+    page.get_by_role("button", name="Switch to dark theme").click()
+    before = page.evaluate(PRINT_STATE)
+    assert (before["printing"], before["theme"], before["sheet"], before["caption"]) == (False, "dark", 0, 0), before
+    page.evaluate("addEventListener('beforeprint', () => { window.printState = (" + PRINT_STATE + ")(); })")
+    target = output / f"report-{stage}.pdf"
+    page.pdf(path=target, format="A4")
+    printed = page.evaluate("window.printState")
+    assert (printed["printing"], printed["theme"], printed["chrome"], printed["sheet"]) == (True, "light", 0, 1), printed
+    assert printed["fingerprint"] == sha256(record).hexdigest()
+    assert re.fullmatch(r"\d{1,2} \w+ \d{4}.* \d{2}:\d{2}", printed["printed"]), printed["printed"]
+    assert abs(printed["page"] - 182 * 96 / 25.4) < 1 and printed["widest"] <= printed["page"] + 0.5, printed
+    assert printed["charts"] and printed["charts"] != before["charts"], printed["charts"]
+    assert printed["caption"] == (1 if view else 0) and len(printed["drawn"]) == (1 if view else 0), printed
+    assert all(share > 0.01 and abs(stretch - 1) < 0.02 for share, stretch in printed["drawn"]), printed["drawn"]
+    furthest = r"Time history at \d+\.\d\d s, when the roof is furthest from rest · displacement × [\d,]+"
+    assert not view or re.fullmatch(furthest, printed["legend"]), printed["legend"]
+    pages = len(re.findall(rb"/Type\s*/Page\b", target.read_bytes()))
+    assert target.read_bytes().startswith(b"%PDF") and 2 <= pages <= 8, pages
+    after = page.evaluate(PRINT_STATE)
+    assert (after["printing"], after["theme"], after["charts"], after["sheet"]) == (False, "dark", before["charts"], 0), after
+    page.get_by_role("button", name="Switch to light theme").click()
+    page.emulate_media(reduced_motion="no-preference")
+
+
 def check_pressure_face(page, filename: str, *, minimum: bool, source: Path = TOWER) -> None:
     with page.expect_download() as download:
         page.get_by_role("link", name="Source pressure CSV").click()
@@ -359,6 +411,7 @@ def check_example_frame(page, url: str, output: Path, *, accessibility: bool) ->
         page.get_by_role("link", name="Analysis record").click()
     assert receipt.value.path().read_bytes() == FRAME_RECORD.read_bytes()
     assert page.evaluate("document.documentElement.scrollWidth === innerWidth")
+    check_printed_report(page, output, "example-frame", FRAME_RECORD.read_bytes(), view=True)
     if accessibility:
         audit_accessibility(page, output, "example-frame")
     page.screenshot(path=output / "frame-mobile.png", full_page=True)
@@ -395,6 +448,9 @@ def check_time_history(page, url: str, output: Path, *, accessibility: bool) -> 
         page.get_by_role("link", name="Analysis record").click()
     assert receipt.value.path().read_bytes() == SEISMIC_RECORD.read_bytes()
     assert page.evaluate("document.documentElement.scrollWidth === innerWidth")
+    check_printed_report(page, output, "example-time-history", SEISMIC_RECORD.read_bytes(), view=True)
+    check_printed_report(page, output, "example-time-history-reduced-motion", SEISMIC_RECORD.read_bytes(), view=True,
+                         reduced_motion=True)
     if accessibility:
         audit_accessibility(page, output, "example-time-history")
     page.goto(f"{url}/example/gust-history")
@@ -404,6 +460,7 @@ def check_time_history(page, url: str, output: Path, *, accessibility: bool) -> 
         page.get_by_role("link", name="Analysis record").click()
     assert receipt.value.path().read_bytes() == GUST_HISTORY.read_bytes()
     assert page.evaluate("document.documentElement.scrollWidth === innerWidth")
+    check_printed_report(page, output, "example-gust-history", GUST_HISTORY.read_bytes(), view=True)
     if accessibility:
         audit_accessibility(page, output, "example-gust-history")
     page.goto(f"{url}/time-history")
@@ -502,6 +559,7 @@ def check_record_suite(page, url: str, output: Path, *, accessibility: bool) -> 
         page.get_by_role("link", name="Suite record").click()
     assert receipt.value.path().read_bytes() == SUITE_RECORD.read_bytes()
     assert page.evaluate("document.documentElement.scrollWidth === innerWidth")
+    check_printed_report(page, output, "example-record-suite", SUITE_RECORD.read_bytes(), view=False)
     if accessibility:
         audit_accessibility(page, output, "example-record-suite")
     page.get_by_role("link", name="Set up an earthquake time history").click()
@@ -523,6 +581,7 @@ def check_record_suite(page, url: str, output: Path, *, accessibility: bool) -> 
     page.get_by_role("heading", name="Scaled records against the design spectrum", exact=True).wait_for()
     files = download_files(page, output, "suite", (
         ("Suite record", "suite.json"), ("Story response of every record", "story-response.csv"), ("Building model", "building.json")))
+    check_printed_report(page, output, "record-suite", files["suite.json"].read_bytes(), view=False)
     args = [sys.executable, "-m", "windforma", "analyze-ground-motion-suite", "--model", files["building.json"],
             "--records-x", *(paths["x"] for _, paths in SUITE_RECORDS), "--records-y", *(paths["y"] for _, paths in SUITE_RECORDS),
             "--names", *(name for name, _ in SUITE_RECORDS), "--drift-limit-pct", "1.5", "--design-sds", "0.5",

@@ -235,6 +235,34 @@ Limits of the P-Δ model:
 
 Tables show magnitudes. The analysis record keeps the sign and time of every peak.
 
+### Print the calculation report
+
+Choose **Print report** on a result page, or print from the browser, and save the result as a PDF or send it to a printer. The page is laid out again for paper rather than scaled down from the screen.
+
+![Print layout of a time history: the report sheet, the peak values, what the result says, the frame at its largest roof movement and the drift profile](images/workspace-print-report.jpg)
+
+| On paper | What it is |
+| --- | --- |
+| Report sheet | The analysis, the Windforma and OpenSees versions, the time of printing, and the analysis record with its SHA-256 fingerprint. Lines for **Prepared by**, **Checked by** and **Date** are left empty for signatures |
+| 3D figure | A still of the frame with the display, the instant and the exaggeration written beneath it. A time history prints the instant you chose with the time slider or a chart. If you chose none, it prints the instant at which the roof is furthest from rest in the stored history. A vibration mode prints at full swing |
+| Charts and tables | Charts are drawn again at the width of the paper, and every table fits the page. A table that would be too wide is set in smaller type |
+| Left out | Navigation, buttons, upload forms, playback controls and the list of download links |
+| Page foot | The page number and the page count |
+
+The fingerprint ties the paper to one file. Download the analysis record from **Analysis files** on the same page (`time-history.json`, `suite.json` or `frame-response.json`) and compare its SHA-256 with the one printed:
+
+```bash
+sha256sum time-history.json
+```
+
+On macOS use `shasum -a 256 time-history.json`, and on Windows `certutil -hashfile time-history.json SHA256`. The record in turn lists the SHA-256 of each input file, so a printed report can be traced back to the ground motion and the model that produced it.
+
+Limits of the printed report:
+
+- It was checked in Chromium, the engine of Chrome and Edge, on A4 paper. Firefox and Safari were not checked.
+- The page number in the foot needs a browser that prints CSS page-margin boxes. Where it is missing, switch on headers and footers in the print dialog.
+- It prints what the page shows. It is a record of one analysis and not a design check: the [assumptions and limits](#assumptions-and-limits) apply unchanged.
+
 ## Gust time history from CFD story loads
 
 Gust loading starts from a [frame analysis](frame-analysis.md) of a solved case. Open the saved frame analysis, find **Gust time history**, choose the built-in sample or upload a CSV with `time_s` and `along_wind_m_s` columns, and choose **Run gust time history**.
