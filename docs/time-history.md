@@ -6,7 +6,7 @@ title: Time history analysis
 
 A time history follows a building through an event, step by step. Windforma shakes a rigid-floor OpenSees moment frame with a recorded ground acceleration, or lets verified CFD story loads rise and fall with a wind speed record. Every run is solved three ways and reports how closely they agree.
 
-**Scope.** The frame is linear elastic. An earthquake run can carry the weight of the building on its columns, the P-Δ effect, and can take several records in one go and report the mean or the largest response that design codes ask for. Use the result to understand elastic dynamic response and to compare design options. It is not a nonlinear seismic assessment or a code wind-load procedure. [Assumptions and limits](#assumptions-and-limits)
+**Scope.** The frame is linear elastic. An earthquake run can carry the weight of the building on its columns, the P-Δ effect, and can take several records in one go and report the mean or the largest response that design codes ask for. Without any record, a [response spectrum analysis](#response-spectrum-analysis) gives the peak response to a design spectrum. Use the result to understand elastic dynamic response and to compare design options. It is not a nonlinear seismic assessment or a code wind-load procedure. [Assumptions and limits](#assumptions-and-limits)
 
 ![A ten-story frame in a synthetic earthquake with its drift profile and verification status](images/workspace-time-history.jpg)
 
@@ -14,7 +14,7 @@ A time history follows a building through an event, step by step. Windforma shak
 
 1. Start the workspace with `windforma app` or `windforma workspace --root runs`, then choose **Time history** in the sidebar.
 2. Choose **Open the solved example** to see a finished ten-story analysis, or stay on the form.
-3. Leave the defaults and choose **Run time history**. A 24 s record of a ten-story frame takes a few seconds. A sheet names the step OpenSees is working on and counts the time steps of the analysis as they are solved.
+3. Leave the defaults and choose **Run analysis**. A 24 s record of a ten-story frame takes a few seconds. A sheet names the step OpenSees is working on and counts the time steps of the analysis as they are solved.
 4. Read **What the result says**, then press play in the 3D view. Click any history chart to move the building to that instant.
 
 ![The four-step earthquake form: building, frame, ground motion, then damping, gravity and check](images/workspace-time-history-setup.jpg)
@@ -25,7 +25,7 @@ The form has four steps.
 | --- | --- | --- |
 | 1 · Building | Stories, story height, mass of each floor | The mass is everything that moves with the floor: slab, beams, finishes, walls and the part of the live load your code counts for earthquakes |
 | 2 · Frame | Bays and bay widths in X and Y, column and beam sizes, Young's modulus | Columns stand at every grid crossing. Concrete is close to 30 GPa and steel to 200 GPa |
-| 3 · Ground motion | The built-in sample, the built-in suite of seven records or your own records, a scale factor per direction and, for several records, whether each also runs with X and Y exchanged. Optional: a design spectrum, and the structural system and seismic class for KDS design values | A scale factor multiplies the record. Clear it to leave that direction out. Several records run as a [suite](#run-a-suite-of-records), and a suite can state [design values](#design-values-to-kds-41-17-002022) |
+| 3 · Ground motion | The built-in sample, the built-in suite of seven records, your own records or no record at all, a scale factor per direction and, for several records, whether each also runs with X and Y exchanged. Optional: a design spectrum, and the structural system and seismic class for KDS design values | A scale factor multiplies the record. Clear it to leave that direction out. Several records run as a [suite](#run-a-suite-of-records). **No record: design spectrum only** runs a [response spectrum analysis](#response-spectrum-analysis). A suite and a response spectrum analysis can state [design values](#design-values-to-kds-41-17-002022) |
 | 4 · Damping, gravity and check | Damping in percent of critical, whether the weight of the building acts on the columns, optional story drift limit | 5 % is the usual assumption for concrete frames in earthquakes and 2 % for steel. [Gravity and the P-Δ effect](#gravity-and-the-p-δ-effect) is included unless you leave it out |
 
 ### Ground motion files
@@ -94,7 +94,7 @@ Every earthquake shakes a building differently, so one record says little about 
 ![Seven records of one frame: the design values, what the result says and the drift profile of every record with the mean and the largest value](images/workspace-record-suite.jpg)
 
 1. In step 3 choose **Built-in suite of seven records** to learn the workflow, or **My own records** and select several files in each box.
-2. Choose **Run time history**. The progress sheet names the record that is running and counts its time steps.
+2. Choose **Run analysis**. The progress sheet names the record that is running and counts its time steps.
 3. Read **What the result says**, compare the drift profiles of all records, then open any record from the **Records** table for its own histories, 3D motion and checks.
 
 Choose **Time history → Open the solved suite of seven records** to see a finished result first.
@@ -173,13 +173,97 @@ Limits of a suite run:
 - The mean is the arithmetic mean of the peak magnitudes. Other statistics, such as a median or a mean plus one standard deviation, are not offered.
 - All records share one building model, one damping ratio and the scale factors of the form.
 
+## Response spectrum analysis
+
+A response spectrum analysis needs no earthquake record. It answers one question: how large can the response to an earthquake of the design level become? It gives peak values only, and a ten-story frame takes about a second.
+
+The idea in three steps:
+
+1. A building likes to sway in a few fixed patterns, its **vibration modes**. Each mode has its own period, the time one sway takes.
+2. The **design spectrum** of the site states how hard an earthquake pushes a mode of each period. Windforma reads it once for every mode.
+3. The modes do not reach their peaks at the same instant, so their peaks cannot simply be added. A **combination rule** estimates the largest total.
+
+![A ten-story frame under a design spectrum: the peak values, the drift and KDS checks, what the result says and the vibration modes placed on the design spectrum](images/workspace-response-spectrum.jpg)
+
+### Run one in the workspace
+
+1. Choose **Time history** in the sidebar. **Open the solved response spectrum analysis** shows a finished ten-story example.
+2. On the form, fill in steps 1 and 2 as for a time history, then choose **No record: design spectrum only** as the record source in step 3. The fields that belong to records disappear.
+3. Enter the three values of the design spectrum from your design code or site hazard report: S<sub>DS</sub>, S<sub>D1</sub> and T<sub>L</sub>. [Values in design codes](#values-in-design-codes)
+4. Optional: open **Design values to KDS 41 17 00 (optional)** and choose the structural system and the seismic class.
+5. Choose **Run analysis**.
+
+The scale factors of step 3 then multiply the spectrum. Leave them at 1, or clear one to leave that direction out. The damping field disappears as well, because a design spectrum already contains 5 % damping.
+
+### What the result shows
+
+| Part of the page | What it tells you |
+| --- | --- |
+| Tiles | Roof displacement, the largest story drift, the base shear, the number of modes combined, how many modes would reach 90 % of the mass, and the first period |
+| What the result says | The result in sentences, with the mode that matters most in each direction |
+| Design spectrum and the modes | The spectrum as a line and every mode as a dot at its period. A larger dot moves more of the mass. Point at a dot to read the mode |
+| 3D view | The frame swaying in one mode. **Animate** in the modes table switches the mode |
+| Story drift and story shear | The combined peak of every story in each direction |
+| Modes that are combined | Period, spectral acceleration, mass share and the base shear each mode would cause alone |
+| Combined story response | Displacement, drift and shear of every story, and the share of the drift limit |
+| Design values to KDS 41 17 00:2022 | Only when a system and a class were chosen: design base shear and design story drift |
+| Verification | Every check with its measured error |
+
+![The first vibration mode of the frame in 3D beside the combined story drift and the combined story shear of each direction](images/workspace-response-spectrum-modes.jpg)
+
+Every combined value is an estimate of the largest magnitude. It has no sign, and two combined values do not occur at the same instant: the peak drift of the third story and the peak drift of the roof belong to different moments of the earthquake.
+
+### How it is computed
+
+| Step | What Windforma does | KDS 41 17 00:2022 |
+| --- | --- | --- |
+| 1 | Finds every vibration mode of the fixed-base floor model: three for each floor, two sways and a twist. With P-Δ the modes belong to the frame under its weight | §7.3.3.1(1) |
+| 2 | Reads the design spectrum at the period T of each mode: S<sub>a</sub> = S<sub>DS</sub> (0.4 + 0.6 T / T<sub>0</sub>) up to T<sub>0</sub> = 0.2 S<sub>D1</sub> / S<sub>DS</sub>, S<sub>DS</sub> up to T<sub>s</sub> = S<sub>D1</sub> / S<sub>DS</sub>, S<sub>D1</sub> / T up to T<sub>L</sub> and S<sub>D1</sub> T<sub>L</sub> / T² beyond it | §4.2.1, Eq. (4.2-1) to (4.2-3) |
+| 3 | Computes the response of each mode to a shaking along X, and separately along Y: floor displacements Γ φ S<sub>a</sub> / ω², the forces the frame resists them with, story shears, the overturning moment and the drift at every plan edge. Γ is the participation factor of the mode, φ its shape and ω its circular frequency | The inertia base shear of a mode is that of Eq. (7.3-1) and (7.3-2), before the reduction by R / I<sub>E</sub> |
+| 4 | Combines the modal values of each response by the complete quadratic combination, CQC. SRSS, the square root of the sum of squares, is available on the command line | §7.3.3.5(1) |
+| 5 | Optional: converts the combined values to design values | [Design values](#design-values-to-kds-41-17-002022) |
+
+**All modes are combined.** KDS asks for enough modes to move at least 90 % of the mass in each direction. Windforma combines all of them, so 100 % of the mass takes part, and the page states how many modes would have been enough.
+
+**Why CQC is the default.** SRSS treats the modes as unrelated. That is close to the truth when their periods lie far apart, and wrong when two modes have nearly the same period, as the sway and the twist of an irregular plan often do. KDS asks for CQC when the periods of neighbouring modes lie within 25 % of each other. CQC is valid for any spacing: it weights every pair of modes i and j with the correlation coefficient
+
+ρ<sub>ij</sub> = 8 ζ² (1 + β) β<sup>1.5</sup> / ((1 − β²)² + 4 ζ² β (1 + β)²), with β = ω<sub>j</sub> / ω<sub>i</sub> and ζ = 0.05,
+
+which is 1 for equal periods, 0.47 when the periods differ by 10 % and close to 0 for well separated modes. This is the formula of Der Kiureghian for equal modal damping; KDS names the method and not the formula. A three-story test frame whose plan is symmetric about its diagonal shows the difference: its two first modes sway along the two diagonals with periods 6 % apart, and SRSS reports a base shear 25 % below CQC. The page of an SRSS result warns when two modes that matter in one direction lie within 25 %.
+
+**Drift is combined from modal drifts.** The drift of a story is computed for every mode and then combined. Subtracting the combined displacements of two floors would give a different, wrong number. The same holds for the overturning moment.
+
+### The bundled example
+
+The solved example is the ten-story frame of the other examples under the design spectrum S<sub>DS</sub> = 0.5 g, S<sub>D1</sub> = 0.3 g, T<sub>L</sub> = 5 s, with P-Δ.
+
+| Quantity | Along X | Along Y |
+| --- | --- | --- |
+| Mode with the largest mass share | 1.349 s, 79.7 % of the mass | 1.378 s, 79.8 % of the mass |
+| Spectral acceleration of that mode, S<sub>D1</sub> / T | 0.222 g | 0.218 g |
+| Base shear of that mode alone | 3,805 kN | 3,733 kN |
+| Modes that reach 90 % of the mass | 2 | 2 |
+| Combined base shear, CQC of all 30 modes | 4,019 kN | 3,945 kN |
+| Combined roof displacement | 132.2 mm | 134.5 mm |
+| Largest combined story drift | 0.472 % in the third story | 0.486 % in the third story |
+
+The first mode carries most of the base shear, and the higher modes add 6 %. The same frame in the bundled suite of seven records, scaled the way KDS asks for two directions, has an elastic base shear of 4,441 kN along X and 4,393 kN along Y: a suite is scaled to 117 % of the design spectrum on the square root of the sum of the squares of its two directions, while a response spectrum analysis applies the design spectrum itself along each direction.
+
+### What it does not do
+
+- **One spectrum, 5 % damping.** The design spectrum of KDS 41 17 00:2022 holds for 5 % damping, and CQC uses 5 % for every mode. The damping ratio in a building model file is not used by this analysis; the result page says so when it differs.
+- **Each direction on its own.** The response to shaking along X and the response to shaking along Y are reported side by side and not combined with each other. Vertical motion is not included.
+- **No accidental torsion.** The twist of an irregular plan is part of the modes and of the drift at the plan edges. The additional eccentricity that codes prescribe is not applied.
+- **The optional short-period formula of Eq. (7.3-4) is not used.** Every mode reads the design spectrum of §4.2.1.
+- **No history.** There is no time axis: for the response through time, run a [suite of records](#run-a-suite-of-records).
+
 ## Design values to KDS 41 17 00:2022
 
-Everything above is **elastic**: the analysis assumes that nothing in the frame yields, however strong the shaking. A real frame is designed to yield in a controlled way during a rare earthquake, so a design code does not use the elastic forces as they are. It divides them by a factor that depends on how the frame is built, and it multiplies the reduced displacements back up to estimate how far the yielding frame really moves. Windforma makes this conversion for the Korean seismic design code for buildings, KDS 41 17 00:2022, and states the result beside the elastic response of a suite.
+Everything above is **elastic**: the analysis assumes that nothing in the frame yields, however strong the shaking. A real frame is designed to yield in a controlled way during a rare earthquake, so a design code does not use the elastic forces as they are. It divides them by a factor that depends on how the frame is built, and it multiplies the reduced displacements back up to estimate how far the yielding frame really moves. Windforma makes this conversion for the Korean seismic design code for buildings, KDS 41 17 00:2022, and states the result beside the elastic response of a suite or of a response spectrum analysis.
 
 ![Design values of the bundled suite: what they say, the design base shear step by step and the design values of every story](images/workspace-design-values.jpg)
 
-Open **Design values to KDS 41 17 00 (optional)** in step 3 and make two choices. They need a suite of at least three records and a design spectrum, because the code compares the result with a base shear that follows from that spectrum.
+Open **Design values to KDS 41 17 00 (optional)** in step 3 and make two choices. They need a design spectrum, because the code compares the result with a base shear that follows from that spectrum, and either a suite of at least three records or a response spectrum analysis.
 
 | Structural system | Row of Table 6.2-1 | R | C<sub>d</sub> | Approximate period T<sub>a</sub>, Eq. (7.2-6) |
 | --- | --- | --- | --- | --- |
@@ -204,12 +288,12 @@ The seismic class follows from the importance of the building: Table 2.2-1 assig
 
 | Step | What Windforma does | KDS 41 17 00:2022 |
 | --- | --- | --- |
-| 1 | Takes the elastic design value of the suite for every response: the mean of the peaks with seven or more records, the largest with fewer | §7.3.4.1(1) |
-| 2 | Multiplies story shears and overturning moments by I<sub>E</sub> / R | §7.3.4.2(1) |
+| 1 | Takes the elastic value of every response. For a suite it is the mean of the peaks with seven or more records, the largest with fewer. For a response spectrum analysis it is the combined value | §7.3.4.1(1), §7.3.3.5(1) |
+| 2 | Multiplies story shears and overturning moments by I<sub>E</sub> / R. For a response spectrum analysis this is the same as dividing the spectral acceleration of every mode by R / I<sub>E</sub>, because the frame is linear | §7.3.4.2(1), Eq. (7.3-3) |
 | 3 | Finds the base shear of the equivalent static method, V = C<sub>s</sub> W, for each direction. C<sub>s</sub> = S<sub>DS</sub> / (R / I<sub>E</sub>), at most S<sub>D1</sub> / ((R / I<sub>E</sub>) T) up to T<sub>L</sub> and S<sub>D1</sub> T<sub>L</sub> / ((R / I<sub>E</sub>) T²) beyond it, and at least 0.044 S<sub>DS</sub> I<sub>E</sub> and 0.01 | Eq. (7.2-1) to (7.2-5) |
 | 4 | Uses for T the period of the analysis model in that direction, but no more than C<sub>u</sub> T<sub>a</sub>. C<sub>u</sub> runs from 1.7 for S<sub>D1</sub> ≤ 0.1 to 1.4 for S<sub>D1</sub> ≥ 0.3 | §7.2.3, Table 7.2-1 |
 | 5 | Compares the reduced base shear V<sub>t</sub> of step 2 with 0.85 V. If it is smaller, every force in that direction is multiplied by C<sub>m</sub> = 0.85 V / V<sub>t</sub>. Drift is not | §7.3.3.5(2), Eq. (7.3-9) |
-| 6 | Multiplies elastic displacements and story drifts by C<sub>d</sub> / R | Eq. (7.2-13) |
+| 6 | Multiplies elastic displacements and story drifts by C<sub>d</sub> / R | Eq. (7.2-13), Eq. (7.3-7) |
 | 7 | Compares the design story drift of every story with the allowable drift of the seismic class | Table 8.2-1 |
 | 8 | Divides the elastic stability coefficient θ of every story by I<sub>E</sub> and compares it with 0.10, below which P-Δ may be ignored, and with the limit θ<sub>max</sub> = 0.5 / C<sub>d</sub>, at most 0.25 | Eq. (7.2-14), (7.2-15) |
 
@@ -240,9 +324,11 @@ In both directions the reduced base shear is below 85 % of the equivalent static
 
 The bundled suite is scaled to 100 % of the design spectrum and each record runs in one orientation, so its result page shows two conditions as open. Run the same suite the way KDS asks for two directions, scaled to 117 % and with X and Y exchanged, and the elastic base shear rises to 4,441 kN along X and 4,393 kN along Y. The reduced values, 1,066 kN and 1,054 kN, are then above 85 % of V, C<sub>m</sub> is 1 and they are the design base shears. The design story drift becomes 0.466 % in the third story along Y. The bundled records are synthetic and only demonstrate the workflow.
 
+A response spectrum analysis of the same frame, with the same system and class, gives an elastic base shear of 4,019 kN along X and 3,945 kN along Y. The reduced values, 965 kN and 947 kN, are just above 85 % of V, so C<sub>m</sub> is 1 and they are the design base shears. The design story drift is 0.486 % × 0.9 = 0.437 % in the third story along Y, 29 % of the 1.5 % allowed.
+
 ### Conditions that are checked
 
-KDS attaches conditions to a linear time history. The result page lists the ones Windforma can see in the run as **met** or **open**, and `suite.json` holds them under `seismic_design.conditions`. An open condition does not stop the run: it tells you what separates the result from the procedure of the code.
+KDS attaches conditions to a linear time history and to a response spectrum analysis. The result page lists the ones Windforma can see in the run as **met** or **open**, and the analysis record holds them under `seismic_design.conditions`. An open condition does not stop the run: it tells you what separates the result from the procedure of the code.
 
 | Condition | Met when | KDS 41 17 00:2022 |
 | --- | --- | --- |
@@ -253,6 +339,14 @@ KDS attaches conditions to a linear time history. The result page lists the ones
 | Both orientations | With two directions: every record also ran with X and Y exchanged | §7.3.4.1(2) |
 | Sway stability | The weight of the building acts in the analysis (P-Δ) and θ of every story is within θ<sub>max</sub> | Eq. (7.2-14), (7.2-15), §7.3.3.6 |
 
+The long-period transition and sway stability apply to both methods; the other rows belong to a suite of records. A response spectrum analysis has three rows of its own:
+
+| Condition | Met when | KDS 41 17 00:2022 |
+| --- | --- | --- |
+| Modes included | The combined modes move at least 90 % of the mass in each direction. Windforma combines all modes, so this is met | §7.3.3.1(1) |
+| Combination of the modes | The modes are combined by CQC, or by SRSS while no two modes that each move at least 1 % of the mass in one direction have periods within 25 % of each other | §7.3.3.5(1) |
+| Level of the spectrum | The scale factor of every analysed direction is at least 1, so the design spectrum acts at full size | Eq. (7.3-3) |
+
 ### Readings and limits
 
 Where the code leaves room, Windforma states its reading:
@@ -261,6 +355,8 @@ Where the code leaves room, Windforma states its reading:
 - Drift is taken at the plan edge that moves most. KDS names the drift at the mass centre, and at the corners for plan irregularity H-1 in seismic design categories C and D (§7.2.8.1); the edge value is never smaller.
 - Eq. (7.2-14) divides by C<sub>d</sub> the drift that Eq. (7.2-13) multiplied by C<sub>d</sub> / I<sub>E</sub>, which leaves the elastic stability coefficient divided by I<sub>E</sub>.
 - §7.3.3.6 says for the response spectrum method that P-Δ is not considered again when the analysis includes it. Windforma reads the same for a time history, so a run with P-Δ does not amplify its drift a second time. Without P-Δ the stability condition stays open.
+- KDS asks for CQC when the periods of successive modes lie within 25 %. Windforma looks at successive modes among those that move at least 1 % of the mass in the analysed direction, because a mode that does not respond to that direction adds nothing to the combination.
+- The period that step 4 compares with C<sub>u</sub> T<sub>a</sub> is, for a response spectrum analysis, the period of the mode with the largest mass share in that direction.
 
 What the design values do not include:
 
@@ -391,10 +487,14 @@ The built-in wind record is synthetic: a von Kármán spectrum with a 20 m/s mea
 | Time step accuracy | Peak displacements and drifts match the exact solution for a record that varies linearly between samples within 2 % |
 | Spectrum scaling | Only when a design spectrum is entered: an independent Newmark oscillator at the controlling period reaches the required level within 1 % |
 | Suite scaling | Only for a suite scaled by its average: independent Newmark oscillators, one for every scaled record, reach the required level on average within 1 % at the controlling period |
+| Modal response | Only for a response spectrum analysis: OpenSees, loaded with the inertia forces of one mode at a time, gives the floor displacements and the story shears of the modal solution within 1 × 10⁻⁶. Enough modes are solved to cover 99 % of the mass in each direction |
+| All of the mass | Only for a response spectrum analysis: the modes together reproduce a uniform push on every floor within 1 × 10⁻⁹, so no mass is left out of the combination |
 
 The checks down to solver agreement show that the two programs solve the same equations. The time step check is different: it compares the numerical method with the exact modal solution, so a time step that is too coarse fails even though both solvers agree.
 
 **How the time step is chosen.** The analysis starts from 25 steps per period of the mode that brings the effective mass to 90 %. Before OpenSees runs, the independent Newmark solution and the exact solution are compared at that step. If their peaks differ by more than 2 %, the step is halved and the comparison repeated, up to four times and never beyond 120,000 steps. OpenSees then runs once at the step that was found, and its own result is checked against the exact solution as before. The analysis record states the number of halvings as `time_step_refinements`; the field is absent when the first step was fine enough. A step you set yourself with `steps_per_sample` is never changed.
+
+A response spectrum analysis runs the checks down to Gravity (P-Δ) and its own two. It has no time steps, so solver agreement and time step accuracy do not apply. The combination rule itself is a statistical estimate of the peak. It is stated on the page, and tested against its published formula, but it cannot be verified against a second solver the way the modal response can.
 
 A record is marked verified only when every check passes. The workspace shows a warning above the results when the time step check fails.
 
@@ -456,6 +556,18 @@ windforma analyze-ground-motion-suite \
 
 `--design-system` takes `rc-special-moment-frame`, `rc-intermediate-moment-frame`, `rc-ordinary-moment-frame`, `steel-special-moment-frame`, `steel-intermediate-moment-frame` or `steel-ordinary-moment-frame`, and `--seismic-class` takes `special`, `i` or `ii`. The suite record then holds a `seismic_design` object with every step, and `--format design-csv` prints the design values of every story. The drift limit of `--drift-limit-pct` and `--require-within-limit` still refer to the elastic design values.
 
+A response spectrum analysis takes the same building model and the three values of the design spectrum:
+
+```sh
+windforma analyze-response-spectrum \
+  --model building.json \
+  --design-sds 0.5 --design-sd1 0.3 --design-long-period 5 \
+  --drift-limit-pct 1.5 \
+  --design-system rc-intermediate-moment-frame --seismic-class i > response-spectrum.json
+```
+
+The directions are the keys of `record_scale` in the model, and each factor multiplies the spectrum. `--combination srss` replaces CQC. `--format story-csv` prints the combined response of every story, `--format modes-csv` every mode with its period, spectral acceleration, mass share and base shear, and `--format design-csv` the design values of every story. Without arguments the command analyses the bundled ten-story frame under S<sub>DS</sub> = 0.5 g, S<sub>D1</sub> = 0.3 g and T<sub>L</sub> = 5 s; add `--drift-limit-pct 1.5 --design-system rc-intermediate-moment-frame --seismic-class i` to reproduce the bundled example. In `modes-csv` and in the record, `participation_factor` belongs to the mode shape scaled to 1 at the roof in the analysed direction, so the factors of all modes add up to 1.
+
 Run `analyze-ground-motion` or `analyze-gust` without arguments to reproduce its bundled example. Without arguments, `analyze-ground-motion-suite` runs the seven bundled records as supplied; add `--design-sds 0.5 --design-sd1 0.3 --design-long-period 5 --drift-limit-pct 1.5 --design-system rc-intermediate-moment-frame --seismic-class i` to reproduce the bundled suite. Add `--format history-csv` for floor displacement and drift histories, or `--require-within-limit` to exit with status 2 when a story exceeds the drift limit. All of them need the structural extra: `python -m pip install 'windforma[structural]'`.
 
 The building model for `analyze-ground-motion` is version 1 JSON:
@@ -495,7 +607,9 @@ windforma-progress {"stage": "transient", "done": 1200, "total": 2400}
 windforma-progress {"stage": "report"}
 ```
 
-Stages are `transfer` for a gust analysis, `model`, `gravity` when P-Δ is included, `scaling` when a design spectrum is given, `reference` for the independent and exact solutions that settle the time step, `transient`, `spectrum` for an earthquake and `report`. The workspace gives the transient stage 85 % of its ring, close to its measured share of the run time in the bundled two-direction example, and shares the rest between the stages that follow. The ring estimates work done. No result depends on it.
+A response spectrum analysis reports `model`, `gravity` when P-Δ is included, `modes`, `verification` and `report`.
+
+Stages of a time history are `transfer` for a gust analysis, `model`, `gravity` when P-Δ is included, `scaling` when a design spectrum is given, `reference` for the independent and exact solutions that settle the time step, `transient`, `spectrum` for an earthquake and `report`. The workspace gives the transient stage 85 % of its ring, close to its measured share of the run time in the bundled two-direction example, and shares the rest between the stages that follow. The ring estimates work done. No result depends on it.
 
 A suite reports the record it is working on as the stage and the step inside that record as `part`, then `statistics` and `report`:
 
@@ -511,10 +625,10 @@ windforma-progress {"stage": "statistics"}
 | Material | Linear elastic members. No yielding, cracking or hysteresis, so results hold only while the structure stays elastic |
 | Floors and supports | Rigid diaphragms with three degrees of freedom per floor (two translations and rotation), fixed column bases |
 | Gravity | An earthquake run includes the linearised story P-Δ effect of the floor weights unless it is left out. Member bowing (P-δ) and member forces from gravity itself are not modelled. Gust runs carry no gravity |
-| Damping | Rayleigh damping equal to the entered ratio at the first period T₁ and at T₁ / 5. Modes between those periods have slightly less damping |
+| Damping | Rayleigh damping equal to the entered ratio at the first period T₁ and at T₁ / 5. Modes between those periods have slightly less damping. A response spectrum analysis uses the 5 % of the design spectrum for every mode |
 | Ground motion | The same horizontal acceleration under every column. No vertical motion and no soil–structure interaction |
 | Start of the record | Both solvers start at rest with zero acceleration. A record that begins with a large acceleration is caught by the time step check |
 | Gust loading | Quasi-steady and fully correlated: all floors gust together. This overstates along-wind gust loads on a large building. Vortex shedding, across-wind and torsional buffeting and aerodynamic damping are not modelled |
-| Design use | One record is not a design check, scaled or not. A suite gives the mean or the largest response that codes ask for, and for KDS 41 17 00:2022 the design values that follow from it, but the records still have to be selected for the site, and the response combined with gravity loads and the other requirements of the code. [What the design values do not include](#readings-and-limits) Gust results do not replace a code gust factor or a wind tunnel study |
+| Design use | One record is not a design check, scaled or not. A suite gives the mean or the largest response that codes ask for, and a response spectrum analysis the combined peak response to the design spectrum. For KDS 41 17 00:2022 both give the design values that follow, but the records still have to be selected for the site, and the response combined with gravity loads and the other requirements of the code. [What the design values do not include](#readings-and-limits) Gust results do not replace a code gust factor or a wind tunnel study |
 
 Stored histories keep at most 30,000 floor samples per analysis. Peaks are always taken from every analysis step.

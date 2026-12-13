@@ -81,6 +81,7 @@
         const swatch = element("i");
         swatch.dataset.series = String(item.slot || index + 1);
         if (item.dash) swatch.dataset.dash = "";
+        if (item.marks) swatch.dataset.mark = "";
         row.append(swatch, document.createTextNode(item.name));
         legend.append(row);
       });
@@ -191,6 +192,12 @@
       }
       spec.series.forEach((item, index) => {
         const slot = String(item.slot || index + 1);
+        if (item.marks) {
+          for (const point of item.points) {
+            items.push(node("circle", { class: "marker", "data-series": slot, cx: sx(point[0]), cy: sy(scaleY(point[1])), r: point[2].radius || 4 }));
+          }
+          return;
+        }
         const path = item.points.map((point, i) => {
           const x = sx(point[0]).toFixed(1), y = sy(scaleY(point[1])).toFixed(1);
           return i ? (item.step ? `H${x}V${y}` : `L${x} ${y}`) : `M${x} ${y}`;
@@ -239,6 +246,27 @@
       if (frame) placeLine(frame.cursor, cursorValue);
     }
 
+    function markAt(px, py) {
+      let best = null, distance = 14;
+      for (const item of spec.series) {
+        if (!item.marks) continue;
+        for (const point of item.points) {
+          const gap = Math.hypot(frame.sx(point[0]) - px, frame.sy(scaleY(point[1])) - py) - (point[2].radius || 4);
+          if (gap < distance) { distance = gap; best = point; }
+        }
+      }
+      return best;
+    }
+
+    function place(px, py, bounds) {
+      tooltip.hidden = false;
+      const width = tooltip.offsetWidth, height = tooltip.offsetHeight;
+      let x = px + 14, y = py - height - 10;
+      if (x + width > bounds.width - 4) x = px - width - 14;
+      if (y < 4) y = py + 14;
+      tooltip.style.transform = `translate(${Math.max(4, x)}px, ${y}px)`;
+    }
+
     function nearest(value) {
       const points = spec.series[0].points;
       let best = 0, distance = Infinity;
@@ -258,6 +286,21 @@
         leave();
         return;
       }
+      const mark = markAt(px, py);
+      if (mark) {
+        hoverIndex = null;
+        frame.crosshair.setAttribute("visibility", "hidden");
+        for (const dot of frame.dots) dot.setAttribute("visibility", "hidden");
+        const list = element("ul");
+        for (const [label, amount] of mark[2].rows) {
+          const row = element("li", "is-plain");
+          row.append(element("span", "", label), element("b", "", amount));
+          list.append(row);
+        }
+        tooltip.replaceChildren(element("strong", "", mark[2].title), list);
+        place(px, py, bounds);
+        return;
+      }
       const value = scan === 0 ? xDomain[0] + (px - margin.left) / inner.width * (xDomain[1] - xDomain[0])
         : yDomain[0] + (margin.top + inner.height - py) / inner.height * (yDomain[1] - yDomain[0]);
       const index = nearest(value);
@@ -268,6 +311,7 @@
       const heading = element("strong", "", `${spec.scanLabel || (scan ? spec.yLabel : spec.xLabel)} ${format(anchor[scan], scan ? digits.y : digits.x)}`);
       const list = element("ul");
       spec.series.forEach((item, order) => {
+        if (item.marks) return;
         const point = item.points[Math.min(index, item.points.length - 1)];
         frame.dots[order].setAttribute("cx", sx(point[0]));
         frame.dots[order].setAttribute("cy", sy(scaleY(point[1])));
@@ -280,12 +324,7 @@
         list.append(row);
       });
       tooltip.replaceChildren(heading, list);
-      tooltip.hidden = false;
-      const width = tooltip.offsetWidth, height = tooltip.offsetHeight;
-      let x = px + 14, y = py - height - 10;
-      if (x + width > bounds.width - 4) x = px - width - 14;
-      if (y < 4) y = py + 14;
-      tooltip.style.transform = `translate(${Math.max(4, x)}px, ${y}px)`;
+      place(px, py, bounds);
       if (spec.onHover) spec.onHover(index, anchor);
     }
     function leave() {
@@ -336,7 +375,8 @@
     const scan = spec.scan === "y" ? 1 : 0;
     const header = element("tr");
     header.append(element("th", "", scan ? spec.yLabel : spec.xLabel));
-    for (const item of spec.series) header.append(element("th", "", `${item.name}${spec.valueUnit ? ` (${spec.valueUnit.trim()})` : ""}`));
+    const lines = spec.series.filter(item => !item.marks);
+    for (const item of lines) header.append(element("th", "", `${item.name}${spec.valueUnit ? ` (${spec.valueUnit.trim()})` : ""}`));
     const head = element("thead");
     head.append(header);
     const body = element("tbody");
@@ -347,7 +387,7 @@
       const label = element("th", "", format(points[i][scan], scan ? digits.y : digits.x));
       label.scope = "row";
       row.append(label);
-      for (const item of spec.series) {
+      for (const item of lines) {
         const value = item.points[Math.min(i, item.points.length - 1)][1 - scan];
         row.append(element("td", "", spec.yFormat ? valueY(value) : format(value, (scan ? digits.x : digits.y) + 1)));
       }

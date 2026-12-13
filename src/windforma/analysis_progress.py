@@ -28,6 +28,12 @@ def ground_stages(scaled: bool, gravity: bool = False) -> tuple[tuple[str, str],
             ("spectrum", "Calculate the response spectrum"), REPORT)
 
 
+def spectrum_stages(gravity: bool = False) -> tuple[tuple[str, str], ...]:
+    weight = (("gravity", "Put the building weight on the columns and check the P-Δ stiffness"),) if gravity else ()
+    return (MODEL, *weight, ("modes", "Read the design spectrum at every vibration period and combine the modes"),
+            ("verification", "Load the frame in OpenSees with the forces of each mode"), REPORT)
+
+
 def suite_stages(names: list[str]) -> tuple[tuple[str, str], ...]:
     return (*((f"{RECORD_STAGE}{index}", f"Record {index} of {len(names)} · {name}") for index, name in enumerate(names, 1)),
             ("statistics", "Take the mean and the largest response of the suite"), ("report", "Collect the results"))
@@ -86,7 +92,7 @@ class AnalysisProgress:
         if run is None:
             return {"state": "idle"}
         if run["finished"]:
-            return {"state": "finished", "message": "The time history is ready"}
+            return {"state": "finished", "message": "The analysis is ready"}
         now = monotonic()
         keys = [name for name, _ in run["stages"]]
         current = keys.index(run["stage"]) if run["stage"] in keys else -1

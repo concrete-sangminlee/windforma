@@ -1,8 +1,8 @@
-"""Present the design values KDS 41 17 00:2022 takes from the elastic response of a record suite."""
+"""Present the design values KDS 41 17 00:2022 takes from an elastic record suite or response spectrum result."""
 
 from html import escape
 
-from .seismic_design import KEY
+from .seismic_design import KEY, RESPONSE_SPECTRUM, TIME_HISTORY
 from .workspace_frame import bar
 from .workspace_shell import icon
 
@@ -15,6 +15,11 @@ EQUATIONS = {
     "7.2-5": "the lower bound of Eq. (7.2-5)",
 }
 RULES = {"mean": "mean of the peaks", "largest": "largest peak"}
+COMBINATIONS = {"cqc": "complete quadratic combination (CQC)", "srss": "square root of the sum of squares (SRSS)"}
+
+
+def spectral(block):
+    return block.get("method", TIME_HISTORY) == RESPONSE_SPECTRUM
 
 
 def kilo(value):
@@ -86,7 +91,9 @@ def design_facts(block):
                                              f'{block["height_m"]:g}<sup>{system["period_exponent"]:g}</sup> · Eq. (7.2-6)'),
         ("Longest period for the static base shear", f'C<sub>u</sub> T<sub>a</sub> = {block["period_limit_coefficient"]:.3g} × '
                                                      f'{block["approximate_period_s"]:.3f} = {block["period_limit_s"]:.3f} s'),
-        ("Response taken from the suite", f'{RULES[block["statistic"]]} of {block["record_count"]} records'),
+        (("Response combined from the modes", f'{COMBINATIONS[block["combination"]]} of {block["mode_count"]} modes')
+         if spectral(block) else
+         ("Response taken from the suite", f'{RULES[block["statistic"]]} of {block["record_count"]} records')),
     ]
     stability = block.get("stability")
     if stability:
@@ -106,7 +113,8 @@ def direction_table(block):
         ("Seismic response coefficient C<sub>s</sub>",
          lambda row: f'{row["seismic_response_coefficient"]:.4f} · Eq. ({row["governing_equation"]})'),
         ("Equivalent static base shear V = C<sub>s</sub> W (kN)", lambda row: kilo(row["static_base_shear_n"])),
-        ("Elastic base shear of the suite (kN)", lambda row: kilo(row["elastic_base_shear_n"])),
+        (f'Elastic base shear of the {"combined modes" if spectral(block) else "suite"} (kN)',
+         lambda row: kilo(row["elastic_base_shear_n"])),
         (f'Reduced base shear V<sub>t</sub> = elastic × I<sub>E</sub> / R (kN)', lambda row: kilo(row["reduced_base_shear_n"])),
         (f'{share * 100:g} % of V (kN)', lambda row: kilo(share * row["static_base_shear_n"])),
         (f'Correction factor C<sub>m</sub> = {share:g} V / V<sub>t</sub>, at least 1', lambda row: f'{row["correction_factor"]:.3f}'),
@@ -140,6 +148,29 @@ def story_table(block):
 def condition_text(row, block):
     key, met = row["key"], row["met"]
     pair = len(block["directions"]) == 2
+    if key == "modal_mass":
+        needed = " and ".join(f'{count} mode{"s" if count != 1 else ""} along {axis.upper()}'
+                              for axis, count in row["modes_for_code_ratio"].items())
+        least = min(row["mass_ratio"].values()) * 100
+        return "Modes included", (f'All {row["mode_count"]} modes of the floor model are combined, which carries {least:.4g} % of the '
+                                  f'mass in each direction. KDS asks for at least {row["code_ratio"] * 100:g} % (§7.3.3.1); '
+                                  f'{needed} would already reach that.')
+    if key == "combination":
+        within = f'{row["close_within"] * 100:g} %'
+        if row["rule"] == "cqc":
+            return "Combination of the modes", ("The modal peaks are combined by CQC, which KDS allows for any spacing of the periods "
+                                                f"and asks for when neighbouring periods lie within {within} (§7.3.3.5(1)).")
+        if met:
+            return "Combination of the modes", ("The modal peaks are combined by SRSS. No two modes that matter in one direction "
+                                                f"have periods within {within} of each other, so KDS allows it (§7.3.3.5(1)).")
+        return "Combination of the modes", (f"The modal peaks are combined by SRSS, yet two modes that matter in one direction have "
+                                            f"periods within {within} of each other. KDS asks for CQC in that case (§7.3.3.5(1)); "
+                                            "choose CQC and run again.")
+    if key == "spectrum_level":
+        scales = " · ".join(f'{axis.upper()} × {value:g}' for axis, value in row["scale"].items())
+        return "Level of the spectrum", (f"The design spectrum acts at full size ({scales})." if met else
+                                         f"The design spectrum is scaled down ({scales}). Design values need the full design "
+                                         "spectrum: set the scale factors to 1 and run again.")
     if key == "scaling_level":
         used, asked = row["required_ratio"] * 100, row["code_ratio"] * 100
         basis = ("1.3 × 90 % for two directions, §7.3.4.1(2)" if pair else "90 % for one direction, §7.3.4.1(3)")
@@ -173,10 +204,12 @@ def condition_text(row, block):
 
 
 def condition_grid(block):
-    count = block["record_count"]
-    rule = ("the mean of the peaks may be used" if block["statistic"] == "mean"
-            else "the largest peak has to be used; seven or more records allow the mean")
-    cells = [(True, "Number of records", f"{count} records: {rule} (§7.3.4.1(1)).")]
+    cells = []
+    if not spectral(block):
+        count = block["record_count"]
+        rule = ("the mean of the peaks may be used" if block["statistic"] == "mean"
+                else "the largest peak has to be used; seven or more records allow the mean")
+        cells.append((True, "Number of records", f"{count} records: {rule} (§7.3.4.1(1))."))
     for row in block["conditions"]:
         passed = row["met"] and (row["key"] != "second_order" or block["stability"]["within"])
         cells.append((passed, *condition_text(row, block)))
@@ -197,23 +230,34 @@ def design_section(summary):
     count = open_conditions(block)
     conditions = ("All of them are met." if not count else
                   f'{count} of them {"is" if count == 1 else "are"} open: read the design values with that in mind.')
-    return f'''<section class="diagnostics design-values" aria-labelledby="design-heading"><h2 id="design-heading">Design values to {escape(block["code"])}</h2>
-      <p>The response above is elastic: it assumes that nothing yields. For a linear time history KDS multiplies story
+    share = f'{block["base_shear_share"] * 100:g} %'
+    if spectral(block):
+        method = "a response spectrum analysis"
+        combined = "Combining the elastic modal peaks first and reducing afterwards gives the same values. "
+        rule = (f'''For a response spectrum analysis KDS divides the spectral acceleration of every mode by R / I<sub>E</sub>
+      (Eq. (7.3-3)), so every combined force is the elastic one times I<sub>E</sub> / R. Forces are raised where the
+      combined base shear falls below {share} of the equivalent static base shear (§7.3.3.5(2)), and drift is judged with
+      the displacement C<sub>d</sub> δ<sub>xe</sub> / I<sub>E</sub> of Eq. (7.3-7) against the allowable drift of Table 8.2-1.''')
+    else:
+        method, combined = "a linear time history", ""
+        rule = (f'''For a linear time history KDS multiplies story
       shears and overturning moments by I<sub>E</sub> / R (§7.3.4.2), raises them where the base shear falls below
-      {block["base_shear_share"] * 100:g} % of the equivalent static base shear (§7.3.3.5), and judges drift with the
-      displacement C<sub>d</sub> δ<sub>xe</sub> / I<sub>E</sub> of Eq. (7.2-13) against the allowable drift of Table 8.2-1.</p>
+      {share} of the equivalent static base shear (§7.3.3.5), and judges drift with the
+      displacement C<sub>d</sub> δ<sub>xe</sub> / I<sub>E</sub> of Eq. (7.2-13) against the allowable drift of Table 8.2-1.''')
+    return f'''<section class="diagnostics design-values" aria-labelledby="design-heading"><h2 id="design-heading">Design values to {escape(block["code"])}</h2>
+      <p>The response above is elastic: it assumes that nothing yields. {rule}</p>
       <div class="panel padded reading-panel">{design_reading(block)}</div>
       {direction_table(block)}
       <p>Every story: the shear for member design, and the displacement and drift after C<sub>d</sub> / R. Displacements
       are at the floor mass centre. The bar shows the larger drift of the story as a share of the allowable drift.</p>
       {story_table(block)}
-      <h3 id="design-conditions">Conditions KDS attaches to a linear time history</h3>
+      <h3 id="design-conditions">Conditions KDS attaches to {method}</h3>
       <p>Windforma checks the conditions it can see in the run. {conditions}</p>
       {condition_grid(block)}
       <div class="panel padded">{design_facts(block)}
-      <p class="assumptions">Windforma applies C<sub>m</sub> to the design value of each direction, and takes drift at the
+      <p class="assumptions">{combined}Windforma applies C<sub>m</sub> to the design value of each direction, and takes drift at the
       plan edge that moves most, which is never below the drift at the mass centre that KDS names. Story drift follows
-      Eq. (7.2-13) applied to the reduced elastic displacement, so it is the elastic drift times C<sub>d</sub> / R. The
+      Eq. ({"7.3-7" if spectral(block) else "7.2-13"}) applied to the reduced elastic displacement, so it is the elastic drift times C<sub>d</sub> / R. The
       stability coefficient of Eq. (7.2-14) is the elastic coefficient divided by I<sub>E</sub>. Not included: accidental
       torsion, the combination of the two directions for member design, vertical seismic force, special seismic loads
       with the overstrength factor Ω<sub>0</sub>, whether this system is permitted for the height and seismic design

@@ -48,7 +48,7 @@
         plan: Math.max(xs[xs.length - 1] - xs[0], ys[ys.length - 1] - ys[0]) };
       const roof = record.levels[record.levels.length - 1].history;
       let reach = -1;
-      roof.ux_m.forEach((ux, index) => {
+      if (roof) roof.ux_m.forEach((ux, index) => {
         const size = Math.hypot(ux, roof.uy_m[index]);
         if (size > reach) {
           reach = size;
@@ -217,6 +217,7 @@
     }
 
     function charts() {
+      if (!record.time_s) return;
       const drift = root.querySelector('[data-chart="drift"]');
       const roof = root.querySelector('[data-chart="roof"]');
       const references = [];
@@ -401,7 +402,7 @@
       const [fx, fy] = record.applied_at_origin || [-1, -1];
       view.setHome({ azimuth: Math.atan2(-fy, -fx) * 180 / Math.PI - 55, elevation: 16 }, false);
       view.setView("iso", false);
-      timeInput.max = String(record.time_s.length - 1);
+      if (record.time_s) timeInput.max = String(record.time_s.length - 1);
       new MutationObserver(() => requestAnimationFrame(recolor)).observe(document.documentElement, { attributes: true, attributeFilter: ["data-theme"] });
       changeDisplay();
     }

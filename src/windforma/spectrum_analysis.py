@@ -1,0 +1,285 @@
+"""Combine the modal responses of a rigid-diaphragm OpenSees frame to a design response spectrum."""
+
+import csv
+from hashlib import sha256
+from io import StringIO
+from math import isfinite, pi
+
+from . import p_delta, progress
+from .design_spectrum import TARGET_DAMPING, design_spectrum, number
+from .drift_check import DriftLimitError
+from .frame_analysis import drift_fields, modal_rows
+from .seismic_design import CLOSE_PERIODS, KEY as DESIGN_KEY, MODAL_MASS_SHARE, read_design, spectrum_design_values
+from .time_history import AXES, GRAVITY_KEY, GRAVITY_M_S2, LIMITS, building_frame, linear_model, read_building, reference_pattern
+
+
+KIND = "opensees_frame_response_spectrum"
+SPECTRUM_KEYS = ("sds_g", "sd1_g", "long_period_s")
+CQC, SRSS = "cqc", "srss"
+COMBINATIONS = (CQC, SRSS)
+VERIFIED_MASS_SHARE = 0.99
+LISTED_MASS_SHARE = 1e-6
+SIGNIFICANT_MASS_SHARE = 0.01
+COMPLETENESS = 1e-9
+SHARE_TOLERANCE = 1e-12
+CURVE_PERIODS = 160
+CURVE_RANGE_S = (0.02, 6.0)
+CURVE_MARGIN = 1.25
+
+
+def read_spectrum(values) -> dict:
+    if not isinstance(values, dict) or set(values) != set(SPECTRUM_KEYS) or not all(number(values[key]) for key in SPECTRUM_KEYS):
+        raise ValueError("Give the design spectrum as finite numbers: " + ", ".join(SPECTRUM_KEYS))
+    spectrum = {key: float(values[key]) for key in SPECTRUM_KEYS}
+    if spectrum["sds_g"] <= 0 or spectrum["sd1_g"] <= 0:
+        raise ValueError("The design spectral accelerations SDS and SD1 must be greater than zero, in g")
+    corner = spectrum["sd1_g"] / spectrum["sds_g"]
+    if spectrum["long_period_s"] < corner:
+        raise ValueError(f"The long-period transition TL must be at least SD1/SDS = {corner:.3g} s")
+    return spectrum
+
+
+def read_limit(limit_pct) -> float:
+    try:
+        limit = float(limit_pct)
+    except (ValueError, TypeError, OverflowError):
+        limit = 0.0
+    if not isfinite(limit) or limit <= 0 or isinstance(limit_pct, bool):
+        raise DriftLimitError("Enter a finite drift limit greater than zero, in percent.")
+    return limit
+
+
+def correlation(omega, ratio):
+    import numpy as np
+
+    omega = np.asarray(omega, dtype=float)
+    beta = omega[None, :] / omega[:, None]
+    return 8 * ratio**2 * (1 + beta) * beta**1.5 / ((1 - beta**2)**2 + 4 * ratio**2 * beta * (1 + beta)**2)
+
+
+def combine(modal, weights):
+    import numpy as np
+
+    return np.sqrt(np.maximum(np.einsum("i...,ij,j...->...", modal, weights, modal), 0.0))
+
+
+def closest_periods(omega, share):
+    import numpy as np
+
+    modes = np.flatnonzero(share >= SIGNIFICANT_MASS_SHARE)
+    if len(modes) < 2:
+        return None
+    ratios = omega[modes[:-1]] / omega[modes[1:]]
+    index = int(np.argmax(ratios))
+    return {"modes": [int(modes[index]) + 1, int(modes[index + 1]) + 1], "period_ratio": float(ratios[index])}
+
+
+def static_response(ops, frame, loads, gravity):
+    import numpy as np
+
+    if gravity is not None:
+        return p_delta.loaded_sway(ops, frame, gravity, loads)
+    frame.build(ops)
+    ops.timeSeries("Linear", 1)
+    ops.pattern("Plain", 1, 1)
+    frame.apply(ops, loads)
+    ops.integrator("LoadControl", 1.)
+    ops.analysis("Static")
+    if ops.analyze(1) != 0:
+        raise ValueError("OpenSees could not solve the frame under the forces of a vibration mode")
+    state = np.array(frame.master_state(ops))
+    shears = np.zeros((len(frame.zs), 2))
+    for tag, level, _, _ in frame.columns:
+        shears[level - 1] += ops.eleForce(tag)[6:8]
+    return state, shears
+
+
+def static_error(expected, carried, state, shears, floors):
+    import numpy as np
+
+    worst = float(np.max(np.abs(shears - carried)) / np.max(np.abs(carried)))
+    for d, floor in enumerate(floors):
+        scale = float(np.max(np.abs(expected[d::3])))
+        if scale > floor:
+            worst = max(worst, float(np.max(np.abs(state[d::3] - expected[d::3])) / scale))
+    return worst
+
+
+def direction_response(frame, elastic, mass, omega, shapes, d, acceleration, weights):
+    import numpy as np
+
+    count = len(frame.zs)
+    influence = np.zeros(len(mass))
+    influence[d::3] = 1.0
+    generalized = np.einsum("ij,i,ij->j", shapes, mass, shapes)
+    participation = shapes.T @ (mass * influence) / generalized
+    share = participation**2 * generalized / mass[d::3].sum()
+    displacement = shapes * (participation * acceleration / omega**2)
+    restoring = elastic @ displacement
+    shear = np.cumsum(restoring[d::3][::-1], axis=0)[::-1]
+    edges = drift_fields(frame, displacement.T.reshape(len(omega), count, 3))[AXES[d]]["edges"]
+    return {
+        "participation": participation, "share": share, "displacement": displacement, "restoring": restoring,
+        "forces": mass[:, None] * shapes * (participation * acceleration), "shear": shear,
+        "completeness": float(np.max(np.abs(shapes @ participation - influence))),
+        "combined": {
+            "displacement": combine(displacement[d::3].T, weights), "shear": combine(shear.T, weights),
+            "overturning": float(combine(np.array(frame.zs) @ restoring[d::3], weights)),
+            "drift": [(position, combine(values, weights)) for position, values in edges],
+        },
+    }
+
+
+def modes_for(share, target):
+    import numpy as np
+
+    ranked = np.argsort(-share, kind="stable")
+    return ranked[:int(np.searchsorted(np.cumsum(share[ranked]), target - SHARE_TOLERANCE)) + 1]
+
+
+def drift_check(levels, axes, limit):
+    intervals = []
+    for level in levels:
+        for axis in axes:
+            drift = level["drift_ratio"][axis]["value"] * 100
+            intervals.append({"id": level["id"], "axis": axis, "lower_z_m": level["z_m"] - level["height_m"], "upper_z_m": level["z_m"],
+                              "drift_pct": drift, "edge_m": level["drift_ratio"][axis]["edge_m"],
+                              "utilization_pct": drift / limit * 100,
+                              "status": "exceeds" if drift > limit else "at_limit" if drift == limit else "within"})
+    index = max(range(len(intervals)), key=lambda i: intervals[i]["drift_pct"])
+    return {"limit_pct": limit, "intervals": intervals, "governing_index": index,
+            "exceeded_count": sum(row["status"] == "exceeds" for row in intervals)}
+
+
+def analyze_response_spectrum(model_raw: bytes, spectrum, combination=CQC, drift_limit_pct=None, design=None) -> dict:
+    model = read_building(model_raw)
+    spectrum = read_spectrum(spectrum)
+    if combination not in COMBINATIONS:
+        raise ValueError("Combine the modes by CQC or SRSS")
+    if drift_limit_pct is not None:
+        drift_limit_pct = read_limit(drift_limit_pct)
+    if design is not None:
+        design = read_design(design)
+    import numpy as np
+    import openseespy.opensees as ops
+
+    frame, stories = building_frame(model)
+    if ops.getNodeTags() or ops.getEleTags():
+        raise ValueError("Use a fresh OpenSees interpreter for the response spectrum analysis")
+    gravity = [model[GRAVITY_KEY] * GRAVITY_M_S2 * mass for mass in frame.masses] if GRAVITY_KEY in model else None
+    count = len(frame.zs)
+    axes = [axis for axis in AXES if axis in model["record_scale"]]
+    directions, responses = {}, {}
+    try:
+        system = linear_model(ops, frame, reference_pattern(frame, stories), model["modes"], gravity)
+        checks, errors, omega, shapes = system.checks, system.errors, system.reduced_omega, system.reduced_shapes
+        progress.report("modes")
+        periods = 2 * pi / omega
+        ordinate = design_spectrum(periods, spectrum["sds_g"], spectrum["sd1_g"], spectrum["long_period_s"])
+        weights = correlation(omega, TARGET_DAMPING) if combination == CQC else np.eye(len(omega))
+        errors["modal_static_relative"], errors["modal_completeness"] = 0.0, 0.0
+        for axis in axes:
+            d = AXES.index(axis)
+            scale = abs(model["record_scale"][axis])
+            responses[axis] = direction_response(frame, system.elastic, system.mass, omega, shapes, d,
+                                                 scale * ordinate * GRAVITY_M_S2, weights)
+        runs = [(axis, int(index)) for axis in axes for index in modes_for(responses[axis]["share"], VERIFIED_MASS_SHARE)]
+        progress.report("verification")
+        for axis, index in runs:
+            response = responses[axis]
+            pattern = {"diaphragm": [tuple(response["forces"][3 * k:3 * k + 3, index]) for k in range(count)],
+                       "column_vertical": [np.zeros(frame.per_level) for _ in range(count)]}
+            state, shears = static_response(ops, frame, pattern, gravity)
+            ops.wipe()
+            carried = np.cumsum(response["restoring"][:, index].reshape(count, 3)[::-1, :2], axis=0)[::-1]
+            errors["modal_static_relative"] = max(errors["modal_static_relative"], static_error(
+                response["displacement"][:, index], carried, state, shears, system.floors[:3]))
+        for axis in axes:
+            response = responses[axis]
+            share, combined = response["share"], response["combined"]
+            scale = abs(model["record_scale"][axis])
+            roof = shapes[3 * (count - 1) + AXES.index(axis)]
+            errors["modal_completeness"] = max(errors["modal_completeness"], response["completeness"])
+            directions[axis] = {
+                "spectrum_scale": scale, "fundamental_period_s": float(periods[int(np.argmax(share))]),
+                "mass_ratio": float(share.sum()), "modes_for_code_mass": len(modes_for(share, MODAL_MASS_SHARE)),
+                "verified_modes": sorted(int(index) + 1 for index in modes_for(share, VERIFIED_MASS_SHARE)),
+                "closest_periods": closest_periods(omega, share),
+                "modes": [{"mode": int(index) + 1, "period_s": float(periods[index]),
+                           "spectral_acceleration_g": float(scale * ordinate[index]),
+                           "participation_factor": float(response["participation"][index] * roof[index]),
+                           "effective_mass_ratio": float(share[index]),
+                           "base_shear_n": float(response["shear"][0, index])}
+                          for index in np.flatnonzero(share >= LISTED_MASS_SHARE)],
+                "base_shear_n": float(combined["shear"][0]), "overturning_moment_nm": combined["overturning"],
+                "roof_displacement_m": float(combined["displacement"][-1]),
+            }
+    finally:
+        ops.wipe()
+    checks["modal_static_response"] = errors["modal_static_relative"] <= LIMITS["solver_relative"]
+    checks["modal_completeness"] = errors["modal_completeness"] <= COMPLETENESS
+    levels = []
+    for k, story in enumerate(frame.ids):
+        row = {"id": story, "z_m": frame.zs[k], "height_m": frame.heights[k], "mass_kg": frame.masses[k],
+               "displacement_m": {}, "drift_ratio": {}, "story_shear_n": {}}
+        for axis in axes:
+            combined = responses[axis]["combined"]
+            position, values = max(combined["drift"], key=lambda edge: float(edge[1][k]))
+            row["displacement_m"][axis] = float(combined["displacement"][k])
+            row["drift_ratio"][axis] = {"value": float(values[k]), "edge_m": position}
+            row["story_shear_n"][axis] = float(combined["shear"][k])
+        levels.append(row)
+    closest = [directions[axis]["closest_periods"] for axis in axes if directions[axis]["closest_periods"]]
+    listed = [row["period_s"] for axis in axes for row in directions[axis]["modes"]]
+    shortest, longest = min(CURVE_RANGE_S[0], min(listed)), max(CURVE_RANGE_S[1], CURVE_MARGIN * max(listed))
+    corner = spectrum["sd1_g"] / spectrum["sds_g"]
+    corners = [period for period in (0.2 * corner, corner, spectrum["long_period_s"]) if shortest < period < longest]
+    curve = sorted({float(f"{value:.6g}") for value in (*np.geomspace(shortest, longest, CURVE_PERIODS), *corners)})
+    report = {
+        "schema_version": 1, "kind": KIND, "verified": all(checks.values()), "checks": checks, "errors": errors,
+        "tolerances": {**LIMITS, "modal_completeness": COMPLETENESS, "verified_mass_share": VERIFIED_MASS_SHARE},
+        "opensees_version": ops.version(), "sha256": {"model": sha256(model_raw).hexdigest()}, "model": model,
+        "frame": {"type": "fixed_base_linear_elastic_3d_moment_frame_with_rigid_diaphragms",
+                  "column_lines_x_m": frame.xs, "column_lines_y_m": frame.ys, "mass_center_xy_m": list(frame.center),
+                  "plan_m": list(frame.plan), "column_count": len(frame.columns), "beam_count": len(frame.beams),
+                  "sections": frame.sections},
+        "modes": modal_rows(frame, system.omega, omega, system.shapes),
+        "spectrum": {**spectrum, "damping_ratio": TARGET_DAMPING, "period_s": curve,
+                     "acceleration_g": design_spectrum(curve, spectrum["sds_g"], spectrum["sd1_g"],
+                                                       spectrum["long_period_s"]).tolist()},
+        "combination": {"rule": combination, "damping_ratio": TARGET_DAMPING, "mode_count": len(omega),
+                        "close_within": CLOSE_PERIODS,
+                        "close_modes": any(row["period_ratio"] > 1 - CLOSE_PERIODS for row in closest)},
+        "directions": directions, "levels": levels,
+    }
+    if system.second_order is not None:
+        report["p_delta"] = {"gravity_load_factor": model[GRAVITY_KEY], **system.second_order}
+    if drift_limit_pct is not None:
+        report["drift_check"] = drift_check(levels, axes, drift_limit_pct)
+    if design is not None:
+        report[DESIGN_KEY] = spectrum_design_values(report, design)
+    progress.report("report")
+    return report
+
+
+def story_csv(report: dict) -> str:
+    buffer = StringIO(newline="")
+    writer = csv.writer(buffer, lineterminator="\n")
+    writer.writerow(("story_id", "top_z_m", "direction", "displacement_m", "drift_ratio", "drift_edge_m", "story_shear_n"))
+    for level in report["levels"]:
+        for axis in report["directions"]:
+            writer.writerow((level["id"], level["z_m"], axis, level["displacement_m"][axis], level["drift_ratio"][axis]["value"],
+                             level["drift_ratio"][axis]["edge_m"], level["story_shear_n"][axis]))
+    return buffer.getvalue()
+
+
+def modes_csv(report: dict) -> str:
+    buffer = StringIO(newline="")
+    writer = csv.writer(buffer, lineterminator="\n")
+    writer.writerow(("direction", "mode", "period_s", "spectral_acceleration_g", "participation_factor", "effective_mass_ratio",
+                     "base_shear_n"))
+    for axis, direction in report["directions"].items():
+        for row in direction["modes"]:
+            writer.writerow((axis, row["mode"], row["period_s"], row["spectral_acceleration_g"], row["participation_factor"],
+                             row["effective_mass_ratio"], row["base_shear_n"]))
+    return buffer.getvalue()

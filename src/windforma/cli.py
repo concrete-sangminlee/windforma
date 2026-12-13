@@ -142,6 +142,15 @@ def design_choice(args):
     return {"system": args.design_system.replace("-", "_"), "seismic_class": args.seismic_class}
 
 
+def spectrum_choice(args, bundled):
+    design = (args.design_sds, args.design_sd1, args.design_long_period)
+    if all(value is None for value in design) and args.model is None:
+        return bundled
+    if None in design:
+        raise ValueError("Supply the design spectrum: --design-sds, --design-sd1 and --design-long-period")
+    return dict(zip(("sds_g", "sd1_g", "long_period_s"), design))
+
+
 def chosen_suite(args, bundled):
     files = {"x": args.records_x, "y": args.records_y}
     if args.model is None and not any(files.values()) and not args.names:
@@ -577,6 +586,21 @@ def main(argv=None) -> int:
                              help="scaling period range as factors of the fundamental period (default: 0.2 1.5)")
         seismic.add_argument("--scaling-ratio", type=float, default=DEFAULT_REQUIRED_RATIO,
                              help="smallest allowed ratio of the scaled record spectrum to the design spectrum (default: 1)")
+    modal = commands.add_parser("analyze-response-spectrum",
+                                help="combine the vibration modes of a rigid-diaphragm OpenSees moment frame to a design spectrum")
+    modal.add_argument("--model", type=Path, help="the model JSON of analyze-ground-motion (default: bundled ten-story frame)")
+    modal.add_argument("--design-sds", type=float, help="short-period design spectral acceleration SDS in g")
+    modal.add_argument("--design-sd1", type=float, help="design spectral acceleration at 1 s, SD1, in g")
+    modal.add_argument("--design-long-period", type=float, help="long-period transition TL of the design spectrum in s")
+    modal.add_argument("--combination", choices=("cqc", "srss"), default="cqc",
+                       help="combine the modal peaks by the complete quadratic combination or the square root of the sum of squares")
+    modal.add_argument("--drift-limit-pct", help="assess story drift against a project limit in percent")
+    modal.add_argument("--require-within-limit", action="store_true",
+                       help="exit with status 2 when any story exceeds the entered drift limit")
+    modal.add_argument("--design-system", choices=tuple(key.replace("_", "-") for key in SYSTEMS),
+                       help="state KDS 41 17 00:2022 design values for this seismic force-resisting system")
+    modal.add_argument("--seismic-class", choices=tuple(CLASSES), help="KDS seismic class of the building: special, i or ii")
+    modal.add_argument("--format", choices=("json", "story-csv", "modes-csv", "design-csv"), default="json")
     gust = commands.add_parser("analyze-gust", help="run a linear gust time history of the OpenSees frame under CFD story loads")
     gust.add_argument("--case", type=Path, help="solved STL case (default: bundled 45-degree tower)")
     gust.add_argument("--loads", type=Path, help="simultaneous structural load CSV")
@@ -1103,6 +1127,25 @@ def main(argv=None) -> int:
             if args.require_within_limit and summary["drift_check"]["exceeded_count"]:
                 return 2
             return 0 if summary["verified"] else 2
+        if args.action == "analyze-response-spectrum":
+            from .seismic_design import design_csv
+            from .spectrum_analysis import analyze_response_spectrum, modes_csv, story_csv
+            from .workspace_example import SEISMIC_MODEL, SPECTRUM
+
+            if args.require_within_limit and args.drift_limit_pct is None:
+                raise ValueError("--require-within-limit requires --drift-limit-pct.")
+            try:
+                report = analyze_response_spectrum((args.model or SEISMIC_MODEL).read_bytes(), spectrum_choice(args, SPECTRUM),
+                                                   args.combination, args.drift_limit_pct, design_choice(args))
+            except (KeyError, TypeError, IndexError) as error:
+                raise ValueError(f"incomplete response spectrum input ({error})") from error
+            if args.format == "json":
+                print(json.dumps(report, allow_nan=False, separators=(",", ":")))
+            else:
+                sys.stdout.write({"story-csv": story_csv, "modes-csv": modes_csv, "design-csv": design_csv}[args.format](report))
+            if args.require_within_limit and report["drift_check"]["exceeded_count"]:
+                return 2
+            return 0 if report["verified"] else 2
         if args.action in ("analyze-ground-motion", "analyze-gust"):
             from .time_history import analyze_ground_motion, analyze_gust, history_csv
             from .workspace_example import FRAME_LOADS, FRAME_MODEL, FRAME_SCHEDULE, GUST_RECORD, SEISMIC_MODEL, SEISMIC_RECORDS, TOWER

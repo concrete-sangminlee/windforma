@@ -46,7 +46,7 @@ from .workspace_design import (
 )
 from .workspace_example import (
     EXAMPLE_NAME, EXAMPLE_ROOT, EXAMPLE_SCHEDULE, FRAME_LOADS, FRAME_MODEL, FRAME_RECORD, FRAME_SCHEDULE, GUST_HISTORY, GUST_RECORD,
-    SEISMIC_MODEL, SEISMIC_RECORD, SEISMIC_RECORDS, SUITE_RECORD,
+    SEISMIC_MODEL, SEISMIC_RECORD, SEISMIC_RECORDS, SPECTRUM_RECORD, SUITE_RECORD,
     matches_tower_surface, prepare_tower_case, tower_setup_values,
 )
 from .workspace_force import TITLE as FORCE_DIAGNOSTICS_TITLE, render_force_report
@@ -1083,6 +1083,9 @@ class WorkspaceHandler(BaseHTTPRequestHandler):
                           "/example/gust-history"):
             self.show_time_history(route.path, route.query)
             return
+        if route.path in ("/response-spectrum", "/example/response-spectrum"):
+            self.show_response_spectrum(route.path, route.query)
+            return
         if route.path == "/example/structural-import":
             report = read_report(EXAMPLE_ROOT / EXAMPLE_NAME / "structural-import.json")
             if not report:
@@ -2021,7 +2024,7 @@ class WorkspaceHandler(BaseHTTPRequestHandler):
             if any(len(v) != 1 for v in query.values()):
                 raise ValueError("Choose one time history.")
             if path == "/time-history" and not query:
-                self.send_page(render_page("Earthquake time history", history.setup_page(self.token, self.root)))
+                self.send_page(render_page("Earthquake time history", self.time_history_setup()))
                 return
             if path == "/example/time-history-suite" or (path == "/time-history" and "suite" in query and "record" not in query):
                 self.show_record_suite(path, query)
@@ -2110,6 +2113,74 @@ class WorkspaceHandler(BaseHTTPRequestHandler):
                                       back=page["back"], base=page["base"], extra=extra, digest=sha256(raw).hexdigest())
         self.send_page(render_page("Time history", body))
 
+    def time_history_setup(self, values=None, error="") -> str:
+        from . import workspace_spectrum
+
+        return workspace_time_history.setup_page(self.token, self.root, values, error, workspace_spectrum.saved(self.root))
+
+    def show_response_spectrum(self, path: str, query_string: str) -> None:
+        from .seismic_design import KEY as DESIGN_KEY, design_csv
+        from .spectrum_analysis import KIND, modes_csv, story_csv
+        from . import workspace_spectrum as spectrum
+
+        try:
+            query = parse_qs(query_string, max_num_fields=3, keep_blank_values=True)
+            if any(len(v) != 1 for v in query.values()):
+                raise ValueError("Choose one response spectrum analysis.")
+            extra = ""
+            if path == "/example/response-spectrum":
+                raw = SPECTRUM_RECORD.read_bytes()
+                model = SEISMIC_MODEL
+                page = {"heading": "Ten-story frame under a design spectrum", "base": path}
+                extra = ('<section class="diagnostics screen-only" aria-labelledby="next-heading"><h2 id="next-heading">Try your own building</h2>'
+                         '<div class="panel padded"><p>Change the stories, the frame or the design spectrum and run it again: choose '
+                         '<strong>No record: design spectrum only</strong> as the record source. '
+                         '<a href="/time-history">Set up an earthquake time history</a></p></div></section>')
+            else:
+                key = query.pop("result")[0]
+                folder = workspace_time_history.saved_folder(self.root, spectrum.STORE, key)
+                raw = workspace_frame.read_saved_file(folder / spectrum.RECORD, key)
+                model = folder / spectrum.MODEL
+                page = {"heading": "Response spectrum analysis", "base": spectrum.spectrum_url(key)}
+            report = json.loads(raw)
+            if report.get("kind") != KIND:
+                raise ValueError("Unknown response spectrum record.")
+            if query == {"data": ["1"]}:
+                self.send_content(raw, "application/json; charset=utf-8", 200)
+                return
+            if "file" in query:
+                filename = query["file"][0]
+                if len(query) != 1:
+                    raise ValueError("Choose one response spectrum file.")
+                if filename == spectrum.RECORD:
+                    data = raw
+                elif filename == spectrum.STORIES:
+                    data = story_csv(report).encode()
+                elif filename == spectrum.MODES:
+                    data = modes_csv(report).encode()
+                elif filename == spectrum.DESIGN_FILE and DESIGN_KEY in report:
+                    data = design_csv(report).encode()
+                elif filename == spectrum.MODEL:
+                    data = model.read_bytes()
+                    if sha256(data).hexdigest() != report["sha256"]["model"]:
+                        raise ValueError("A saved response spectrum file differs from its verification fingerprint.")
+                else:
+                    raise ValueError("Unknown response spectrum file.")
+                mime = {"json": "application/json", "csv": "text/csv"}[filename.rsplit(".", 1)[1]]
+                self.send_content(data, mime + "; charset=utf-8", 200, attachment=filename)
+                return
+            if query:
+                raise ValueError("Unknown response spectrum option.")
+        except FileNotFoundError:
+            self.send_error(404, "Saved response spectrum analysis unavailable")
+            return
+        except (ValueError, OSError, KeyError, TypeError):
+            self.send_error(400, "Invalid response spectrum request")
+            return
+        body = spectrum.render_spectrum(report, heading=page["heading"], back=("Earthquake time history", "/time-history"),
+                                        base=page["base"], extra=extra, digest=sha256(raw).hexdigest())
+        self.send_page(render_page("Response spectrum analysis", body))
+
     def calculate_time_history(self) -> None:
         history = workspace_time_history
         if self.headers.get_content_type() != "multipart/form-data":
@@ -2127,7 +2198,13 @@ class WorkspaceHandler(BaseHTTPRequestHandler):
             fields = {key: values.get(key, b"").decode("utf-8") for key in history.FIELD_NAMES}
             uploads = {axis: list(zip(filenames.get(f"record_{axis}", ()), values.get(f"record_{axis}", ()), strict=True))
                        for axis in history.GROUND}
-            location = history.run_ground_motion(self.root, fields, uploads, values.get("progress", b"").decode("ascii", "replace"))
+            progress = values.get("progress", b"").decode("ascii", "replace")
+            if fields["motion"] == history.SPECTRUM_SOURCE:
+                from .workspace_spectrum import run_spectrum
+
+                location = run_spectrum(self.root, fields, progress)
+            else:
+                location = history.run_ground_motion(self.root, fields, uploads, progress)
         except PermissionError:
             self.send_error(403)
             return
@@ -2135,7 +2212,7 @@ class WorkspaceHandler(BaseHTTPRequestHandler):
             self.send_error(408)
             return
         except (ValueError, OSError) as error:
-            self.send_page(render_page("Earthquake time history", history.setup_page(self.token, self.root, fields, str(error))), 422)
+            self.send_page(render_page("Earthquake time history", self.time_history_setup(fields, str(error))), 422)
             return
         self.redirect_page(location)
 

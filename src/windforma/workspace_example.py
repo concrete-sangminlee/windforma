@@ -30,6 +30,8 @@ SUITE_TARGET = {"sds_g": 0.5, "sd1_g": 0.3, "long_period_s": 5.0, "lower_period_
                 "required_ratio": 1.0}
 SUITE_DRIFT_LIMIT_PCT = "1.5"
 SUITE_DESIGN = {"system": "rc_intermediate_moment_frame", "seismic_class": "i"}
+SPECTRUM_RECORD = SEISMIC / "response-spectrum.json"
+SPECTRUM = {key: SUITE_TARGET[key] for key in ("sds_g", "sd1_g", "long_period_s")}
 GUST = EXAMPLE_ROOT / "gust"
 GUST_RECORD = GUST / "wind-speed.csv"
 GUST_HISTORY = GUST / "time-history.json"
