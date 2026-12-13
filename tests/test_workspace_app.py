@@ -21,6 +21,7 @@ from windforma.mesh import block_mesh
 from windforma.runner import foam_command
 from windforma.stl_mesh import background_mesh
 from windforma.workspace import workspace_server
+from windforma.seismic_design import KEY as DESIGN_KEY, design_csv
 from windforma.time_history import read_building
 from windforma.workspace_example import (
     FRAME_LOADS, FRAME_MODEL, FRAME_RECORD, FRAME_SCHEDULE, GUST_HISTORY, GUST_RECORD, SEISMIC_MODEL, SEISMIC_RECORD, SEISMIC_RECORDS,
@@ -276,6 +277,10 @@ class ServerTests(unittest.TestCase):
             self.assertIn(history.SUITE_STORIES, headers["Content-Disposition"])
             self.assertTrue(headers["Content-Type"].startswith("text/csv"))
             self.assertEqual(len(body.decode().splitlines()), 1 + 8 * len(summary["levels"]))
+            status, headers, body = workspace.get(f"{base}?file=design-values.csv")
+            self.assertIn("design-values.csv", headers["Content-Disposition"])
+            self.assertEqual(body.decode(), design_csv(summary))
+            self.assertIn(f'href="{base}?file=design-values.csv"', page)
             for path, expected in ((f"{base}?file=inputs.json", 400), (f"{base}?data=2", 400), (f"{base}?record=1", 400),
                                    (f"{base}?file={history.MODEL}&data=1", 400), ("/time-history?suite=" + "0" * 64, 404),
                                    ("/time-history?suite=..", 400), (f"/time-history?suite={'0' * 64}&record=1", 404)):
@@ -318,6 +323,8 @@ class ServerTests(unittest.TestCase):
                 self.assertIn(expected, page)
             self.assertNotIn('data-chart="suite-drift-y"', page)
             self.assertEqual(workspace.get(f"{location}&file={history.SUITE_RECORD}")[2], raw)
+            self.assertEqual(workspace.get(f"{location}&file=design-values.csv")[0], 400)
+            self.assertNotIn("design-values.csv", page)
             model = workspace.get(f"{location}&file={history.MODEL}")[2]
             self.assertEqual(sha256(model).hexdigest(), summary["sha256"]["model"])
             stories = workspace.get(f"{location}&file={history.SUITE_STORIES}")[2].decode().splitlines()
@@ -372,6 +379,38 @@ class ServerTests(unittest.TestCase):
                                              [*files, ("record_y", "a near.csv", records[0])])
             self.assertEqual(status, 422)
             self.assertIn("same number of record files along X and Y", body.decode())
+            three = [*files, ("record_x", "c mid.csv", pulse(0.02, 120, 0.55, 0.25))]
+            code = {**design, "design_system": "steel_ordinary_moment_frame", "seismic_class": "ii"}
+            cases = {
+                "need a suite of at least 3 records": (code, files),
+                "need the design spectrum": ({**fields, "design_system": code["design_system"], "seismic_class": "ii"}, three),
+                "Choose the seismic class of the building": ({**code, "seismic_class": ""}, three),
+                "or clear the seismic class": ({**code, "design_system": ""}, three),
+                "structural system for the design values from the list": ({**code, "design_system": "timber_frame"}, three),
+            }
+            for message, (values, uploads) in cases.items():
+                with self.subTest(message):
+                    status, _, body = workspace.post("/time-history", values, uploads)
+                    self.assertEqual(status, 422)
+                    self.assertIn(message, body.decode())
+                    self.assertIn("<details open><summary>Design values to KDS 41 17 00 (optional)</summary>", body.decode())
+            status, headers, _ = workspace.post("/time-history", code, three)
+            self.assertEqual(status, 303)
+            designed = json.loads(workspace.get(headers["Location"] + "&data=1")[2])
+            block = designed[DESIGN_KEY]
+            self.assertTrue(designed["verified"], designed["checks"])
+            self.assertEqual((block["system"]["key"], block["seismic_class"]["key"], block["statistic"], list(block["directions"])),
+                             ("steel_ordinary_moment_frame", "ii", "largest", ["x"]))
+            self.assertEqual({row["key"]: row["met"] for row in block["conditions"]},
+                             {"scaling_level": True, "scaling_range": True, "long_period": True, "second_order": False})
+            page = workspace.get(headers["Location"])[2].decode()
+            for expected in ("Design values to KDS 41 17 00:2022", "steel ordinary moment frame", "90 % for one direction, §7.3.4.1(3)",
+                             "Sway stability · open", "P-Δ was left out", "1 of them is open",
+                             "3 records: the largest peak has to be used", "design-values.csv"):
+                self.assertIn(expected, page)
+            self.assertNotIn("Along Y", page)
+            self.assertEqual(workspace.get(headers["Location"] + "&file=design-values.csv")[2].decode(), design_csv(designed))
+            self.assertIn("3 records · largest peak · 3 stories · KDS design values · roof ", workspace.get("/time-history")[2].decode())
             folder = history.saved_folder(Path(root), history.SUITE_STORE, key)
             (folder / history.suite_report(1)).write_bytes(b"{}")
             self.assertEqual(workspace.get(second)[0], 400)
@@ -541,8 +580,8 @@ class RecordSuitePageTests(unittest.TestCase):
             self.assertIn(expected, page)
         self.assertEqual(page.count('<span class="status passed">Passed</span>'), 7)
         self.assertEqual(page.count('<th scope="row">Synthetic '), 7)
-        self.assertEqual(page.count('data-state="passed"'), 2)
-        self.assertEqual(page.count('<th scope="row">L'), 2 * len(summary["levels"]))
+        self.assertEqual((page.count('data-state="passed"'), page.count('data-state="review"')), (6, 2))
+        self.assertEqual(page.count('<th scope="row">L'), 3 * len(summary["levels"]))
         self.assertNotIn("This suite holds", page)
         self.assertNotIn("<a href=\"/time-history?suite", page)
         linked = self.render(summary, lambda index: f"/time-history?suite=key&record={index + 1}", False)
@@ -550,11 +589,55 @@ class RecordSuitePageTests(unittest.TestCase):
         self.assertIn("Open a record to see its histories", linked)
         self.assertNotIn("synthetic and only demonstrate", linked)
         self.assertEqual(workspace_time_history.suite_label(summary),
-                         f'7 records · mean of the peaks · 10 stories · P-Δ · roof '
+                         f'7 records · mean of the peaks · 10 stories · P-Δ · KDS design values · roof '
                          f'{summary["levels"][-1]["peak_displacement_m"]["x"]["design"] * 1000:.1f} mm X · verified')
+
+    def test_suite_page_states_design_values_and_the_conditions_of_the_code(self):
+        summary = json.loads(SUITE_RECORD.read_bytes())
+        block = summary[DESIGN_KEY]
+        page = self.render(summary)
+        x, governing = block["directions"]["x"], block["drift"]["governing"]
+        for expected in (
+                'aria-labelledby="design-heading"', "Design values to KDS 41 17 00:2022", "reinforced concrete intermediate moment frame",
+                "Table 6.2-1 row 3-i", "seismic class I</strong>", '<span class="status within">Within the KDS allowable drift</span>',
+                f'{governing["design_drift_ratio"] * 100:.3f} % in L03 X', "is raised by C<sub>m</sub> = 1.106",
+                f'<tr class="is-result"><th scope="row">Design base shear (kN)</th><td>{x["design_base_shear_n"] / 1000:,.0f}</td>',
+                "0.0534 · Eq. (7.2-3)", 'aria-label="Design base shear, step by step"', 'aria-label="Design values of every story"',
+                "Number of records · met", "Scaling level · open", "at least 117 % for amplitude-scaled recorded motions",
+                "Scaling range · met", "Long-period transition · met", "Both orientations · open", "Sway stability · met",
+                "2 of them are open", "at most 0.111 by Eq. (7.2-15) with β = 1", "Every value above is <strong>elastic</strong>",
+                "the design base shear becomes <strong>961 kN along X and 941 kN along Y</strong>",
+                "KDS judges it after multiplying by C<sub>d</sub> / R.", "X direction · elastic · "):
+            self.assertIn(expected, page)
+        self.assertNotIn("Compare it with the drift limit of your design code", page)
+        x.update(correction_factor=1.0, design_base_shear_n=x["reduced_base_shear_n"], period_limited=True)
+        governing["design_drift_ratio"] = 0.0162
+        block["drift"]["within"] = False
+        block["stability"]["within"] = False
+        for row in block["conditions"]:
+            row["met"] = True
+        page = self.render(summary)
+        for expected in ("so the forces are used as they are", "limited to C<sub>u</sub> T<sub>a</sub>",
+                         '<span class="status exceeded">Above the KDS allowable drift</span>', "stiffen the frame before relying",
+                         "Scaling level · met", "Both orientations · met", "Every record was analysed a second time",
+                         "Sway stability · open", "θ is above its limit", "1 of them is open"):
+            self.assertIn(expected, page)
+        del block["stability"], block["directions"]["y"]
+        block["conditions"] = [row for row in block["conditions"] if row["key"] != "components_exchanged"]
+        block["conditions"][-1]["met"] = False
+        block["conditions"][1]["met"] = False
+        for level in block["levels"]:
+            for quantity in ("design_story_shear_n", "design_displacement_m", "design_drift_ratio", "drift_utilization"):
+                del level[quantity]["y"]
+        page = self.render(summary)
+        for expected in ("P-Δ was left out", "90 % for one direction, §7.3.4.1(3)", "; KDS asks for 0.2 to 1.5 times", "2 of them are open"):
+            self.assertIn(expected, page)
+        for missing in ("Along Y", "Both orientations", "Stability coefficient θ"):
+            self.assertNotIn(missing, page)
 
     def test_suite_page_reads_few_records_failed_checks_and_other_scaling(self):
         summary = json.loads(SUITE_RECORD.read_bytes())
+        del summary[DESIGN_KEY]
         summary["statistic"].update(rule="largest", record_count=2)
         summary["records"][2].update(verified=False, name="<Record 3>")
         summary["checks"]["records_verified"] = False
@@ -572,6 +655,9 @@ class RecordSuitePageTests(unittest.TestCase):
         self.assertNotIn("<Record 3>", page)
         self.assertNotIn("Suite scaling ·", page)
         self.assertEqual(page.count('data-state="review"'), 1)
+        self.assertIn("Choose Design values to KDS 41 17 00 when you set up a run", page)
+        for missing in ("design-heading", "KDS allowable drift", "design-values.csv"):
+            self.assertNotIn(missing, page)
         self.assertIn("review checks", workspace_time_history.suite_label(summary))
         scaling = summary.pop("spectrum_scaling")
         summary["response_spectra"] = {"damping_ratio": 0.05, "period_s": scaling["period_s"],
@@ -579,7 +665,8 @@ class RecordSuitePageTests(unittest.TestCase):
                                        "mean_pseudo_acceleration_m_s2": scaling["mean_pseudo_acceleration_m_s2"]}
         del summary["drift_check"], summary["p_delta"]
         plain = self.render(summary)
-        for expected in ("Record spectra", "No design spectrum was entered", "Not included · first-order analysis"):
+        for expected in ("Record spectra", "No design spectrum was entered", "Not included · first-order analysis",
+                         "Scale the suite to a design spectrum and choose Design values to KDS 41 17 00"):
             self.assertIn(expected, plain)
         for missing in ("Scale factor", "Design spectrum scaling", "drift-summary", "Share of drift limit", "Gravity and sway stability",
                         "so that direction is not drawn"):
@@ -593,6 +680,7 @@ class RecordSuitePageTests(unittest.TestCase):
 
     def test_suite_page_names_both_runs_of_every_record_when_the_directions_were_exchanged(self):
         summary = json.loads(SUITE_RECORD.read_bytes())
+        del summary[DESIGN_KEY]
         plain = self.render(summary)
         self.assertIn("choose that under Directions of each record", plain)
         for missing in ("second-run", "larger of its two peaks", "X and Y exchanged"):

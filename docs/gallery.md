@@ -14,6 +14,12 @@ Choose **Time history → Open the solved suite of seven records**. Each thin li
 
 ![Seven records of one frame: the design values, what the result says and the drift profile of every record with the mean and the largest value](images/workspace-record-suite.jpg)
 
+## From the elastic response to design values
+
+The same suite, read as a reinforced concrete intermediate moment frame in seismic class I of KDS 41 17 00:2022. The elastic base shear of 3,619 kN along X becomes a design base shear of 961 kN, set by 85% of the equivalent static base shear, and the design story drift is 0.368% against 1.5% allowed. The page lists two conditions of the code that this demonstration leaves open. [Design values, step by step](time-history.md#design-values-to-kds-41-17-002022)
+
+![Design values of the bundled suite: what they say, the design base shear step by step and the design values of every story](images/workspace-design-values.jpg)
+
 ## Print the calculation report
 
 Choose **Print report** on a result. The page is laid out again for A4 paper or a PDF, with the software versions, the SHA-256 of the analysis record and lines for who prepared and checked it. [What the printed report contains](time-history.md#print-the-calculation-report)

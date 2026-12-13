@@ -1,0 +1,196 @@
+"""Turn the elastic response of a ground motion record suite into the design values of KDS 41 17 00:2022."""
+
+import csv
+from io import StringIO
+from math import fsum
+
+from .time_history import AXES, GRAVITY_M_S2
+
+
+CODE = "KDS 41 17 00:2022"
+KEY = "seismic_design"
+FEWEST_RECORDS = 3
+SHEAR_SHARE = 0.85
+LEAST_COEFFICIENT = 0.01
+LEAST_COEFFICIENT_FACTOR = 0.044
+STABILITY_CAP = 0.25
+STABILITY_NUMERATOR = 0.5
+STABILITY_NEGLIGIBLE = 0.10
+CODE_LONG_PERIOD_S = 5.0
+CODE_PERIOD_FACTORS = (0.2, 1.5)
+RECORDED_LEVEL = {1: 0.9, 2: 1.17}
+LEVEL_TOLERANCE = 1e-9
+CONCRETE = {"period_coefficient": 0.0466, "period_exponent": 0.9}
+STEEL = {"period_coefficient": 0.0724, "period_exponent": 0.8}
+SYSTEMS = {
+    "rc_special_moment_frame": {"name": "Reinforced concrete special moment frame", "row": "3-h",
+                                "response_modification": 8.0, "deflection_amplification": 5.5, **CONCRETE},
+    "rc_intermediate_moment_frame": {"name": "Reinforced concrete intermediate moment frame", "row": "3-i",
+                                     "response_modification": 5.0, "deflection_amplification": 4.5, **CONCRETE},
+    "rc_ordinary_moment_frame": {"name": "Reinforced concrete ordinary moment frame", "row": "3-j",
+                                 "response_modification": 3.0, "deflection_amplification": 2.5, **CONCRETE},
+    "steel_special_moment_frame": {"name": "Steel special moment frame", "row": "3-a",
+                                   "response_modification": 8.0, "deflection_amplification": 5.5, **STEEL},
+    "steel_intermediate_moment_frame": {"name": "Steel intermediate moment frame", "row": "3-b",
+                                        "response_modification": 4.5, "deflection_amplification": 4.0, **STEEL},
+    "steel_ordinary_moment_frame": {"name": "Steel ordinary moment frame", "row": "3-c",
+                                    "response_modification": 3.5, "deflection_amplification": 3.0, **STEEL},
+}
+CLASSES = {
+    "special": {"name": "Special", "importance_factor": 1.5, "allowable_drift_ratio": 0.010},
+    "i": {"name": "I", "importance_factor": 1.2, "allowable_drift_ratio": 0.015},
+    "ii": {"name": "II", "importance_factor": 1.0, "allowable_drift_ratio": 0.020},
+}
+PERIOD_LIMITS = ((0.1, 1.7), (0.15, 1.6), (0.2, 1.5), (0.3, 1.4), (0.4, 1.4))
+
+
+def read_design(values) -> dict:
+    if not isinstance(values, dict) or set(values) != {"system", "seismic_class"}:
+        raise ValueError("Design values need the structural system and the seismic class")
+    if values["system"] not in SYSTEMS:
+        raise ValueError(f"Choose the structural system from: {', '.join(SYSTEMS)}")
+    if values["seismic_class"] not in CLASSES:
+        raise ValueError(f"Choose the seismic class from: {', '.join(CLASSES)}")
+    return {"system": values["system"], "seismic_class": values["seismic_class"]}
+
+
+def require_suite(target, count: int) -> None:
+    if target is None:
+        raise ValueError("Design values need the design spectrum: enter SDS, SD1 and TL")
+    if count < FEWEST_RECORDS:
+        raise ValueError(f"Design values need at least {FEWEST_RECORDS} records; this suite has {count}")
+
+
+def approximate_period(system: dict, height_m: float) -> float:
+    return system["period_coefficient"] * height_m ** system["period_exponent"]
+
+
+def period_limit_coefficient(sd1_g: float) -> float:
+    (low, first), *_, (high, last) = PERIOD_LIMITS
+    if sd1_g <= low:
+        return first
+    if sd1_g >= high:
+        return last
+    for (left, upper), (right, lower) in zip(PERIOD_LIMITS, PERIOD_LIMITS[1:]):
+        if sd1_g <= right:
+            return upper + (lower - upper) * (sd1_g - left) / (right - left)
+    return last
+
+
+def response_coefficient(sds_g: float, sd1_g: float, long_period_s: float, period_s: float, reduction: float,
+                         importance: float) -> tuple[float, str]:
+    plateau = sds_g / reduction
+    if period_s <= long_period_s:
+        ceiling, equation = sd1_g / (reduction * period_s), "7.2-3"
+    else:
+        ceiling, equation = sd1_g * long_period_s / (reduction * period_s ** 2), "7.2-4"
+    value, governing = (plateau, "7.2-2") if plateau <= ceiling else (ceiling, equation)
+    least = max(LEAST_COEFFICIENT_FACTOR * sds_g * importance, LEAST_COEFFICIENT)
+    return (least, "7.2-5") if value < least else (value, governing)
+
+
+def conditions(summary: dict, axes) -> list[dict]:
+    target = summary["spectrum_scaling"]["target"]
+    level = RECORDED_LEVEL[len(axes)]
+    factors = [target["lower_period_factor"], target["upper_period_factor"]]
+    rows = [
+        {"key": "scaling_level", "met": target["required_ratio"] >= level - LEVEL_TOLERANCE,
+         "required_ratio": target["required_ratio"], "code_ratio": level},
+        {"key": "scaling_range", "met": factors[0] <= CODE_PERIOD_FACTORS[0] and factors[1] >= CODE_PERIOD_FACTORS[1],
+         "period_factors": factors, "code_period_factors": list(CODE_PERIOD_FACTORS)},
+        {"key": "long_period", "met": target["long_period_s"] == CODE_LONG_PERIOD_S,
+         "long_period_s": target["long_period_s"], "code_long_period_s": CODE_LONG_PERIOD_S},
+    ]
+    if len(axes) == 2:
+        rows.append({"key": "components_exchanged", "met": bool(summary["statistic"].get("components_exchanged"))})
+    rows.append({"key": "second_order", "met": "p_delta" in summary})
+    return rows
+
+
+def stability(summary: dict, axes, importance: float, amplification: float) -> dict:
+    rows = [{"id": story["id"], "coefficient": {axis: story["stability_coefficient"][axis] / importance for axis in axes}}
+            for story in summary["p_delta"]["stories"]]
+    value, story, axis = max((row["coefficient"][axis], row["id"], axis) for row in rows for axis in axes)
+    limit = min(STABILITY_NUMERATOR / amplification, STABILITY_CAP)
+    return {"stories": rows, "largest": {"value": value, "story": story, "axis": axis}, "negligible_below": STABILITY_NEGLIGIBLE,
+            "limit": limit, "within": value <= limit}
+
+
+def design_values(summary: dict, design: dict) -> dict:
+    design = read_design(design)
+    scaling = summary.get("spectrum_scaling")
+    count = summary["statistic"]["record_count"]
+    require_suite(scaling, count)
+    system, grade = SYSTEMS[design["system"]], CLASSES[design["seismic_class"]]
+    modification, amplification = system["response_modification"], system["deflection_amplification"]
+    importance = grade["importance_factor"]
+    reduction = modification / importance
+    displacement_factor = amplification / modification
+    target = scaling["target"]
+    levels = summary["levels"]
+    weight = GRAVITY_M_S2 * fsum(level["mass_kg"] for level in levels)
+    height = fsum(level["height_m"] for level in levels)
+    approximate = approximate_period(system, height)
+    limit = period_limit_coefficient(target["sd1_g"])
+    axes = [axis for axis in AXES if axis in summary["model"]["record_scale"]]
+    directions = {}
+    for axis in axes:
+        computed = scaling["fundamental_period_s"][axis]
+        period = min(computed, limit * approximate)
+        coefficient, equation = response_coefficient(target["sds_g"], target["sd1_g"], target["long_period_s"], period,
+                                                     reduction, importance)
+        static = coefficient * weight
+        elastic = summary["base_shear_n"][axis]["design"]
+        reduced = elastic / reduction
+        correction = max(1.0, SHEAR_SHARE * static / reduced)
+        directions[axis] = {
+            "computed_period_s": computed, "design_period_s": period, "period_limited": computed > limit * approximate,
+            "seismic_response_coefficient": coefficient, "governing_equation": equation, "static_base_shear_n": static,
+            "elastic_base_shear_n": elastic, "reduced_base_shear_n": reduced, "correction_factor": correction,
+            "design_base_shear_n": reduced * correction,
+            "design_overturning_moment_nm": summary["overturning_moment_nm"][axis]["design"] / reduction * correction,
+        }
+    allowable = grade["allowable_drift_ratio"]
+    stories, governing = [], None
+    for level in levels:
+        row = {"id": level["id"], "z_m": level["z_m"], "design_story_shear_n": {}, "design_displacement_m": {},
+               "design_drift_ratio": {}, "drift_utilization": {}}
+        for axis in axes:
+            row["design_story_shear_n"][axis] = (level["peak_story_shear_n"][axis]["design"] / reduction
+                                                 * directions[axis]["correction_factor"])
+            row["design_displacement_m"][axis] = level["peak_displacement_m"][axis]["design"] * displacement_factor
+            drift = level["peak_drift_ratio"][axis]["design"] * displacement_factor
+            row["design_drift_ratio"][axis] = drift
+            row["drift_utilization"][axis] = drift / allowable
+            if governing is None or drift > governing["design_drift_ratio"]:
+                governing = {"id": level["id"], "axis": axis, "design_drift_ratio": drift}
+        stories.append(row)
+    block = {
+        "code": CODE, "system": {"key": design["system"], **system},
+        "seismic_class": {"key": design["seismic_class"], **grade},
+        "statistic": summary["statistic"]["rule"], "record_count": count,
+        "effective_weight_n": weight, "height_m": height, "approximate_period_s": approximate,
+        "period_limit_coefficient": limit, "period_limit_s": limit * approximate, "base_shear_share": SHEAR_SHARE,
+        "force_factor": 1 / reduction, "displacement_factor": displacement_factor,
+        "directions": directions, "levels": stories,
+        "drift": {"allowable_ratio": allowable, "governing": governing,
+                  "within": governing["design_drift_ratio"] <= allowable},
+        "conditions": conditions(summary, axes),
+    }
+    if "p_delta" in summary:
+        block["stability"] = stability(summary, axes, importance, amplification)
+    return block
+
+
+def design_csv(summary: dict) -> str:
+    block = summary[KEY]
+    buffer = StringIO(newline="")
+    writer = csv.writer(buffer, lineterminator="\n")
+    writer.writerow(("story_id", "top_z_m", "direction", "design_story_shear_n", "design_displacement_m", "design_drift_ratio",
+                     "allowable_drift_ratio", "drift_utilization"))
+    for level in block["levels"]:
+        for axis in block["directions"]:
+            writer.writerow((level["id"], level["z_m"], axis, level["design_story_shear_n"][axis],
+                             level["design_displacement_m"][axis], level["design_drift_ratio"][axis],
+                             block["drift"]["allowable_ratio"], level["drift_utilization"][axis]))
+    return buffer.getvalue()

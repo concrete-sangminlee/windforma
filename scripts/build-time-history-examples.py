@@ -9,7 +9,7 @@ import sys
 
 from windforma.time_history import GRAVITY_M_S2
 from windforma.workspace_example import (GUST_HISTORY, GUST_RECORD, SEISMIC_MODEL, SEISMIC_RECORD, SEISMIC_RECORDS,
-                                         SUITE_DRIFT_LIMIT_PCT, SUITE_RECORD, SUITE_RECORDS, SUITE_TARGET)
+                                         SUITE_DESIGN, SUITE_DRIFT_LIMIT_PCT, SUITE_RECORD, SUITE_RECORDS, SUITE_TARGET)
 
 
 STEP_S = 0.01
@@ -123,7 +123,8 @@ def build_suite():
             paths[axis].write_bytes(ground_motion(seed + offset, peak_g, SUITE_STEP_S, SUITE_DURATION_S, ground_rad_s, strong_s))
     summary = solved(SUITE_RECORD, "analyze-ground-motion-suite", "--drift-limit-pct", SUITE_DRIFT_LIMIT_PCT,
                      "--design-sds", repr(SUITE_TARGET["sds_g"]), "--design-sd1", repr(SUITE_TARGET["sd1_g"]),
-                     "--design-long-period", repr(SUITE_TARGET["long_period_s"]))
+                     "--design-long-period", repr(SUITE_TARGET["long_period_s"]),
+                     "--design-system", SUITE_DESIGN["system"].replace("_", "-"), "--seismic-class", SUITE_DESIGN["seismic_class"])
     scaling = summary["spectrum_scaling"]
     print(f"suite rule {summary['statistic']['rule']}, scale factors {min(scaling['factors']):.3f} to {max(scaling['factors']):.3f}, "
           f"controlling period {scaling['controlling_period_s']:.3f} s")

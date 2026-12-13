@@ -9,6 +9,7 @@ from math import fsum
 from . import progress
 from .design_spectrum import (FACTOR_LIMITS, TARGET_DAMPING, combined_spectrum, design_spectrum, read_target, scaling_periods,
                               scaling_range)
+from .seismic_design import KEY as DESIGN_KEY, design_values, read_design, require_suite
 from .time_history import (AXES, GRAVITY_M_S2, SCALING_TOLERANCE, analyze_ground_motion, oscillator_demand, read_building,
                            read_ground_motion, response_spectrum, spectrum_periods)
 
@@ -204,12 +205,15 @@ def each_record_scaling(first, rows, spectra):
 
 
 def analyze_suite(model_raw: bytes, suite, drift_limit_pct=None, target=None, scaling=SUITE_MEAN, keep=None,
-                  exchange=False) -> dict:
+                  exchange=False, design=None) -> dict:
     import numpy as np
 
     model = read_building(model_raw)
     names = read_suite(model, suite)
     target = None if target is None else read_target(target)
+    if design is not None:
+        design = read_design(design)
+        require_suite(target, len(suite))
     if scaling not in SCALING:
         raise ValueError("Scale the suite by its average spectrum or each record on its own")
     scales = model["record_scale"]
@@ -270,6 +274,8 @@ def analyze_suite(model_raw: bytes, suite, drift_limit_pct=None, target=None, sc
         summary["response_spectra"] = {"damping_ratio": spectrum["damping_ratio"], "period_s": spectrum["period_s"],
                                        "record_pseudo_acceleration_m_s2": spectra,
                                        "mean_pseudo_acceleration_m_s2": np.mean(spectra, axis=0).tolist()}
+    if design is not None:
+        summary[DESIGN_KEY] = design_values(summary, design)
     summary["verified"] = all(checks.values())
     progress.report("report")
     return summary

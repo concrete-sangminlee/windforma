@@ -36,6 +36,7 @@ from .observation_stats import DATASET_KINDS
 from .pressure_bands import pressure_bands
 from .pressure_taps import benchmark_taps, sample_taps
 from .results import summarize
+from .seismic_design import CLASSES, SYSTEMS
 from .stl import inspect_stl
 from .stl_archive import archive_stl_case, verify_stl_archive
 from .stl_bands import stl_bands
@@ -128,6 +129,17 @@ def design_target(args):
     if any(value is not None for value in design) and None in design:
         raise ValueError("To scale to a design spectrum, supply --design-sds, --design-sd1 and --design-long-period")
     return None if design[0] is None else dict(zip(TARGET_KEYS, (*design, *args.scaling_range, args.scaling_ratio)))
+
+
+def design_choice(args):
+    chosen = (args.design_system, args.seismic_class)
+    if chosen == (None, None):
+        if args.format == "design-csv":
+            raise ValueError("--format design-csv requires --design-system and --seismic-class")
+        return None
+    if None in chosen:
+        raise ValueError("For design values, supply --design-system together with --seismic-class")
+    return {"system": args.design_system.replace("-", "_"), "seismic_class": args.seismic_class}
 
 
 def chosen_suite(args, bundled):
@@ -548,7 +560,11 @@ def main(argv=None) -> int:
                        help="analyse every record a second time with its X and Y components exchanged and keep the larger peak")
     suite.add_argument("--reports-dir", type=Path,
                        help="new or empty folder that receives the full time history of every record as record-01.json, ...")
-    suite.add_argument("--format", choices=("json", "story-csv"), default="json")
+    suite.add_argument("--design-system", choices=tuple(key.replace("_", "-") for key in SYSTEMS),
+                       help="state KDS 41 17 00:2022 design values for this seismic force-resisting system (needs a design spectrum "
+                            "and at least three records)")
+    suite.add_argument("--seismic-class", choices=tuple(CLASSES), help="KDS seismic class of the building: special, i or ii")
+    suite.add_argument("--format", choices=("json", "story-csv", "design-csv"), default="json")
     for seismic in (ground, suite):
         seismic.add_argument("--drift-limit-pct", help="assess peak story drift against a project limit in percent")
         seismic.add_argument("--require-within-limit", action="store_true",
@@ -1068,6 +1084,7 @@ def main(argv=None) -> int:
             return 0 if report["verified"] else 2
         if args.action == "analyze-ground-motion-suite":
             from .record_suite import analyze_suite, story_csv
+            from .seismic_design import design_csv
             from .workspace_example import SEISMIC_MODEL, SUITE_RECORDS
 
             if args.require_within_limit and args.drift_limit_pct is None:
@@ -1076,13 +1093,13 @@ def main(argv=None) -> int:
                 summary = analyze_suite((args.model or SEISMIC_MODEL).read_bytes(),
                                         chosen_suite(args, SUITE_RECORDS), args.drift_limit_pct, design_target(args),
                                         args.scaling.replace("-", "_"), report_writer(args.reports_dir),
-                                        args.exchange_components)
+                                        args.exchange_components, design_choice(args))
             except (KeyError, TypeError, IndexError) as error:
                 raise ValueError(f"incomplete record suite input ({error})") from error
             if args.format == "json":
                 print(json.dumps(summary, allow_nan=False, separators=(",", ":")))
             else:
-                sys.stdout.write(story_csv(summary))
+                sys.stdout.write(story_csv(summary) if args.format == "story-csv" else design_csv(summary))
             if args.require_within_limit and summary["drift_check"]["exceeded_count"]:
                 return 2
             return 0 if summary["verified"] else 2

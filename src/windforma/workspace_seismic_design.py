@@ -1,0 +1,221 @@
+"""Present the design values KDS 41 17 00:2022 takes from the elastic response of a record suite."""
+
+from html import escape
+
+from .seismic_design import KEY
+from .workspace_frame import bar
+from .workspace_shell import icon
+
+
+DESIGN_FILE = "design-values.csv"
+EQUATIONS = {
+    "7.2-2": "the plateau of the design spectrum, Eq. (7.2-2)",
+    "7.2-3": "the falling branch of the design spectrum, Eq. (7.2-3)",
+    "7.2-4": "the long-period branch of the design spectrum, Eq. (7.2-4)",
+    "7.2-5": "the lower bound of Eq. (7.2-5)",
+}
+RULES = {"mean": "mean of the peaks", "largest": "largest peak"}
+
+
+def kilo(value):
+    return f"{value / 1000:,.0f}"
+
+
+def drift_state(block):
+    return "within" if block["drift"]["within"] else "exceeded"
+
+
+def design_banner(summary):
+    block = summary.get(KEY)
+    if not block:
+        return ""
+    governing = block["drift"]["governing"]
+    allowable = block["drift"]["allowable_ratio"]
+    shears = " · ".join(f'{axis.upper()} {kilo(direction["design_base_shear_n"])} kN'
+                        for axis, direction in block["directions"].items())
+    label = "Within the KDS allowable drift" if block["drift"]["within"] else "Above the KDS allowable drift"
+    return (f'<p class="drift-summary"><span class="status {drift_state(block)}">{label}</span> Design story drift '
+            f'{governing["design_drift_ratio"] * 100:.3f} % in {escape(governing["id"])} {governing["axis"].upper()}, '
+            f'{governing["design_drift_ratio"] / allowable * 100:.1f} % of the {allowable * 100:g} % allowed · design base shear '
+            f'{shears}. <a class="screen-only" href="#design-heading">How these follow from the elastic response</a></p>')
+
+
+def design_reading(block):
+    system, grade = block["system"], block["seismic_class"]
+    force, displacement = block["force_factor"], block["displacement_factor"]
+    governing = block["drift"]["governing"]
+    allowable = block["drift"]["allowable_ratio"]
+    points = [
+        f'The frame is taken as a <strong>{escape(system["name"].lower())}</strong> (R = {system["response_modification"]:g}, '
+        f'C<sub>d</sub> = {system["deflection_amplification"]:g}) in <strong>seismic class {escape(grade["name"])}</strong> '
+        f'(I<sub>E</sub> = {grade["importance_factor"]:g}). Elastic forces are multiplied by I<sub>E</sub> / R = '
+        f'<strong>{force:.3g}</strong> and elastic displacements by C<sub>d</sub> / R = <strong>{displacement:.3g}</strong>.',
+    ]
+    for axis, direction in block["directions"].items():
+        elastic, reduced, static = (direction[key] for key in ("elastic_base_shear_n", "reduced_base_shear_n", "static_base_shear_n"))
+        floor = block["base_shear_share"] * static
+        if direction["correction_factor"] > 1:
+            points.append(
+                f'Along {axis.upper()} the elastic base shear of {kilo(elastic)} kN becomes {kilo(reduced)} kN. That is below '
+                f'{block["base_shear_share"] * 100:g} % of the equivalent static base shear, {kilo(floor)} kN, so every force along '
+                f'{axis.upper()} is raised by C<sub>m</sub> = {direction["correction_factor"]:.3f}. The design base shear is '
+                f'<strong>{kilo(direction["design_base_shear_n"])} kN</strong>.')
+        else:
+            points.append(
+                f'Along {axis.upper()} the elastic base shear of {kilo(elastic)} kN becomes <strong>{kilo(reduced)} kN</strong>. '
+                f'That is above {block["base_shear_share"] * 100:g} % of the equivalent static base shear, {kilo(floor)} kN, so the '
+                'forces are used as they are.')
+    verdict = ("within the allowable drift" if block["drift"]["within"]
+               else "above the allowable drift: stiffen the frame before relying on the design")
+    points.append(
+        f'The design story drift is largest in {escape(governing["id"])} along {governing["axis"].upper()}: '
+        f'<strong>{governing["design_drift_ratio"] * 100:.3f} %</strong> of the story height, against {allowable * 100:g} % '
+        f'allowed for seismic class {escape(grade["name"])}. That is {verdict}. C<sub>m</sub> does not apply to drift.')
+    return '<ul class="reading">' + "".join(f"<li>{point}</li>" for point in points) + "</ul>"
+
+
+def design_facts(block):
+    system, grade = block["system"], block["seismic_class"]
+    facts = [
+        ("Structural system", f'{escape(system["name"])} · Table 6.2-1 row {system["row"]} · R {system["response_modification"]:g} · '
+                              f'C<sub>d</sub> {system["deflection_amplification"]:g}'),
+        ("Seismic class", f'{escape(grade["name"])} · I<sub>E</sub> {grade["importance_factor"]:g} · allowable story drift '
+                          f'{grade["allowable_drift_ratio"]:.3f} h<sub>sx</sub>'),
+        ("Effective weight W", f'{kilo(block["effective_weight_n"])} kN · the floor masses of the model × g'),
+        ("Approximate period T<sub>a</sub>", f'{block["approximate_period_s"]:.3f} s · {system["period_coefficient"]:g} × '
+                                             f'{block["height_m"]:g}<sup>{system["period_exponent"]:g}</sup> · Eq. (7.2-6)'),
+        ("Longest period for the static base shear", f'C<sub>u</sub> T<sub>a</sub> = {block["period_limit_coefficient"]:.3g} × '
+                                                     f'{block["approximate_period_s"]:.3f} = {block["period_limit_s"]:.3f} s'),
+        ("Response taken from the suite", f'{RULES[block["statistic"]]} of {block["record_count"]} records'),
+    ]
+    stability = block.get("stability")
+    if stability:
+        largest = stability["largest"]
+        facts.append(("Stability coefficient θ", f'{largest["value"]:.3f} in {escape(largest["story"])} {largest["axis"].upper()} · '
+                                                 f'Eq. (7.2-14) · at most {stability["limit"]:.3f} by Eq. (7.2-15) with β = 1'))
+    return '<dl class="fact-grid">' + "".join(f"<div><dt>{label}</dt><dd>{value}</dd></div>" for label, value in facts) + "</dl>"
+
+
+def direction_table(block):
+    directions = block["directions"]
+    share = block["base_shear_share"]
+    steps = (
+        ("Period of the analysis model T (s)", lambda row: f'{row["computed_period_s"]:.3f}'),
+        ("Period for the static base shear (s)",
+         lambda row: f'{row["design_period_s"]:.3f}' + (" · limited to C<sub>u</sub> T<sub>a</sub>" if row["period_limited"] else "")),
+        ("Seismic response coefficient C<sub>s</sub>",
+         lambda row: f'{row["seismic_response_coefficient"]:.4f} · Eq. ({row["governing_equation"]})'),
+        ("Equivalent static base shear V = C<sub>s</sub> W (kN)", lambda row: kilo(row["static_base_shear_n"])),
+        ("Elastic base shear of the suite (kN)", lambda row: kilo(row["elastic_base_shear_n"])),
+        (f'Reduced base shear V<sub>t</sub> = elastic × I<sub>E</sub> / R (kN)', lambda row: kilo(row["reduced_base_shear_n"])),
+        (f'{share * 100:g} % of V (kN)', lambda row: kilo(share * row["static_base_shear_n"])),
+        (f'Correction factor C<sub>m</sub> = {share:g} V / V<sub>t</sub>, at least 1', lambda row: f'{row["correction_factor"]:.3f}'),
+        ("Design base shear (kN)", lambda row: kilo(row["design_base_shear_n"])),
+        ("Design overturning moment at the base (kN·m)", lambda row: kilo(row["design_overturning_moment_nm"])),
+    )
+    rows = "".join(f'<tr{" class=\"is-result\"" if label.startswith("Design base shear") else ""}><th scope="row">{label}</th>'
+                   + "".join(f"<td>{cell(row)}</td>" for row in directions.values()) + "</tr>" for label, cell in steps)
+    heads = "".join(f'<th scope="col">Along {axis.upper()}</th>' for axis in directions)
+    return f'''<div class="panel table-scroll" role="region" aria-label="Design base shear, step by step" tabindex="0">
+      <table class="design-steps"><thead><tr><th scope="col">Step</th>{heads}</tr></thead><tbody>{rows}</tbody></table></div>'''
+
+
+def story_table(block):
+    axes = list(block["directions"])
+    rows = []
+    for level in reversed(block["levels"]):
+        cells = [kilo(level["design_story_shear_n"][axis]) for axis in axes]
+        cells += [f'{level["design_displacement_m"][axis] * 1000:,.1f}' for axis in axes]
+        cells += [f'{level["design_drift_ratio"][axis] * 100:.3f}' for axis in axes]
+        percent = max(level["drift_utilization"].values()) * 100
+        rows.append(f'<tr><th scope="row">{escape(level["id"])}</th>' + "".join(f"<td>{cell}</td>" for cell in cells)
+                    + f'<td><span class="utilization">{bar(percent)}<span>{percent:.1f} %</span></span></td></tr>')
+    heads = "".join(f'<th scope="col">{label} {axis.upper()} ({unit})</th>' for label, unit in (
+        ("Shear", "kN"), ("Displacement", "mm"), ("Drift", "%")) for axis in axes)
+    return f'''<div class="panel table-scroll" role="region" aria-label="Design values of every story" tabindex="0"><table>
+      <thead><tr><th scope="col">Story</th>{heads}<th scope="col">Of allowable drift</th></tr></thead>
+      <tbody>{"".join(rows)}</tbody></table></div>'''
+
+
+def condition_text(row, block):
+    key, met = row["key"], row["met"]
+    pair = len(block["directions"]) == 2
+    if key == "scaling_level":
+        used, asked = row["required_ratio"] * 100, row["code_ratio"] * 100
+        basis = ("1.3 × 90 % for two directions, §7.3.4.1(2)" if pair else "90 % for one direction, §7.3.4.1(3)")
+        if met:
+            return "Scaling level", (f"The suite is scaled to {used:g} % of the design spectrum. KDS asks for at least {asked:g} % "
+                                     f"for amplitude-scaled recorded motions ({basis}).")
+        return "Scaling level", (f"The suite is scaled to {used:g} % of the design spectrum. KDS asks for at least {asked:g} % for "
+                                 f"amplitude-scaled recorded motions ({basis}). Raise the required level and run again.")
+    if key == "scaling_range":
+        low, high = row["period_factors"]
+        asked = " to ".join(f"{value:g}" for value in row["code_period_factors"])
+        return "Scaling range", (f"The spectra are compared from {low:g} to {high:g} times the building period"
+                                 + (", which covers" if met else "; KDS asks for") + f" {asked} times (§7.3.4.1(2)).")
+    if key == "long_period":
+        return "Long-period transition", (f'T<sub>L</sub> = {row["long_period_s"]:g} s'
+                                          + (", as KDS sets it." if met else f'; KDS sets {row["code_long_period_s"]:g} s (§7.2.2).'))
+    if key == "components_exchanged":
+        return "Both orientations", ("Every record was analysed a second time with X and Y exchanged (§7.3.4.1(2))." if met else
+                                     "Each record was analysed in one orientation. KDS asks for a second analysis with X and Y "
+                                     "exchanged (§7.3.4.1(2)); choose it under Directions of each record.")
+    stability = block.get("stability")
+    if met:
+        state = ("P-Δ may be ignored at this size, yet it is included" if stability["largest"]["value"] <= stability["negligible_below"]
+                 else "P-Δ has to be considered, and it is included")
+        verdict = "" if stability["within"] else " θ is above its limit: the frame has to be stiffened (§7.2.8.2)."
+        return "Sway stability", (f'The weight of the building acts in the analysis, so the design drift is not amplified again. '
+                                  f'The largest θ is {stability["largest"]["value"]:.3f}, limit {stability["limit"]:.3f}; {state}.'
+                                  + verdict)
+    return "Sway stability", ("P-Δ was left out, so the stability coefficient θ of §7.2.8.2 could not be checked. Include the "
+                              "weight of the building and run again.")
+
+
+def condition_grid(block):
+    count = block["record_count"]
+    rule = ("the mean of the peaks may be used" if block["statistic"] == "mean"
+            else "the largest peak has to be used; seven or more records allow the mean")
+    cells = [(True, "Number of records", f"{count} records: {rule} (§7.3.4.1(1)).")]
+    for row in block["conditions"]:
+        passed = row["met"] and (row["key"] != "second_order" or block["stability"]["within"])
+        cells.append((passed, *condition_text(row, block)))
+    return '<div class="panel"><ul class="condition-list">' + "".join(
+        f'<li data-state="{"passed" if passed else "review"}">{icon("check" if passed else "alert", 18)}'
+        f'<strong>{label} · {"met" if passed else "open"}</strong><span>{text}</span></li>'
+        for passed, label, text in cells) + "</ul></div>"
+
+
+def open_conditions(block):
+    return sum(not row["met"] for row in block["conditions"]) + ("stability" in block and not block["stability"]["within"])
+
+
+def design_section(summary):
+    block = summary.get(KEY)
+    if not block:
+        return ""
+    count = open_conditions(block)
+    conditions = ("All of them are met." if not count else
+                  f'{count} of them {"is" if count == 1 else "are"} open: read the design values with that in mind.')
+    return f'''<section class="diagnostics design-values" aria-labelledby="design-heading"><h2 id="design-heading">Design values to {escape(block["code"])}</h2>
+      <p>The response above is elastic: it assumes that nothing yields. For a linear time history KDS multiplies story
+      shears and overturning moments by I<sub>E</sub> / R (§7.3.4.2), raises them where the base shear falls below
+      {block["base_shear_share"] * 100:g} % of the equivalent static base shear (§7.3.3.5), and judges drift with the
+      displacement C<sub>d</sub> δ<sub>xe</sub> / I<sub>E</sub> of Eq. (7.2-13) against the allowable drift of Table 8.2-1.</p>
+      <div class="panel padded reading-panel">{design_reading(block)}</div>
+      {direction_table(block)}
+      <p>Every story: the shear for member design, and the displacement and drift after C<sub>d</sub> / R. Displacements
+      are at the floor mass centre. The bar shows the larger drift of the story as a share of the allowable drift.</p>
+      {story_table(block)}
+      <h3 id="design-conditions">Conditions KDS attaches to a linear time history</h3>
+      <p>Windforma checks the conditions it can see in the run. {conditions}</p>
+      {condition_grid(block)}
+      <div class="panel padded">{design_facts(block)}
+      <p class="assumptions">Windforma applies C<sub>m</sub> to the design value of each direction, and takes drift at the
+      plan edge that moves most, which is never below the drift at the mass centre that KDS names. Story drift follows
+      Eq. (7.2-13) applied to the reduced elastic displacement, so it is the elastic drift times C<sub>d</sub> / R. The
+      stability coefficient of Eq. (7.2-14) is the elastic coefficient divided by I<sub>E</sub>. Not included: accidental
+      torsion, the combination of the two directions for member design, vertical seismic force, special seismic loads
+      with the overstrength factor Ω<sub>0</sub>, whether this system is permitted for the height and seismic design
+      category of the building, and member design itself. The approximate period uses the plain formula for moment
+      frames, without infill walls. Confirm every factor in the edition you design to.</p></div></section>'''

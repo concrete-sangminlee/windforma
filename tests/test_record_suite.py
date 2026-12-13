@@ -18,6 +18,7 @@ from windforma.record_suite import (
     CODE_MINIMUM, EACH_RECORD, KIND, MEAN_FROM, MOST, QUANTITIES, SUITE_MEAN, TOTALS, analyze_suite, drift_check, encoded, read_suite,
     statistic, story_csv, suite_factors, suite_scaling,
 )
+from windforma.seismic_design import KEY as DESIGN_KEY, design_csv, design_values
 from windforma.time_history import (
     GRAVITY_M_S2, LIMITS, SCALING_TOLERANCE, analyze_ground_motion, read_ground_motion, response_spectrum,
 )
@@ -334,8 +335,45 @@ class SuiteAnalysisTests(unittest.TestCase):
                     self.assertEqual((supplied[block]["factor"], turned[block]["factor"]), (factor, factor))
                     self.assertEqual(turned["excitation"]["components"]["x"]["scale"], factor)
 
+    def test_design_values_use_the_statistic_of_the_suite_and_leave_it_unchanged(self):
+        suite = pairs(3, 120)
+        choice = {"system": "steel_special_moment_frame", "seismic_class": "special"}
+        plain = analyze_suite(two_way(), suite, target=TARGET, exchange=True)
+        summary = analyze_suite(two_way(), suite, target=TARGET, exchange=True, design=choice)
+        block = summary.pop(DESIGN_KEY)
+        self.assertEqual(summary, plain)
+        self.assertEqual(block, design_values(plain, choice))
+        self.assertEqual((block["statistic"], block["record_count"], block["force_factor"], block["displacement_factor"]),
+                         ("largest", 3, 1.5 / 8, 5.5 / 8))
+        for axis in ("x", "y"):
+            direction = block["directions"][axis]
+            self.assertEqual(direction["elastic_base_shear_n"], max(plain["base_shear_n"][axis]["values"]))
+            self.assertEqual(direction["computed_period_s"], plain["spectrum_scaling"]["fundamental_period_s"][axis])
+            self.assertGreaterEqual(direction["design_base_shear_n"], 0.85 * direction["static_base_shear_n"] * (1 - 1e-12))
+        self.assertEqual({row["key"]: row["met"] for row in block["conditions"]},
+                         {"scaling_level": False, "scaling_range": True, "long_period": True, "components_exchanged": True,
+                          "second_order": False})
+        self.assertNotIn("stability", block)
+        rows = list(csv.reader(StringIO(design_csv({DESIGN_KEY: block}))))
+        self.assertEqual(rows[0], ["story_id", "top_z_m", "direction", "design_story_shear_n", "design_displacement_m",
+                                   "design_drift_ratio", "allowable_drift_ratio", "drift_utilization"])
+        self.assertEqual(len(rows), 1 + 2 * len(plain["levels"]))
+        roof = block["levels"][-1]
+        self.assertEqual(rows[-1], [roof["id"], repr(roof["z_m"]), "y", repr(roof["design_story_shear_n"]["y"]),
+                                    repr(roof["design_displacement_m"]["y"]), repr(roof["design_drift_ratio"]["y"]), "0.01",
+                                    repr(roof["drift_utilization"]["y"])])
+
     def test_invalid_requests_stop_before_any_analysis(self):
         suite = pulses(2)
+        choice = {"system": "rc_special_moment_frame", "seismic_class": "ii"}
+        with self.assertRaisesRegex(ValueError, "at least 3 records; this suite has 2"):
+            analyze_suite(model(), suite, target=TARGET, design=choice)
+        with self.assertRaisesRegex(ValueError, "need the design spectrum"):
+            analyze_suite(model(), pulses(3), design=choice)
+        with self.assertRaisesRegex(ValueError, "Choose the structural system"):
+            analyze_suite(model(), pulses(3), target=TARGET, design={**choice, "system": "shear_wall"})
+        with self.assertRaisesRegex(ValueError, "structural system and the seismic class"):
+            analyze_suite(model(), pulses(3), target=TARGET, design={"system": "rc_special_moment_frame"})
         with self.assertRaisesRegex(ValueError, "along X and Y with the same scale factor"):
             analyze_suite(model(), suite, exchange=True)
         with self.assertRaisesRegex(ValueError, "along X and Y with the same scale factor"):
@@ -410,6 +448,16 @@ class SuiteCommandTests(unittest.TestCase):
             for index, row in enumerate(summary["records"], 1):
                 self.assertEqual(sha256((folder / f"both/record-{index:02d}-exchanged.json").read_bytes()).hexdigest(),
                                  row["exchanged"]["report_sha256"])
+            trio = [*base, str(files[0].with_name("motion-3.csv")), "--design-sds", "0.5", "--design-sd1", "0.3",
+                    "--design-long-period", "5", "--design-system", "rc-ordinary-moment-frame", "--seismic-class", "ii"]
+            files[0].with_name("motion-3.csv").write_bytes(pulses(3, 100)[2][1]["x"])
+            code, output, _ = self.run_command(*trio)
+            summary = json.loads(output)
+            block = summary[DESIGN_KEY]
+            self.assertEqual((code, block["system"]["key"], block["seismic_class"]["key"], list(block["directions"])),
+                             (0, "rc_ordinary_moment_frame", "ii", ["x"]))
+            code, output, _ = self.run_command(*trio, "--format", "design-csv")
+            self.assertEqual((code, output), (0, design_csv(summary)))
             code, output, _ = self.run_command(*base, "--drift-limit-pct", "0.001", "--require-within-limit")
             self.assertEqual(code, 2)
             self.assertGreater(json.loads(output)["drift_check"]["exceeded_count"], 0)
@@ -423,6 +471,10 @@ class SuiteCommandTests(unittest.TestCase):
                 "supply --design-sds, --design-sd1 and --design-long-period": [*base, "--design-sds", "0.5"],
                 "2 to 14 ground motion records": ["--model", str(folder / "building.json"), "--records-x", str(files[0])],
                 "along X and Y with the same scale factor": [*base, "--exchange-components"],
+                "--design-system together with --seismic-class": [*base, "--design-system", "rc-special-moment-frame"],
+                "design-csv requires --design-system and --seismic-class": [*base, "--format", "design-csv"],
+                "at least 3 records; this suite has 2": [*trio[:len(base)], *trio[len(base) + 1:]],
+                "need the design spectrum": [*base, "--design-system", "rc-special-moment-frame", "--seismic-class", "i"],
             }
             for message, options in cases.items():
                 with self.subTest(message):
