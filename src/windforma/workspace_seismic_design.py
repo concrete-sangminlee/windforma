@@ -3,6 +3,7 @@
 from html import escape
 
 from .seismic_design import KEY, RESPONSE_SPECTRUM, TIME_HISTORY
+from .site_spectrum import MAP_FLOOR, SHORT_PERIOD_AMPLIFICATION, SITE_KEY, STIFF_DEEP, UNCLEAR_DEPTH
 from .workspace_frame import bar
 from .workspace_shell import icon
 
@@ -16,6 +17,9 @@ EQUATIONS = {
 }
 RULES = {"mean": "mean of the peaks", "largest": "largest peak"}
 COMBINATIONS = {"cqc": "complete quadratic combination (CQC)", "srss": "square root of the sum of squares (SRSS)"}
+ZONE_NAMES = {"1": "I", "2": "II"}
+SITE_NAMES = {"s1": "rock", "s2": "shallow, stiff soil", "s3": "shallow, soft soil", "s4": "deep, stiff soil",
+              "s5": "deep, soft soil"}
 
 
 def spectral(block):
@@ -263,3 +267,70 @@ def design_section(summary):
       with the overstrength factor Ω<sub>0</sub>, whether this system is permitted for the height and seismic design
       category of the building, and member design itself. The approximate period uses the plain formula for moment
       frames, without infill walls. Confirm every factor in the edition you design to.</p></div></section>'''
+
+
+def site_label(worked):
+    site = worked["site"]
+    return f'seismic zone {ZONE_NAMES[site["seismic_zone"]]} · site class {site["site_class"].upper()}'
+
+
+def site_section(spectrum):
+    worked = spectrum.get(SITE_KEY)
+    if not worked:
+        return ""
+    site = worked["site"]
+    code, zone_code = escape(worked["code"]), escape(worked["zone_code"])
+    acceleration, zone_value = worked["effective_acceleration_g"], worked["zone_acceleration_g"]
+    product = f'Z × I = {worked["zone_factor_g"]:g} × {worked["risk_factor"]:.1f} = {zone_value:g} g'
+    mapped = site["map_acceleration_g"]
+    if mapped is None:
+        ground = f'S = {product}'
+    elif worked["map_floor_governs"]:
+        ground = (f'S = {acceleration:g} g · the map value of {mapped:g} g lies below {MAP_FLOOR * 100:g} % of {product}, '
+                  'so that floor applies')
+    else:
+        ground = (f'S = {acceleration:g} g from the national seismic hazard map · not below {MAP_FLOOR * 100:g} % of '
+                  f'{product}, which is {worked["map_floor_g"]:g} g')
+    short, one_second = worked["short_period_factor"], worked["one_second_factor"]
+    short_text = f'F<sub>a</sub> = {worked["table_short_period_factor"]:g} at S = {acceleration:g} g'
+    one_second_text = f'F<sub>v</sub> = {worked["table_one_second_factor"]:g} at S = {acceleration:g} g'
+    short_source, one_second_source = f"{code} Table 4.2-1", f"{code} Table 4.2-2"
+    if site[UNCLEAR_DEPTH]:
+        short_text += f' · × {worked["short_period_adjustment"]:g} for an unclear bedrock depth = {short:g}'
+        one_second_text += f' · × {worked["one_second_adjustment"]:g} for an unclear bedrock depth = {one_second:g}'
+        short_source += " · §4.2.2(3)"
+        one_second_source += " · §4.2.2(3)"
+    if site[STIFF_DEEP]:
+        one_second_text += (f' · × {worked["one_second_adjustment"]:g} for bedrock deeper than 20 m under soil of 360 m/s or more '
+                            f'= {one_second:g}')
+        one_second_source += " · §4.2.2(2)"
+    rows = (
+        ("Seismic zone", f'Zone {ZONE_NAMES[site["seismic_zone"]]} · zone factor Z = {worked["zone_factor_g"]:g} g',
+         f"{zone_code} Tables 4.2-1 and 4.2-2", False),
+        (f'Effective ground acceleration, {worked["return_period_years"]:,}-year return period', ground,
+         f"{code} §3.2 · I from {zone_code} Table 4.2-3", False),
+        ("Site class", f'{site["site_class"].upper()} · {SITE_NAMES[site["site_class"]]}', f"{zone_code} Table 4.2-4", False),
+        ("Short-period site coefficient", short_text, short_source, False),
+        ("One-second site coefficient", one_second_text, one_second_source, False),
+        ("Short-period design acceleration",
+         f'S<sub>DS</sub> = S × {SHORT_PERIOD_AMPLIFICATION:g} × F<sub>a</sub> × 2/3 = {acceleration:g} × '
+         f'{SHORT_PERIOD_AMPLIFICATION:g} × {short:g} × 2/3 = {worked["sds_g"]:.4f} g', f"{code} Eq. (4.2-4)", True),
+        ("Design acceleration at one second",
+         f'S<sub>D1</sub> = S × F<sub>v</sub> × 2/3 = {acceleration:g} × {one_second:g} × 2/3 = {worked["sd1_g"]:.4f} g',
+         f"{code} Eq. (4.2-5)", True),
+        ("Corner periods", f'T<sub>0</sub> = 0.2 S<sub>D1</sub> / S<sub>DS</sub> = {worked["rising_period_s"]:.3f} s · '
+                           f'T<sub>s</sub> = S<sub>D1</sub> / S<sub>DS</sub> = {worked["corner_period_s"]:.3f} s · '
+                           f'T<sub>L</sub> = {worked["long_period_s"]:g} s', f"{code} §4.2.1", False),
+    )
+    body = "".join(('<tr class="is-result">' if result else "<tr>") + f'<th scope="row">{label}</th><td>{value}</td><td>{source}</td></tr>'
+                   for label, value, source, result in rows)
+    return f'''<h3 id="site-heading">Where the design spectrum comes from</h3>
+      <p>S<sub>DS</sub> and S<sub>D1</sub> were worked out from the seismic zone and the site class. The site class describes
+      the ground under the building and is the designer's choice from the ground investigation.</p>
+      <div class="panel table-scroll" role="region" aria-label="Design spectrum of the site, step by step" tabindex="0">
+      <table class="design-steps site-steps"><thead><tr><th scope="col">Step</th><th scope="col">Value</th><th scope="col">Source</th></tr></thead>
+      <tbody>{body}</tbody></table></div>
+      <p class="assumptions">Site coefficients between the columns of the tables are interpolated in a straight line, and
+      S<sub>DS</sub> and S<sub>D1</sub> carry six significant digits. Where several borings give different coefficients, {code}
+      §4.2.3 asks for one representative value for the building: their mean or the least favourable one. The correction for
+      basements of §4.2.4 is not applied.</p>'''

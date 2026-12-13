@@ -37,6 +37,7 @@ from .pressure_bands import pressure_bands
 from .pressure_taps import benchmark_taps, sample_taps
 from .results import summarize
 from .seismic_design import CLASSES, SYSTEMS
+from .site_spectrum import SHORT_PERIOD_FACTORS, SITE_KEY, STIFF_DEEP, UNCLEAR_DEPTH, ZONE_FACTORS_G
 from .stl import inspect_stl
 from .stl_archive import archive_stl_case, verify_stl_archive
 from .stl_bands import stl_bands
@@ -124,11 +125,51 @@ def stl_mesh_options(args):
     return args.refinement_level, args.wake_length_h, args.wake_level, layers, near_wall
 
 
-def design_target(args):
+def add_site_options(parser, required=False):
+    parser.add_argument("--seismic-zone", choices=tuple(ZONE_FACTORS_G), required=required,
+                        help="work the design spectrum out for a site in Korea: seismic zone 1 or 2 of KDS 17 10 00")
+    parser.add_argument("--site-class", choices=tuple(SHORT_PERIOD_FACTORS), required=required,
+                        help="site class of the ground, from s1 to s5")
+    parser.add_argument("--map-acceleration", type=float,
+                        help="effective ground acceleration S of the national seismic hazard map in g, in place of zone factor × 2.0")
+    parser.add_argument("--stiff-deep-soil", action="store_true",
+                        help="site class s4 with a mean shear wave velocity of 360 m/s or more: 80 %% of Fv")
+    parser.add_argument("--bedrock-depth-unclear", action="store_true",
+                        help="site class s5 with an unclear bedrock depth: 110 %% of Fa and Fv")
+
+
+def site_choice(args):
+    chosen = (args.seismic_zone, args.site_class)
+    if chosen == (None, None):
+        if args.map_acceleration is not None or args.stiff_deep_soil or args.bedrock_depth_unclear:
+            raise ValueError("--map-acceleration, --stiff-deep-soil and --bedrock-depth-unclear need --seismic-zone and --site-class")
+        return None
+    if None in chosen:
+        raise ValueError("Supply --seismic-zone together with --site-class")
+    site = {"seismic_zone": args.seismic_zone, "site_class": args.site_class, STIFF_DEEP: args.stiff_deep_soil,
+            UNCLEAR_DEPTH: args.bedrock_depth_unclear}
+    if args.map_acceleration is not None:
+        site["map_acceleration_g"] = args.map_acceleration
+    return site
+
+
+def site_or_values(args):
+    site = site_choice(args)
     design = (args.design_sds, args.design_sd1, args.design_long_period)
+    if site is not None and any(value is not None for value in design):
+        raise ValueError("Give the design spectrum by --seismic-zone and --site-class or by --design-sds, --design-sd1 and "
+                         "--design-long-period, not by both")
+    return site, design
+
+
+def design_target(args):
+    scaling = dict(zip(TARGET_KEYS[3:], (*args.scaling_range, args.scaling_ratio)))
+    site, design = site_or_values(args)
+    if site is not None:
+        return {SITE_KEY: site, **scaling}
     if any(value is not None for value in design) and None in design:
         raise ValueError("To scale to a design spectrum, supply --design-sds, --design-sd1 and --design-long-period")
-    return None if design[0] is None else dict(zip(TARGET_KEYS, (*design, *args.scaling_range, args.scaling_ratio)))
+    return None if design[0] is None else {**dict(zip(TARGET_KEYS, design)), **scaling}
 
 
 def design_choice(args):
@@ -143,7 +184,9 @@ def design_choice(args):
 
 
 def spectrum_choice(args, bundled):
-    design = (args.design_sds, args.design_sd1, args.design_long_period)
+    site, design = site_or_values(args)
+    if site is not None:
+        return {SITE_KEY: site}
     if all(value is None for value in design) and args.model is None:
         return bundled
     if None in design:
@@ -582,6 +625,7 @@ def main(argv=None) -> int:
                              help="scale the records to a design spectrum: short-period acceleration SDS in g")
         seismic.add_argument("--design-sd1", type=float, help="design spectral acceleration at 1 s, SD1, in g")
         seismic.add_argument("--design-long-period", type=float, help="long-period transition TL of the design spectrum in s")
+        add_site_options(seismic)
         seismic.add_argument("--scaling-range", type=float, nargs=2, metavar=("LOWER", "UPPER"), default=DEFAULT_PERIOD_FACTORS,
                              help="scaling period range as factors of the fundamental period (default: 0.2 1.5)")
         seismic.add_argument("--scaling-ratio", type=float, default=DEFAULT_REQUIRED_RATIO,
@@ -592,6 +636,7 @@ def main(argv=None) -> int:
     modal.add_argument("--design-sds", type=float, help="short-period design spectral acceleration SDS in g")
     modal.add_argument("--design-sd1", type=float, help="design spectral acceleration at 1 s, SD1, in g")
     modal.add_argument("--design-long-period", type=float, help="long-period transition TL of the design spectrum in s")
+    add_site_options(modal)
     modal.add_argument("--combination", choices=("cqc", "srss"), default="cqc",
                        help="combine the modal peaks by the complete quadratic combination or the square root of the sum of squares")
     modal.add_argument("--drift-limit-pct", help="assess story drift against a project limit in percent")
@@ -601,6 +646,9 @@ def main(argv=None) -> int:
                        help="state KDS 41 17 00:2022 design values for this seismic force-resisting system")
     modal.add_argument("--seismic-class", choices=tuple(CLASSES), help="KDS seismic class of the building: special, i or ii")
     modal.add_argument("--format", choices=("json", "story-csv", "modes-csv", "design-csv"), default="json")
+    site = commands.add_parser("design-spectrum",
+                               help="work out SDS and SD1 of KDS 41 17 00:2022 from the seismic zone and the site class")
+    add_site_options(site, required=True)
     gust = commands.add_parser("analyze-gust", help="run a linear gust time history of the OpenSees frame under CFD story loads")
     gust.add_argument("--case", type=Path, help="solved STL case (default: bundled 45-degree tower)")
     gust.add_argument("--loads", type=Path, help="simultaneous structural load CSV")
@@ -1146,6 +1194,11 @@ def main(argv=None) -> int:
             if args.require_within_limit and report["drift_check"]["exceeded_count"]:
                 return 2
             return 0 if report["verified"] else 2
+        if args.action == "design-spectrum":
+            from .site_spectrum import site_spectrum
+
+            print(json.dumps(site_spectrum(site_choice(args)), indent=2, allow_nan=False))
+            return 0
         if args.action in ("analyze-ground-motion", "analyze-gust"):
             from .time_history import analyze_ground_motion, analyze_gust, history_csv
             from .workspace_example import FRAME_LOADS, FRAME_MODEL, FRAME_SCHEDULE, GUST_RECORD, SEISMIC_MODEL, SEISMIC_RECORDS, TOWER

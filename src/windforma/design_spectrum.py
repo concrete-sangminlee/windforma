@@ -2,6 +2,8 @@
 
 from math import ceil, isfinite, log10
 
+from .site_spectrum import SITE_KEY, from_site
+
 
 TARGET_DAMPING = 0.05
 POINTS_PER_DECADE = 100
@@ -19,9 +21,12 @@ def number(value) -> bool:
 
 
 def read_target(values: dict) -> dict:
+    values, site = from_site(values)
     if not isinstance(values, dict) or set(values) != set(TARGET_KEYS) or not all(number(values[key]) for key in TARGET_KEYS):
         raise ValueError("Give the design spectrum as finite numbers: " + ", ".join(TARGET_KEYS))
     target = {key: float(values[key]) for key in TARGET_KEYS}
+    if site is not None:
+        target[SITE_KEY] = site
     if target["sds_g"] <= 0 or target["sd1_g"] <= 0:
         raise ValueError("The design spectral accelerations SDS and SD1 must be greater than zero, in g")
     corner = target["sd1_g"] / target["sds_g"]

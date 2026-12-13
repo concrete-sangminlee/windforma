@@ -167,6 +167,18 @@ def main() -> None:
                         view.get_by_role("status").filter(has_text="columns ·").wait_for()
                         view.locator('[data-chart="spectrum-modes"] circle.marker').first.wait_for()
 
+                    def site_choice(view):
+                        view.get_by_label("Record source").select_option("spectrum")
+                        view.get_by_label("Site in Korea").select_option("1")
+                        view.get_by_label("Site class of the ground").select_option("s4")
+                        view.locator("[data-site-result]").filter(has_text="SDS").wait_for()
+
+                    def site_analysis(view):
+                        site_choice(view)
+                        view.get_by_role("button", name="Run analysis").click(no_wait_after=True)
+                        view.get_by_role("heading", name="Where the design spectrum comes from").wait_for(timeout=180000)
+                        view.locator('[data-chart="spectrum-modes"] circle.marker').first.wait_for()
+
                     def printed_report(view):
                         view.get_by_role("status").filter(has_text="columns ·").wait_for()
                         view.evaluate("document.body.style.paddingTop = '15mm'; dispatchEvent(new Event('beforeprint'))")
@@ -196,6 +208,10 @@ def main() -> None:
                     capture("/example/response-spectrum", "workspace-response-spectrum.jpg", 1386, prepare=first_mode)
                     capture("/example/response-spectrum", "workspace-response-spectrum-modes.jpg", 1250, prepare=first_mode,
                             clip=".frame-layout", width=1440)
+                    capture("/time-history", "workspace-site-spectrum-form.jpg", 1000, prepare=site_choice,
+                            clip="[data-design-spectrum]", width=1180)
+                    capture("/time-history", "workspace-site-spectrum.jpg", 1500, prepare=site_analysis,
+                            clip='section[aria-labelledby="spectrum-heading"]', width=1180)
                     capture("/example/gust-history", "workspace-gust-history.jpg", 1000, step=80, clip=".chart-grid")
                     capture("/", "workspace-workbench.jpg", 835)
                     capture("/wind-design", "workspace-wind-design.jpg", 1240, prepare=american_edition)

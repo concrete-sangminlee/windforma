@@ -20,10 +20,12 @@ from .frame_analysis import MAX_LINES, element_count
 from .progress import PREFIX, VARIABLE
 from .record_suite import EACH_RECORD, KIND as SUITE_KIND, MOST, NAME_LENGTH, SUITE_MEAN
 from .seismic_design import CLASSES, FEWEST_RECORDS, KEY as DESIGN_KEY, SYSTEMS
+from .site_spectrum import STIFF_DEEP, UNCLEAR_DEPTH, ZONE_FACTORS_G, site_spectrum
 from .time_history import GRAVITY_KEY, GRAVITY_M_S2, KIND, MAX_BYTES, MAX_LEVELS
 from .workspace_example import GUST_RECORD, SEISMIC_RECORDS, SUITE_RECORDS
 from .workspace_frame import TRANSFER_CHECKS, bar, drift_banner, engines, frame_stage, mode_table, peak, read_saved_file
 from .workspace_runs import analysis_sheet
+from .workspace_seismic_design import site_section
 from .workspace_shell import icon, report_actions, report_sheet
 from .workspace_static import static_url
 
@@ -87,7 +89,15 @@ SYSTEM_CHOICES = (("", "No design values"), *(
 CLASS_CHOICES = (("", "Choose a class"), *(
     (key, f'{row["name"]} · IE {row["importance_factor"]:g} · allowable drift {row["allowable_drift_ratio"] * 100:g} %')
     for key, row in CLASSES.items()))
-FIELD_NAMES = tuple(key for key, *_ in (*BUILDING, *FRAME, *MOTION, *DESIGN)) + (
+SITE_ZONES = (("", "Enter SDS, SD1 and TL myself"), ("1", "Seismic zone I · most of Korea"),
+              ("2", "Seismic zone II · northern Gangwon and Jeju"))
+SITE_CLASSES = (("", "Choose a site class"), ("s1", "S1 · rock"), ("s2", "S2 · shallow, stiff soil"),
+                ("s3", "S3 · shallow, soft soil"), ("s4", "S4 · deep, stiff soil"),
+                ("s4-stiff", "S4 · deep soil, 360 m/s or more"), ("s5", "S5 · deep, soft soil"),
+                ("s5-unclear", "S5 · bedrock depth unclear"))
+SITE_VARIANTS = {"s4-stiff": ("s4", STIFF_DEEP), "s5-unclear": ("s5", UNCLEAR_DEPTH)}
+SITE_FIELDS = ("site_zone", "site_class", "site_map")
+FIELD_NAMES = tuple(key for key, *_ in (*BUILDING, *FRAME, *MOTION, *DESIGN)) + SITE_FIELDS + (
     "motion", "orientation", "suite_scaling", "design_system", "seismic_class", "damping", "gravity", "gravity_factor", "drift_limit")
 DESIGN_REQUIRED = ("design_sds", "design_sd1", "design_long_period")
 RECORDS_ONLY = ("scaling_lower", "scaling_upper", "scaling_level", "damping")
@@ -133,7 +143,12 @@ def setup_form(token, values=None, error=""):
     fields = {name: "".join(field(values, *row) for row in rows) for name, rows in (("building", BUILDING), ("frame", FRAME),
                                                                                     ("motion", MOTION), ("design", DESIGN))}
     chosen = values.get("motion", "sample")
-    scaling = " open" if chosen == SPECTRUM_SOURCE or any(values.get(key, "").strip() for key in DESIGN_REQUIRED) else ""
+    scaling = (" open" if chosen == SPECTRUM_SOURCE or any(values.get(key, "").strip() for key in (*DESIGN_REQUIRED, "site_zone"))
+               else "")
+    zone, ground = values.get("site_zone", ""), values.get("site_class", "")
+    zones = "".join(f'<option value="{value}"{" selected" if zone == value else ""}>{label}</option>' for value, label in SITE_ZONES)
+    grounds = "".join(f'<option value="{value}"{" selected" if ground == value else ""}>{label}</option>'
+                      for value, label in SITE_CLASSES)
     options = "".join(f'<option value="{value}"{" selected" if chosen == value else ""}>{label}</option>' for value, label in SOURCES)
     turned = values.get("orientation", ORIENTATIONS[0][0])
     turns = "".join(f'<option value="{value}"{" selected" if turned == value else ""}>{label}</option>' for value, label in ORIENTATIONS)
@@ -176,8 +191,9 @@ def setup_form(token, values=None, error=""):
       record</strong>: each record then counts with the larger of its two peaks, and the run takes twice as long.</p>
       <p class="path">No record at hand? Choose <strong>No record: design spectrum only</strong>. Windforma then runs a
       response spectrum analysis: it reads from the design spectrum how hard an earthquake pushes each vibration mode of
-      the frame and combines the peaks of all modes. It needs only SDS, SD1 and TL, takes under a second, and gives
-      peak values in place of histories. The scale factors then multiply the spectrum; leave them at 1.</p>
+      the frame and combines the peaks of all modes. It needs only the design spectrum (SDS, SD1 and TL, or for a
+      site in Korea the seismic zone and the site class), takes under a second, and gives peak values in place of
+      histories. The scale factors then multiply the spectrum; leave them at 1.</p>
       <div class="setup-fields"><div class="setup-field"><label for="motion-source">Record source</label>
           <select id="motion-source" name="motion">{options}</select></div>
         <label data-for-records>Records along X<input type="file" name="record_x" multiple accept=".at2,.AT2,.csv,.txt,text/csv,text/plain"></label>
@@ -204,6 +220,23 @@ def setup_form(token, values=None, error=""):
         <p class="path" data-for-records>Design codes apply this rule to the average spectrum of a suite. With several records Windforma
         therefore fits every record to the design spectrum and lifts them together until their average reaches the
         required level. Scaling each record on its own asks more of every record.</p>
+        <p class="path">Building in Korea? Choose the seismic zone and the site class, and Windforma works
+        S<sub>DS</sub> and S<sub>D1</sub> out by KDS 41 17 00:2022. The site class describes the ground under the
+        building and comes from the ground investigation. S1: bedrock within 1 m of the surface; for buildings KDS
+        also allows S1 when it lies within 3 m. S2 and S3: bedrock 1 to 20 m down, S2 when shear waves travel through
+        the soil above it at 260 m/s or more, S3 below that. S4 and S5: bedrock deeper than 20 m, S4 at 180 m/s or
+        more, S5 below that. Where the ground data are not sufficient and S5 can be ruled out, KDS allows S4. Two
+        entries carry an adjustment of KDS: S4 with soil at 360 m/s or more takes 80 % of F<sub>v</sub>, and S5 with
+        an unclear bedrock depth takes 110 % of F<sub>a</sub> and F<sub>v</sub>. Site class S6 needs a site-specific
+        study: enter S<sub>DS</sub> and S<sub>D1</sub> from it.</p>
+        <div class="setup-fields" data-site="/design-spectrum.json">
+          <div class="setup-field"><label for="site-zone">Site in Korea</label>
+            <select id="site-zone" name="site_zone">{zones}</select></div>
+          <div class="setup-field"><label for="site-class">Site class of the ground</label>
+            <select id="site-class" name="site_class">{grounds}</select></div>
+          <label>S from the hazard map (g, optional)<input name="site_map" type="number" step="any" min="0"
+            value="{escape(values.get("site_map", ""))}"></label></div>
+        <p class="path site-result" data-site-result role="status"></p>
         <div class="setup-fields">{fields["design"]}
           <div class="setup-field" data-for-records><label for="suite-scaling">With several records, scale</label>
             <select id="suite-scaling" name="suite_scaling">{modes}</select></div></div></details>
@@ -394,21 +427,57 @@ def drift_limit(values):
     return text
 
 
-def design_options(values):
+def chosen_site(values):
+    zone = values.get("site_zone", "")
+    if not zone:
+        return None
+    if zone not in ZONE_FACTORS_G:
+        raise ValueError("Choose the seismic zone from the list.")
+    choice = values.get("site_class", "")
+    if not choice or choice not in dict(SITE_CLASSES):
+        raise ValueError("Choose the site class of the ground, or enter SDS, SD1 and TL yourself.")
+    site_class, option = SITE_VARIANTS.get(choice, (choice, None))
+    site = {"seismic_zone": zone, "site_class": site_class}
+    if option:
+        site[option] = True
+    mapped = number(values, "site_map", "effective ground acceleration of the hazard map", optional=True)
+    if mapped is not None:
+        site["map_acceleration_g"] = mapped
+    site_spectrum(site)
+    return site
+
+
+def site_options(site):
+    return ["--seismic-zone", site["seismic_zone"], "--site-class", site["site_class"],
+            *(["--map-acceleration", repr(site["map_acceleration_g"])] if "map_acceleration_g" in site else []),
+            *(["--stiff-deep-soil"] if site.get(STIFF_DEEP) else []),
+            *(["--bedrock-depth-unclear"] if site.get(UNCLEAR_DEPTH) else [])]
+
+
+def spectrum_options(values, missing):
+    site = chosen_site(values)
+    if site is not None:
+        return site_options(site)
     entered = {key: values.get(key, "").strip() for key in DESIGN_REQUIRED}
-    if not any(entered.values()):
+    if not any(entered.values()) and missing is None:
         return []
     if not all(entered.values()):
-        raise ValueError("To scale to a design spectrum, enter SDS, SD1 and TL, or clear all three.")
+        raise ValueError(missing or "To scale to a design spectrum, enter SDS, SD1 and TL, or clear all three.")
     for key, label in (("design_sds", "design acceleration SDS"), ("design_sd1", "design acceleration SD1"),
                        ("design_long_period", "long-period transition TL")):
         number(values, key, label)
+    return ["--design-sds", entered["design_sds"], "--design-sd1", entered["design_sd1"],
+            "--design-long-period", entered["design_long_period"]]
+
+
+def design_options(values):
+    spectrum = spectrum_options(values, None)
+    if not spectrum:
+        return []
     lower = number(values, "scaling_lower", "start of the scaling range")
     upper = number(values, "scaling_upper", "end of the scaling range")
     level = number(values, "scaling_level", "required level in percent")
-    return ["--design-sds", entered["design_sds"], "--design-sd1", entered["design_sd1"],
-            "--design-long-period", entered["design_long_period"], "--scaling-range", repr(lower), repr(upper),
-            "--scaling-ratio", repr(level / 100)]
+    return [*spectrum, "--scaling-range", repr(lower), repr(upper), "--scaling-ratio", repr(level / 100)]
 
 
 def design_choice(values):
@@ -959,7 +1028,7 @@ def scaling_section(report):
       <p>One factor multiplies the whole record. It is the smallest factor that keeps the 5 %-damped spectrum of the record
       at or above {required_level(scaling)} at every period between the two markers.</p>
       <div class="chart-grid"><div class="chart-card" data-chart="scaling"></div></div>
-      <div class="panel padded">{grid}</div></section>'''
+      <div class="panel padded">{grid}</div>{site_section(target)}</section>'''
 
 
 def gravity_verdict(block):

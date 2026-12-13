@@ -7,15 +7,16 @@ from urllib.parse import urlencode
 from .analysis_progress import spectrum_stages
 from .design_spectrum import TARGET_DAMPING
 from .seismic_design import KEY as DESIGN_KEY
+from .site_spectrum import SITE_KEY
 from .spectrum_analysis import KIND, SIGNIFICANT_MASS_SHARE
 from .time_history import GRAVITY_KEY, GRAVITY_M_S2
 from .workspace_frame import bar, engines, frame_stage
-from .workspace_seismic_design import COMBINATIONS, DESIGN_FILE, design_banner, design_section, kilo
+from .workspace_seismic_design import COMBINATIONS, DESIGN_FILE, design_banner, design_section, kilo, site_label, site_section
 from .workspace_shell import icon, report_actions, report_sheet
 from .workspace_static import static_url
-from .workspace_time_history import (CHECKS, DESIGN_REQUIRED, MODEL, design_choice, direction_scales, drift_limit, gravity_section,
-                                     input_hashes, model_bytes, number, run_analysis, saved_histories, saved_section,
-                                     shared_assumptions, store_root, watched)
+from .workspace_time_history import (CHECKS, MODEL, design_choice, direction_scales, drift_limit, gravity_section, input_hashes,
+                                     model_bytes, run_analysis, saved_histories, saved_section, shared_assumptions,
+                                     spectrum_options, store_root, watched)
 
 
 STORE = "response-spectrum-analyses"
@@ -35,15 +36,8 @@ def spectrum_url(key, **options):
 
 
 def spectrum_values(values):
-    entered = {key: values.get(key, "").strip() for key in DESIGN_REQUIRED}
-    if not all(entered.values()):
-        raise ValueError("A response spectrum analysis needs the design spectrum: enter SDS, SD1 and TL under Design spectrum "
-                         "of the analysis.")
-    for key, label in (("design_sds", "design acceleration SDS"), ("design_sd1", "design acceleration SD1"),
-                       ("design_long_period", "long-period transition TL")):
-        number(values, key, label)
-    return ["--design-sds", entered["design_sds"], "--design-sd1", entered["design_sd1"],
-            "--design-long-period", entered["design_long_period"]]
+    return spectrum_options(values, "A response spectrum analysis needs the design spectrum: choose the seismic zone and the "
+                                    "site class, or enter SDS, SD1 and TL, under Design spectrum of the analysis.")
 
 
 def run_spectrum(workspace, values, progress=""):
@@ -86,7 +80,7 @@ def summary_label(report):
     state = "verified" if report["verified"] else "review checks"
     gravity = " · P-Δ" if "p_delta" in report else ""
     code = " · KDS design values" if DESIGN_KEY in report else ""
-    return (f'{len(report["levels"])} stories · SDS {spectrum["sds_g"]:g} g · SD1 {spectrum["sd1_g"]:g} g{gravity}{code} · '
+    return (f'{len(report["levels"])} stories · SDS {spectrum["sds_g"]:.4g} g · SD1 {spectrum["sd1_g"]:.4g} g{gravity}{code} · '
             f'roof {roof * 1000:.1f} mm {axis} · {state}')
 
 
@@ -317,7 +311,8 @@ def downloads(base, report):
 def context(report):
     frame, spectrum = report["frame"], report["spectrum"]
     shape = f'{len(frame["column_lines_x_m"]) - 1} × {len(frame["column_lines_y_m"]) - 1} bays · {len(report["levels"])} stories'
-    return (f'{shape} · design spectrum SDS {spectrum["sds_g"]:g} g, SD1 {spectrum["sd1_g"]:g} g along '
+    site = f' of {site_label(spectrum[SITE_KEY])},' if SITE_KEY in spectrum else ""
+    return (f'{shape} · design spectrum{site} SDS {spectrum["sds_g"]:.4g} g, SD1 {spectrum["sd1_g"]:.4g} g along '
             f'{" and ".join(axis.upper() for axis in axes(report))}')
 
 
@@ -345,7 +340,8 @@ def render_spectrum(report, *, heading, back, base, digest, extra=""):
       <h2 id="spectrum-heading">Design spectrum and the modes</h2>
       <p>The line is the design spectrum. Every dot is a vibration mode, placed at its period; the larger the dot, the more
       of the mass the mode moves in that direction. Modes with at least {SIGNIFICANT_MASS_SHARE * 100:g} % of the mass are drawn.</p>
-      <div class="chart-grid"><div class="chart-card" data-chart="spectrum-modes"></div></div></section>
+      <div class="chart-grid"><div class="chart-card" data-chart="spectrum-modes"></div></div>
+      {site_section(report["spectrum"])}</section>
     {frame_stage(data, "", ("spectrum-drift", "spectrum-shear"))}
     <section class="diagnostics" aria-labelledby="modes-heading"><h2 id="modes-heading">Modes that are combined</h2>
       <p>S<sub>a</sub> is the acceleration the design spectrum gives a mode of that period. Roof share is the part of a

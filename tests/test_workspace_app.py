@@ -24,6 +24,7 @@ from windforma.runner import foam_command
 from windforma.stl_mesh import background_mesh
 from windforma.workspace import workspace_server
 from windforma.seismic_design import KEY as DESIGN_KEY, design_csv
+from windforma.site_spectrum import SITE_KEY, site_spectrum
 from windforma.spectrum_analysis import modes_csv, story_csv
 from windforma.time_history import read_building
 from windforma.workspace_example import (
@@ -342,7 +343,8 @@ class ServerTests(unittest.TestCase):
             status, _, body = workspace.post("/time-history", fields)
             self.assertEqual(status, 422)
             page = body.decode()
-            for expected in ("enter SDS, SD1 and TL under Design spectrum of the analysis", 'data-source="spectrum"',
+            for expected in ("choose the seismic zone and the site class, or enter SDS, SD1 and TL, under Design spectrum of the "
+                             "analysis", 'data-source="spectrum"',
                              "<details open data-design-spectrum>",
                              '<option value="spectrum" selected>No record: design spectrum only</option>'):
                 self.assertIn(expected, page)
@@ -410,6 +412,78 @@ class ServerTests(unittest.TestCase):
             self.assertEqual(workspace.get(f"{location}&file={spectrum.MODEL}")[0], 400)
             (folder / spectrum.RECORD).write_bytes(b"{}")
             self.assertEqual(workspace.get(location)[0], 400)
+
+    def test_site_route_works_the_design_spectrum_out_for_the_form(self):
+        with TemporaryDirectory() as root, Workspace(root) as workspace:
+            status, headers, body = workspace.get("/design-spectrum.json?site_zone=1&site_class=s4&site_map=")
+            self.assertEqual((status, headers["Content-Type"]), (200, "application/json; charset=utf-8"))
+            self.assertEqual(json.loads(body), site_spectrum({"seismic_zone": "1", "site_class": "s4"}))
+            body = workspace.get("/design-spectrum.json?site_zone=2&site_class=s4-stiff&site_map=0.13")[2]
+            self.assertEqual(json.loads(body), site_spectrum({"seismic_zone": "2", "site_class": "s4", "stiff_deep_soil": True,
+                                                              "map_acceleration_g": 0.13}))
+            refused = {"site_zone=1&site_class=": "Choose the site class of the ground",
+                       "site_zone=&site_class=s4": "Choose the seismic zone.",
+                       "site_zone=1&site_class=s4&site_map=0.35": "end at an effective ground acceleration of 0.3 g",
+                       "site_zone=1&site_class=s4&site_map=much": "must be a number"}
+            for query, message in refused.items():
+                with self.subTest(query=query):
+                    status, _, body = workspace.get(f"/design-spectrum.json?{query}")
+                    self.assertEqual((status, list(json.loads(body))), (200, ["error"]))
+                    self.assertIn(message, json.loads(body)["error"])
+            for query in ("", "site_zone=1", "site_zone=1&site_class=s4&soil=sand", "site_zone=1&site_zone=2&site_class=s4",
+                          "site_zone=1&site_class=s4&site_map=0.2&site_map=0.1", "site_zone"):
+                with self.subTest(query=query):
+                    self.assertEqual(workspace.get(f"/design-spectrum.json?{query}")[0], 400)
+
+    @unittest.skipUnless(HAS_OPENSEES, "requires numpy and OpenSeesPy")
+    def test_seismic_zone_and_site_class_stand_in_for_the_design_spectrum(self):
+        worked = site_spectrum({"seismic_zone": "1", "site_class": "s4"})
+        with TemporaryDirectory() as root, Workspace(root) as workspace:
+            fields = {**HISTORY_VALUES, "motion": "spectrum", "scale_y": "1", "token": workspace.token("/time-history"),
+                      "site_zone": "1", "site_class": "", "site_map": "", "design_sds": "", "design_sd1": "", "design_long_period": ""}
+            status, _, body = workspace.post("/time-history", fields)
+            self.assertEqual(status, 422)
+            page = body.decode()
+            for expected in ("Choose the site class of the ground, or enter SDS, SD1 and TL yourself.",
+                             '<option value="1" selected>Seismic zone I', "<details open data-design-spectrum>"):
+                self.assertIn(expected, page)
+            fields.update(site_class="s4", design_sds="0.9", design_sd1="0.9", design_long_period="9")
+            status, headers, _ = workspace.post("/time-history", fields)
+            self.assertEqual(status, 303)
+            location = headers["Location"]
+            self.assertTrue(location.startswith("/response-spectrum?result="))
+            record = json.loads(workspace.get(location + "&data=1")[2])
+            self.assertTrue(record["verified"], record["checks"])
+            self.assertEqual(record["spectrum"][SITE_KEY], worked)
+            self.assertEqual((record["spectrum"]["sds_g"], record["spectrum"]["sd1_g"], record["spectrum"]["long_period_s"]),
+                             (0.498667, 0.287467, 5.0))
+            page = workspace.get(location)[2].decode()
+            for expected in ('<h3 id="site-heading">Where the design spectrum comes from</h3>',
+                             "design spectrum of seismic zone I · site class S4, SDS 0.4987 g, SD1 0.2875 g along X and Y",
+                             "Zone I · zone factor Z = 0.11 g", "S = Z × I = 0.11 × 2.0 = 0.22 g", "S4 · deep, stiff soil",
+                             "F<sub>a</sub> = 1.36 at S = 0.22 g", "F<sub>v</sub> = 1.96 at S = 0.22 g",
+                             "0.22 × 2.5 × 1.36 × 2/3 = 0.4987 g", "0.22 × 1.96 × 2/3 = 0.2875 g",
+                             "KDS 41 17 00:2022 Eq. (4.2-4)", "KDS 17 10 00:2024 Table 4.2-4",
+                             "T<sub>0</sub> = 0.2 S<sub>D1</sub> / S<sub>DS</sub> = 0.115 s"):
+                self.assertIn(expected, page)
+            setup = workspace.get("/time-history")[2].decode()
+            self.assertIn("3 stories · SDS 0.4987 g · SD1 0.2875 g · P-Δ · roof ", setup)
+            scaled = {**fields, "motion": "sample", "site_zone": "2", "site_class": "s5-unclear", "site_map": "0.13",
+                      "scaling_lower": "0.2", "scaling_upper": "1.5", "scaling_level": "100"}
+            status, headers, _ = workspace.post("/time-history", scaled)
+            self.assertEqual(status, 303)
+            report = json.loads(workspace.get(headers["Location"] + "&data=1")[2])
+            target = report["spectrum_scaling"]["target"]
+            self.assertEqual(target[SITE_KEY], site_spectrum({"seismic_zone": "2", "site_class": "s5", "bedrock_depth_unclear": True,
+                                                              "map_acceleration_g": 0.13}))
+            self.assertTrue(report["verified"], report["checks"])
+            page = workspace.get(headers["Location"])[2].decode()
+            for expected in ("Where the design spectrum comes from", "S = 0.13 g from the national seismic hazard map",
+                             "not below 80 % of Z × I = 0.07 × 2.0 = 0.14 g, which is 0.112 g",
+                             "F<sub>a</sub> = 1.65 at S = 0.13 g · × 1.1 for an unclear bedrock depth = 1.815",
+                             "F<sub>v</sub> = 2.91 at S = 0.13 g · × 1.1 for an unclear bedrock depth = 3.201",
+                             "KDS 41 17 00:2022 Table 4.2-1 · §4.2.2(3)"):
+                self.assertIn(expected, page)
 
     @unittest.skipUnless(HAS_OPENSEES, "requires numpy and OpenSeesPy")
     def test_record_suite_form_runs_every_record_and_replays_each_report(self):
@@ -984,6 +1058,41 @@ class TimeHistoryFormTests(unittest.TestCase):
         self.assertIn("<details data-design-spectrum><summary><span data-for-records>Scale to a design spectrum (optional)</span>", form)
         self.assertIn("<details open data-design-spectrum>", history.setup_form("token", {"design_sd1": "0.3"}))
         self.assertTrue(all(f'name="{key}"' in form for key, *_ in history.DESIGN))
+
+    def test_site_fields_become_command_options(self):
+        history = workspace_time_history
+        scaling = {"scaling_lower": "0.2", "scaling_upper": "1.5", "scaling_level": "100"}
+        site = {"site_zone": "1", "site_class": "s4", **scaling}
+        self.assertIsNone(history.chosen_site({"site_zone": "", "site_class": "s4", "site_map": "0.2"}))
+        self.assertEqual(history.chosen_site(site), {"seismic_zone": "1", "site_class": "s4"})
+        self.assertEqual(history.design_options(site), ["--seismic-zone", "1", "--site-class", "s4", "--scaling-range", "0.2", "1.5",
+                                                        "--scaling-ratio", "1.0"])
+        self.assertEqual(history.design_options({**site, "design_sds": "9", "design_sd1": "", "design_long_period": "x"})[:4],
+                         ["--seismic-zone", "1", "--site-class", "s4"])
+        self.assertEqual(history.spectrum_options({"site_zone": "2", "site_class": "s4-stiff", "site_map": " 0.13 "}, "missing"),
+                         ["--seismic-zone", "2", "--site-class", "s4", "--map-acceleration", "0.13", "--stiff-deep-soil"])
+        self.assertEqual(history.spectrum_options({"site_zone": "1", "site_class": "s5-unclear"}, None),
+                         ["--seismic-zone", "1", "--site-class", "s5", "--bedrock-depth-unclear"])
+        cases = {"Choose the seismic zone from the list": {"site_zone": "3"},
+                 "Choose the site class of the ground, or enter SDS, SD1 and TL yourself": {"site_class": ""},
+                 "Choose the site class of the ground": {"site_class": "s6"},
+                 "effective ground acceleration of the hazard map must be a number": {"site_map": "high"},
+                 "end at an effective ground acceleration of 0.3 g": {"site_map": "0.35"}}
+        for message, changes in cases.items():
+            with self.subTest(message), self.assertRaisesRegex(ValueError, message):
+                history.design_options({**site, **changes})
+        with self.assertRaisesRegex(ValueError, "choose the seismic zone"):
+            history.spectrum_options({}, "To run, choose the seismic zone or enter the values.")
+        form = history.setup_form("token")
+        for expected in ('data-site="/design-spectrum.json"', '<select id="site-zone" name="site_zone">',
+                         '<select id="site-class" name="site_class">', 'name="site_map"', "data-site-result",
+                         '<option value="s4-stiff">S4 · deep soil, 360 m/s or more</option>',
+                         '<option value="s5-unclear">S5 · bedrock depth unclear</option>'):
+            self.assertIn(expected, form)
+        chosen = history.setup_form("token", {"site_zone": "2", "site_class": "s5-unclear"})
+        for expected in ("<details open data-design-spectrum>", '<option value="2" selected>Seismic zone II',
+                         '<option value="s5-unclear" selected>'):
+            self.assertIn(expected, chosen)
 
     def test_record_choice_follows_the_scale_factors(self):
         history = workspace_time_history

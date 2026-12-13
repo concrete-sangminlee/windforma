@@ -41,7 +41,7 @@ The built-in sample is synthetic: filtered noise with a Clough–Penzien spectru
 
 ## Scale a record to a design spectrum
 
-A design spectrum states how strongly the ground at a site can shake buildings of each natural period. Design codes ask for records that are at least as strong as that spectrum around the period of the building. Open **Scale to a design spectrum** in step 3, enter the three values of the spectrum from your code or site hazard report, and Windforma finds the factor for you.
+A design spectrum states how strongly the ground at a site can shake buildings of each natural period. Design codes ask for records that are at least as strong as that spectrum around the period of the building. Open **Scale to a design spectrum** in step 3, enter the three values of the spectrum from your code or site hazard report, and Windforma finds the factor for you. For a building in Korea, choose the seismic zone and the site class instead, and Windforma works S<sub>DS</sub> and S<sub>D1</sub> out: [Design spectrum of a site in Korea](#design-spectrum-of-a-site-in-korea)
 
 | Input | Meaning |
 | --- | --- |
@@ -86,6 +86,58 @@ Limits of the scaling:
 - Two directions are combined by SRSS. The maximum-direction spectrum of ASCE 7-16 is not computed, and its requirement that the range covers the modes with 90 % of the mass is not checked.
 - KDS 41 17 00 asks for each pair of records to be analysed twice with the two components exchanged. A suite does this for you: [Exchange the two directions](#exchange-the-two-directions). For a single record, run a second analysis with the files swapped and design for the larger result.
 - The range must lie between 0.02 s and 10 s and the factor between 0.05 and 20. A factor outside those limits usually points to a unit error or an unsuitable record.
+
+### Design spectrum of a site in Korea
+
+KDS 41 17 00:2022 builds the design spectrum from two things about the site: how strongly the region can shake (the seismic zone) and how the ground under the building passes that shaking on (the site class). Choose both under the design spectrum fields of step 3. Windforma fills in S<sub>DS</sub>, S<sub>D1</sub> and T<sub>L</sub>, locks the three fields, and shows the values under the choices. The result page then lists every step with the clause it comes from, and the analysis record keeps the same worksheet.
+
+![The design spectrum fields with seismic zone I and site class S4 chosen: S, Fa, Fv, SDS and SD1 appear under the choices and fill the three locked fields](images/workspace-site-spectrum-form.jpg)
+
+![The result page: the vibration modes on the design spectrum of the site and, under it, every step from the zone factor to SDS and SD1 with the clause it comes from](images/workspace-site-spectrum.jpg)
+
+| Step | Value | Source |
+| --- | --- | --- |
+| 1 | Zone factor Z: 0.11 g in seismic zone I, 0.07 g in zone II. Zone II is northern Gangwon (Hongcheon, Cheorwon, Hwacheon, Hoengseong, Pyeongchang, Yanggu, Inje, Goseong, Yangyang, Chuncheon and Sokcho) and Jeju; the rest of the country is zone I | KDS 17 10 00:2024 Tables 4.2-1 and 4.2-2 |
+| 2 | Effective ground acceleration S = Z × 2.0. The factor 2.0 is the risk factor of a 2,400-year return period. If you enter S from the national seismic hazard map instead, it is used down to 80 % of Z × 2.0 and that floor below it | KDS 41 17 00:2022 §3.2, KDS 17 10 00:2024 Table 4.2-3 |
+| 3 | Site coefficients F<sub>a</sub> and F<sub>v</sub> from the two tables below, at S, on a straight line between the columns | KDS 41 17 00:2022 Tables 4.2-1 and 4.2-2 |
+| 4 | S<sub>DS</sub> = S × 2.5 × F<sub>a</sub> × 2/3 | KDS 41 17 00:2022 Eq. (4.2-4) |
+| 5 | S<sub>D1</sub> = S × F<sub>v</sub> × 2/3 | KDS 41 17 00:2022 Eq. (4.2-5) |
+| 6 | T<sub>L</sub> = 5 s | KDS 41 17 00:2022 §4.2.1 |
+
+The site class comes from the ground investigation. Bedrock is the layer in which shear waves travel at 760 m/s or more, and V<sub>s,soil</sub> is the mean shear wave velocity of the soil above it.
+
+| Site class | Ground | Depth to bedrock | V<sub>s,soil</sub> |
+| --- | --- | --- | --- |
+| S1 | Rock | Less than 1 m. For buildings, KDS 41 17 00 also allows S1 below 3 m | |
+| S2 | Shallow, stiff soil | 1 to 20 m | 260 m/s or more |
+| S3 | Shallow, soft soil | 1 to 20 m | Below 260 m/s |
+| S4 | Deep, stiff soil | More than 20 m | 180 m/s or more |
+| S5 | Deep, soft soil | More than 20 m. Any depth when V<sub>s,soil</sub> is 120 m/s or less | Below 180 m/s |
+| S6 | Ground that needs a site-specific evaluation and a ground response analysis, such as liquefiable soil | | |
+
+Where the ground data are not sufficient and S5 can be ruled out, KDS 41 17 00:2022 §4.1.1 allows S4. Site class S6 is refused: enter S<sub>DS</sub> and S<sub>D1</sub> from the site-specific study.
+
+| F<sub>a</sub> | S ≤ 0.1 g | S = 0.2 g | S = 0.3 g | | F<sub>v</sub> | S ≤ 0.1 g | S = 0.2 g | S = 0.3 g |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| S1 | 1.12 | 1.12 | 1.12 | | S1 | 0.84 | 0.84 | 0.84 |
+| S2 | 1.4 | 1.4 | 1.3 | | S2 | 1.5 | 1.4 | 1.3 |
+| S3 | 1.7 | 1.5 | 1.3 | | S3 | 1.7 | 1.6 | 1.5 |
+| S4 | 1.6 | 1.4 | 1.2 | | S4 | 2.2 | 2.0 | 1.8 |
+| S5 | 1.8 | 1.3 | 1.3 | | S5 | 3.0 | 2.7 | 2.4 |
+
+Two entries of the site class list carry an adjustment of §4.2.2: with bedrock deeper than 20 m under soil of 360 m/s or more, F<sub>v</sub> is taken at 80 %; for site class S5 with an unclear depth to bedrock, F<sub>a</sub> and F<sub>v</sub> are taken at 110 %.
+
+**Worked example.** Seismic zone I on site class S4: S = 0.11 × 2.0 = 0.22 g. Between the columns at 0.2 g and 0.3 g, F<sub>a</sub> = 1.4 − 0.2 × 0.2 = 1.36 and F<sub>v</sub> = 2.0 − 0.2 × 0.2 = 1.96. S<sub>DS</sub> = 0.22 × 2.5 × 1.36 × 2/3 = 0.4987 g and S<sub>D1</sub> = 0.22 × 1.96 × 2/3 = 0.2875 g, so the plateau of the spectrum runs from T<sub>0</sub> = 0.115 s to T<sub>s</sub> = 0.576 s.
+
+What stays with the designer:
+
+- **The site class.** Windforma does not read a ground investigation. It applies the class you choose.
+- **One class for the building.** Where borings give different coefficients, KDS 41 17 00:2022 §4.2.3 asks for one representative value: their mean or the least favourable one.
+- **The hazard map.** The map is not built in. Read S from it and enter it, or leave the field empty to use Z × 2.0.
+- **Beyond the tables.** The tables end at S = 0.3 g and the standard gives no rule beyond them, so a larger value is refused.
+- **Not applied:** the correction for basements of §4.2.4 and a site-specific response analysis of §4.2.3. With such a study, enter its S<sub>DS</sub> and S<sub>D1</sub> directly.
+
+The tables, equations and adjustments above were read from the October 2022 edition of KDS 41 17 00 and from KDS 17 10 00 as revised on 17 May 2024. Seismic zones follow administrative districts, which change: confirm the zone and the tables in the edition you design to. KDS 41 17 00 uses the 2,400-year return period; the other return periods of KDS 17 10 00 Table 4.2-3 are not offered.
 
 ## Run a suite of records
 
@@ -189,7 +241,7 @@ The idea in three steps:
 
 1. Choose **Time history** in the sidebar. **Open the solved response spectrum analysis** shows a finished ten-story example.
 2. On the form, fill in steps 1 and 2 as for a time history, then choose **No record: design spectrum only** as the record source in step 3. The fields that belong to records disappear.
-3. Enter the three values of the design spectrum from your design code or site hazard report: S<sub>DS</sub>, S<sub>D1</sub> and T<sub>L</sub>. [Values in design codes](#values-in-design-codes)
+3. Give the design spectrum. For a building in Korea, choose the seismic zone and the site class, and S<sub>DS</sub>, S<sub>D1</sub> and T<sub>L</sub> are worked out: [Design spectrum of a site in Korea](#design-spectrum-of-a-site-in-korea). Otherwise enter the three values from your design code or site hazard report.
 4. Optional: open **Design values to KDS 41 17 00 (optional)** and choose the structural system and the seismic class.
 5. Choose **Run analysis**.
 
@@ -564,6 +616,12 @@ windforma analyze-response-spectrum \
   --design-sds 0.5 --design-sd1 0.3 --design-long-period 5 \
   --drift-limit-pct 1.5 \
   --design-system rc-intermediate-moment-frame --seismic-class i > response-spectrum.json
+```
+
+`--seismic-zone 1 --site-class s4` takes the place of the three `--design-…` options and works the spectrum out for a [site in Korea](#design-spectrum-of-a-site-in-korea); the same options work with `analyze-ground-motion` and `analyze-ground-motion-suite`, where they give the spectrum the records are scaled to. `--map-acceleration` supplies S from the hazard map in g, `--stiff-deep-soil` the 80 % of F<sub>v</sub> for site class S4 on soil of 360 m/s or more, and `--bedrock-depth-unclear` the 110 % for site class S5. To see the worksheet alone, without an analysis and without the structural extra:
+
+```sh
+windforma design-spectrum --seismic-zone 1 --site-class s4
 ```
 
 The directions are the keys of `record_scale` in the model, and each factor multiplies the spectrum. `--combination srss` replaces CQC. `--format story-csv` prints the combined response of every story, `--format modes-csv` every mode with its period, spectral acceleration, mass share and base shear, and `--format design-csv` the design values of every story. Without arguments the command analyses the bundled ten-story frame under S<sub>DS</sub> = 0.5 g, S<sub>D1</sub> = 0.3 g and T<sub>L</sub> = 5 s; add `--drift-limit-pct 1.5 --design-system rc-intermediate-moment-frame --seismic-class i` to reproduce the bundled example. In `modes-csv` and in the record, `participation_factor` belongs to the mode shape scaled to 1 at the roof in the analysed direction, so the factors of all modes add up to 1.

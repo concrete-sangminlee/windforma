@@ -755,6 +755,8 @@ a.card:hover { border-color: var(--accent); box-shadow: var(--shadow-2); transfo
 .reading strong { color: var(--text); }
 .reading-panel { margin-bottom: 1rem; }
 .setup-field { display: grid; gap: .3rem; }
+.setup input[readonly] { background: var(--surface-2); }
+.site-result:empty { display: none; }
 .reading-panel h2 { margin: 0; }
 .setup fieldset > .path { margin: 0 0 .75rem; max-width: 60rem; }
 .setup fieldset > details { margin-top: .6rem; }
@@ -795,6 +797,10 @@ button[aria-busy="true"] { opacity: .75; cursor: progress; }
 .table-scroll .design-steps { min-width: 20rem; }
 .design-steps tbody th { font-weight: 500; }
 .design-steps .is-result > * { background: var(--accent-soft); font-weight: 700; }
+.setup fieldset > details > .site-result { margin: .7rem 0 .9rem; font-weight: 600; color: var(--text); }
+.table-scroll .site-steps { min-width: 36rem; }
+.site-steps th:first-child { width: 24%; }
+.site-steps td:last-child { width: 28%; color: var(--text-2); }
 .utilization { display: grid; grid-template-columns: minmax(3rem, 1fr) auto; align-items: center; gap: .5rem; min-width: 7rem; }
 .utilization > span { min-width: 3.4rem; text-align: right; font-variant-numeric: tabular-nums; }
 .bar { display: block; width: 100%; height: .4rem; }
@@ -1039,6 +1045,7 @@ button[aria-busy="true"] { opacity: .75; cursor: progress; }
   h2, h3, .diagnostics > p { break-after: avoid; }
   p, li { orphans: 3; widows: 3; }
   .diagnostics > p { break-inside: avoid; }
+  .diagnostics > p.assumptions { break-before: avoid; break-after: auto; }
   .panel, .metrics div, .card, .chart-card, .check-grid li, .condition-list li, .frame-stage, .report-sheet, tr { box-shadow: none; break-inside: avoid; }
   .panel { overflow: visible; }
   .status, .notice, thead th, .utilization, .design-steps .is-result > * { -webkit-print-color-adjust: exact; print-color-adjust: exact; }

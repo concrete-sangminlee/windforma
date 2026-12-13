@@ -5,7 +5,7 @@ from html import escape
 from .seismic_design import KEY as DESIGN_KEY
 from .time_history import GRAVITY_M_S2
 from .workspace_frame import bar, engines
-from .workspace_seismic_design import DESIGN_FILE, design_banner, design_section, kilo
+from .workspace_seismic_design import DESIGN_FILE, design_banner, design_section, kilo, site_section
 from .workspace_shell import icon, report_actions, report_sheet
 from .workspace_static import static_url
 from .workspace_time_history import (GROUND, MODEL, SUITE_RECORD, SUITE_STORIES, gravity_section, required_level, shared_assumptions,
@@ -248,7 +248,7 @@ def spectra_section(summary):
         ]
     grid = '<dl class="fact-grid">' + "".join(f"<div><dt>{label}</dt><dd>{value}</dd></div>" for label, value in facts) + "</dl>"
     return f'''<section class="diagnostics" aria-labelledby="spectra-heading"><h2 id="spectra-heading">Design spectrum scaling</h2>
-      <p>{text}</p>{chart}<div class="panel padded">{grid}</div></section>'''
+      <p>{text}</p>{chart}<div class="panel padded">{grid}</div>{site_section(target)}</section>'''
 
 
 def suite_checks(summary):
