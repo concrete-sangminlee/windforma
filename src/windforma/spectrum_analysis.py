@@ -10,11 +10,11 @@ from .design_spectrum import TARGET_DAMPING, design_spectrum, number
 from .drift_check import DriftLimitError
 from .frame_analysis import drift_fields, modal_rows
 from .seismic_design import CLOSE_PERIODS, KEY as DESIGN_KEY, MODAL_MASS_SHARE, read_design, spectrum_design_values
+from .site_spectrum import SITE_KEY, SPECTRUM_KEYS, from_site
 from .time_history import AXES, GRAVITY_KEY, GRAVITY_M_S2, LIMITS, building_frame, linear_model, read_building, reference_pattern
 
 
 KIND = "opensees_frame_response_spectrum"
-SPECTRUM_KEYS = ("sds_g", "sd1_g", "long_period_s")
 CQC, SRSS = "cqc", "srss"
 COMBINATIONS = (CQC, SRSS)
 VERIFIED_MASS_SHARE = 0.99
@@ -28,9 +28,12 @@ CURVE_MARGIN = 1.25
 
 
 def read_spectrum(values) -> dict:
+    values, site = from_site(values)
     if not isinstance(values, dict) or set(values) != set(SPECTRUM_KEYS) or not all(number(values[key]) for key in SPECTRUM_KEYS):
         raise ValueError("Give the design spectrum as finite numbers: " + ", ".join(SPECTRUM_KEYS))
     spectrum = {key: float(values[key]) for key in SPECTRUM_KEYS}
+    if site is not None:
+        spectrum[SITE_KEY] = site
     if spectrum["sds_g"] <= 0 or spectrum["sd1_g"] <= 0:
         raise ValueError("The design spectral accelerations SDS and SD1 must be greater than zero, in g")
     corner = spectrum["sd1_g"] / spectrum["sds_g"]

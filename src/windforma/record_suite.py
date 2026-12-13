@@ -210,7 +210,7 @@ def analyze_suite(model_raw: bytes, suite, drift_limit_pct=None, target=None, sc
 
     model = read_building(model_raw)
     names = read_suite(model, suite)
-    target = None if target is None else read_target(target)
+    entered, target = target, None if target is None else read_target(target)
     if design is not None:
         design = read_design(design)
         require_suite(target, len(suite))
@@ -229,7 +229,7 @@ def analyze_suite(model_raw: bytes, suite, drift_limit_pct=None, target=None, sc
         for turned in turns:
             with progress.scope(f"record-{len(turns) * index + turned + 1}"):
                 report = analyze_ground_motion(model_raw, exchanged(records) if turned else records, drift_limit_pct,
-                                               None if together else target, factor_for(index) if together else None)
+                                               None if together else entered, factor_for(index) if together else None)
             raw = encoded(report)
             if keep is not None:
                 keep(index, turned, raw)

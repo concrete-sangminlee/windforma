@@ -30,6 +30,12 @@ Each dot on the spectrum is a mode. **Animate** in the modes table shows how the
 
 ![The first vibration mode of the frame in 3D beside the combined story drift and the combined story shear of each direction](images/workspace-response-spectrum-modes.jpg)
 
+## Design spectrum of a site in Korea
+
+On the time history form, choose the seismic zone and the site class in place of S<sub>DS</sub> and S<sub>D1</sub>. For seismic zone I on site class S4 the effective ground acceleration is 0.22 g, the site coefficients are 1.36 and 1.96, and the design accelerations 0.4987 g and 0.2875 g. The result page lists every step with its clause in KDS 41 17 00:2022 and KDS 17 10 00:2024. [Design spectrum of a site in Korea](time-history.md#design-spectrum-of-a-site-in-korea)
+
+![The vibration modes on the design spectrum of the site and, under it, every step from the zone factor to SDS and SD1 with the clause it comes from](images/workspace-site-spectrum.jpg)
+
 ## Print the calculation report
 
 Choose **Print report** on a result. The page is laid out again for A4 paper or a PDF, with the software versions, the SHA-256 of the analysis record and lines for who prepared and checked it. [What the printed report contains](time-history.md#print-the-calculation-report)

@@ -363,7 +363,7 @@ def check_response_spectrum(page, url: str, output: Path, *, accessibility: bool
     page.get_by_role("button", name="Run analysis").click()
     alert = page.get_by_role("alert")
     alert.wait_for()
-    assert "enter SDS, SD1 and TL under Design spectrum of the analysis" in alert.text_content()
+    assert "choose the seismic zone and the site class, or enter SDS, SD1 and TL, under Design spectrum" in alert.text_content()
     assert page.get_by_label("Record source").input_value() == "spectrum" and not page.get_by_label("Records along X").is_visible()
     assert page.get_by_label("Number of stories").input_value() == "5"
     page.get_by_label("Short-period design acceleration SDS (g)").fill("0.5")
@@ -430,6 +430,103 @@ def check_response_spectrum(page, url: str, output: Path, *, accessibility: bool
     assert page.get_by_role("link", name=re.compile(r"^5 stories · SDS 0\.5 g · SD1 0\.3 g · P-Δ · KDS design values")).count() == 1
     print(json.dumps({"response_spectrum_seconds": seconds, "modal_static_relative": report["errors"]["modal_static_relative"],
                       "modal_completeness": report["errors"]["modal_completeness"]}))
+
+
+def check_site_spectrum(page, url: str, output: Path, *, accessibility: bool) -> None:
+    page.goto(f"{url}/time-history")
+    page.get_by_label("Number of stories").fill("4")
+    page.get_by_label("Record source").select_option("spectrum")
+    zone, ground = page.get_by_label("Site in Korea"), page.get_by_label("Site class of the ground")
+    mapped, status = page.get_by_label("S from the hazard map (g, optional)"), page.locator("[data-site-result]")
+    entered = [page.get_by_label(label) for label in ("Short-period design acceleration SDS (g)",
+                                                      "Design acceleration at 1 s, SD1 (g)", "Long-period transition TL (s)")]
+    assert status.inner_text() == "" and all(field.get_attribute("readonly") is None for field in entered)
+    zone.select_option("1")
+    assert status.inner_text() == "Choose the site class to work out SDS and SD1."
+    assert all(field.get_attribute("readonly") is not None for field in entered)
+    ground.select_option("s4")
+    acceleration = 0.11 * 2.0
+    short, one_second = 1.4 + (1.2 - 1.4) * (acceleration - 0.2) / 0.1, 2.0 + (1.8 - 2.0) * (acceleration - 0.2) / 0.1
+    sds, sd1 = acceleration * 2.5 * short * 2 / 3, acceleration * one_second * 2 / 3
+    worked = "() => document.querySelector('[data-site-result]').textContent.startsWith('S ')"
+    page.wait_for_function(worked)
+    assert status.inner_text() == (f"S 0.22 g · Fa 1.36 · Fv 1.96 → SDS {sds:.4g} g · SD1 {sd1:.4g} g · TL 5 s. "
+                                   "The result page shows every step."), status.inner_text()
+    assert [float(field.input_value()) for field in entered] == [float(f"{sds:.6g}"), float(f"{sd1:.6g}"), 5.0]
+    mapped.fill("0.35")
+    mapped.press("Tab")
+    page.wait_for_function("() => document.querySelector('[data-site-result]').textContent.includes('0.3 g')")
+    assert [field.input_value() for field in entered] == ["", "", ""]
+    mapped.fill("")
+    mapped.press("Tab")
+    page.wait_for_function(worked)
+    assert page.evaluate("document.documentElement.scrollWidth === innerWidth")
+    if accessibility:
+        audit_accessibility(page, output, "site-spectrum-setup")
+    page.get_by_role("button", name="Run analysis").click(no_wait_after=True)
+    page.wait_for_url(re.compile(r"/response-spectrum\?result=[0-9a-f]{64}$"), timeout=180000)
+    page.get_by_text("All verification checks passed", exact=True).wait_for()
+    page.get_by_role("heading", name="Where the design spectrum comes from", exact=True).wait_for()
+    steps = page.get_by_role("region", name="Design spectrum of the site, step by step").locator("tbody tr")
+    rows = [[cell.inner_text() for cell in row.locator("th, td").all()] for row in steps.all()]
+    assert [row[0] for row in rows] == [
+        "Seismic zone", "Effective ground acceleration, 2,400-year return period", "Site class", "Short-period site coefficient",
+        "One-second site coefficient", "Short-period design acceleration", "Design acceleration at one second", "Corner periods"], rows
+    for index, value, source in ((0, "Zone I · zone factor Z = 0.11 g", "KDS 17 10 00:2024 Tables 4.2-1 and 4.2-2"),
+                                 (1, "S = Z × I = 0.11 × 2.0 = 0.22 g", "KDS 41 17 00:2022 §3.2 · I from KDS 17 10 00:2024 Table 4.2-3"),
+                                 (2, "S4 · deep, stiff soil", "KDS 17 10 00:2024 Table 4.2-4"),
+                                 (3, "Fa = 1.36 at S = 0.22 g", "KDS 41 17 00:2022 Table 4.2-1"),
+                                 (4, "Fv = 1.96 at S = 0.22 g", "KDS 41 17 00:2022 Table 4.2-2"),
+                                 (5, f"SDS = S × 2.5 × Fa × 2/3 = 0.22 × 2.5 × 1.36 × 2/3 = {sds:.4f} g", "KDS 41 17 00:2022 Eq. (4.2-4)"),
+                                 (6, f"SD1 = S × Fv × 2/3 = 0.22 × 1.96 × 2/3 = {sd1:.4f} g", "KDS 41 17 00:2022 Eq. (4.2-5)")):
+        assert rows[index][1:] == [value, source], rows[index]
+    files = download_files(page, output, "site-spectrum", (("Analysis record", "response-spectrum.json"),
+                                                           ("Building model", "building.json")))
+    raw = files["response-spectrum.json"].read_bytes()
+    site = ["--seismic-zone", "1", "--site-class", "s4"]
+    args = [sys.executable, "-m", "windforma", "analyze-response-spectrum", "--model", files["building.json"], *site,
+            "--drift-limit-pct", "1.5"]
+    assert subprocess.check_output(args) == raw
+    report = json.loads(raw)
+    spectrum = report["spectrum"]
+    assert spectrum["site"] == json.loads(subprocess.check_output([sys.executable, "-m", "windforma", "design-spectrum", *site]))
+    assert abs(spectrum["sds_g"] - sds) <= 5e-7 and abs(spectrum["sd1_g"] - sd1) <= 5e-7 and spectrum["long_period_s"] == 5
+    assert all(report["checks"].values()) and len(report["levels"]) == 4
+    rising, corner = 0.2 * spectrum["sd1_g"] / spectrum["sds_g"], spectrum["sd1_g"] / spectrum["sds_g"]
+    for direction in report["directions"].values():
+        for row in direction["modes"]:
+            period = row["period_s"]
+            ordinate = (spectrum["sds_g"] * (0.4 + 0.6 * period / rising) if period < rising
+                        else spectrum["sds_g"] if period <= corner else spectrum["sd1_g"] / period)
+            assert abs(row["spectral_acceleration_g"] - ordinate) <= 1e-12, (row["mode"], ordinate)
+    assert page.evaluate("document.documentElement.scrollWidth === innerWidth")
+    check_printed_report(page, output, "site-spectrum", raw, view=True, legend=MODE_SHAPE)
+    if accessibility:
+        audit_accessibility(page, output, "site-spectrum-results")
+    page.screenshot(path=output / "site-spectrum-mobile.png", full_page=True)
+    page.get_by_role("link", name="← Earthquake time history").click()
+    assert page.get_by_role("link", name=re.compile(rf"^4 stories · SDS {sds:.4g} g · SD1 {sd1:.4g} g · P-Δ")).count() == 1
+    page.get_by_label("Number of stories").fill("3")
+    page.get_by_text("Scale to a design spectrum (optional)", exact=True).click()
+    zone.select_option("2")
+    ground.select_option("s2")
+    page.wait_for_function(worked)
+    acceleration = 0.07 * 2.0
+    one_second = 1.5 + (1.4 - 1.5) * (acceleration - 0.1) / 0.1
+    sds, sd1 = acceleration * 2.5 * 1.4 * 2 / 3, acceleration * one_second * 2 / 3
+    page.get_by_role("button", name="Run analysis").click(no_wait_after=True)
+    page.wait_for_url(re.compile(r"/time-history\?result=[0-9a-f]{64}$"), timeout=180000)
+    page.get_by_text("All verification checks passed", exact=True).wait_for()
+    page.get_by_role("heading", name="Where the design spectrum comes from", exact=True).wait_for()
+    steps = page.get_by_role("region", name="Design spectrum of the site, step by step").locator("tbody tr")
+    assert steps.nth(0).locator("td").first.inner_text() == "Zone II · zone factor Z = 0.07 g"
+    assert steps.nth(4).locator("td").first.inner_text() == "Fv = 1.46 at S = 0.14 g"
+    files = download_files(page, output, "site-history", (("Analysis record", "time-history.json"),))
+    target = json.loads(files["time-history.json"].read_bytes())["spectrum_scaling"]["target"]
+    assert abs(target["sds_g"] - sds) <= 5e-7 and abs(target["sd1_g"] - sd1) <= 5e-7 and target["site"]["site"]["site_class"] == "s2"
+    assert page.evaluate("document.documentElement.scrollWidth === innerWidth")
+    if accessibility:
+        audit_accessibility(page, output, "site-history-results")
 
 
 def check_building_response(page, url: str, output: Path, *, accessibility: bool) -> None:
@@ -1496,6 +1593,7 @@ def main() -> None:
                     check_time_history(page, url, output, accessibility=args.axe is not None)
                     check_record_suite(page, url, output, accessibility=args.axe is not None)
                     check_response_spectrum(page, url, output, accessibility=args.axe is not None)
+                    check_site_spectrum(page, url, output, accessibility=args.axe is not None)
                     check_building_response(page, url, output, accessibility=args.axe is not None)
                     check_story_directions(page, url, output, accessibility=args.axe is not None)
                     check_wind_record(page, url, output, accessibility=args.axe is not None)

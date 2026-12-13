@@ -1086,6 +1086,9 @@ class WorkspaceHandler(BaseHTTPRequestHandler):
         if route.path in ("/response-spectrum", "/example/response-spectrum"):
             self.show_response_spectrum(route.path, route.query)
             return
+        if route.path == "/design-spectrum.json":
+            self.send_site_spectrum(route.query)
+            return
         if route.path == "/example/structural-import":
             report = read_report(EXAMPLE_ROOT / EXAMPLE_NAME / "structural-import.json")
             if not report:
@@ -2117,6 +2120,26 @@ class WorkspaceHandler(BaseHTTPRequestHandler):
         from . import workspace_spectrum
 
         return workspace_time_history.setup_page(self.token, self.root, values, error, workspace_spectrum.saved(self.root))
+
+    def send_site_spectrum(self, query_string: str) -> None:
+        from .site_spectrum import site_spectrum
+
+        try:
+            query = parse_qs(query_string, max_num_fields=3, keep_blank_values=True, strict_parsing=True)
+            if any(len(v) != 1 for v in query.values()) or not {"site_zone", "site_class"} <= set(query) <= set(
+                    workspace_time_history.SITE_FIELDS):
+                raise ValueError("Choose one site.")
+        except ValueError:
+            self.send_error(400)
+            return
+        try:
+            site = workspace_time_history.chosen_site({key: value[0] for key, value in query.items()})
+            if site is None:
+                raise ValueError("Choose the seismic zone.")
+            worked = site_spectrum(site)
+        except ValueError as error:
+            worked = {"error": str(error)}
+        self.send_content(json.dumps(worked).encode("utf-8"), "application/json; charset=utf-8", 200)
 
     def show_response_spectrum(self, path: str, query_string: str) -> None:
         from .seismic_design import KEY as DESIGN_KEY, design_csv
