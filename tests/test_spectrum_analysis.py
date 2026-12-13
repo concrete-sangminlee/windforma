@@ -128,7 +128,7 @@ class RecordedSpectrumTests(unittest.TestCase):
         self.assertEqual({key: RECORD["spectrum"][key] for key in SPECTRUM}, SPECTRUM)
         self.assertEqual(set(RECORD["checks"]), {
             "support_equilibrium", "story_shear_equilibrium", "diaphragm_kinematics", "flexibility_reciprocity", "modal_frequencies",
-            "p_delta_stiffness", "modal_static_response", "modal_completeness"})
+            "p_delta_stiffness", "modal_static_response", "modal_completeness", "accidental_torsion"})
         self.assertTrue(all(RECORD["checks"].values()))
         self.assertEqual(RECORD["combination"]["rule"], CQC)
         self.assertEqual(RECORD["combination"]["mode_count"], 3 * len(RECORD["levels"]))
@@ -223,7 +223,10 @@ class OpenSeesSpectrumTests(unittest.TestCase):
                 self.assertAlmostEqual(direction["mass_ratio"], 1.0, delta=1e-12)
                 self.assertAlmostEqual(mode["participation_factor"], 1.0, delta=1e-12)
                 drift = report["levels"][0]["drift_ratio"][axis]
-                self.assertAlmostEqual(drift["value"], direction["roof_displacement_m"] / 4.0, delta=1e-12)
+                self.assertAlmostEqual(drift["combined_modes"], direction["roof_displacement_m"] / 4.0, delta=1e-12)
+                self.assertAlmostEqual(drift["value"], drift["combined_modes"] + drift["accidental_torsion"], delta=1e-15)
+                ratio = report["accidental_torsion"]["directions"][axis]["stories"][0]["displacement_ratio"]
+                self.assertAlmostEqual(drift["value"] / drift["combined_modes"], ratio, delta=1e-9)
 
     def test_period_on_the_falling_branch_takes_the_lower_ordinate(self):
         soft = {"column_width_x_m": 0.25, "column_depth_y_m": 0.25, "beam_width_m": 0.2, "beam_depth_m": 0.3}

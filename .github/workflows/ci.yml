@@ -392,6 +392,7 @@ jobs:
       - name: Reproduce the response spectrum analysis against OpenSees and hand solutions
         run: |
           python -m unittest discover -s tests -p test_spectrum_analysis.py -v
+          python -m unittest discover -s tests -p test_accidental_torsion.py -v
           python -m unittest discover -s tests -p test_site_spectrum.py -v
       - name: Solve matched scenes and verify exported structural loads in OpenSees through the browser
         run: |

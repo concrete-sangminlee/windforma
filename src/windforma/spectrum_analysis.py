@@ -5,7 +5,7 @@ from hashlib import sha256
 from io import StringIO
 from math import isfinite, pi
 
-from . import p_delta, progress
+from . import accidental_torsion, p_delta, progress
 from .design_spectrum import TARGET_DAMPING, design_spectrum, number
 from .drift_check import DriftLimitError
 from .frame_analysis import drift_fields, modal_rows
@@ -172,7 +172,7 @@ def analyze_response_spectrum(model_raw: bytes, spectrum, combination=CQC, drift
     gravity = [model[GRAVITY_KEY] * GRAVITY_M_S2 * mass for mass in frame.masses] if GRAVITY_KEY in model else None
     count = len(frame.zs)
     axes = [axis for axis in AXES if axis in model["record_scale"]]
-    directions, responses = {}, {}
+    directions, responses, twists = {}, {}, {}
     try:
         system = linear_model(ops, frame, reference_pattern(frame, stories), model["modes"], gravity)
         checks, errors, omega, shapes = system.checks, system.errors, system.reduced_omega, system.reduced_shapes
@@ -197,6 +197,21 @@ def analyze_response_spectrum(model_raw: bytes, spectrum, combination=CQC, drift
             carried = np.cumsum(response["restoring"][:, index].reshape(count, 3)[::-1, :2], axis=0)[::-1]
             errors["modal_static_relative"] = max(errors["modal_static_relative"], static_error(
                 response["displacement"][:, index], carried, state, shears, system.floors[:3]))
+        progress.report("torsion")
+        errors["accidental_torsion_relative"] = 0.0
+        for axis in axes:
+            combined = responses[axis]["combined"]
+            torsion = accidental_torsion.direction_torsion(frame, system.stiffness, AXES.index(axis), combined["shear"],
+                                                           combined["drift"])
+            for load, expected in torsion.cases:
+                pattern = {"diaphragm": [tuple(load[3 * k:3 * k + 3]) for k in range(count)],
+                           "column_vertical": [np.zeros(frame.per_level) for _ in range(count)]}
+                state, _ = static_response(ops, frame, pattern, gravity)
+                carried = accidental_torsion.column_resultants(ops, frame)
+                ops.wipe()
+                errors["accidental_torsion_relative"] = max(errors["accidental_torsion_relative"], accidental_torsion.static_error(
+                    frame, system.elastic, expected, state, carried, system.floors[:3]))
+            twists[axis] = torsion
         for axis in axes:
             response = responses[axis]
             share, combined = response["share"], response["combined"]
@@ -221,15 +236,15 @@ def analyze_response_spectrum(model_raw: bytes, spectrum, combination=CQC, drift
         ops.wipe()
     checks["modal_static_response"] = errors["modal_static_relative"] <= LIMITS["solver_relative"]
     checks["modal_completeness"] = errors["modal_completeness"] <= COMPLETENESS
+    checks["accidental_torsion"] = errors["accidental_torsion_relative"] <= LIMITS["solver_relative"]
     levels = []
     for k, story in enumerate(frame.ids):
         row = {"id": story, "z_m": frame.zs[k], "height_m": frame.heights[k], "mass_kg": frame.masses[k],
                "displacement_m": {}, "drift_ratio": {}, "story_shear_n": {}}
         for axis in axes:
             combined = responses[axis]["combined"]
-            position, values = max(combined["drift"], key=lambda edge: float(edge[1][k]))
             row["displacement_m"][axis] = float(combined["displacement"][k])
-            row["drift_ratio"][axis] = {"value": float(values[k]), "edge_m": position}
+            row["drift_ratio"][axis] = twists[axis].drift[k]
             row["story_shear_n"][axis] = float(combined["shear"][k])
         levels.append(row)
     closest = [directions[axis]["closest_periods"] for axis in axes if directions[axis]["closest_periods"]]
@@ -254,6 +269,7 @@ def analyze_response_spectrum(model_raw: bytes, spectrum, combination=CQC, drift
                         "close_within": CLOSE_PERIODS,
                         "close_modes": any(row["period_ratio"] > 1 - CLOSE_PERIODS for row in closest)},
         "directions": directions, "levels": levels,
+        accidental_torsion.KEY: accidental_torsion.summary({axis: twists[axis].block for axis in axes}),
     }
     if system.second_order is not None:
         report["p_delta"] = {"gravity_load_factor": model[GRAVITY_KEY], **system.second_order}
@@ -268,11 +284,18 @@ def analyze_response_spectrum(model_raw: bytes, spectrum, combination=CQC, drift
 def story_csv(report: dict) -> str:
     buffer = StringIO(newline="")
     writer = csv.writer(buffer, lineterminator="\n")
-    writer.writerow(("story_id", "top_z_m", "direction", "displacement_m", "drift_ratio", "drift_edge_m", "story_shear_n"))
-    for level in report["levels"]:
+    writer.writerow(("story_id", "top_z_m", "direction", "displacement_m", "drift_ratio", "drift_edge_m", "story_shear_n",
+                     "drift_ratio_of_combined_modes", "drift_ratio_of_accidental_torsion", "accidental_torsional_moment_nm",
+                     "end_displacement_ratio", "torsional_amplification_factor"))
+    torsion = report.get(accidental_torsion.KEY)
+    for k, level in enumerate(report["levels"]):
         for axis in report["directions"]:
-            writer.writerow((level["id"], level["z_m"], axis, level["displacement_m"][axis], level["drift_ratio"][axis]["value"],
-                             level["drift_ratio"][axis]["edge_m"], level["story_shear_n"][axis]))
+            drift = level["drift_ratio"][axis]
+            twist = torsion["directions"][axis]["stories"][k] if torsion else {}
+            writer.writerow((level["id"], level["z_m"], axis, level["displacement_m"][axis], drift["value"], drift["edge_m"],
+                             level["story_shear_n"][axis], drift.get("combined_modes", ""), drift.get("accidental_torsion", ""),
+                             twist.get("torsional_moment_nm", ""), twist.get("displacement_ratio", ""),
+                             twist.get("amplification_factor", "")))
     return buffer.getvalue()
 
 

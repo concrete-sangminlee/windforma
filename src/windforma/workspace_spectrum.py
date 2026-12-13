@@ -4,6 +4,7 @@ from html import escape
 import json
 from urllib.parse import urlencode
 
+from .accidental_torsion import KEY as TORSION_KEY
 from .analysis_progress import spectrum_stages
 from .design_spectrum import TARGET_DAMPING
 from .seismic_design import KEY as DESIGN_KEY
@@ -17,6 +18,7 @@ from .workspace_static import static_url
 from .workspace_time_history import (CHECKS, MODEL, design_choice, direction_scales, drift_limit, gravity_section, input_hashes,
                                      model_bytes, run_analysis, saved_histories, saved_section, shared_assumptions,
                                      spectrum_options, store_root, watched)
+from .workspace_torsion import torsion_section
 
 
 STORE = "response-spectrum-analyses"
@@ -89,6 +91,10 @@ def saved(workspace):
                          "Saved response spectrum analyses", "saved-spectra")
 
 
+def twisted(report, text):
+    return text if TORSION_KEY in report else ""
+
+
 def tiles(report):
     combination = report["combination"]
     roof, roof_axis = largest(report, "roof_displacement_m")
@@ -98,7 +104,7 @@ def tiles(report):
     mode = report["modes"][0]
     cells = (
         ("Roof displacement", f"{roof * 1000:,.1f}", "mm", f"{roof_axis} direction · {roof / report['levels'][-1]['z_m'] * 100:.2f} % of height"),
-        ("Story drift", f"{drift * 100:.3f}", "%", f"{escape(story)} · {drift_axis} direction · elastic"),
+        ("Story drift", f"{drift * 100:.3f}", "%", f"{escape(story)} · {drift_axis} direction · elastic{twisted(report, ' · with accidental torsion')}"),
         ("Base shear", f"{shear / 1000:,.0f}", "kN", f"{shear_axis} direction · elastic · {shear / weight(report) * 100:.1f} % of weight"),
         ("Modes combined", f'{combination["mode_count"]}', "", f'{combination["rule"].upper()} · all of the floor mass'),
         ("Modes for 90 % of the mass", f"{needed}", "", "the share design codes ask for"),
@@ -159,7 +165,8 @@ def reading(report):
     points += [
         f'The roof moves up to <strong>{roof * 1000:,.1f} mm</strong> along {roof_axis}, '
         f'{roof / report["levels"][-1]["z_m"] * 100:.2f} % of the building height. The story drift is largest in {escape(story)} '
-        f'along {drift_axis}: <strong>{drift * 100:.3f} %</strong> of the story height.',
+        f'along {drift_axis}: <strong>{drift * 100:.3f} %</strong> of the story height'
+        f'{twisted(report, ", with the accidental torsion that design codes add")}.',
         f'The base shear is {shears}; the larger is {shear / weight(report) * 100:.1f} % of the building weight.',
         f'The modes do not peak at the same instant, so their peaks are combined by the '
         f'{COMBINATIONS[combination["rule"]]}. Every combined value is an <strong>estimate of the largest magnitude</strong>: it '
@@ -250,6 +257,11 @@ def check_grid(report):
          f'The modes together reproduce a uniform push on every floor, so no mass is left out. Largest difference '
          f'{errors["modal_completeness"]:.1e}.'),
     ]
+    if TORSION_KEY in checks:
+        items.append((TORSION_KEY, "Accidental torsion",
+                      'OpenSees, loaded with the story forces and then with the torsional moments, gives the floor displacements '
+                      'and rotations of the floor model, and its columns carry the same story shears and story torques. Largest '
+                      f'relative difference {errors["accidental_torsion_relative"]:.1e}.'))
     cells = []
     for key, label, text in items:
         passed = bool(checks.get(key))
@@ -292,7 +304,7 @@ def assumptions(report):
                f'The damping of {model["damping_ratio"] * 100:g} % entered for the frame is not used. ')
     return (f'<p class="assumptions">{shared_assumptions(report)}The design spectrum follows KDS 41 17 00:2022 Eq. (4.2-1) to '
             f'(4.2-3) and holds for {spectrum["damping_ratio"] * 100:g} % damping. {damping}It acts along each direction on its own: '
-            'the responses to the two directions are not combined with each other, and vertical motion, accidental torsion and '
+            f'the responses to the two directions are not combined with each other, and vertical motion{"" if TORSION_KEY in report else ", accidental torsion"} and '
             'soil–structure interaction are not included. Story drift and overturning moment are combined from their own modal '
             'values, never taken from other combined values. A combination rule estimates the largest response; a time history '
             'with a suite of records is the way to follow the response through time. The response has to be combined with '
@@ -350,8 +362,9 @@ def render_spectrum(report, *, heading, back, base, digest, extra=""):
       by itself. <span class="screen-only">Animate shows the mode in the 3D view.</span></p>{modes_table(report)}</section>
     <section class="diagnostics" aria-labelledby="stories-heading"><h2 id="stories-heading">Combined story response</h2>
       <p>Displacements are at the floor mass centre, relative to the ground; drift is the largest value at any plan edge,
-      so floor rotation is included. Story shear is the force the columns of that story carry{", including the P-Δ shear of the weight above" if "p_delta" in report else ""}.
+      so floor rotation is included{twisted(report, ', and it contains the <a href="#torsion-heading">accidental torsion</a> below')}. Story shear is the force the columns of that story carry{", including the P-Δ shear of the weight above" if "p_delta" in report else ""}.
       Every value is a combined peak without sign.</p>{story_table(report)}</section>
+    {torsion_section(report)}
     {design_section(report)}
     {gravity_section(report)}
     <section class="diagnostics" aria-labelledby="checks-heading"><h2 id="checks-heading">Verification</h2>

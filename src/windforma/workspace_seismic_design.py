@@ -2,7 +2,8 @@
 
 from html import escape
 
-from .seismic_design import KEY, RESPONSE_SPECTRUM, TIME_HISTORY
+from .accidental_torsion import KEY as TORSION_KEY
+from .seismic_design import AMPLIFIED_CATEGORIES, CATEGORY_KEY, KEY, RESPONSE_SPECTRUM, TIME_HISTORY
 from .site_spectrum import MAP_FLOOR, SHORT_PERIOD_AMPLIFICATION, SITE_KEY, STIFF_DEEP, UNCLEAR_DEPTH
 from .workspace_frame import bar
 from .workspace_shell import icon
@@ -78,7 +79,8 @@ def design_reading(block):
                else "above the allowable drift: stiffen the frame before relying on the design")
     points.append(
         f'The design story drift is largest in {escape(governing["id"])} along {governing["axis"].upper()}: '
-        f'<strong>{governing["design_drift_ratio"] * 100:.3f} %</strong> of the story height, against {allowable * 100:g} % '
+        f'<strong>{governing["design_drift_ratio"] * 100:.3f} %</strong> of the story height'
+        f'{", accidental torsion included" if TORSION_KEY in block else ""}, against {allowable * 100:g} % '
         f'allowed for seismic class {escape(grade["name"])}. That is {verdict}. C<sub>m</sub> does not apply to drift.')
     return '<ul class="reading">' + "".join(f"<li>{point}</li>" for point in points) + "</ul>"
 
@@ -99,6 +101,11 @@ def design_facts(block):
          if spectral(block) else
          ("Response taken from the suite", f'{RULES[block["statistic"]]} of {block["record_count"]} records')),
     ]
+    category = block.get(CATEGORY_KEY)
+    if category:
+        facts.insert(2, ("Seismic design category", f'{category["governing"]} · S<sub>DS</sub> gives {category["short_period"]} by '
+                                                    f'Table 5.2-1 and S<sub>D1</sub> gives {category["one_second"]} by Table 5.2-2; '
+                                                    'the higher one applies (§5.2)'))
     stability = block.get("stability")
     if stability:
         largest = stability["largest"]
@@ -195,6 +202,24 @@ def condition_text(row, block):
         return "Both orientations", ("Every record was analysed a second time with X and Y exchanged (§7.3.4.1(2))." if met else
                                      "Each record was analysed in one orientation. KDS asks for a second analysis with X and Y "
                                      "exchanged (§7.3.4.1(2)); choose it under Directions of each record.")
+    if key == TORSION_KEY:
+        twist, category = block[TORSION_KEY], block[CATEGORY_KEY]["governing"]
+        worst = twist["largest_ratio"]
+        moved = ("The seismic force is moved by 5 % of the plan dimension to either side of the centre of mass; the twist is in "
+                 "the story drift and in the torsional moment of every story (§7.2.6.4). The larger end of a floor moves up to "
+                 f'{worst["value"]:.3f} times the mean of its two ends')
+        if not twist["irregular"]:
+            return "Accidental torsion", f"{moved}, not above 1.2: no torsional irregularity (Table 5.3-1, type H-1)."
+        dynamic = ("A response spectrum analysis is a dynamic analysis, which §7.1 accepts for an irregular building in every "
+                   "seismic design category.")
+        if twist["amplified"]:
+            return "Accidental torsion", (f"{moved}, above 1.2: torsional irregularity H-1 (Table 5.3-1). In seismic design "
+                                          f"category {category} the torsional moments carry A<sub>x</sub>, up to "
+                                          f'{twist["largest_amplification"]:.3f} (§7.2.6.5), and drift is taken at the plan '
+                                          f"edge (§7.2.8.1). {dynamic}")
+        return "Accidental torsion", (f"{moved}, above 1.2: torsional irregularity H-1 (Table 5.3-1). A<sub>x</sub> of §7.2.6.5 "
+                                      f'belongs to seismic design categories {" and ".join(AMPLIFIED_CATEGORIES)}; this building '
+                                      f"is in category {category}. {dynamic}")
     stability = block.get("stability")
     if met:
         state = ("P-Δ may be ignored at this size, yet it is included" if stability["largest"]["value"] <= stability["negligible_below"]
@@ -248,12 +273,15 @@ def design_section(summary):
       shears and overturning moments by I<sub>E</sub> / R (§7.3.4.2), raises them where the base shear falls below
       {share} of the equivalent static base shear (§7.3.3.5), and judges drift with the
       displacement C<sub>d</sub> δ<sub>xe</sub> / I<sub>E</sub> of Eq. (7.2-13) against the allowable drift of Table 8.2-1.''')
+    torsion = TORSION_KEY in block
+    twisted = ("; drift is at the plan edge and contains the accidental torsion, and the torsional moment of every story is "
+               'listed under <a href="#torsion-heading">Accidental torsion</a>' if torsion else "")
     return f'''<section class="diagnostics design-values" aria-labelledby="design-heading"><h2 id="design-heading">Design values to {escape(block["code"])}</h2>
       <p>The response above is elastic: it assumes that nothing yields. {rule}</p>
       <div class="panel padded reading-panel">{design_reading(block)}</div>
       {direction_table(block)}
       <p>Every story: the shear for member design, and the displacement and drift after C<sub>d</sub> / R. Displacements
-      are at the floor mass centre. The bar shows the larger drift of the story as a share of the allowable drift.</p>
+      are at the floor mass centre{twisted}. The bar shows the larger drift of the story as a share of the allowable drift.</p>
       {story_table(block)}
       <h3 id="design-conditions">Conditions KDS attaches to {method}</h3>
       <p>Windforma checks the conditions it can see in the run. {conditions}</p>
@@ -262,10 +290,10 @@ def design_section(summary):
       <p class="assumptions">{combined}Windforma applies C<sub>m</sub> to the design value of each direction, and takes drift at the
       plan edge that moves most, which is never below the drift at the mass centre that KDS names. Story drift follows
       Eq. ({"7.3-7" if spectral(block) else "7.2-13"}) applied to the reduced elastic displacement, so it is the elastic drift times C<sub>d</sub> / R. The
-      stability coefficient of Eq. (7.2-14) is the elastic coefficient divided by I<sub>E</sub>. Not included: accidental
-      torsion, the combination of the two directions for member design, vertical seismic force, special seismic loads
+      stability coefficient of Eq. (7.2-14) is the elastic coefficient divided by I<sub>E</sub>. Not included: {"" if torsion else "accidental torsion, "}the
+      combination of the two directions for member design, vertical seismic force, special seismic loads
       with the overstrength factor Ω<sub>0</sub>, whether this system is permitted for the height and seismic design
-      category of the building, and member design itself. The approximate period uses the plain formula for moment
+      category of the building, the other irregularities of Tables 5.3-1 and 5.3-2, and member design itself. The approximate period uses the plain formula for moment
       frames, without infill walls. Confirm every factor in the edition you design to.</p></div></section>'''
 
 

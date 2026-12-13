@@ -23,13 +23,14 @@ from windforma.mesh import block_mesh
 from windforma.runner import foam_command
 from windforma.stl_mesh import background_mesh
 from windforma.workspace import workspace_server
-from windforma.seismic_design import KEY as DESIGN_KEY, design_csv
+from windforma.accidental_torsion import KEY as TORSION_KEY
+from windforma.seismic_design import KEY as DESIGN_KEY, design_csv, spectrum_design_values
 from windforma.site_spectrum import SITE_KEY, site_spectrum
 from windforma.spectrum_analysis import modes_csv, story_csv
 from windforma.time_history import read_building
 from windforma.workspace_example import (
     FRAME_LOADS, FRAME_MODEL, FRAME_RECORD, FRAME_SCHEDULE, GUST_HISTORY, GUST_RECORD, SEISMIC_MODEL, SEISMIC_RECORD, SEISMIC_RECORDS,
-    SPECTRUM_RECORD, SUITE_RECORD, SUITE_RECORDS, TOWER,
+    SPECTRUM_RECORD, SUITE_DESIGN, SUITE_RECORD, SUITE_RECORDS, TOWER,
 )
 from windforma.workspace_shell import mark_current, render_page, report_sheet, section_key
 from windforma.workspace_static import STATIC_TYPES, static_asset
@@ -785,11 +786,12 @@ class ResponseSpectrumPageTests(unittest.TestCase):
                          "/example/response-spectrum?file=modal-response.csv", "/example/response-spectrum?file=design-values.csv",
                          "2 × 2 bays · 10 stories · design spectrum SDS 0.5 g, SD1 0.3 g along X and Y", "<p>extra</p>"):
             self.assertIn(expected, page)
-        self.assertEqual((page.count('data-state="passed"'), page.count('data-state="review"')), (8 + 5, 0))
+        self.assertEqual((page.count('data-state="passed"'), page.count('data-state="review"')), (9 + 6, 0))
         shown = sum(row["effective_mass_ratio"] >= workspace_spectrum.SHOWN_MASS_SHARE for row in x["modes"] + y["modes"])
-        modes, stories, design = (page.index(f'id="{name}-heading"') for name in ("modes", "stories", "design"))
+        modes, stories, torsion, design = (page.index(f'id="{name}-heading"') for name in ("modes", "stories", "torsion", "design"))
         self.assertEqual(page.count('<tr><th scope="row">', modes, stories), shown)
-        self.assertEqual(page.count('<tr><th scope="row">', stories, design), len(report["levels"]))
+        self.assertEqual(page.count('<tr><th scope="row">', stories, torsion), len(report["levels"]))
+        self.assertEqual(page.count('<tr><th scope="row">', torsion, design), len(report["levels"]))
         animated = sum(row["mode"] <= len(report["modes"]) and row["effective_mass_ratio"] >= workspace_spectrum.SHOWN_MASS_SHARE
                        for row in x["modes"] + y["modes"])
         self.assertEqual(page.count("data-show-mode="), animated)
@@ -803,7 +805,7 @@ class ResponseSpectrumPageTests(unittest.TestCase):
     def test_page_reads_one_direction_without_gravity_limit_or_design_values(self):
         report = self.report
         del report["directions"]["x"], report["p_delta"], report["drift_check"], report[DESIGN_KEY]
-        del report["checks"]["p_delta_stiffness"]
+        del report["checks"]["p_delta_stiffness"], report["accidental_torsion"]["directions"]["x"]
         for level in report["levels"]:
             for key in ("displacement_m", "drift_ratio", "story_shear_n"):
                 del level[key]["x"]
@@ -817,7 +819,7 @@ class ResponseSpectrumPageTests(unittest.TestCase):
                         "Gravity and sway stability", "Gravity (P-Δ) ·", "including the P-Δ shear", "design-values.csv",
                         "Displacement X (mm)"):
             self.assertNotIn(missing, page)
-        self.assertEqual(page.count('data-state="passed"'), 7)
+        self.assertEqual(page.count('data-state="passed"'), 8)
         self.assertEqual(workspace_spectrum.summary_label(report),
                          f'10 stories · SDS 0.5 g · SD1 0.3 g · roof {report["directions"]["y"]["roof_displacement_m"] * 1000:.1f} mm Y · '
                          'verified')
@@ -858,6 +860,137 @@ class ResponseSpectrumPageTests(unittest.TestCase):
         again = self.render(report)
         self.assertIn(f"{hidden + 2} more modes along X each carry less than 0.05 % of the mass", again)
         self.assertEqual(again.count('<tr><th scope="row">'), page.count('<tr><th scope="row">') - 2)
+
+
+    def twisted(self, report, design):
+        twist = report[TORSION_KEY]
+        twist["irregular"] = twist["directions"]["y"]["irregular"] = True
+        twist["directions"]["y"]["largest_ratio"]["value"] = 1.5
+        for k, story in enumerate(twist["directions"]["y"]["stories"]):
+            plain = report["levels"][k]["drift_ratio"]["y"]
+            story.update(displacement_ratio=1.5, amplification_factor=1.5625,
+                         amplified_torsional_moment_nm=1.5625 * story["torsional_moment_nm"],
+                         amplified_drift_ratio={**plain, "value": plain["combined_modes"] + 1.5625 * plain["accidental_torsion"],
+                                                "accidental_torsion": 1.5625 * plain["accidental_torsion"]})
+        del report[DESIGN_KEY]
+        if design:
+            report[DESIGN_KEY] = spectrum_design_values(report, design)
+        return report
+
+    def test_accidental_torsion_shows_the_moved_force_and_every_story(self):
+        report = self.report
+        page = self.render(report)
+        start, end = page.index('id="torsion-heading"'), page.index('id="design-heading"')
+        section = page[start:end]
+        for expected in ('<figure class="panel torsion-plan">', 'role="img" aria-label="Floor plan of 12 by 13 m with the columns and '
+                         'the centre of mass. The seismic force is assumed to act 0.65 m to either side of the centre for the force '
+                         'along X and 0.6 m for the force along Y."', "Force along X", "± 0.65 m", "Force along Y · ± 0.6 m",
+                         "moves the seismic force by <strong>5 %</strong> of the plan dimension",
+                         "Along X the force is moved by <strong>0.65 m</strong>, 5 % of the 13 m across it.",
+                         "Along Y the force is moved by <strong>0.6 m</strong>, 5 % of the 12 m across it.",
+                         "<strong>not torsionally irregular</strong> (Table 5.3-1, type H-1)",
+                         "the design story shear × the eccentricity, acting in either sense",
+                         "A<sub>x</sub> is listed for reference and not applied: no floor is above the limit of 1.2.",
+                         '<th scope="col">Design moment X (kN·m)</th>',
+                         '<th scope="col"><span class="symbol">δ<sub>max</sub> / δ<sub>avg</sub></span> Y</th>',
+                         '<th scope="col"><span class="symbol">A<sub>x</sub></span> X</th>',
+                         "static floor torques on the same frame with its P-Δ stiffness", "KDS 41 17 00:2022 §7.2.6.4"):
+            self.assertIn(expected, section)
+        self.assertEqual((section.count('class="plan-column"'), section.count('class="force-line force-x"'),
+                          section.count('class="force-line force-y"'), section.count('class="force-head'), section.count('<tr><th scope="row">')),
+                         (9, 2, 2, 4, len(report["levels"])))
+        block = report[DESIGN_KEY]
+        worst = block[TORSION_KEY]["largest_ratio"]
+        first = report["levels"][0]["id"]
+        moment = block["levels"][0]["design_torsional_moment_nm"]
+        ratio = report[TORSION_KEY]["directions"]
+        self.assertIn(f'<tr><th scope="row">{first}</th><td>{moment["x"] / 1000:,.0f}</td><td>{moment["y"] / 1000:,.0f}</td>'
+                      f'<td>{ratio["x"]["stories"][0]["displacement_ratio"]:.3f}</td>'
+                      f'<td>{ratio["y"]["stories"][0]["displacement_ratio"]:.3f}</td><td>1.000</td><td>1.000</td></tr>', section)
+        self.assertIn(f'up to <strong>{worst["value"]:.3f}</strong> times the mean of its two ends, in {worst["story"]} along X', section)
+        for expected in ("Accidental torsion · passed", "Accidental torsion · met",
+                         f'moves up to {worst["value"]:.3f} times the mean of its two ends, not above 1.2: no torsional irregularity',
+                         "<dt>Seismic design category</dt><dd>D · S<sub>DS</sub> gives D by Table 5.2-1 and S<sub>D1</sub> gives D by "
+                         "Table 5.2-2; the higher one applies (§5.2)</dd>", "accidental torsion included, against 1.5 % allowed",
+                         'drift is at the plan edge and contains the accidental torsion',
+                         'and it contains the <a href="#torsion-heading">accidental torsion</a> below',
+                         "L03 · Y direction · elastic · with accidental torsion",
+                         "and vertical motion and soil–structure interaction are not included",
+                         "Not included: the\n      combination of the two directions"):
+            self.assertIn(expected, page)
+
+    def test_accidental_torsion_states_an_irregular_plan_and_its_amplification(self):
+        report = self.twisted(self.report, SUITE_DESIGN)
+        page = self.render(report)
+        for expected in ("up to <strong>1.500</strong> times the mean of its two ends, in L01 along Y. That is above 1.2: the "
+                         "building has the <strong>torsional irregularity H-1</strong> of Table 5.3-1.",
+                         "In seismic design category D the torsional moment of every story is multiplied by A<sub>x</sub>, up to "
+                         "<strong>1.562</strong> here (§7.2.6.5).",
+                         "the design story shear × the eccentricity × A<sub>x</sub>, acting in either sense",
+                         "A<sub>x</sub> is applied.", "<td>1.500</td><td>1.000</td><td>1.562</td></tr>",
+                         "above 1.2: torsional irregularity H-1 (Table 5.3-1). In seismic design category D the torsional moments "
+                         "carry A<sub>x</sub>, up to 1.562 (§7.2.6.5), and drift is taken at the plan edge (§7.2.8.1). A response "
+                         "spectrum analysis is a dynamic analysis, which §7.1 accepts for an irregular building in every seismic "
+                         "design category.", "Accidental torsion · met"):
+            self.assertIn(expected, page)
+        moment = report[DESIGN_KEY]["levels"][0]["design_torsional_moment_nm"]["y"]
+        self.assertAlmostEqual(moment, report[DESIGN_KEY]["levels"][0]["design_story_shear_n"]["y"] * 0.6 * 1.5625, places=6)
+        self.assertIn(f"<td>{moment / 1000:,.0f}</td><td>1.074</td>", page)
+
+    def test_accidental_torsion_is_not_amplified_in_a_low_category_or_without_design_values(self):
+        report = self.report
+        report["spectrum"].update(sds_g=0.3, sd1_g=0.12)
+        calm = self.render(self.twisted(report, {**SUITE_DESIGN, "seismic_class": "ii"}))
+        for expected in ("The amplification A<sub>x</sub> of §7.2.6.5 belongs to seismic design categories C and D; this building "
+                         "is in category B, so the moments are used as they are.",
+                         "A<sub>x</sub> is listed for reference and not applied: it belongs to seismic design categories C and D.",
+                         "A<sub>x</sub> of §7.2.6.5 belongs to seismic design categories C and D; this building is in category B.",
+                         "<dd>B · S<sub>DS</sub> gives B by Table 5.2-1 and S<sub>D1</sub> gives B by Table 5.2-2"):
+            self.assertIn(expected, calm)
+        self.assertNotIn("A<sub>x</sub> is applied.", calm)
+        plain = self.render(self.twisted(self.report, None))
+        for expected in ("In seismic design category C or D the torsional moments then have to be multiplied by A<sub>x</sub> "
+                         "(§7.2.6.5). Choose Design values to KDS 41 17 00 to have the category worked out and the factor applied.",
+                         "The moment is elastic: the combined story shear × the eccentricity, acting in either sense.",
+                         "between 1 and 3, is listed for reference; whether it applies depends on the seismic design category.",
+                         '<th scope="col">Moment X (kN·m)</th>'):
+            self.assertIn(expected, plain)
+        elastic = self.report[TORSION_KEY]["directions"]["x"]["stories"][0]["torsional_moment_nm"]
+        self.assertIn(f'<tr><th scope="row">L01</th><td>{elastic / 1000:,.0f}</td>', plain)
+        self.assertNotIn("Design moment", plain)
+
+    def test_one_direction_draws_one_pair_of_lines(self):
+        report = self.report
+        del report["directions"]["x"], report[DESIGN_KEY], report[TORSION_KEY]["directions"]["x"]
+        for level in report["levels"]:
+            for key in ("displacement_m", "drift_ratio", "story_shear_n"):
+                del level[key]["x"]
+        page = self.render(report)
+        self.assertEqual((page.count('class="force-line force-x"'), page.count('class="force-line force-y"')), (0, 2))
+        self.assertNotIn("Force along X", page)
+        self.assertIn("The seismic force is assumed to act 0.6 m for the force along Y.", page)
+        self.assertNotIn("Moment X", page)
+
+    def test_record_from_before_the_accidental_torsion_still_opens(self):
+        report = self.report
+        del report[TORSION_KEY], report["checks"][TORSION_KEY], report["errors"]["accidental_torsion_relative"]
+        block = report[DESIGN_KEY]
+        del block[TORSION_KEY], block["seismic_design_category"]
+        block["conditions"] = [row for row in block["conditions"] if row["key"] != TORSION_KEY]
+        for level in report["levels"]:
+            for axis in ("x", "y"):
+                level["drift_ratio"][axis] = {key: level["drift_ratio"][axis][key] for key in ("value", "edge_m")}
+        for level in block["levels"]:
+            del level["design_torsional_moment_nm"]
+        page = self.render(report)
+        for missing in ('id="torsion-heading"', "torsion-plan", "Seismic design category", "Accidental torsion · ",
+                        "with accidental torsion", "accidental torsion included"):
+            self.assertNotIn(missing, page)
+        for expected in ("vertical motion, accidental torsion and soil–structure interaction are not included",
+                         "Not included: accidental torsion, the\n      combination of the two directions"):
+            self.assertIn(expected, page)
+        self.assertEqual((page.count('data-state="passed"'), page.count('data-state="review"')), (8 + 5, 0))
+        self.assertNotIn("design_accidental_torsional_moment_nm", design_csv(report))
 
 
 class RecordSuitePageTests(unittest.TestCase):
