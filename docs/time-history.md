@@ -25,7 +25,7 @@ The form has four steps.
 | --- | --- | --- |
 | 1 · Building | Stories, story height, mass of each floor | The mass is everything that moves with the floor: slab, beams, finishes, walls and the part of the live load your code counts for earthquakes |
 | 2 · Frame | Bays and bay widths in X and Y, column and beam sizes, Young's modulus | Columns stand at every grid crossing. Concrete is close to 30 GPa and steel to 200 GPa |
-| 3 · Ground motion | The built-in sample, the built-in suite of seven records or your own records, and a scale factor per direction | A scale factor multiplies the record. Clear it to leave that direction out. Several records run as a [suite](#run-a-suite-of-records) |
+| 3 · Ground motion | The built-in sample, the built-in suite of seven records or your own records, a scale factor per direction and, for several records, whether each also runs with X and Y exchanged | A scale factor multiplies the record. Clear it to leave that direction out. Several records run as a [suite](#run-a-suite-of-records) |
 | 4 · Damping, gravity and check | Damping in percent of critical, whether the weight of the building acts on the columns, optional story drift limit | 5 % is the usual assumption for concrete frames in earthquakes and 2 % for steel. [Gravity and the P-Δ effect](#gravity-and-the-p-δ-effect) is included unless you leave it out |
 
 ### Ground motion files
@@ -84,7 +84,7 @@ Limits of the scaling:
 
 - It does not select records or modify the frequency content of a record (spectral matching). The linear procedure of ASCE 7-16 §12.9.2 requires spectrally matched records, which amplitude scaling does not provide.
 - Two directions are combined by SRSS. The maximum-direction spectrum of ASCE 7-16 is not computed, and its requirement that the range covers the modes with 90 % of the mass is not checked.
-- KDS 41 17 00 asks for each pair of records to be analysed twice with the two components exchanged. Run a second analysis, or a second suite, with the files swapped and design for the larger result.
+- KDS 41 17 00 asks for each pair of records to be analysed twice with the two components exchanged. A suite does this for you: [Exchange the two directions](#exchange-the-two-directions). For a single record, run a second analysis with the files swapped and design for the larger result.
 - The range must lie between 0.02 s and 10 s and the factor between 0.05 and 20. A factor outside those limits usually points to a unit error or an unsuitable record.
 
 ## Run a suite of records
@@ -113,6 +113,26 @@ This is the rule of ASCE 7-10 Chapter 16 and KDS 41 17 00:2022 §7.3.4.1. The re
 
 In the bundled example the seven scaled records move the roof between 78.8 mm and 148.8 mm along X. The design value is their mean, 114.1 mm, and the design story drift is 0.409 % in the third story. The single worst record would give 0.571 %.
 
+### Exchange the two directions
+
+An earthquake does not know which way a building faces. A record whose stronger component happens to lie along the stiff direction of the frame can look harmless, and the same record with its two components exchanged can govern. KDS 41 17 00:2022 §7.3.4.1 therefore asks, for a three-dimensional analysis, that the two components of every ground motion are applied to the plan of the structure alternately, in two analyses. Its commentary counts 14 analyses for seven ground motions.
+
+Choose **Also with X and Y exchanged** under **Directions of each record** in step 3. Windforma then runs every record twice: once as supplied, and once with the X file along Y and the Y file along X.
+
+| Step | What Windforma does |
+| --- | --- |
+| Each record | Takes, for every response, the larger peak of its two runs |
+| The suite | Applies the mean or largest rule to those values, one per record |
+| Scaling | Uses one factor for both runs of a record. The SRSS spectrum of a pair does not change when its components are exchanged, so the scaling and its check stay the same |
+
+The clause and its commentary do not say how the two runs of a record enter the design value. Taking the larger of the two is Windforma's choice: it is never below the average of all the analyses, and with fewer than seven records it gives the same value as the largest of all analyses. Both runs are kept, so you can form another statistic from the records.
+
+In the bundled suite the exchange raises the design roof displacement along Y from 96.9 mm to 125.2 mm and the design story drift from 0.409 % to 0.443 %, because the stronger component of each record then also acts along Y.
+
+The exchange needs records along both directions and the same scale factor along X and Y, since KDS applies one factor to both components. It doubles the run time. In the **Records** table the name of a record opens the run as supplied and **exchanged** beside it opens the second run. The suite record lists the second run of each record under `exchanged`.
+
+![The records table of a suite whose directions were exchanged: each record with a link to its second run and the larger peaks of both runs](images/workspace-record-suite-exchanged.jpg)
+
 ### Scale a suite to a design spectrum
 
 Enter a design spectrum in step 3 as for one record. **With several records, scale** then offers two ways.
@@ -136,7 +156,7 @@ Record k is multiplied by b · a<sub>k</sub>, on top of the scale factors of the
 | --- | --- |
 | Story drift of every record | One thin line per record against height, with the mean and the largest value. The design value is marked |
 | Design spectrum scaling | The scaled spectrum of every record, their average and the required level, with the scaling range marked. Without a design spectrum: the spectra of the records as supplied |
-| Records | One row per record: checks, scale factor, peak ground acceleration, roof displacement, largest drift and base shear. In a saved suite each row opens the full time history of that record |
+| Records | One row per record: checks, scale factor, peak ground acceleration, roof displacement, largest drift and base shear. In a saved suite each row opens the full time history of that record, and of its second run when the directions were exchanged |
 | Design story response | The design value of displacement, drift, acceleration and story shear for every story and direction, and each story against the drift limit you entered |
 | Gravity and sway stability | As for one record. It depends on the frame and its weight, not on the records |
 | `suite.json` | The suite record: every peak of every record, the mean, the largest value, the design value, the scaling and the checks |
@@ -147,7 +167,7 @@ A suite is verified only when every record passes all of its own checks and, whe
 Limits of a suite run:
 
 - Windforma does not select records. Choose records that suit the magnitude, distance and soil of your site.
-- The exchange of the two components that KDS 41 17 00 asks for is not automatic. Run a second suite with the X and Y files swapped and design for the larger result.
+- KDS 41 17 00 does not state how the two runs of an exchanged record are combined. Windforma takes the larger of the two for each record; confirm that this suits your project.
 - The mean is the arithmetic mean of the peak magnitudes. Other statistics, such as a median or a mean plus one standard deviation, are not offered.
 - All records share one building model, one damping ratio and the scale factors of the form.
 
@@ -287,7 +307,7 @@ windforma analyze-ground-motion-suite \
   --drift-limit-pct 1.5 --reports-dir reports > suite.json
 ```
 
-The command prints the suite record. `--reports-dir` names a new or empty folder that receives the full time history of every record as `record-01.json`, `record-02.json` and so on; the suite record lists the SHA-256 of each. `--scaling each-record` scales every record on its own instead of the average, `--names` defaults to the file names, and `--format story-csv` prints the story table. The design spectrum, drift limit and `--require-within-limit` options work as for one record, with the drift limit applied to the design values.
+The command prints the suite record. `--reports-dir` names a new or empty folder that receives the full time history of every record as `record-01.json`, `record-02.json` and so on; the suite record lists the SHA-256 of each. `--scaling each-record` scales every record on its own instead of the average, `--names` defaults to the file names, and `--format story-csv` prints the story table. `--exchange-components` runs every record a second time with its X and Y files exchanged and writes those records as `record-01-exchanged.json` and so on. The design spectrum, drift limit and `--require-within-limit` options work as for one record, with the drift limit applied to the design values.
 
 Run `analyze-ground-motion` or `analyze-gust` without arguments to reproduce its bundled example. Without arguments, `analyze-ground-motion-suite` runs the seven bundled records as supplied; add `--design-sds 0.5 --design-sd1 0.3 --design-long-period 5 --drift-limit-pct 1.5` to reproduce the bundled suite. Add `--format history-csv` for floor displacement and drift histories, or `--require-within-limit` to exit with status 2 when a story exceeds the drift limit. All of them need the structural extra: `python -m pip install 'windforma[structural]'`.
 

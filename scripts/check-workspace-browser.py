@@ -507,6 +507,7 @@ def check_record_suite(page, url: str, output: Path, *, accessibility: bool) -> 
     page.get_by_role("link", name="Set up an earthquake time history").click()
     page.get_by_label("Number of stories").fill("3")
     page.get_by_label("Record source").select_option("suite")
+    page.get_by_label("Directions of each record").select_option("both")
     page.get_by_text("Scale to a design spectrum (optional)", exact=True).click()
     page.get_by_label("Short-period design acceleration SDS (g)").fill("0.5")
     page.get_by_label("Design acceleration at 1 s, SD1 (g)").fill("0.3")
@@ -525,7 +526,7 @@ def check_record_suite(page, url: str, output: Path, *, accessibility: bool) -> 
     args = [sys.executable, "-m", "windforma", "analyze-ground-motion-suite", "--model", files["building.json"],
             "--records-x", *(paths["x"] for _, paths in SUITE_RECORDS), "--records-y", *(paths["y"] for _, paths in SUITE_RECORDS),
             "--names", *(name for name, _ in SUITE_RECORDS), "--drift-limit-pct", "1.5", "--design-sds", "0.5",
-            "--design-sd1", "0.3", "--design-long-period", "5"]
+            "--design-sd1", "0.3", "--design-long-period", "5", "--exchange-components"]
     raw = files["suite.json"].read_bytes()
     assert subprocess.check_output(args) == raw
     assert subprocess.check_output([*args, "--format", "story-csv"]) == files["story-response.csv"].read_bytes()
@@ -533,8 +534,10 @@ def check_record_suite(page, url: str, output: Path, *, accessibility: bool) -> 
     scaling = summary["spectrum_scaling"]
     assert summary["kind"] == "opensees_frame_time_history_suite" and all(summary["checks"].values())
     assert (summary["statistic"]["rule"], len(summary["records"]), len(summary["levels"])) == ("mean", len(SUITE_RECORDS), 3)
+    assert (summary["statistic"]["components_exchanged"], summary["statistic"]["analysis_count"]) == (True, 2 * len(SUITE_RECORDS))
+    page.get_by_text("larger of its two peaks", exact=False).first.wait_for()
     assert scaling["mode"] == "suite_mean" and abs(scaling["independent_ratio"] - 1) <= scaling["independent_tolerance"]
-    assert page.get_by_role("region", name="Record response values").get_by_role("link").count() == len(SUITE_RECORDS)
+    assert page.get_by_role("region", name="Record response values").get_by_role("link").count() == 2 * len(SUITE_RECORDS)
     assert page.evaluate("document.documentElement.scrollWidth === innerWidth")
     if accessibility:
         audit_accessibility(page, output, "record-suite-results")
@@ -551,6 +554,19 @@ def check_record_suite(page, url: str, output: Path, *, accessibility: bool) -> 
     assert page.evaluate("document.documentElement.scrollWidth === innerWidth")
     if accessibility:
         audit_accessibility(page, output, "record-suite-record")
+    page.get_by_role("link", name="← Record suite").click()
+    page.get_by_role("heading", name="Earthquake record suite", exact=True).wait_for()
+    page.get_by_role("link", name="Synthetic 2, X and Y exchanged", exact=True).click()
+    page.get_by_role("heading", name="Synthetic 2 · record 2 of 7 · X and Y exchanged", exact=True).wait_for()
+    page.get_by_text("All verification checks passed", exact=True).wait_for()
+    with page.expect_download() as receipt:
+        page.get_by_role("link", name="Analysis record").click()
+    turned = receipt.value.path().read_bytes()
+    assert sha256(turned).hexdigest() == summary["records"][1]["exchanged"]["report_sha256"]
+    assert json.loads(turned)["suite_scaling"]["factor"] == scaling["factors"][1]
+    assert json.loads(turned)["sha256"]["record_x"] == json.loads(record)["sha256"]["record_y"]
+    if accessibility:
+        audit_accessibility(page, output, "record-suite-exchanged")
     page.get_by_role("link", name="← Record suite").click()
     page.get_by_role("heading", name="Earthquake record suite", exact=True).wait_for()
     page.get_by_role("link", name="← Earthquake time history").click()

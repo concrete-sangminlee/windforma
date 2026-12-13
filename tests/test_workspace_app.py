@@ -346,6 +346,68 @@ class ServerTests(unittest.TestCase):
             self.assertEqual(workspace.get(f"{location}&file={history.MODEL}")[0], 400)
 
     @unittest.skipUnless(HAS_OPENSEES, "requires numpy and OpenSeesPy")
+    def test_record_suite_runs_every_record_a_second_time_with_its_directions_exchanged(self):
+        history = workspace_time_history
+        along_x = [pulse(0.02, 120, 0.4), pulse(0.02, 120, 0.7, 0.3)]
+        along_y = [pulse(0.02, 120, 0.5, 0.1), pulse(0.02, 120, 0.9, 0.15)]
+        files = [("record_x", "a-x.csv", along_x[0]), ("record_x", "b-x.csv", along_x[1]),
+                 ("record_y", "a-y.csv", along_y[0]), ("record_y", "b-y.csv", along_y[1])]
+        with TemporaryDirectory() as root, Workspace(root) as workspace:
+            fields = {**HISTORY_VALUES, "motion": "upload", "scale_x": "1", "scale_y": "1", "orientation": "both",
+                      "token": workspace.token("/time-history"), "progress": "d" * 32}
+            status, headers, _ = workspace.post("/time-history", fields, files)
+            self.assertEqual(status, 303)
+            location = headers["Location"]
+            key = location.rsplit("=", 1)[1]
+            self.assertEqual(json.loads(workspace.get(f"/analysis-progress?id={'d' * 32}")[2])["state"], "finished")
+            summary = json.loads(workspace.get(location + "&data=1")[2])
+            statistic = summary["statistic"]
+            self.assertTrue(summary["verified"], summary["checks"])
+            self.assertEqual((statistic["record_count"], statistic["analysis_count"], statistic["components_exchanged"]), (2, 4, True))
+            page = workspace.get(location)[2].decode()
+            for expected in ("each also with X and Y exchanged", "larger of its two peaks", "4 analyses in all",
+                             "Both runs of all 2 records pass", "the link beside it opens the run with the two directions exchanged",
+                             f'<a class="second-run" href="/time-history?suite={key}&amp;record=2&amp;exchanged=1" '
+                             'aria-label="b-x, X and Y exchanged">exchanged</a>',
+                             "the larger peak story drift of the two runs of one record", "either run of each record",
+                             "Windforma takes the larger of the two for each record"):
+                self.assertIn(expected, page)
+            turned = f"{location}&record=2&exchanged=1"
+            page = workspace.get(turned)[2].decode()
+            for expected in ("b-x · record 2 of 2 · X and Y exchanged", "← Record suite",
+                             f'data-frame="/time-history?suite={key}&amp;record=2&amp;exchanged=1&amp;data=1"'):
+                self.assertIn(expected, page)
+            report = workspace.get(turned + "&data=1")[2]
+            row = summary["records"][1]
+            self.assertEqual(sha256(report).hexdigest(), row["exchanged"]["report_sha256"])
+            self.assertNotEqual(row["exchanged"]["report_sha256"], row["report_sha256"])
+            self.assertEqual(json.loads(report)["sha256"]["record_x"], sha256(along_y[1]).hexdigest())
+            self.assertEqual(workspace.get(f"{turned}&file={history.GROUND['x']}")[2], along_y[1])
+            self.assertEqual(workspace.get(f"{turned}&file={history.GROUND['y']}")[2], along_x[1])
+            self.assertEqual(workspace.get(f"{location}&record=2&file={history.GROUND['x']}")[2], along_x[1])
+            self.assertIn("2 records · X and Y exchanged · largest peak", workspace.get("/time-history")[2].decode())
+            for path in (f"{location}&record=2&exchanged=2", f"{location}&record=3&exchanged=1"):
+                with self.subTest(path=path):
+                    self.assertEqual(workspace.get(path)[0], 404)
+            folder = history.saved_folder(Path(root), history.SUITE_STORE, key)
+            (folder / history.suite_report(1, True)).write_bytes(b"{}")
+            self.assertEqual(workspace.get(turned)[0], 400)
+            status, headers, _ = workspace.post("/time-history", {**fields, "orientation": "supplied"}, files)
+            self.assertEqual(status, 303)
+            self.assertEqual(workspace.get(headers["Location"] + "&record=1&exchanged=1")[0], 404)
+            cases = {
+                "give them the same scale factor": ({**fields, "scale_y": "0.5"}, files),
+                "shake both directions": ({**fields, "scale_y": ""}, files[:2]),
+                "applies to several records": (fields, [files[0], files[2]]),
+                "as supplied, or also with X and Y exchanged": ({**fields, "orientation": "twice"}, files),
+            }
+            for message, (values, uploads) in cases.items():
+                with self.subTest(message):
+                    status, _, body = workspace.post("/time-history", values, uploads)
+                    self.assertEqual(status, 422)
+                    self.assertIn(message, body.decode())
+
+    @unittest.skipUnless(HAS_OPENSEES, "requires numpy and OpenSeesPy")
     def test_earthquake_form_runs_stores_and_replays_an_analysis(self):
         history = workspace_time_history
         with TemporaryDirectory() as root, Workspace(root) as workspace:
@@ -423,7 +485,7 @@ class ServerTests(unittest.TestCase):
 
 
 class RecordSuitePageTests(unittest.TestCase):
-    def render(self, summary, link=lambda index: None, sample=True):
+    def render(self, summary, link=lambda index, turned=False: None, sample=True):
         return workspace_suite.render_suite(summary, heading="Heading <1>", back=("Back", "/time-history"),
                                             base="/example/time-history-suite", link=link, sample=sample)
 
@@ -492,6 +554,36 @@ class RecordSuitePageTests(unittest.TestCase):
         self.assertIn("The floors do not drift along Y, so that direction is not drawn.", one_way)
         self.assertIn('data-chart="suite-drift-x"', one_way)
         self.assertNotIn('data-chart="suite-drift-y"', one_way)
+
+    def test_suite_page_names_both_runs_of_every_record_when_the_directions_were_exchanged(self):
+        summary = json.loads(SUITE_RECORD.read_bytes())
+        plain = self.render(summary)
+        self.assertIn("choose that under Directions of each record", plain)
+        for missing in ("second-run", "larger of its two peaks", "X and Y exchanged"):
+            self.assertNotIn(missing, plain)
+        summary["statistic"].update(components_exchanged=True, analysis_count=14)
+        for row in summary["records"]:
+            row["exchanged"] = {key: row[key] for key in ("verified", "checks", "errors", "report_sha256", "components")}
+        summary["records"][4]["exchanged"] = {**summary["records"][4]["exchanged"], "verified": False}
+        page = self.render(summary)
+        for expected in ("7 records along X and Y, each also with X and Y exchanged", "each run twice, X and Y exchanged",
+                         "14 analyses in all", "larger of its two peaks",
+                         "Open these records and review their checks: Synthetic 5, X and Y exchanged.",
+                         "each run a second time with X and Y exchanged", "which is never below their average",
+                         "the larger peak story drift of the two runs of one record", "either run of each record"):
+            self.assertIn(expected, page)
+        self.assertEqual(page.count('<span class="status review">Review</span>'), 1)
+        self.assertNotIn("choose that under Directions of each record", page)
+        linked = workspace_suite.render_suite(
+            summary, heading="Suite", back=("Back", "/time-history"), base="/time-history?suite=k", sample=False,
+            link=lambda index, turned=False: f"/time-history?suite=k&record={index + 1}" + ("&exchanged=1" if turned else ""))
+        self.assertIn('<a class="second-run" href="/time-history?suite=k&amp;record=5&amp;exchanged=1" '
+                      'aria-label="Synthetic 5, X and Y exchanged">exchanged</a>', linked)
+        self.assertNotIn("second-run", page)
+        self.assertIn("7 records · X and Y exchanged · mean of the peaks", workspace_time_history.suite_label(summary))
+        hashes = workspace_time_history.suite_hashes(summary)
+        self.assertEqual(hashes["reports/record-05-exchanged.json"], summary["records"][4]["report_sha256"])
+        self.assertEqual(len(hashes), 1 + 7 * 4)
 
 
 class TimeHistoryFormTests(unittest.TestCase):
@@ -585,10 +677,28 @@ class TimeHistoryFormTests(unittest.TestCase):
         self.assertEqual(history.suite_scaling({"suite_scaling": "each_record"}), "each_record")
         with self.assertRaisesRegex(ValueError, "by their average or each on its own"):
             history.suite_scaling({"suite_scaling": "median"})
-        form = history.setup_form("token", {"motion": "suite", "suite_scaling": "each_record"})
+        form = history.setup_form("token", {"motion": "suite", "suite_scaling": "each_record", "orientation": "both"})
         for expected in ('<option value="suite" selected>Built-in suite of seven records</option>', 'name="record_x" multiple',
-                         'name="record_y" multiple', '<option value="each_record" selected>Each record on its own</option>'):
+                         'name="record_y" multiple', '<option value="each_record" selected>Each record on its own</option>',
+                         '<label for="record-orientation">Directions of each record</label>',
+                         '<option value="both" selected>Also with X and Y exchanged</option>'):
             self.assertIn(expected, form)
+        self.assertIn('<option value="supplied" selected>As supplied</option>', history.setup_form("token"))
+        pair, both = [("A", {}), ("B", {})], {"x": 1.0, "y": 1.0}
+        self.assertEqual((history.exchange_choice({}, pair, both), history.exchange_choice({"orientation": "supplied"}, pair[:1], {"x": 1.0}),
+                          history.exchange_choice({"orientation": "both"}, pair, both)), (False, False, True))
+        for message, arguments in (("as supplied, or also with X and Y exchanged", ({"orientation": "twice"}, pair, both)),
+                                   ("applies to several records", ({"orientation": "both"}, pair[:1], both)),
+                                   ("shake both directions", ({"orientation": "both"}, pair, {"x": 1.0})),
+                                   ("the same scale factor", ({"orientation": "both"}, pair, {"x": 1.0, "y": 1.5}))):
+            with self.subTest(message), self.assertRaisesRegex(ValueError, message):
+                history.exchange_choice(*arguments)
+        with patch.object(history, "watched", side_effect=lambda progress, stages, run, parts=(): stages):
+            stages = history.run_suite(Path("unused"), b"{}", [("A", {"x": b"", "y": b""}), ("B", {"x": b"", "y": b""})], None, [],
+                                       "suite_mean", True, ())
+        self.assertEqual([label for _, label in stages[:4]],
+                         ["Record 1 of 4 · A", "Record 2 of 4 · A · X and Y exchanged", "Record 3 of 4 · B",
+                          "Record 4 of 4 · B · X and Y exchanged"])
         self.assertEqual(history.gust_wind({"source": "sample"}, b""), GUST_RECORD.read_bytes())
         self.assertEqual(history.gust_wind({"source": "upload"}, b"rows"), b"rows")
         with self.assertRaisesRegex(ValueError, "upload a wind speed CSV"):

@@ -27,6 +27,15 @@ def shaken(summary):
     return tuple(summary["records"][0]["components"])
 
 
+def exchanged(summary):
+    return bool(summary["statistic"].get("components_exchanged"))
+
+
+def analyses(summary):
+    return [(row["name"] if part is row else f'{row["name"]}, X and Y exchanged', part)
+            for row in summary["records"] for part in (row, row.get("exchanged")) if part]
+
+
 def drifting(summary):
     return tuple(axis for axis in GROUND
                  if max(level["peak_drift_ratio"][axis]["largest"] for level in summary["levels"]) > STILL_DRIFT)
@@ -42,7 +51,8 @@ def suite_tiles(summary):
     acceleration, acceleration_axis = suite_design(summary, "peak_acceleration_m_s2", -1)
     mode = summary["modes"][0]
     tiles = (
-        ("Records", f"{count}", "", f"design value: {RULES[statistic['rule']]}"),
+        ("Records", f"{count}", "", f"design value: {RULES[statistic['rule']]}"
+                                    + (" · each run twice, X and Y exchanged" if exchanged(summary) else "")),
         ("Design roof displacement", f"{roof * 1000:,.1f}", "mm",
          f"{roof_axis} direction · single records {min(values) * 1000:,.1f} to {max(values) * 1000:,.1f} mm"),
         ("Design story drift", f"{drift * 100:.3f}", "%", f"{escape(story)} · {drift_axis} direction"),
@@ -105,6 +115,10 @@ def suite_reading(summary):
         rule = (f'The suite holds {count} records, so the design value of every response is the <strong>largest of its {count} '
                 f'peaks</strong>. With {statistic["mean_from"]} or more records design codes allow the mean of the peaks.')
     points = [rule]
+    if exchanged(summary):
+        points.append(f'Every record was run twice, the second time with its X and Y files exchanged, as KDS 41 17 00 asks '
+                      f'for a three-dimensional analysis: {statistic["analysis_count"]} analyses in all. Each record counts '
+                      'with the <strong>larger of its two peaks</strong>.')
     if "spectrum_scaling" in summary:
         points.append(scaling_reading(summary["spectrum_scaling"]))
     points += [
@@ -124,12 +138,16 @@ def suite_reading(summary):
 def records_table(summary, link):
     axes = shaken(summary)
     scaled = "spectrum_scaling" in summary
+    twice = exchanged(summary)
     rows = []
     for index, row in enumerate(summary["records"]):
         url = link(index)
         name = f'<a href="{escape(url)}">{escape(row["name"])}</a>' if url else escape(row["name"])
-        state = "passed" if row["verified"] else "review"
-        cells = [f'<span class="status {state}">{"Passed" if row["verified"] else "Review"}</span>']
+        passed = row["verified"] and row.get("exchanged", row)["verified"]
+        other = link(index, True) if twice else None
+        if other:
+            name += f'<a class="second-run" href="{escape(other)}" aria-label="{escape(row["name"])}, X and Y exchanged">exchanged</a>'
+        cells = [f'<span class="status {"passed" if passed else "review"}">{"Passed" if passed else "Review"}</span>']
         cells += [f'{row["scale_factor"]:.3f}'] if scaled else []
         cells += [f'{row["components"][axis]["peak_ground_acceleration_g"]:.3f}' for axis in axes]
         cells += [f'{summary["levels"][-1]["peak_displacement_m"][axis]["values"][index] * 1000:,.1f}' for axis in GROUND]
@@ -217,8 +235,9 @@ def spectra_section(summary):
 
 def suite_checks(summary):
     errors, checks, rows = summary["errors"], summary["checks"], summary["records"]
-    failed = [row["name"] for row in rows if not row["verified"]]
-    detail = (f'All {len(rows)} records pass the model, solver agreement and time step checks.' if not failed
+    failed = [name for name, part in analyses(summary) if not part["verified"]]
+    everything = (f'Both runs of all {len(rows)} records pass' if exchanged(summary) else f'All {len(rows)} records pass')
+    detail = (f'{everything} the model, solver agreement and time step checks.' if not failed
               else "Open these records and review their checks: " + ", ".join(escape(name) for name in failed) + ".")
     items = [("records_verified", "Every record",
               f'{detail} Largest solver difference {errors["largest_newmark_relative"]:.1e}; largest peak difference '
@@ -258,7 +277,8 @@ def suite_facts(summary):
         ("Total mass", f"{mass / 1000:,.0f} t · weight {mass * GRAVITY_M_S2 / 1000:,.0f} kN"),
         ("Damping", f'Rayleigh · {damping["ratio"] * 100:g} % of critical at {anchors[0]:.3f} s and {anchors[1]:.3f} s'),
         ("Gravity", load),
-        ("Records", f'{len(rows)} · {" and ".join(axis.upper() for axis in shaken(summary))} · {span} each'),
+        ("Records", f'{len(rows)} · {" and ".join(axis.upper() for axis in shaken(summary))} · {span} each'
+                    + (" · each run a second time with X and Y exchanged" if exchanged(summary) else "")),
         ("Analysis step", f"{step} · chosen and checked for every record"),
         ("Solvers", f'OpenSees {escape(str(summary["opensees_version"]))}'),
     )
@@ -270,8 +290,13 @@ def suite_assumptions(summary, sample):
             "not included. Windforma does not select records: choose records that suit the magnitude, distance and soil of your "
             "site. The mean of seven or more peaks, or the largest of fewer, follows ASCE 7-10 Chapter 16 and KDS 41 17 00:2022 "
             "§7.3.4.1. Confirm the number of records, the scaling level and how the two directions are oriented in the edition "
-            "you design to. KDS also asks for each pair to be analysed a second time with its two components exchanged, and the "
-            "response has to be combined with gravity loads.")
+            "you design to. ")
+    text += ("Every record was analysed a second time with its two components exchanged, as KDS asks. KDS does not say how the "
+             "two runs enter the design value; Windforma takes the larger of the two for each record, which is never below "
+             "their average. " if exchanged(summary) else
+             "KDS also asks for each pair to be analysed a second time with its two components exchanged; choose that under "
+             "Directions of each record when you set up the run. ")
+    text += "The response has to be combined with gravity loads."
     note = ("The built-in records are synthetic and only demonstrate the workflow; they are not design motions." if sample else "")
     return f'<p class="assumptions">{shared_assumptions(summary)}{text}</p>' + (f'<p class="assumptions">{note}</p>' if note else "")
 
@@ -288,7 +313,8 @@ def suite_context(summary):
     frame = summary["frame"]
     statistic = summary["statistic"]
     shape = f'{len(frame["column_lines_x_m"]) - 1} × {len(frame["column_lines_y_m"]) - 1} bays · {len(summary["levels"])} stories'
-    return f'{shape} · {statistic["record_count"]} records along {" and ".join(axis.upper() for axis in shaken(summary))}'
+    turned = ", each also with X and Y exchanged" if exchanged(summary) else ""
+    return f'{shape} · {statistic["record_count"]} records along {" and ".join(axis.upper() for axis in shaken(summary))}{turned}'
 
 
 def render_suite(summary, *, heading, back, base, link, sample, extra=""):
@@ -298,12 +324,18 @@ def render_suite(summary, *, heading, back, base, link, sample, extra=""):
     joiner = "&" if "?" in base else "?"
     back_label, back_url = back
     rule = RULES[summary["statistic"]["rule"]]
-    opened = ("Open a record to see its histories, its 3D motion and its own checks." if link(0)
-              else "Run the built-in suite from the set-up page to open every record with its histories and 3D motion.")
+    opened = ("Run the built-in suite from the set-up page to open every record with its histories and 3D motion." if not link(0)
+              else "The name of a record opens its run as supplied, with its histories, 3D motion and own checks; the link "
+                   "beside it opens the run with the two directions exchanged." if exchanged(summary)
+              else "Open a record to see its histories, its 3D motion and its own checks.")
     axes = drifting(summary)
     profiles = "".join(f'<div class="chart-card" data-chart="suite-drift-{axis}"></div>' for axis in axes)
     still = " and ".join(axis.upper() for axis in GROUND if axis not in axes)
     quiet = f" The floors do not drift along {still}, so that direction is not drawn." if still else ""
+    line = ("the larger peak story drift of the two runs of one record" if exchanged(summary)
+            else "the peak story drift of one record")
+    during = ("either run of each record, after scaling. Ground peaks are those of the files as supplied"
+              if exchanged(summary) else "each record, after scaling")
     return f'''
     <nav class="case-nav" aria-label="Case navigation"><a href="{escape(back_url)}">← {escape(back_label)}</a></nav>
     <div class="page-head"><div><p class="eyebrow">OpenSees earthquake record suite</p><h1>{escape(heading)}</h1>
@@ -315,11 +347,11 @@ def render_suite(summary, *, heading, back, base, link, sample, extra=""):
       {suite_reading(summary)}</section>
     <section class="diagnostics" aria-labelledby="profile-heading" data-suite="{escape(base + joiner + "data=1")}">
       <h2 id="profile-heading">Story drift of every record</h2>
-      <p>Each thin line is the peak story drift of one record. The design value is the {rule}.{quiet}</p>
+      <p>Each thin line is {line}. The design value is the {rule}.{quiet}</p>
       <div class="chart-grid">{profiles}</div></section>
     {spectra_section(summary)}
     <section class="diagnostics" aria-labelledby="records-heading"><h2 id="records-heading">Records</h2>
-      <p>Largest magnitudes during each record, after scaling. {opened}</p>{records_table(summary, link)}</section>
+      <p>Largest magnitudes during {during}. {opened}</p>{records_table(summary, link)}</section>
     <section class="diagnostics" aria-labelledby="stories-heading"><h2 id="stories-heading">Design story response</h2>
       <p>Every value is the {rule} of that response. Displacements are at the floor mass centre, relative to the ground;
       drift is the largest value at any plan edge, so floor rotation is included. Story shear is the force the columns of

@@ -152,7 +152,7 @@ def report_writer(directory):
     directory.mkdir(exist_ok=True)
     if any(directory.iterdir()):
         raise ValueError("--reports-dir needs a new or empty folder")
-    return lambda index, raw: (directory / f"record-{index + 1:02d}.json").write_bytes(raw)
+    return lambda index, turned, raw: (directory / f"record-{index + 1:02d}{'-exchanged' if turned else ''}.json").write_bytes(raw)
 
 
 def main(argv=None) -> int:
@@ -544,6 +544,8 @@ def main(argv=None) -> int:
     suite.add_argument("--names", nargs="+", help="a name for every record (default: the file name without its extension)")
     suite.add_argument("--scaling", choices=("suite-mean", "each-record"), default="suite-mean",
                        help="scale the mean spectrum of the suite to the design spectrum, or every record on its own")
+    suite.add_argument("--exchange-components", action="store_true",
+                       help="analyse every record a second time with its X and Y components exchanged and keep the larger peak")
     suite.add_argument("--reports-dir", type=Path,
                        help="new or empty folder that receives the full time history of every record as record-01.json, ...")
     suite.add_argument("--format", choices=("json", "story-csv"), default="json")
@@ -1073,7 +1075,8 @@ def main(argv=None) -> int:
             try:
                 summary = analyze_suite((args.model or SEISMIC_MODEL).read_bytes(),
                                         chosen_suite(args, SUITE_RECORDS), args.drift_limit_pct, design_target(args),
-                                        args.scaling.replace("-", "_"), report_writer(args.reports_dir))
+                                        args.scaling.replace("-", "_"), report_writer(args.reports_dir),
+                                        args.exchange_components)
             except (KeyError, TypeError, IndexError) as error:
                 raise ValueError(f"incomplete record suite input ({error})") from error
             if args.format == "json":

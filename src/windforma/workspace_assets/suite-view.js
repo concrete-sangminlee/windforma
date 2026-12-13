@@ -13,7 +13,8 @@
     const mean = suite.statistic.rule === "mean";
     const profile = pick => suite.levels.map(level => [pick(level.peak_drift_ratio[axis]) * 100, level.z_m]);
     const references = [];
-    let note = `Peak drift ratio of each of the ${suite.records.length} records, their mean and their largest value`;
+    const twice = suite.statistic.components_exchanged;
+    let note = `Peak drift ratio of each of the ${suite.records.length} records${twice ? ", the larger of its two runs" : ""}, their mean and their largest value`;
     if (suite.drift_check) {
       const limit = suite.drift_check.limit_pct;
       const largest = Math.max(...suite.levels.map(level => level.peak_drift_ratio[axis].largest * 100));

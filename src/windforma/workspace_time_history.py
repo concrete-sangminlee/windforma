@@ -77,8 +77,9 @@ DESIGN = (
 GRAVITY = (("include", "Include"), ("omit", "Leave out"))
 SOURCES = (("sample", "Built-in sample"), ("suite", "Built-in suite of seven records"), ("upload", "My own records"))
 SUITE_SCALING = ((SUITE_MEAN, "The average of the suite"), (EACH_RECORD, "Each record on its own"))
-FIELD_NAMES = tuple(key for key, *_ in (*BUILDING, *FRAME, *MOTION, *DESIGN)) + ("motion", "suite_scaling", "damping", "gravity",
-                                                                                 "gravity_factor", "drift_limit")
+ORIENTATIONS = (("supplied", "As supplied"), ("both", "Also with X and Y exchanged"))
+FIELD_NAMES = tuple(key for key, *_ in (*BUILDING, *FRAME, *MOTION, *DESIGN)) + ("motion", "orientation", "suite_scaling", "damping",
+                                                                                 "gravity", "gravity_factor", "drift_limit")
 DESIGN_REQUIRED = ("design_sds", "design_sd1", "design_long_period")
 UPLOADS = ("record_x", "record_y")
 CHECKS = (
@@ -123,6 +124,8 @@ def setup_form(token, values=None, error=""):
     scaling = " open" if any(values.get(key, "").strip() for key in DESIGN_REQUIRED) else ""
     chosen = values.get("motion", "sample")
     options = "".join(f'<option value="{value}"{" selected" if chosen == value else ""}>{label}</option>' for value, label in SOURCES)
+    turned = values.get("orientation", ORIENTATIONS[0][0])
+    turns = "".join(f'<option value="{value}"{" selected" if turned == value else ""}>{label}</option>' for value, label in ORIENTATIONS)
     together = values.get("suite_scaling", SUITE_MEAN)
     modes = "".join(f'<option value="{value}"{" selected" if together == value else ""}>{label}</option>'
                     for value, label in SUITE_SCALING)
@@ -151,11 +154,16 @@ def setup_form(token, values=None, error=""):
       Choose the built-in suite, or select two to {MOST} files in each box, to run them all in one go: with seven or more
       records the design value is the mean of their peak responses, with fewer it is the largest. Files along X and Y are
       paired in alphabetical order of their names, so name the two directions of a record alike.</p>
+      <p class="path">An earthquake does not know which way a building faces. KDS 41 17 00 therefore asks for every record
+      of a suite to be run a second time with its X and Y files exchanged. Choose that under <strong>Directions of each
+      record</strong>: each record then counts with the larger of its two peaks, and the run takes twice as long.</p>
       <div class="setup-fields"><div class="setup-field"><label for="motion-source">Record source</label>
           <select id="motion-source" name="motion">{options}</select></div>
         <label>Records along X<input type="file" name="record_x" multiple accept=".at2,.AT2,.csv,.txt,text/csv,text/plain"></label>
         <label>Records along Y (optional)<input type="file" name="record_y" multiple accept=".at2,.AT2,.csv,.txt,text/csv,text/plain"></label>
-        {fields["motion"]}</div>
+        {fields["motion"]}
+        <div class="setup-field"><label for="record-orientation">Directions of each record</label>
+          <select id="record-orientation" name="orientation">{turns}</select></div></div>
       <details{scaling}><summary>Scale to a design spectrum (optional)</summary>
         <p class="path">A design spectrum states how strongly the ground at your site can shake buildings of each
         natural period. Enter its three values from your design code or site hazard report and Windforma finds the
@@ -375,6 +383,19 @@ def suite_scaling(values):
     return mode
 
 
+def exchange_choice(values, suite, scales):
+    choice = values.get("orientation") or ORIENTATIONS[0][0]
+    if choice not in dict(ORIENTATIONS):
+        raise ValueError("Choose the directions of each record: as supplied, or also with X and Y exchanged.")
+    if choice == ORIENTATIONS[0][0]:
+        return False
+    if len(suite) < 2:
+        raise ValueError("Exchanging X and Y applies to several records. Choose the built-in suite or at least two records.")
+    if set(scales) != set(GROUND) or scales["x"] != scales["y"]:
+        raise ValueError("To exchange X and Y, shake both directions and give them the same scale factor.")
+    return True
+
+
 def follow_analysis(command, watch, limit_s=None):
     environment = {**os.environ, VARIABLE: "1"} if watch is not None else None
     process = subprocess.Popen(command, stdout=subprocess.PIPE, stderr=subprocess.PIPE, env=environment)
@@ -451,14 +472,16 @@ def suite_file(index, axis):
     return f"record-{index + 1:02d}-{axis}.txt"
 
 
-def suite_report(index):
-    return f"{REPORTS}/record-{index + 1:02d}.json"
+def suite_report(index, turned=False):
+    return f"{REPORTS}/record-{index + 1:02d}{'-exchanged' if turned else ''}.json"
 
 
 def suite_hashes(summary):
     files = {MODEL: summary["sha256"]["model"]}
     for index, row in enumerate(summary["records"]):
         files[suite_report(index)] = row["report_sha256"]
+        if "exchanged" in row:
+            files[suite_report(index, True)] = row["exchanged"]["report_sha256"]
         for name, digest in row["sha256"].items():
             files[suite_file(index, name.removeprefix("record_"))] = digest
     return files
@@ -485,8 +508,9 @@ def run_ground_motion(workspace, values, uploads, progress=""):
     limit = drift_limit(values)
     design = design_options(values)
     stages = ground_stages(bool(design), GRAVITY_KEY in json.loads(model))
+    exchange = exchange_choice(values, suite, scales)
     if len(suite) > 1:
-        return suite_url(run_suite(workspace, model, suite, limit, design, suite_scaling(values), stages, progress))
+        return suite_url(run_suite(workspace, model, suite, limit, design, suite_scaling(values), exchange, stages, progress))
     records = suite[0][1]
     inputs = {MODEL: model, **{GROUND[axis]: raw for axis, raw in records.items()}}
 
@@ -501,8 +525,9 @@ def run_ground_motion(workspace, values, uploads, progress=""):
         store_root(workspace, STORE), inputs, command, hashes, "OpenSees could not complete the time history.", watch)))
 
 
-def run_suite(workspace, model, suite, limit, design, mode, parts, progress=""):
+def run_suite(workspace, model, suite, limit, design, mode, exchange, parts, progress=""):
     names = [name for name, _ in suite]
+    runs = [label for name in names for label in ((name, f"{name} · X and Y exchanged") if exchange else (name,))]
     axes = list(suite[0][1])
     inputs = {MODEL: model, **{suite_file(index, axis): raw for index, (_, records) in enumerate(suite) for axis, raw in records.items()}}
 
@@ -511,11 +536,12 @@ def run_suite(workspace, model, suite, limit, design, mode, parts, progress=""):
                    "--reports-dir", str(staging / REPORTS)]
         for axis in axes:
             options += [f"--records-{axis}", *(str(staging / suite_file(index, axis)) for index in range(len(suite)))]
-        return options + (["--drift-limit-pct", limit] if limit else []) + design + ["--names", *names]
+        return (options + (["--drift-limit-pct", limit] if limit else []) + design
+                + (["--exchange-components"] if exchange else []) + ["--names", *names])
 
-    return watched(progress, suite_stages(names), lambda watch: run_analysis(
+    return watched(progress, suite_stages(runs), lambda watch: run_analysis(
         store_root(workspace, SUITE_STORE), inputs, command, suite_hashes, "OpenSees could not complete the record suite.", watch,
-        SUITE_RECORD, min(SUITE_TIME_LIMIT_S, TIME_LIMIT_S * len(suite))), parts)
+        SUITE_RECORD, min(SUITE_TIME_LIMIT_S, TIME_LIMIT_S * len(runs))), parts)
 
 
 def run_gust(case, frame_folder, files, wind, limit, progress=""):
@@ -561,7 +587,8 @@ def suite_label(summary):
     rule = "mean of the peaks" if statistic["rule"] == "mean" else "largest peak"
     state = "verified" if summary["verified"] else "review checks"
     gravity = " · P-Δ" if "p_delta" in summary else ""
-    return (f'{statistic["record_count"]} records · {rule} · {len(summary["levels"])} stories{gravity} · '
+    turned = " · X and Y exchanged" if statistic.get("components_exchanged") else ""
+    return (f'{statistic["record_count"]} records{turned} · {rule} · {len(summary["levels"])} stories{gravity} · '
             f'roof {value * 1000:.1f} mm {axis} · {state}')
 
 

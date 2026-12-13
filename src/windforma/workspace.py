@@ -1967,7 +1967,7 @@ class WorkspaceHandler(BaseHTTPRequestHandler):
         if path == "/example/time-history-suite":
             raw = SUITE_RECORD.read_bytes()
             sources = {history.MODEL: SEISMIC_MODEL}
-            page = {"heading": "Ten-story frame in seven synthetic earthquakes", "base": path, "link": lambda index: None,
+            page = {"heading": "Ten-story frame in seven synthetic earthquakes", "base": path, "link": lambda index, turned=False: None,
                     "extra": ('<section class="diagnostics" aria-labelledby="next-heading"><h2 id="next-heading">Try your own records</h2>'
                               '<div class="panel padded"><p>Choose the built-in suite or upload your own records and run them again. '
                               '<a href="/time-history">Set up an earthquake time history</a></p></div></section>')}
@@ -1977,7 +1977,8 @@ class WorkspaceHandler(BaseHTTPRequestHandler):
             raw = workspace_frame.read_saved_file(folder / history.SUITE_RECORD, key)
             sources = {history.MODEL: folder / history.MODEL}
             page = {"heading": "Earthquake record suite", "base": history.suite_url(key),
-                    "link": lambda index: history.suite_url(key, record=index + 1), "extra": ""}
+                    "link": lambda index, turned=False: history.suite_url(key, record=index + 1, **({"exchanged": 1} if turned else {})),
+                    "extra": ""}
         summary = json.loads(raw)
         if summary.get("kind") != KIND:
             raise ValueError("Unknown record suite.")
@@ -2041,11 +2042,18 @@ class WorkspaceHandler(BaseHTTPRequestHandler):
                     raise FileNotFoundError("Unknown record.")
                 index = int(number) - 1
                 row = summary["records"][index]
-                raw = workspace_frame.read_saved_file(folder / history.suite_report(index), row["report_sha256"])
+                turned = "exchanged" in query
+                if turned and (query.pop("exchanged") != ["1"] or "exchanged" not in row):
+                    raise FileNotFoundError("Unknown record.")
+                raw = workspace_frame.read_saved_file(folder / history.suite_report(index, turned),
+                                                      (row["exchanged"] if turned else row)["report_sha256"])
+                applied = {"x": "y", "y": "x"} if turned else {"x": "x", "y": "y"}
                 sources = {history.MODEL: folder / history.MODEL,
-                           **{history.GROUND[axis]: folder / history.suite_file(index, axis) for axis in row["components"]}}
-                page = {"heading": f'{row["name"]} · record {number} of {len(summary["records"])}',
-                        "back": ("Record suite", history.suite_url(key)), "base": history.suite_url(key, record=number)}
+                           **{history.GROUND[axis]: folder / history.suite_file(index, applied[axis]) for axis in row["components"]}}
+                page = {"heading": f'{row["name"]} · record {number} of {len(summary["records"])}'
+                                   + (" · X and Y exchanged" if turned else ""),
+                        "back": ("Record suite", history.suite_url(key)),
+                        "base": history.suite_url(key, record=number, **({"exchanged": 1} if turned else {}))}
             elif path == "/time-history":
                 key = query.pop("result")[0]
                 folder = history.saved_folder(self.root, history.STORE, key)
