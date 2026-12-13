@@ -25,6 +25,11 @@ SCALING = (SUITE_MEAN, EACH_RECORD)
 QUANTITIES = ("peak_displacement_m", "peak_drift_ratio", "peak_acceleration_m_s2", "peak_story_shear_n")
 TOTALS = ("base_shear_n", "overturning_moment_nm")
 COMMON = ("opensees_version", "tolerances", "frame", "modes")
+EXCHANGED_ROW = ("verified", "checks", "errors", "report_sha256", "time_step_s", "steps_per_sample", "components")
+PEAK_OF_ONE = "Each value is the largest magnitude of a response during one record. "
+PEAK_OF_BOTH = ("Every record is analysed twice, the second time with its two components exchanged. Each value is the largest "
+                "magnitude of a response during either analysis of one record. ")
+RULE = "The design value is the mean of those peaks with seven or more records and the largest of them with fewer."
 
 
 def encoded(report: dict) -> bytes:
@@ -120,6 +125,20 @@ def shared_scaling(model, names, suite, target):
     return block, factor_for
 
 
+def exchanged(records):
+    return {"x": records["y"], "y": records["x"]}
+
+
+def larger(peaks):
+    first, *others = peaks
+    if not others:
+        return first
+    second, = others
+    return {**{quantity: [[max(pair) for pair in zip(*rows, strict=True)] for rows in zip(first[quantity], second[quantity], strict=True)]
+               for quantity in QUANTITIES},
+            **{total: [max(pair) for pair in zip(first[total], second[total], strict=True)] for total in TOTALS}}
+
+
 def statistic(values, names, rule):
     largest = max(range(len(values)), key=values.__getitem__)
     mean = fsum(values) / len(values)
@@ -184,7 +203,8 @@ def each_record_scaling(first, rows, spectra):
     }
 
 
-def analyze_suite(model_raw: bytes, suite, drift_limit_pct=None, target=None, scaling=SUITE_MEAN, keep=None) -> dict:
+def analyze_suite(model_raw: bytes, suite, drift_limit_pct=None, target=None, scaling=SUITE_MEAN, keep=None,
+                  exchange=False) -> dict:
     import numpy as np
 
     model = read_building(model_raw)
@@ -192,35 +212,46 @@ def analyze_suite(model_raw: bytes, suite, drift_limit_pct=None, target=None, sc
     target = None if target is None else read_target(target)
     if scaling not in SCALING:
         raise ValueError("Scale the suite by its average spectrum or each record on its own")
+    scales = model["record_scale"]
+    if exchange and (set(scales) != set(AXES) or scales["x"] != scales["y"]):
+        raise ValueError("Exchanging the two components needs records along X and Y with the same scale factor")
     together = target is not None and scaling == SUITE_MEAN
     block, factor_for = shared_scaling(model, names, suite, target) if together else ({}, None)
     rule = "mean" if len(suite) >= MEAN_FROM else "largest"
+    turns = (False, True) if exchange else (False,)
     rows, peaks, spectra, first = [], [], [], None
     for index, (name, records) in enumerate(suite):
-        with progress.scope(f"record-{index + 1}"):
-            report = analyze_ground_motion(model_raw, records, drift_limit_pct, None if together else target,
-                                           factor_for(index) if together else None)
-        raw = encoded(report)
-        if keep is not None:
-            keep(index, raw)
-        rows.append(record_row(name, report, sha256(raw).hexdigest()))
-        peaks.append(record_peaks(report))
-        spectra.append(record_spectrum(report))
+        runs = []
+        for turned in turns:
+            with progress.scope(f"record-{len(turns) * index + turned + 1}"):
+                report = analyze_ground_motion(model_raw, exchanged(records) if turned else records, drift_limit_pct,
+                                               None if together else target, factor_for(index) if together else None)
+            raw = encoded(report)
+            if keep is not None:
+                keep(index, turned, raw)
+            runs.append((report, sha256(raw).hexdigest()))
+        row = record_row(name, *runs[0])
+        if exchange:
+            row["exchanged"] = {key: value for key, value in record_row(name, *runs[1]).items() if key in EXCHANGED_ROW}
+        rows.append(row)
+        peaks.append(larger([record_peaks(report) for report, _ in runs]))
+        spectra.append(record_spectrum(runs[0][0]))
         if first is None:
-            first = report
+            first = runs[0][0]
+    analyses = [part for row in rows for part in (row, row.get("exchanged")) if part]
     progress.report("statistics")
     levels = [{
         **{key: level[key] for key in ("id", "z_m", "height_m", "mass_kg")},
         **{quantity: {axis: statistic([peak[quantity][k][d] for peak in peaks], names, rule) for d, axis in enumerate(AXES)}
            for quantity in QUANTITIES}} for k, level in enumerate(first["levels"])]
-    checks = {"records_verified": all(row["verified"] for row in rows)}
-    errors = {"largest_newmark_relative": max(row["errors"]["newmark_relative"] for row in rows),
-              "largest_peak_relative": max(row["errors"]["peak_relative"] for row in rows)}
+    checks = {"records_verified": all(row["verified"] for row in analyses)}
+    errors = {"largest_newmark_relative": max(row["errors"]["newmark_relative"] for row in analyses),
+              "largest_peak_relative": max(row["errors"]["peak_relative"] for row in analyses)}
     summary = {
         "schema_version": 1, "kind": KIND, "verified": False, "checks": checks, "errors": errors,
-        "statistic": {"rule": rule, "record_count": len(suite), "mean_from": MEAN_FROM, "code_minimum": CODE_MINIMUM,
-                      "description": "Each value is the largest magnitude of a response during one record. The design value is "
-                                     "the mean of those peaks with seven or more records and the largest of them with fewer."},
+        "statistic": {"rule": rule, "record_count": len(suite), "analysis_count": len(analyses), "mean_from": MEAN_FROM,
+                      "code_minimum": CODE_MINIMUM, "components_exchanged": exchange,
+                      "description": PEAK_OF_BOTH + RULE if exchange else PEAK_OF_ONE + RULE},
         "sha256": {"model": sha256(model_raw).hexdigest()}, "model": model,
         **{key: first[key] for key in COMMON}, **({"p_delta": first["p_delta"]} if "p_delta" in first else {}),
         "records": rows, "levels": levels,

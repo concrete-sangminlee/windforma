@@ -151,6 +151,16 @@ def main() -> None:
                         view.get_by_role("button", name="Run time history").click()
                         view.get_by_role("heading", name="Scaled record against the design spectrum").wait_for(timeout=180000)
 
+                    def exchanged_suite(view):
+                        view.get_by_label("Record source").select_option("suite")
+                        view.get_by_label("Directions of each record").select_option("both")
+                        view.get_by_text("Scale to a design spectrum (optional)", exact=True).click()
+                        view.get_by_label("Short-period design acceleration SDS (g)").fill("0.5")
+                        view.get_by_label("Design acceleration at 1 s, SD1 (g)").fill("0.3")
+                        view.get_by_label("Long-period transition TL (s)").fill("5")
+                        view.get_by_role("button", name="Run time history").click(no_wait_after=True)
+                        view.get_by_role("heading", name="Earthquake record suite", exact=True).wait_for(timeout=600000)
+
                     def flow_domain(view):
                         view.get_by_role("checkbox", name="Flow domain", exact=True).check()
                         view.locator("#case-geometry .viewport-label").filter(has_text="Inlet").first.wait_for(state="attached")
@@ -159,7 +169,7 @@ def main() -> None:
                     capture("/example", "workspace-pressure-studio.jpg", 860)
                     capture("/example", "workspace-flow-domain.jpg", 860, prepare=flow_domain, clip="#case-geometry")
                     capture("/example/frame-analysis", "workspace-frame-analysis.jpg", 1130, step=400)
-                    capture("/time-history", "workspace-time-history-setup.jpg", 1560)
+                    capture("/time-history", "workspace-time-history-setup.jpg", 1740)
                     capture("/example/time-history", "workspace-time-history.jpg", 1290, step=974)
                     capture("/time-history", "workspace-time-history-scaling.jpg", 1000, prepare=scaled_earthquake,
                             clip='section[aria-labelledby="scaling-heading"]')
@@ -168,6 +178,8 @@ def main() -> None:
                     capture("/example/time-history-suite", "workspace-record-suite.jpg", 1490)
                     capture("/example/time-history-suite", "workspace-record-suite-scaling.jpg", 1000,
                             clip='section[aria-labelledby="spectra-heading"]', width=1180)
+                    capture("/time-history", "workspace-record-suite-exchanged.jpg", 1000, prepare=exchanged_suite,
+                            clip='section[aria-labelledby="records-heading"]')
                     capture("/example/gust-history", "workspace-gust-history.jpg", 1000, step=80, clip=".chart-grid")
                     capture("/", "workspace-workbench.jpg", 835)
                     capture("/wind-design", "workspace-wind-design.jpg", 1240, prepare=american_edition)

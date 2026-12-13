@@ -38,6 +38,19 @@ def pulses(count, samples=200):
             for index, (period, amplitude) in enumerate(PULSES[:count], 1)]
 
 
+def pairs(count, samples=200):
+    return [(f"Pair {index}", {"x": pulse(0.02, samples, period, amplitude), "y": pulse(0.02, samples, 1.3 * period, 0.6 * amplitude)})
+            for index, (period, amplitude) in enumerate(PULSES[:count], 1)]
+
+
+def two_way():
+    return model(record_scale={"x": 1.0, "y": 1.0})
+
+
+def keep_in(kept):
+    return lambda index, turned, raw: kept.__setitem__((index, turned), raw)
+
+
 class SuiteInputTests(unittest.TestCase):
     def test_suite_needs_named_records_for_the_scaled_directions(self):
         building = {"record_scale": {"x": 1.0}}
@@ -183,7 +196,7 @@ class BundledSuiteTests(unittest.TestCase):
 class SuiteAnalysisTests(unittest.TestCase):
     def test_few_records_take_the_largest_peak_and_keep_every_report(self):
         suite, kept = pulses(3), {}
-        summary = analyze_suite(model(), suite, drift_limit_pct="1.0", keep=kept.__setitem__)
+        summary = analyze_suite(model(), suite, drift_limit_pct="1.0", keep=lambda index, turned, raw: kept.__setitem__(index, raw))
         self.assertTrue(summary["verified"], summary["checks"])
         self.assertEqual(summary["checks"], {"records_verified": True})
         self.assertEqual((summary["statistic"]["rule"], summary["statistic"]["record_count"]), ("largest", 3))
@@ -225,7 +238,7 @@ class SuiteAnalysisTests(unittest.TestCase):
     def test_suite_scaling_shares_one_factor_and_scales_every_linear_response(self):
         suite, kept = pulses(3), {}
         plain = analyze_suite(model(), suite)
-        scaled = analyze_suite(model(), suite, target=TARGET, keep=kept.__setitem__)
+        scaled = analyze_suite(model(), suite, target=TARGET, keep=lambda index, turned, raw: kept.__setitem__(index, raw))
         scaling = scaled["spectrum_scaling"]
         self.assertTrue(scaled["verified"], scaled["checks"])
         self.assertEqual(scaled["checks"], {"records_verified": True, "suite_scaling": True})
@@ -262,8 +275,71 @@ class SuiteAnalysisTests(unittest.TestCase):
             self.assertEqual(scaling["record_pseudo_acceleration_m_s2"][index],
                              alone["spectrum_scaling"]["record_pseudo_acceleration_m_s2"])
 
+    def test_exchange_runs_every_record_both_ways_and_keeps_the_larger_peak(self):
+        suite, kept = pairs(2), {}
+        summary = analyze_suite(two_way(), suite, drift_limit_pct="1.0", keep=keep_in(kept), exchange=True)
+        statistic = summary["statistic"]
+        self.assertTrue(summary["verified"], summary["checks"])
+        self.assertEqual((statistic["rule"], statistic["record_count"], statistic["analysis_count"], statistic["components_exchanged"]),
+                         ("largest", 2, 4, True))
+        self.assertIn("components exchanged", statistic["description"])
+        self.assertEqual(sorted(kept), [(0, False), (0, True), (1, False), (1, True)])
+        for index, (name, records) in enumerate(suite):
+            row = summary["records"][index]
+            supplied, turned = json.loads(kept[index, False]), json.loads(kept[index, True])
+            self.assertEqual((row["name"], row["report_sha256"]), (name, sha256(kept[index, False]).hexdigest()))
+            self.assertEqual(row["exchanged"]["report_sha256"], sha256(kept[index, True]).hexdigest())
+            self.assertEqual(sorted(row["exchanged"]), ["checks", "components", "errors", "report_sha256", "steps_per_sample",
+                                                        "time_step_s", "verified"])
+            self.assertEqual(row["sha256"], {"record_x": sha256(records["x"]).hexdigest(), "record_y": sha256(records["y"]).hexdigest()})
+            self.assertEqual((turned["sha256"]["record_x"], turned["sha256"]["record_y"]),
+                             (supplied["sha256"]["record_y"], supplied["sha256"]["record_x"]))
+            self.assertEqual(row["exchanged"]["components"]["x"]["peak_ground_acceleration_g"],
+                             row["components"]["y"]["peak_ground_acceleration_g"])
+            alone = analyze_ground_motion(two_way(), {"x": records["y"], "y": records["x"]}, "1.0")
+            for design, first, second, single in zip(summary["levels"], supplied["levels"], turned["levels"], alone["levels"], strict=True):
+                for quantity in QUANTITIES:
+                    for axis in ("x", "y"):
+                        one, other = abs(first[quantity][axis]["signed"]), abs(second[quantity][axis]["signed"])
+                        self.assertEqual(design[quantity][axis]["values"][index], max(one, other))
+                        self.assertAlmostEqual(other, abs(single[quantity][axis]["signed"]), delta=1e-9 * other + 1e-15)
+            for total in TOTALS:
+                for axis in ("x", "y"):
+                    self.assertEqual(summary[total][axis]["values"][index],
+                                     max(abs(supplied[total][axis]["signed"]), abs(turned[total][axis]["signed"])))
+        plain = analyze_suite(two_way(), suite)
+        self.assertEqual((plain["statistic"]["analysis_count"], plain["statistic"]["components_exchanged"]), (2, False))
+        self.assertNotIn("exchanged", plain["records"][0])
+        gains = [both[quantity][axis]["design"] / one[quantity][axis]["design"]
+                 for both, one in zip(summary["levels"], plain["levels"], strict=True) for quantity in QUANTITIES for axis in ("x", "y")]
+        self.assertGreaterEqual(min(gains), 1.0)
+        self.assertGreater(max(gains), 1.05)
+        swapped = analyze_suite(two_way(), [(name, {"x": records["y"], "y": records["x"]}) for name, records in suite], exchange=True)
+        for level, mirror in zip(summary["levels"], swapped["levels"], strict=True):
+            for quantity in QUANTITIES:
+                for axis in ("x", "y"):
+                    value = level[quantity][axis]["design"]
+                    self.assertAlmostEqual(mirror[quantity][axis]["design"], value, delta=1e-9 * value + 1e-15)
+
+    def test_exchange_keeps_one_scale_factor_for_both_orientations(self):
+        suite = pairs(3)
+        for mode, block in ((SUITE_MEAN, "suite_scaling"), (EACH_RECORD, "spectrum_scaling")):
+            with self.subTest(mode):
+                kept = {}
+                summary = analyze_suite(two_way(), suite, target=TARGET, scaling=mode, keep=keep_in(kept), exchange=True)
+                self.assertTrue(summary["verified"], summary["checks"])
+                self.assertEqual(summary["spectrum_scaling"]["combination"], "srss")
+                for index, factor in enumerate(summary["spectrum_scaling"]["factors"]):
+                    supplied, turned = json.loads(kept[index, False]), json.loads(kept[index, True])
+                    self.assertEqual((supplied[block]["factor"], turned[block]["factor"]), (factor, factor))
+                    self.assertEqual(turned["excitation"]["components"]["x"]["scale"], factor)
+
     def test_invalid_requests_stop_before_any_analysis(self):
         suite = pulses(2)
+        with self.assertRaisesRegex(ValueError, "along X and Y with the same scale factor"):
+            analyze_suite(model(), suite, exchange=True)
+        with self.assertRaisesRegex(ValueError, "along X and Y with the same scale factor"):
+            analyze_suite(model(record_scale={"x": 1.0, "y": 0.5}), pairs(2), exchange=True)
         with self.assertRaisesRegex(ValueError, "average spectrum or each record on its own"):
             analyze_suite(model(), suite, target=TARGET, scaling="median")
         with self.assertRaisesRegex(ValueError, "finite numbers"):
@@ -286,6 +362,12 @@ class SuiteAnalysisTests(unittest.TestCase):
         steps = [record for record in records if "total" in record]
         self.assertEqual({(record["stage"], record["part"]) for record in steps}, {("record-1", "transient"), ("record-2", "transient")})
         self.assertEqual(progress.SCOPES, [])
+        stream = StringIO()
+        with patch.dict(os.environ, {progress.VARIABLE: "1"}), redirect_stderr(stream):
+            analyze_suite(two_way(), pairs(2, 60), exchange=True)
+        scopes = [json.loads(line.removeprefix(progress.PREFIX))["stage"] for line in stream.getvalue().splitlines()
+                  if line.startswith(progress.PREFIX)]
+        self.assertEqual(list(dict.fromkeys(scopes)), ["record-1", "record-2", "record-3", "record-4", "statistics", "report"])
 
 
 @unittest.skipUnless(HAS_OPENSEES, "requires numpy and OpenSeesPy")
@@ -317,6 +399,17 @@ class SuiteCommandTests(unittest.TestCase):
                                                "--design-sd1", "0.3", "--design-long-period", "5", "--scaling", "each-record")
             self.assertEqual(code, 0)
             self.assertEqual(output.splitlines()[0].split(",")[-2:], ["First", "Second"])
+            (folder / "two-way.json").write_bytes(two_way())
+            code, output, _ = self.run_command("--model", str(folder / "two-way.json"), "--records-x", *map(str, files),
+                                               "--records-y", *map(str, reversed(files)), "--exchange-components",
+                                               "--reports-dir", str(folder / "both"))
+            summary = json.loads(output)
+            self.assertEqual((code, summary["statistic"]["analysis_count"]), (0, 4))
+            self.assertEqual(sorted(path.name for path in (folder / "both").iterdir()),
+                             ["record-01-exchanged.json", "record-01.json", "record-02-exchanged.json", "record-02.json"])
+            for index, row in enumerate(summary["records"], 1):
+                self.assertEqual(sha256((folder / f"both/record-{index:02d}-exchanged.json").read_bytes()).hexdigest(),
+                                 row["exchanged"]["report_sha256"])
             code, output, _ = self.run_command(*base, "--drift-limit-pct", "0.001", "--require-within-limit")
             self.assertEqual(code, 2)
             self.assertGreater(json.loads(output)["drift_check"]["exceeded_count"], 0)
@@ -329,6 +422,7 @@ class SuiteCommandTests(unittest.TestCase):
                 "requires --drift-limit-pct": [*base, "--require-within-limit"],
                 "supply --design-sds, --design-sd1 and --design-long-period": [*base, "--design-sds", "0.5"],
                 "2 to 14 ground motion records": ["--model", str(folder / "building.json"), "--records-x", str(files[0])],
+                "along X and Y with the same scale factor": [*base, "--exchange-components"],
             }
             for message, options in cases.items():
                 with self.subTest(message):

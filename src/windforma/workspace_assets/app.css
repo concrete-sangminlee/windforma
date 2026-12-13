@@ -546,7 +546,9 @@ td { font-variant-numeric: tabular-nums; }
 .page-head > div:first-child { min-width: 0; flex: 1 1 22rem; }
 .page-head p { margin: .3rem 0 0; color: var(--text-2); max-width: 72ch; }
 .head-actions { display: flex; flex-wrap: wrap; gap: .5rem; }
+.record-table thead th { white-space: normal; overflow-wrap: normal; vertical-align: bottom; }
 .record-table tbody th { white-space: nowrap; }
+.record-table .second-run { margin-left: .7rem; font-size: .82rem; font-weight: 500; }
 .eyebrow { margin: 0 0 .3rem; color: var(--accent); font-size: .72rem; font-weight: 750; letter-spacing: .09em; text-transform: uppercase; }
 .card-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 17rem), 1fr)); gap: .85rem; margin: 0 0 1.25rem; }
 .card { display: flex; flex-direction: column; gap: .35rem; padding: 1rem 1.05rem; background: var(--surface); border: 1px solid var(--border);
