@@ -1,5 +1,6 @@
 """Local browser workspace for Windforma case folders."""
 
+from contextlib import nullcontext
 import csv
 from dataclasses import dataclass
 from functools import partial
@@ -364,6 +365,11 @@ def render_studies(root: Path) -> str:
 
 
 def render_study(study: DirectionStudy, runs: LocalRuns, token: str, error: str = "") -> str:
+    with runs.unchanged():
+        return study_page(study, runs, token, error)
+
+
+def study_page(study: DirectionStudy, runs: LocalRuns, token: str, error: str) -> str:
     rows = []
     reported = passed = 0
     cases = [(name, angle, load_case(study.directory / name)) for name, angle in study.cases]
@@ -755,6 +761,12 @@ def render_case_inputs(folder: Path, expanded: bool, *, transient: bool = False)
 
 def render_case(root: Path, name: str, runs: LocalRuns | None = None, token: str = "", error: str = "", *,
                 return_url: str = "/", study: str | None = None, example: bool = False, saved_responses: str = "") -> str | None:
+    with runs.unchanged() if runs is not None else nullcontext():
+        return case_page(root, name, runs, token, error, return_url, study, example, saved_responses)
+
+
+def case_page(root: Path, name: str, runs: LocalRuns | None, token: str, error: str, return_url: str, study: str | None,
+              example: bool, saved_responses: str) -> str | None:
     folder = named_case_folder(root, name)
     case = load_case(folder) if folder is not None else None
     if case is None:
@@ -2432,11 +2444,12 @@ class WorkspaceHandler(BaseHTTPRequestHandler):
 
     def send_solver_progress(self, name: str, since: int = 0) -> None:
         folder = named_case_folder(self.root, name)
-        case = load_case(folder) if folder is not None else None
-        if case is None:
+        with self.runs.unchanged():
+            case = load_case(folder) if folder is not None else None
+            progress = None if case is None else self.runs.progress(folder, case[0].status, since)
+        if progress is None:
             self.send_error(404)
             return
-        progress = self.runs.progress(folder, case[0].status, since)
         self.send_content(json.dumps(progress, ensure_ascii=False).encode("utf-8"), "application/json; charset=utf-8", 200)
 
     def send_activity(self) -> None:
@@ -2448,12 +2461,13 @@ class WorkspaceHandler(BaseHTTPRequestHandler):
                           "application/json; charset=utf-8", 200)
 
     def send_study_progress(self, study: DirectionStudy, since: int = 0) -> None:
-        reported = 0
-        for name, _ in study.cases:
-            case = load_case(study.directory / name)
-            if case is not None and case[0].status in ("passed", "review"):
-                reported += 1
-        progress = self.runs.study_progress(study.directory.name, reported, len(study.cases), since)
+        with self.runs.unchanged():
+            reported = 0
+            for name, _ in study.cases:
+                case = load_case(study.directory / name)
+                if case is not None and case[0].status in ("passed", "review"):
+                    reported += 1
+            progress = self.runs.study_progress(study.directory.name, reported, len(study.cases), since)
         self.send_content(json.dumps(progress, ensure_ascii=False).encode("utf-8"), "application/json; charset=utf-8", 200)
 
     def scoped_case(self, name: str, query: dict) -> Path | None:

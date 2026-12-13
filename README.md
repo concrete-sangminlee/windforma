@@ -4,44 +4,42 @@
 
 **Trace wind on a building from facade pressure to structural drift.** Windforma is a Python workbench for wind and structural engineers. OpenFOAM solves the flow and OpenSees solves the frame, including earthquake and gust time histories. Work in one application on Windows, macOS and Linux, or run repeatable studies from the command line.
 
-**[Download the interactive tower](https://github.com/concrete-sangminlee/windforma/releases/download/v0.12.0/windforma-tower.html)** · **[Take the visual tour](docs/gallery.md)** · **[Read the user guide](docs/user-guide.md)**
+**[Download the interactive tower](https://github.com/concrete-sangminlee/windforma/releases/download/v0.13.0/windforma-tower.html)** · **[Take the visual tour](docs/gallery.md)** · **[Read the user guide](docs/user-guide.md)**
 
-[![CI on main](https://github.com/concrete-sangminlee/windforma/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/concrete-sangminlee/windforma/actions/workflows/ci.yml) · [v0.12.0 engineering preview](https://github.com/concrete-sangminlee/windforma/releases/tag/v0.12.0) · [Apache 2.0](LICENSE) · [Cite Windforma](CITATION.cff)
+[![CI on main](https://github.com/concrete-sangminlee/windforma/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/concrete-sangminlee/windforma/actions/workflows/ci.yml) · [v0.13.0 engineering preview](https://github.com/concrete-sangminlee/windforma/releases/tag/v0.13.0) · [Apache 2.0](LICENSE) · [Cite Windforma](CITATION.cff)
 
 ## Quick start
 
-**Open the application.** In a Python 3.11+ virtual environment, install from a checkout of `main` and start the app. It opens in its own window, or in your browser when no window toolkit is installed. The solved tower, the frame analysis and both time-history examples come with the package and need no solver. [Install and run on each platform](docs/install.md)
+**Open the application.** In a Python 3.11+ virtual environment, install the release wheel and start the app. It opens in its own window, or in your browser when no window toolkit is installed. The solved tower, the frame analysis and both time-history examples come with the package and need no solver. [Install and run on each platform](docs/install.md)
 
 ```sh
-python -m pip install '.[structural,geometry,desktop]'
+python -m pip install "windforma[structural,geometry,desktop] @ https://github.com/concrete-sangminlee/windforma/releases/download/v0.13.0/windforma-0.13.0-py3-none-any.whl"
 windforma app
 ```
 
 **Run your first earthquake.** Choose **Time history** in the sidebar, keep the defaults and choose **Run time history**. Four guided steps describe the building, the frame, the ground motion and the drift limit; the result explains itself in plain language and is checked against two independent solutions. Enter a design spectrum and the record is scaled to it, with the factor confirmed by a separate check. [Time history guide](docs/time-history.md) · [Scaling to a design spectrum](docs/time-history.md#scale-a-record-to-a-design-spectrum)
 
-The steps below use the published 0.12.0 preview, which predates the application, frame analysis and time histories.
+**Explore without installing anything.** Open the downloaded `windforma-tower.html` in a browser, choose **Target building → Minimum Cp**, then **Source pressure CSV**. On the 45° example, the selected roof face has Cp = −1.051 and gauge pressure −257.54 Pa. The viewer and both source tables work offline. [Download the viewer](https://github.com/concrete-sangminlee/windforma/releases/download/v0.13.0/windforma-tower.html) · [Follow the example](docs/user-guide.md#your-first-result)
 
-**Explore without installing anything.** Open the downloaded `windforma-tower.html` in a browser, choose **Target building → Minimum Cp**, then **Source pressure CSV**. On the 45° example, the selected roof face has Cp = −1.051 and gauge pressure −257.54 Pa. The viewer and both source tables work offline. [Download the viewer](https://github.com/concrete-sangminlee/windforma/releases/download/v0.12.0/windforma-tower.html) · [Follow the example](docs/user-guide.md#your-first-result)
+**Review a structural design change.** Open the offline comparison to see how a 25% increase in Iₓ changes the 45° tower’s signed Y displacement at 38 m. Choose **Project drift check** to see which interval governs. At an illustrative 0.04% limit, the baseline reaches 112.16% utilization and the candidate reaches 83.97%. [Download the worked report](https://github.com/concrete-sangminlee/windforma/releases/download/v0.13.0/windforma-response-comparison.html) · [Check your project limit](docs/building-response.md#check-a-project-drift-limit)
 
-**Review a structural design change.** Open the offline comparison to see how a 25% increase in Iₓ changes the 45° tower’s signed Y displacement at 38 m. Choose **Project drift check** to see which interval governs. At an illustrative 0.04% limit, the baseline reaches 112.16% utilization and the candidate reaches 83.97%. [Download the worked report](https://github.com/concrete-sangminlee/windforma/releases/download/v0.12.0/windforma-response-comparison.html) · [Check your project limit](docs/building-response.md#check-a-project-drift-limit)
-
-**Start the full workspace.** Download the wheel and open a terminal in its folder. In a Python 3.11+ virtual environment, run the commands below. Open the local address printed in the terminal and choose **Open solved example**. The solved tower, pressure data and structural results come with the wheel. [Download the Python wheel](https://github.com/concrete-sangminlee/windforma/releases/download/v0.12.0/windforma-0.12.0-py3-none-any.whl)
+**Serve the workspace to a browser.** The base wheel opens the solved tower, its pressure data and the saved structural results without any extra. Download the wheel and open a terminal in its folder. In a Python 3.11+ virtual environment, run the commands below. Open the local address printed in the terminal and choose **Open solved example**. [Download the Python wheel](https://github.com/concrete-sangminlee/windforma/releases/download/v0.13.0/windforma-0.13.0-py3-none-any.whl)
 
 ```sh
 python -m pip install \
-  ./windforma-0.12.0-py3-none-any.whl
+  ./windforma-0.13.0-py3-none-any.whl
 windforma workspace --root runs
 ```
 
 ### Run a case with OpenFOAM
 
-For a fresh solve, open a terminal at the root of a v0.12.0 checkout. Install the geometry extra and start the pinned OpenFOAM v2512 Docker launcher. Choose **Run this example** for the reference tower or **Import STL** for your own building. [Get the tagged source](https://github.com/concrete-sangminlee/windforma/tree/v0.12.0) · [Setup and prerequisites](docs/user-guide.md#run-a-building) · [CLI example](docs/validation.md)
+A fresh solve needs OpenFOAM v2512. Windforma uses a native install when it finds one and otherwise starts the pinned OpenFOAM image through Docker, so have one of the two ready before you start the application. Choose **Run this example** for the reference tower or **Import STL** for your own building, and follow the mesh and the solve on the page while they run. [Setup and prerequisites](docs/user-guide.md#run-a-building) · [OpenFOAM on each platform](docs/install.md#openfoam) · [CLI example](docs/validation.md)
 
 ```sh
-python -m pip install '.[geometry]'
-windforma workspace --root runs \
-  --foam-launcher ./scripts/openfoam-docker
+windforma app --foam-launcher docker
 ```
+
+`--foam-launcher` is optional. Give it `native`, `docker` or the path of your own launcher script to choose how OpenFOAM starts.
 
 ## Screenshots
 
@@ -61,7 +59,7 @@ windforma workspace --root runs \
 
 [![A marker on the tower identifies the minimum-Cp face and its row in the source pressure CSV](docs/images/workspace-pressure-face.jpg)](docs/workspace.md#locate-the-minimum-or-maximum-surface-cp)
 
-**Follow that wind direction into a structural model.** Across four attachment nodes, the same 45° pressure field drives two independent bending calculations. The first plot shows their Y displacement at 38 m. The second shows where the largest signed drift occurs for each axis. [Model, assumptions and results](docs/building-response.md) · [Download the inputs and time histories](https://github.com/concrete-sangminlee/windforma/releases/download/v0.12.0/windforma-tower-response-v1.zip)
+**Follow that wind direction into a structural model.** Across four attachment nodes, the same 45° pressure field drives two independent bending calculations. The first plot shows their Y displacement at 38 m. The second shows where the largest signed drift occurs for each axis. [Model, assumptions and results](docs/building-response.md) · [Download the inputs and time histories](https://github.com/concrete-sangminlee/windforma/releases/download/v0.13.0/windforma-tower-response-v1.zip)
 
 [![Analytical and OpenSees displacement histories overlap at the highest attachment. Peak drift grows in magnitude with height in both bending planes.](docs/images/tower-response-verification.png)](docs/building-response.md)
 

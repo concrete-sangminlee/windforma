@@ -10,10 +10,16 @@ Windforma is one Python package with one interface. The same workspace opens in 
 
 ## Install
 
-Use Python 3.11 or later in a virtual environment.
+Use Python 3.11 or later in a virtual environment. Windforma is published on its [GitHub releases page](https://github.com/concrete-sangminlee/windforma/releases), not on PyPI, so give pip the address of the release wheel.
 
 ```sh
-python -m pip install 'windforma[structural,geometry,desktop]'
+python -m pip install "windforma[structural,geometry,desktop] @ https://github.com/concrete-sangminlee/windforma/releases/download/v0.13.0/windforma-0.13.0-py3-none-any.whl"
+```
+
+To install without a network connection, download the wheel from the release files and install it by path.
+
+```sh
+python -m pip install "./windforma-0.13.0-py3-none-any.whl[structural,geometry,desktop]"
 ```
 
 | Extra | Adds | Needed for |

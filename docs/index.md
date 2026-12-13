@@ -8,7 +8,7 @@ title: Windforma
 
 Start with a solved 40 m tower. You can inspect the pressure on a roof face, follow the forces into four structural nodes and compare the resulting motion with an analytical cantilever.
 
-**[Take the visual tour](gallery.md)** · **[Download the offline pressure viewer](https://github.com/concrete-sangminlee/windforma/releases/download/v0.12.0/windforma-tower.html)** · **[Install the workspace](user-guide.md#start-the-local-workspace)**
+**[Take the visual tour](gallery.md)** · **[Download the offline pressure viewer](https://github.com/concrete-sangminlee/windforma/releases/download/v0.13.0/windforma-tower.html)** · **[Install the workspace](user-guide.md#start-the-local-workspace)**
 
 ## Run and inspect a building
 
@@ -43,10 +43,10 @@ Start with a solved 40 m tower. You can inspect the pressure on a roof face, fol
 
 ## Python CLI container
 
-The release includes a Linux amd64 CLI image, wheel, source distribution, pressure benchmark, structural response data and offline viewer. On a Linux amd64 host or with amd64 emulation, list the CLI workflows with the following command. [Release files](https://github.com/concrete-sangminlee/windforma/releases/tag/v0.12.0)
+The release includes a Linux amd64 CLI image, wheel, source distribution, pressure benchmark, structural response data and offline viewer. On a Linux amd64 host or with amd64 emulation, list the CLI workflows with the following command. [Release files](https://github.com/concrete-sangminlee/windforma/releases/tag/v0.13.0)
 
 ```sh
-docker run --rm ghcr.io/concrete-sangminlee/windforma:0.12.0 --help
+docker run --rm ghcr.io/concrete-sangminlee/windforma:0.13.0 --help
 ```
 
 [Get help](https://github.com/concrete-sangminlee/windforma/blob/main/SUPPORT.md) · [Contribute](https://github.com/concrete-sangminlee/windforma/blob/main/CONTRIBUTING.md) · [Roadmap](roadmap.md) · [Source repository](https://github.com/concrete-sangminlee/windforma)
