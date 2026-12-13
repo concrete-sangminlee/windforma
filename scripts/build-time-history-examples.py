@@ -42,6 +42,7 @@ MODEL = {
     "beam_width_m": 0.4,
     "beam_depth_m": 0.7,
     "damping_ratio": 0.05,
+    "p_delta_gravity_factor": 1.0,
     "modes": 9,
     "record_scale": {"x": 1.0, "y": 1.0},
     "steps_per_sample": None,

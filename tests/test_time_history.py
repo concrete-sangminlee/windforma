@@ -4,11 +4,13 @@ from importlib.util import find_spec
 from io import StringIO
 import json
 from math import cos, cosh, exp, pi, sin, sinh, sqrt
+from types import SimpleNamespace
 import unittest
 
+from windforma import p_delta
 from windforma.time_history import (
-    GRAVITY_M_S2, KIND, LIMITS, analyze_ground_motion, analyze_gust, exact_history, history_csv, modal_recurrence,
-    newmark_history, rayleigh, read_building, read_ground_motion, response_spectrum, spectrum_periods,
+    GRAVITY_KEY, GRAVITY_M_S2, KIND, LIMITS, analyze_ground_motion, analyze_gust, building_frame, exact_history, history_csv,
+    modal_recurrence, newmark_history, rayleigh, read_building, read_ground_motion, response_spectrum, spectrum_periods,
 )
 from windforma.workspace_example import (
     FRAME_LOADS, FRAME_MODEL, FRAME_SCHEDULE, GUST_HISTORY, GUST_RECORD, SEISMIC_MODEL, SEISMIC_RECORD, SEISMIC_RECORDS, TOWER,
@@ -98,20 +100,26 @@ class GroundMotionFormatTests(unittest.TestCase):
             "scale factor for": {"record_scale": {"z": 1.0}},
             "whole numbers": {"steps_per_sample": 0},
             "whole numbers of": {"modes": 2.5},
+            "P-Δ gravity factor": {GRAVITY_KEY: 0},
+            "gravity factor as a positive number": {GRAVITY_KEY: "1"},
+            "or leave the field out": {GRAVITY_KEY: True},
         }
         for message, changes in cases.items():
             with self.subTest(message), self.assertRaisesRegex(ValueError, message):
                 read_building(model(**changes))
         with self.assertRaisesRegex(ValueError, "version 1"):
             read_building(json.dumps({**SMALL, "ramp_s": 1.0}).encode())
+        self.assertEqual(read_building(SEISMIC_MODEL.read_bytes())[GRAVITY_KEY], 1.0)
+        self.assertNotIn(GRAVITY_KEY, read_building(model()))
+        self.assertEqual(read_building(model(**{GRAVITY_KEY: 1.2}))[GRAVITY_KEY], 1.2)
 
 
 class RecordedHistoryTests(unittest.TestCase):
     def test_seismic_record_states_inputs_checks_and_consistent_peaks(self):
         self.assertEqual((SEISMIC["schema_version"], SEISMIC["kind"], SEISMIC["verified"]), (1, KIND, True))
         self.assertEqual(set(SEISMIC["checks"]), {"support_equilibrium", "story_shear_equilibrium", "diaphragm_kinematics",
-                                                  "flexibility_reciprocity", "modal_frequencies", "newmark_solution",
-                                                  "time_step_accuracy"})
+                                                  "flexibility_reciprocity", "modal_frequencies", "p_delta_stiffness",
+                                                  "newmark_solution", "time_step_accuracy"})
         self.assertTrue(all(SEISMIC["checks"].values()))
         self.assertEqual(SEISMIC["sha256"]["model"], sha256(SEISMIC_MODEL.read_bytes()).hexdigest())
         for axis, path in SEISMIC_RECORDS.items():
@@ -136,6 +144,26 @@ class RecordedHistoryTests(unittest.TestCase):
         damping = SEISMIC["frame"]["damping"]
         self.assertAlmostEqual(damping["modal_ratios"][0], SEISMIC["model"]["damping_ratio"], delta=1e-9)
         self.assertAlmostEqual(damping["anchor_periods_s"][0], SEISMIC["modes"][0]["period_s"], delta=1e-9)
+
+    def test_seismic_record_states_the_gravity_it_carries(self):
+        gravity = SEISMIC["p_delta"]
+        masses = [level["mass_kg"] for level in SEISMIC["levels"]]
+        self.assertEqual(gravity["gravity_load_factor"], SEISMIC["model"][GRAVITY_KEY])
+        self.assertEqual(gravity["floor_load_n"], [mass * GRAVITY_M_S2 for mass in masses])
+        self.assertAlmostEqual(gravity["total_load_n"], sum(masses) * GRAVITY_M_S2, delta=1e-6)
+        self.assertEqual([row["load_above_n"] for row in gravity["stories"]],
+                         [sum(gravity["floor_load_n"][k:]) for k in range(len(masses))])
+        self.assertEqual(gravity["column_load_share"], {"x": [0.25, 0.5, 0.25], "y": [0.25, 0.5, 0.25]})
+        self.assertLessEqual(SEISMIC["errors"]["p_delta_relative"], LIMITS["solver_relative"])
+        self.assertLess(SEISMIC["errors"]["newmark_relative"], 1e-9)
+        self.assertAlmostEqual(gravity["period_ratio"], SEISMIC["modes"][0]["period_s"] / gravity["first_order_period_s"][0], delta=1e-12)
+        self.assertGreater(gravity["period_ratio"], 1.005)
+        largest = gravity["largest_stability_coefficient"]
+        values = [row["stability_coefficient"][axis] for row in gravity["stories"] for axis in ("x", "y")]
+        self.assertEqual(largest["value"], max(values))
+        self.assertTrue(all(0 < value < gravity["negligible_below"] for value in values))
+        self.assertGreater(gravity["critical_load_factor"], 1 / largest["value"] * 0.9)
+        self.assertEqual((gravity["negligible_below"], gravity["largest_code_limit"]), (0.10, 0.25))
 
     def test_response_spectrum_rises_above_the_peak_ground_acceleration(self):
         spectrum = SEISMIC["response_spectrum"]
@@ -243,6 +271,25 @@ class ClosedFormTests(unittest.TestCase):
                                    np.stack((50 * np.sin(6 * coarse), 20 * np.cos(11 * coarse)), axis=1), 0.02, start)
         self.assertLess(np.max(np.abs(sampled - reference[::64])), 1e-2 * np.max(np.abs(reference)))
 
+    def test_solver_agreement_is_relative_only_where_a_floor_moves(self):
+        import numpy as np
+
+        from windforma.time_history import trace_error
+
+        floors = np.array([1e-9, 1e-9, 1e-10])
+        expected = np.array([[0.0, 0.0, 0.0], [0.1, 2e-3, 2e-18], [-0.05, 4e-3, -3e-18]])
+        noise = np.array([[0.0, 0.0, 0.0], [1e-9, -2e-12, 5e-17], [0.0, 0.0, 0.0]])
+        relative, passed = trace_error(expected, expected + noise, floors)
+        self.assertAlmostEqual(relative, 1e-8, delta=1e-12)
+        self.assertTrue(passed)
+        relative, passed = trace_error(expected, expected + noise * [1.0, 1.0, 1e7], floors)
+        self.assertAlmostEqual(relative, 1e-8, delta=1e-12)
+        self.assertFalse(passed)
+        relative, passed = trace_error(expected, expected + noise * [200.0, 1.0, 1.0], floors)
+        self.assertAlmostEqual(relative, 2e-6, delta=1e-10)
+        self.assertFalse(passed)
+        self.assertEqual(trace_error(np.zeros((3, 3)), np.zeros((3, 3)), floors), (0.0, True))
+
     def test_spectrum_periods_are_decimal_values_on_a_logarithmic_grid(self):
         periods = spectrum_periods().tolist()
         self.assertEqual((len(periods), periods[0], periods[-1]), (80, 0.05, 6.0))
@@ -269,6 +316,69 @@ class ClosedFormTests(unittest.TestCase):
             self.assertAlmostEqual(spectrum[index], omega**2 * np.max(np.abs(history)), delta=2e-3 * spectrum[index])
 
 
+@unittest.skipUnless(HAS_NUMPY, "requires numpy")
+class GeometricStiffnessTests(unittest.TestCase):
+    def test_column_shares_follow_tributary_widths_and_keep_the_plan_centre(self):
+        self.assertEqual(p_delta.line_shares([0.0, 2.0, 10.0]), [0.1, 0.5, 0.4])
+        self.assertEqual(p_delta.line_shares([-4.0, 4.0]), [0.5, 0.5])
+        frame, _ = building_frame(read_building(model(column_lines_x_m=[-7.0, -5.0, 0.0, 6.0], column_lines_y_m=[-4.0, 1.0, 4.0])))
+        shares = p_delta.column_shares(frame)
+        self.assertAlmostEqual(sum(shares), 1, delta=1e-15)
+        for direction in (0, 1):
+            self.assertAlmostEqual(sum(share * offset[direction] for share, offset in zip(shares, frame.offsets(), strict=True)), 0,
+                                   delta=1e-14)
+
+    def test_story_weights_assemble_into_the_hand_geometric_stiffness(self):
+        import numpy as np
+
+        frame, _ = building_frame(read_building(model()))
+        loads = [mass * GRAVITY_M_S2 for mass in SMALL["story_mass_kg"]]
+        self.assertEqual(p_delta.story_loads(loads).tolist(), [sum(loads), loads[1] + loads[2], loads[2]])
+        matrix = p_delta.geometric_stiffness(frame, loads)
+        plan = np.diag([1.0, 1.0, 0.25 * 25 * 2 + 16])
+        first, second, third = (load / height for load, height in zip(p_delta.story_loads(loads), SMALL["story_heights_m"]))
+        expected = np.zeros((9, 9))
+        expected[0:3, 0:3], expected[3:6, 3:6], expected[6:9, 6:9] = (first + second) * plan, (second + third) * plan, third * plan
+        expected[0:3, 3:6] = expected[3:6, 0:3] = -second * plan
+        expected[3:6, 6:9] = expected[6:9, 3:6] = -third * plan
+        np.testing.assert_allclose(matrix, expected, rtol=1e-14, atol=1e-9)
+        sway = np.tile([1.0, 0.0, 0.0], 3)
+        np.testing.assert_allclose(matrix @ sway, [first, 0, 0, 0, 0, 0, 0, 0, 0], atol=1e-9)
+
+    def test_shear_building_gives_the_closed_form_coefficients_and_buckling_load(self):
+        import numpy as np
+
+        heights, weights = [4.0, 3.0], [600e3, 400e3]
+        sway = {"x": (5e7, 3e7), "y": (8e7, 2e7)}
+        frame = SimpleNamespace(zs=[4.0, 7.0], heights=heights, ids=["L01", "L02"], xs=[-3.0, 3.0], ys=[-2.0, 0.0, 6.0])
+        elastic = np.zeros((6, 6))
+        for d, (lower, upper) in enumerate((*sway.values(), (9e9, 7e9))):
+            elastic[np.ix_([d, 3 + d], [d, 3 + d])] = [[lower + upper, -upper], [-upper, upper]]
+        above = [1000e3, 400e3]
+        coefficients = p_delta.stability_coefficients(frame, elastic, weights, [70e3, 130e3])
+        for axis, stiffness in sway.items():
+            for k in (0, 1):
+                self.assertAlmostEqual(coefficients[axis][k], above[k] / (stiffness[k] * heights[k]), delta=1e-15)
+        geometric = np.zeros((6, 6))
+        for d in (0, 1):
+            lower, upper = above[0] / heights[0], above[1] / heights[1]
+            geometric[np.ix_([d, 3 + d], [d, 3 + d])] = [[lower + upper, -upper], [-upper, upper]]
+        largest = max(float(coefficients[axis].max()) for axis in sway)
+        self.assertAlmostEqual(p_delta.critical_load_factor(elastic, geometric), 1 / largest, delta=1e-9 / largest)
+        mass = np.array([50e3, 50e3, 1e6, 40e3, 40e3, 8e5])
+        stiffness, omega, shapes, factor = p_delta.effective_system(elastic, geometric, mass)
+        np.testing.assert_allclose(stiffness, elastic - geometric)
+        np.testing.assert_allclose(shapes.T @ (mass[:, None] * shapes), np.eye(6), atol=1e-12)
+        self.assertLess(omega[0], np.sqrt(np.linalg.eigvalsh(elastic / np.sqrt(mass)[:, None] / np.sqrt(mass))[0]))
+        with self.assertRaisesRegex(ValueError, "unstable under this gravity load: it buckles sideways at 0.99 times"):
+            p_delta.effective_system(elastic, factor / 0.99 * geometric, mass)
+        report = p_delta.summary(frame, weights, coefficients, factor, omega * 1.1, omega)
+        self.assertEqual((report["largest_stability_coefficient"]["story"], report["largest_stability_coefficient"]["axis"]), ("L02", "y"))
+        self.assertAlmostEqual(report["period_ratio"], 1.1, delta=1e-12)
+        self.assertEqual([row["load_above_n"] for row in report["stories"]], above)
+        self.assertEqual(report["column_load_share"], {"x": [0.5, 0.5], "y": [0.125, 0.5, 0.375]})
+
+
 @unittest.skipUnless(HAS_OPENSEES, "requires numpy and OpenSeesPy")
 class OpenSeesTimeHistoryTests(unittest.TestCase):
     def test_bundled_ground_motion_reproduces_the_record(self):
@@ -291,6 +401,84 @@ class OpenSeesTimeHistoryTests(unittest.TestCase):
                                     SEISMIC["response_spectrum"]["pseudo_acceleration_m_s2"][axis], strict=True):
                 self.assertAlmostEqual(value, saved, delta=1e-9)
 
+    def test_one_story_frame_softens_by_the_textbook_p_delta_ratio(self):
+        story = {"story_heights_m": [4.0], "story_mass_kg": [400000.0], "modes": 3, "column_width_x_m": 0.3, "column_depth_y_m": 0.3}
+        record = {"x": pulse(0.02, 301, 0.5)}
+        first = analyze_ground_motion(model(**story), record)
+        second = analyze_ground_motion(model(**story, **{GRAVITY_KEY: 1.0}), record)
+        self.assertTrue(second["verified"], second["checks"])
+        self.assertNotIn("p_delta", first)
+        self.assertNotIn("p_delta_stiffness", first["checks"])
+        gravity = second["p_delta"]
+        coefficient = gravity["stories"][0]["stability_coefficient"]
+        self.assertGreater(min(coefficient.values()), 0.04)
+        directions = {mode["direction"]: mode["period_s"] for mode in second["modes"]}
+        before = {mode["direction"]: mode["period_s"] for mode in first["modes"]}
+        for axis in ("x", "y"):
+            self.assertAlmostEqual(directions[axis] / before[axis], 1 / sqrt(1 - coefficient[axis]), delta=1e-9)
+        self.assertAlmostEqual(gravity["critical_load_factor"], 1 / max(coefficient.values()), delta=1e-9)
+        self.assertEqual(gravity["first_order_period_s"][0], first["modes"][0]["period_s"])
+        self.assertEqual(gravity["total_load_n"], 400000.0 * GRAVITY_M_S2)
+        damping = second["frame"]["damping"]
+        self.assertAlmostEqual(damping["anchor_periods_s"][0], second["modes"][0]["period_s"], delta=1e-12)
+        self.assertAlmostEqual(damping["modal_ratios"][0], 0.05, delta=1e-9)
+
+    def test_gravity_adds_its_shear_to_the_columns_under_a_lateral_load(self):
+        import numpy as np
+        import openseespy.opensees as ops
+
+        from windforma.frame_analysis import solve_static, transfer_loads
+        from windforma.time_history import condensed_system, reference_pattern
+
+        frame, stories = building_frame(read_building(model(story_heights_m=[4.0], story_mass_kg=[400000.0], modes=3)))
+        weight = [400000.0 * GRAVITY_M_S2]
+        pattern = reference_pattern(frame, stories)
+        loads, _ = transfer_loads(frame, pattern)
+        try:
+            flexibility = solve_static(ops, frame, loads)[5]
+            ops.wipe()
+            state, shears = p_delta.loaded_sway(ops, frame, weight, loads)
+        finally:
+            ops.wipe()
+        elastic = condensed_system(frame, flexibility)[0]
+        force = weight[0]
+        for d in (0, 1):
+            softened = elastic[d, d] - weight[0] / 4.0
+            self.assertAlmostEqual(state[d], force / softened, delta=1e-9 * force / softened)
+            self.assertAlmostEqual(shears[0, d], force + weight[0] * state[d] / 4.0, delta=1e-6 * force)
+            self.assertGreater(shears[0, d], 1.005 * force)
+        self.assertLess(p_delta.sway_error(frame, elastic, elastic - p_delta.geometric_stiffness(frame, weight), loads, state, shears,
+                                           (1e-9, 1e-9, 1e-10)), 1e-9)
+        self.assertGreater(p_delta.sway_error(frame, elastic, elastic, loads, state, shears, (1e-9, 1e-9, 1e-10)), 1e-3)
+        self.assertEqual(np.shape(shears), (1, 2))
+
+    def test_uneven_column_lines_twist_and_still_match_the_independent_solution(self):
+        skew = {"column_lines_x_m": [-7.0, -5.0, 0.0, 6.0], "column_lines_y_m": [-4.0, 1.0, 4.0], "record_scale": {"x": 1.0, "y": 1.0},
+                "modes": 9, GRAVITY_KEY: 1.5}
+        report = analyze_ground_motion(model(**skew), {"x": pulse(0.02, 301, 0.5), "y": pulse(0.02, 301, 0.7)})
+        self.assertTrue(report["verified"], report["checks"])
+        self.assertGreater(max(map(abs, report["levels"][-1]["history"]["rz_rad"])), 1e-6)
+        self.assertEqual({mode["direction"] for mode in report["modes"]}, {"x", "y", "torsion"})
+        self.assertLessEqual(report["errors"]["modal_frequency_relative"], 1e-9)
+        self.assertLessEqual(report["errors"]["p_delta_relative"], 1e-9)
+        self.assertEqual(report["p_delta"]["gravity_load_factor"], 1.5)
+
+    def test_heavier_gravity_softens_further_until_the_frame_buckles(self):
+        soft = {"column_width_x_m": 0.25, "column_depth_y_m": 0.25, "beam_width_m": 0.2, "beam_depth_m": 0.3}
+        record = {"x": pulse(0.02, 301, 0.5)}
+        once = analyze_ground_motion(model(**soft, **{GRAVITY_KEY: 1.0}), record)
+        twice = analyze_ground_motion(model(**soft, **{GRAVITY_KEY: 2.0}), record)
+        self.assertTrue(once["verified"] and twice["verified"])
+        for single, double in zip(once["p_delta"]["stories"], twice["p_delta"]["stories"], strict=True):
+            for axis in ("x", "y"):
+                self.assertAlmostEqual(double["stability_coefficient"][axis], 2 * single["stability_coefficient"][axis], delta=1e-12)
+        self.assertAlmostEqual(twice["p_delta"]["critical_load_factor"], once["p_delta"]["critical_load_factor"] / 2, delta=1e-9)
+        self.assertGreater(twice["modes"][0]["period_s"], once["modes"][0]["period_s"])
+        self.assertGreater(once["p_delta"]["largest_stability_coefficient"]["value"], 0.05)
+        limit = once["p_delta"]["critical_load_factor"]
+        with self.assertRaisesRegex(ValueError, "unstable under this gravity load"):
+            analyze_ground_motion(model(**soft, **{GRAVITY_KEY: 1.01 * limit}), record)
+
     def test_symmetric_frame_moves_only_along_the_shaken_axis(self):
         report = analyze_ground_motion(model(), {"x": pulse(0.02, 301, 0.5)})
         self.assertTrue(report["verified"], report["checks"])
@@ -300,6 +488,7 @@ class OpenSeesTimeHistoryTests(unittest.TestCase):
         self.assertGreater(abs(roof["peak_displacement_m"]["x"]["signed"]), 1e-3)
         self.assertLess(abs(roof["peak_displacement_m"]["y"]["signed"]), 1e-12)
         self.assertLess(max(map(abs, roof["history"]["rz_rad"])), 1e-13)
+        self.assertLess(report["errors"]["newmark_relative"], 1e-9)
         self.assertNotIn("drift_check", report)
         doubled = analyze_ground_motion(model(record_scale={"x": -2.0}), {"x": pulse(0.02, 301, 0.5)})
         self.assertAlmostEqual(doubled["levels"][-1]["peak_displacement_m"]["x"]["signed"],

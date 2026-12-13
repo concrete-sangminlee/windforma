@@ -497,7 +497,8 @@ def main(argv=None) -> int:
     frame.add_argument("--format", choices=("json", "history-csv", "member-csv"), default="json")
     ground = commands.add_parser("analyze-ground-motion",
                                  help="run a linear earthquake time history of a rigid-diaphragm OpenSees moment frame")
-    ground.add_argument("--model", type=Path, help="story heights, masses, column lines, sections and damping JSON (default: bundled ten-story frame)")
+    ground.add_argument("--model", type=Path, help="story heights, masses, column lines, sections, damping and optional P-Δ gravity factor JSON "
+                                              "(default: bundled ten-story frame)")
     ground.add_argument("--record-x", type=Path, help="ground acceleration along X: PEER AT2 or CSV with time_s and acceleration_g")
     ground.add_argument("--record-y", type=Path, help="ground acceleration along Y in the same format and time step")
     ground.add_argument("--drift-limit-pct", help="assess peak story drift against a project limit in percent")

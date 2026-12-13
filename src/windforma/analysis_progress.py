@@ -19,9 +19,10 @@ GUST_STAGES = (("transfer", "Verify the story load transfer"), MODEL, ("transien
                *CHECKS, REPORT)
 
 
-def ground_stages(scaled: bool) -> tuple[tuple[str, str], ...]:
+def ground_stages(scaled: bool, gravity: bool = False) -> tuple[tuple[str, str], ...]:
+    weight = (("gravity", "Put the building weight on the columns and check the P-Δ stiffness"),) if gravity else ()
     scaling = (("scaling", "Scale the record to the design spectrum"),) if scaled else ()
-    return (MODEL, *scaling, ("transient", "Step through the earthquake record in OpenSees"), *CHECKS,
+    return (MODEL, *weight, *scaling, ("transient", "Step through the earthquake record in OpenSees"), *CHECKS,
             ("spectrum", "Calculate the response spectrum"), REPORT)
 
 

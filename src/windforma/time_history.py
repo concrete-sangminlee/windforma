@@ -13,6 +13,7 @@ from .design_spectrum import TARGET_DAMPING, combined_spectrum, design_spectrum,
 from .frame_analysis import (DOF, LINES, MAX_ELEMENTS, MAX_LINES, Frame, applied_resultant, drift_assessment, drift_fields,
                              element_count, governing, modal_rows, number, read_frame_model, solve_modes, solve_static,
                              transfer_loads)
+from . import p_delta
 from .structural_import import ABSOLUTE_TOLERANCE, RELATIVE_TOLERANCE, verify_story_import
 from .wind_record import read_velocity_samples
 
@@ -36,6 +37,7 @@ SCALING_TOLERANCE = 0.01
 LIMITS = {"reciprocity_relative": 1e-9, "frequency_relative": 1e-6, "kinematics_relative": 1e-9, "solver_relative": 1e-6,
           "peak_relative": 0.02, "displacement_floor_m": 1e-9, "rotation_floor_rad": 1e-10, "drift_ratio_floor": 1e-10}
 SECTION_KEYS = ("youngs_modulus_pa", "column_width_x_m", "column_depth_y_m", "beam_width_m", "beam_depth_m")
+GRAVITY_KEY = "p_delta_gravity_factor"
 AXES = ("x", "y")
 AT2_HEADER = re.compile(r"NPTS\s*=\s*(\d+)\s*,\s*DT\s*=\s*([0-9.eE+-]+)", re.IGNORECASE)
 AT2_LEGACY = re.compile(r"^\s*(\d+)\s+([0-9.eE+-]+)\s+NPTS\s*,\s*DT", re.IGNORECASE | re.MULTILINE)
@@ -91,8 +93,11 @@ def read_building(raw: bytes) -> dict:
     model = json.loads(raw)
     keys = {"schema_version", "story_heights_m", "story_mass_kg", *LINES, *SECTION_KEYS, "poisson_ratio", "damping_ratio",
             "modes", "record_scale", "steps_per_sample"}
-    if not isinstance(model, dict) or set(model) != keys or type(model["schema_version"]) is not int or model["schema_version"] != 1:
+    if (not isinstance(model, dict) or set(model) - {GRAVITY_KEY} != keys or type(model["schema_version"]) is not int
+            or model["schema_version"] != 1):
         raise ValueError("Use the version 1 time history model fields")
+    if GRAVITY_KEY in model and (not number(model[GRAVITY_KEY]) or model[GRAVITY_KEY] <= 0):
+        raise ValueError("Give the P-Δ gravity factor as a positive number, or leave the field out for a first-order analysis")
     heights, masses = model["story_heights_m"], model["story_mass_kg"]
     if (not isinstance(heights, list) or not isinstance(masses, list) or not 1 <= len(heights) <= MAX_LEVELS
             or len(masses) != len(heights)):
@@ -234,10 +239,12 @@ def response_spectrum(acceleration, dt, ratio, periods=None):
     return periods, omega**2 * peak
 
 
-def transient(ops, frame, alpha, beta, dt, steps, excite, preload=None):
+def transient(ops, frame, alpha, beta, dt, steps, excite, preload=None, gravity=None):
     import numpy as np
 
     frame.build(ops)
+    if gravity is not None:
+        p_delta.lean(ops, frame, gravity)
     if preload is not None:
         ops.timeSeries("Constant", 1)
         ops.pattern("Plain", 1, 1)
@@ -373,7 +380,8 @@ def trace_error(expected, measured, floors):
     scale = np.max(np.abs(expected), axis=0)
     error = np.max(np.abs(measured - expected), axis=0)
     allowed = floors + LIMITS["solver_relative"] * scale
-    return float(np.max(error / np.maximum(scale, floors))), bool(np.all(error <= allowed))
+    moving = scale > floors
+    return float(np.max(error[moving] / scale[moving])) if np.any(moving) else 0.0, bool(np.all(error <= allowed))
 
 
 def peak_error(frame, expected, measured):
@@ -446,16 +454,37 @@ def stored_stride(samples, substeps, levels):
 
 
 def solve(ops, frame, stories, modes, ratio, requested, record_dt, samples, directions, forcing_for, excite_for, preload=0.0,
-          before_forcing=None):
+          before_forcing=None, gravity=None):
     import numpy as np
 
     progress.report("model")
     checks, errors, static, flexibility, omega, shapes, loads = model_checks(ops, frame, stories, modes)
-    stiffness, mass, reduced_omega, reduced_shapes = condensed_system(frame, flexibility)
+    elastic, mass, reduced_omega, reduced_shapes = condensed_system(frame, flexibility)
+    errors["modal_frequency_relative"] = float(np.max(np.abs(omega / reduced_omega[:len(omega)] - 1)))
+    floors = np.tile([LIMITS["displacement_floor_m"], LIMITS["displacement_floor_m"], LIMITS["rotation_floor_rad"]], len(frame.zs))
+    stiffness, second_order = elastic, None
+    if gravity is not None:
+        progress.report("gravity")
+        first_order = omega
+        stiffness, reduced_omega, reduced_shapes, factor = p_delta.effective_system(
+            elastic, p_delta.geometric_stiffness(frame, gravity), mass)
+        try:
+            omega, shapes = p_delta.loaded_modes(ops, frame, modes, gravity)
+            ops.wipe()
+            sway = p_delta.loaded_sway(ops, frame, gravity, loads)
+        finally:
+            ops.wipe()
+        errors["modal_frequency_relative"] = max(errors["modal_frequency_relative"],
+                                                 float(np.max(np.abs(omega / reduced_omega[:len(omega)] - 1))))
+        errors["p_delta_relative"] = p_delta.sway_error(frame, elastic, stiffness, loads, *sway, floors[:3])
+        lateral = [row[0] for row in loads["diaphragm"]]
+        second_order = p_delta.summary(frame, gravity, p_delta.stability_coefficients(frame, elastic, gravity, lateral),
+                                       factor, first_order, omega)
     if before_forcing is not None:
         before_forcing(reduced_omega, reduced_shapes, mass)
-    errors["modal_frequency_relative"] = float(np.max(np.abs(omega / reduced_omega[:len(omega)] - 1)))
     checks["modal_frequencies"] = errors["modal_frequency_relative"] <= LIMITS["frequency_relative"]
+    if second_order is not None:
+        checks["p_delta_stiffness"] = errors["p_delta_relative"] <= LIMITS["solver_relative"]
     alpha, beta = rayleigh(float(omega[0]), ratio)
     substeps = substeps_for(requested, record_dt, significant_period(reduced_omega, reduced_shapes, mass, directions), samples)
     dt, steps = record_dt / substeps, (samples - 1) * substeps
@@ -464,10 +493,9 @@ def solve(ops, frame, stories, modes, ratio, requested, record_dt, samples, dire
     forcing = forcing_for(times, stiffness, mass, static.reshape(-1))
     try:
         displacement, acceleration = transient(ops, frame, alpha, beta, dt, steps, excite_for(loads),
-                                               scale_loads(loads, preload) if preload else None)
+                                               scale_loads(loads, preload) if preload else None, gravity)
     finally:
         ops.wipe()
-    floors = np.tile([LIMITS["displacement_floor_m"], LIMITS["displacement_floor_m"], LIMITS["rotation_floor_rad"]], len(frame.zs))
     progress.report("newmark")
     independent = newmark_history(stiffness, mass, alpha, beta, forcing, dt, start)
     errors["newmark_relative"], checks["newmark_solution"] = trace_error(independent, displacement, floors)
@@ -478,7 +506,9 @@ def solve(ops, frame, stories, modes, ratio, requested, record_dt, samples, dire
         frame, exact.reshape(steps + 1, count, 3), displacement.reshape(steps + 1, count, 3))
     summary = {"frame": frame_summary(frame, alpha, beta, ratio, omega, ratios),
                "modes": modal_rows(frame, omega, reduced_omega, shapes), "steps_per_sample": substeps}
-    return checks, errors, summary, stiffness, times, displacement, acceleration, static
+    if second_order is not None:
+        summary["p_delta"] = second_order
+    return checks, errors, summary, elastic, times, displacement, acceleration, static
 
 
 def analyze_ground_motion(model_raw: bytes, records: dict[str, bytes], drift_limit_pct=None, target=None) -> dict:
@@ -497,6 +527,7 @@ def analyze_ground_motion(model_raw: bytes, records: dict[str, bytes], drift_lim
     frame, stories = building_frame(model)
     if ops.getNodeTags() or ops.getEleTags():
         raise ValueError("Use a fresh OpenSees interpreter for the time history analysis")
+    gravity = [model[GRAVITY_KEY] * GRAVITY_M_S2 * mass for mass in frame.masses] if GRAVITY_KEY in model else None
     samples, record_dt = len(first["acceleration_m_s2"]), first["dt_s"]
     scaled = {axis: model["record_scale"][axis] * np.array(m["acceleration_m_s2"]) for axis, m in motions.items()}
     record_times = np.arange(samples) * record_dt
@@ -528,9 +559,11 @@ def analyze_ground_motion(model_raw: bytes, records: dict[str, bytes], drift_lim
         checks, errors, summary, stiffness, times, displacement, acceleration, _ = solve(
             ops, frame, reference_pattern(frame, stories), model["modes"], model["damping_ratio"], model["steps_per_sample"],
             record_dt, samples, [d for d, axis in enumerate(AXES) if axis in scaled], forcing_for, excite_for,
-            before_forcing=scale_to_target if target is not None else None)
+            before_forcing=scale_to_target if target is not None else None, gravity=gravity)
     finally:
         ops.wipe()
+    if gravity is not None:
+        summary["p_delta"] = {"gravity_load_factor": model[GRAVITY_KEY], **summary["p_delta"]}
     if scaling:
         errors["spectrum_scaling_relative"] = abs(scaling["independent_ratio"] - 1)
         checks["spectrum_scaling"] = errors["spectrum_scaling_relative"] <= SCALING_TOLERANCE

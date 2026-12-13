@@ -382,6 +382,9 @@ def check_time_history(page, url: str, output: Path, *, accessibility: bool) -> 
     page.get_by_text("All verification checks passed", exact=True).wait_for()
     record = json.loads(SEISMIC_RECORD.read_bytes())
     assert page.get_by_role("region", name="Story response values").locator("tbody tr").count() == len(record["levels"])
+    page.get_by_role("heading", name="Gravity and sway stability (P-Δ)", exact=True).wait_for()
+    assert page.get_by_role("region", name="Story stability values").locator("tbody tr").count() == len(record["levels"])
+    page.get_by_text("Gravity (P-Δ) · passed", exact=True).wait_for()
     frame = record["frame"]
     page.get_by_role("status").filter(has_text=f'{frame["column_count"]} columns · {frame["beam_count"]} beams').wait_for()
     for title in ("Ground acceleration", "Base shear", "Roof acceleration", "Response spectrum of the record"):
@@ -431,6 +434,8 @@ def check_time_history(page, url: str, output: Path, *, accessibility: bool) -> 
     report = json.loads(raw)
     assert report["kind"] == "opensees_frame_time_history" and all(report["checks"].values())
     assert len(report["levels"]) == 4 and set(report["excitation"]["components"]) == {"x"}
+    assert report["checks"]["p_delta_stiffness"] and report["p_delta"]["gravity_load_factor"] == 1
+    assert page.get_by_role("region", name="Story stability values").locator("tbody tr").count() == 4
     assert page.evaluate("document.documentElement.scrollWidth === innerWidth")
     if accessibility:
         audit_accessibility(page, output, "time-history-results")
@@ -447,6 +452,7 @@ def check_time_history(page, url: str, output: Path, *, accessibility: bool) -> 
     assert page.locator("#time-history-setup details").get_attribute("open") is not None
     page.get_by_label("Long-period transition TL (s)").fill("5")
     page.get_by_label("Required level (% of design spectrum)").fill("117")
+    page.get_by_label("Weight of the building (P-Δ)").select_option("omit")
     page.get_by_role("button", name="Run time history").click(no_wait_after=True)
     page.wait_for_url(re.compile(r"/time-history\?result=[0-9a-f]{64}$"), timeout=180000)
     page.get_by_text("All verification checks passed", exact=True).wait_for()
@@ -464,6 +470,9 @@ def check_time_history(page, url: str, output: Path, *, accessibility: bool) -> 
     scaling = json.loads(raw)["spectrum_scaling"]
     assert json.loads(raw)["checks"]["spectrum_scaling"] and scaling["combination"] == "srss"
     assert scaling["target"]["required_ratio"] == 1.17
+    assert "p_delta" not in json.loads(raw) and "p_delta_stiffness" not in json.loads(raw)["checks"]
+    page.get_by_text("Not included · first-order analysis", exact=True).wait_for()
+    assert page.get_by_role("heading", name="Gravity and sway stability (P-Δ)").count() == 0
     assert page.evaluate("document.documentElement.scrollWidth === innerWidth")
     if accessibility:
         audit_accessibility(page, output, "time-history-scaled")
