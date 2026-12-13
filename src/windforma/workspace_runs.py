@@ -5,7 +5,7 @@ from importlib.resources import files
 import json
 from pathlib import Path
 from subprocess import CalledProcessError
-from threading import Lock, Thread
+from threading import RLock, Thread
 from time import monotonic
 from xml.etree.ElementTree import ParseError
 
@@ -180,11 +180,14 @@ def analysis_sheet(title: str) -> str:
 class LocalRuns:
     def __init__(self, launcher: str | None):
         self.launcher = launcher
-        self.lock = Lock()
+        self.lock = RLock()
         self.active: tuple[str, str] | None = None
         self.monitor: RunMonitor | StudyMonitor | None = None
         self.recent: tuple[str, str, bool, float] | None = None
         self.errors: dict[str, str] = {}
+
+    def unchanged(self) -> RLock:
+        return self.lock
 
     def start(self, case: Path, operation: str) -> None:
         with self.lock:

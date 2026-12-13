@@ -1,14 +1,18 @@
+import json
 from pathlib import Path
 from tempfile import TemporaryDirectory
+from threading import Event, Thread
 from time import monotonic
 import unittest
+from unittest.mock import Mock, patch
 
 from windforma.case import prepare_case
 from windforma.config import Job
 from windforma.stl_native import surface_check_diagnostic
 from windforma.workspace_example import TOWER, matches_tower_surface, prepare_tower_case, tower_setup_values, tower_reference_surface
 from windforma.run_monitor import RunMonitor, StudyMonitor
-from windforma.workspace import render_study
+from windforma.box_solver import BOX_SOLVE_MARKER
+from windforma.workspace import WorkspaceHandler, load_case, render_case, render_study
 from windforma.workspace_runs import (
     RECENT_SECONDS, STL_MESH_ATTEMPT, STL_PREPARATION, LocalRuns, analysis_sheet, record_workspace_box, verify_workspace_box,
     verify_workspace_stl_mesh,
@@ -116,6 +120,96 @@ class WorkspaceRunTests(unittest.TestCase):
                 self.assertIn(expected, sheet)
             self.assertNotIn("data-progress-url", sheet)
             self.assertNotIn("Refresh status", sheet)
+
+    def test_a_run_cannot_end_between_reading_a_case_and_reporting_its_run(self):
+        with TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            case = root / "box"
+            prepare_case(Job.read(Path("examples/box.toml")), case)
+            record_workspace_box(case)
+            (case / BOX_SOLVE_MARKER).touch()
+            job = Job.read_case(case)
+            runs = LocalRuns(None)
+            runs.active = case.name, "solve"
+            runs.monitor = RunMonitor(case, "solve", job.solver.ranks, job.solver.iterations, job.wind.direction)
+            ended = Event()
+
+            def end_run():
+                with runs.lock:
+                    runs.recent = case.name, "solve", True, monotonic()
+                    runs.active = runs.monitor = None
+                ended.set()
+
+            def read_while_the_run_ends(folder):
+                ending.start()
+                ended.wait(0.2)
+                return load_case(folder)
+
+            ending = Thread(target=end_run)
+            handler = Mock(root=root, runs=runs)
+            with patch("windforma.workspace.load_case", side_effect=read_while_the_run_ends):
+                WorkspaceHandler.send_solver_progress(handler, case.name, 3)
+            self.assertEqual(json.loads(handler.send_content.call_args.args[0])["state"], "running")
+            ending.join(2)
+            self.assertTrue(ended.is_set())
+            self.assertEqual(runs.progress(case, "passed"), {"state": "finished", "link_label": "Open case results"})
+
+            runs.active = case.name, "solve"
+            runs.monitor = RunMonitor(case, "solve", job.solver.ranks, job.solver.iterations, job.wind.direction)
+            ended.clear()
+            ending = Thread(target=end_run)
+            with patch("windforma.workspace.load_case", side_effect=read_while_the_run_ends):
+                page = render_case(root, case.name, runs, "token")
+            self.assertIn("data-run-monitor", page)
+            self.assertNotIn("ended without a completed report", page)
+            ending.join(2)
+            self.assertTrue(ended.is_set())
+            self.assertIn("ended without a completed report", render_case(root, case.name, runs, "token"))
+
+    def test_a_study_cannot_end_between_counting_its_results_and_reporting_its_run(self):
+        with TemporaryDirectory() as temporary:
+            directory = Path(temporary) / "study"
+            directory.mkdir()
+            for name in ("case-001", "case-002"):
+                prepare_case(Job.read(Path("examples/box.toml")), directory / name)
+            job = Job.read_case(directory / "case-001")
+            study = DirectionStudy(directory, "Rectangular", (("case-001", 0.0), ("case-002", 90.0)), False)
+            runs = LocalRuns(None)
+            ended = Event()
+
+            def start_run():
+                runs.active = "study", "study-box"
+                runs.monitor = StudyMonitor([(directory / name, label, job.solver.ranks, job.solver.iterations, job.wind.direction)
+                                             for name, label in (("case-001", "0°"), ("case-002", "90°"))], False)
+                ended.clear()
+                return Thread(target=end_run)
+
+            def end_run():
+                with runs.lock:
+                    runs.active = runs.monitor = None
+                ended.set()
+
+            def read_while_the_study_ends(folder):
+                if ending.ident is None:
+                    ending.start()
+                    ended.wait(0.2)
+                return load_case(folder)
+
+            ending = start_run()
+            handler = Mock(runs=runs)
+            with patch("windforma.workspace.load_case", side_effect=read_while_the_study_ends):
+                WorkspaceHandler.send_study_progress(handler, study, 0)
+            self.assertEqual(json.loads(handler.send_content.call_args.args[0])["state"], "running")
+            ending.join(2)
+            self.assertTrue(ended.is_set())
+            self.assertEqual(runs.study_progress("study", 2, 2), {"state": "finished", "message": "Results for all directions are ready."})
+
+            ending = start_run()
+            with patch("windforma.workspace.load_case", side_effect=read_while_the_study_ends):
+                page = render_study(study, runs, "token")
+            self.assertIn('data-progress-url="/study-progress?name=study"', page)
+            ending.join(2)
+            self.assertTrue(ended.is_set())
 
     def test_study_page_marks_the_direction_being_solved(self):
         with TemporaryDirectory() as temporary:
