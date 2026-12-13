@@ -113,7 +113,7 @@ def direction_table(block):
         ("Design base shear (kN)", lambda row: kilo(row["design_base_shear_n"])),
         ("Design overturning moment at the base (kN·m)", lambda row: kilo(row["design_overturning_moment_nm"])),
     )
-    rows = "".join(f'<tr{" class=\"is-result\"" if label.startswith("Design base shear") else ""}><th scope="row">{label}</th>'
+    rows = "".join(('<tr class="is-result">' if label.startswith("Design base shear") else "<tr>") + f'<th scope="row">{label}</th>'
                    + "".join(f"<td>{cell(row)}</td>" for row in directions.values()) + "</tr>" for label, cell in steps)
     heads = "".join(f'<th scope="col">Along {axis.upper()}</th>' for axis in directions)
     return f'''<div class="panel table-scroll" role="region" aria-label="Design base shear, step by step" tabindex="0">
