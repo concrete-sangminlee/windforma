@@ -97,6 +97,7 @@ def check_printed_report(page, output: Path, stage: str, record: bytes, *, view:
     after = page.evaluate(PRINT_STATE)
     assert (after["printing"], after["theme"], after["charts"], after["sheet"]) == (False, "dark", before["charts"], 0), after
     page.get_by_role("button", name="Switch to light theme").click()
+    page.wait_for_function("() => document.getAnimations().every(animation => !(animation instanceof CSSTransition))")
     page.emulate_media(reduced_motion="no-preference")
 
 
