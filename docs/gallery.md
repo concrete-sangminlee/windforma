@@ -8,6 +8,12 @@ Choose **Time history → Open the solved example**. The ten-story frame reaches
 
 ![A ten-story frame in a synthetic earthquake with its drift profile and verification status](images/workspace-time-history.jpg)
 
+## Run seven earthquakes at once
+
+Choose **Time history → Open the solved suite of seven records**. Each thin line is the drift of one record. Their mean, the value design codes ask for with seven or more records, is a 0.409% story drift, while the single worst record gives 0.571%. [Suites of records](time-history.md#run-a-suite-of-records)
+
+![Seven records of one frame: the design values, what the result says and the drift profile of every record with the mean and the largest value](images/workspace-record-suite.jpg)
+
 ## Follow gusting wind
 
 The same CFD story loads rise and fall with a three-minute wind speed record. Roof acceleration, the quantity comfort criteria limit, peaks at 14.6 milli-g. [Gust loading and its limits](time-history.md#gust-time-history-from-cfd-story-loads)

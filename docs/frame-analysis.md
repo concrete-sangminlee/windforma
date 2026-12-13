@@ -24,6 +24,8 @@ Start the workspace and choose **Frame analysis** in the sidebar. The bundled 40
 
 Use **Show** to switch between the time history, the static deflection and each vibration mode. **Scale** exaggerates the motion; the factor is always printed beside the slider. Click the roof displacement chart to move the 3D view to that instant.
 
+A vibration mode has no physical sign: the building swings both ways. So that two runs of the same model write the same record, each mode shape is scaled to a largest corner movement of 1 and written with the roof moving in the positive sense of the mode's main axis (X, Y or rotation).
+
 ## Analyze your own case
 
 1. Solve an STL case and open its results. Choose **Story loads**, upload a floor schedule and choose **Calculate story loads**.

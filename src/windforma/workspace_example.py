@@ -22,6 +22,13 @@ SEISMIC = EXAMPLE_ROOT / "seismic"
 SEISMIC_MODEL = SEISMIC / "building.json"
 SEISMIC_RECORDS = {"x": SEISMIC / "ground-motion-x.csv", "y": SEISMIC / "ground-motion-y.csv"}
 SEISMIC_RECORD = SEISMIC / "time-history.json"
+SEISMIC_SUITE = EXAMPLE_ROOT / "seismic-suite"
+SUITE_RECORDS = tuple((f"Synthetic {number}", {axis: SEISMIC_SUITE / f"synthetic-{number}-{axis}.csv" for axis in ("x", "y")})
+                      for number in range(1, 8))
+SUITE_RECORD = SEISMIC_SUITE / "suite.json"
+SUITE_TARGET = {"sds_g": 0.5, "sd1_g": 0.3, "long_period_s": 5.0, "lower_period_factor": 0.2, "upper_period_factor": 1.5,
+                "required_ratio": 1.0}
+SUITE_DRIFT_LIMIT_PCT = "1.5"
 GUST = EXAMPLE_ROOT / "gust"
 GUST_RECORD = GUST / "wind-speed.csv"
 GUST_HISTORY = GUST / "time-history.json"

@@ -123,6 +123,38 @@ def stl_mesh_options(args):
     return args.refinement_level, args.wake_length_h, args.wake_level, layers, near_wall
 
 
+def design_target(args):
+    design = (args.design_sds, args.design_sd1, args.design_long_period)
+    if any(value is not None for value in design) and None in design:
+        raise ValueError("To scale to a design spectrum, supply --design-sds, --design-sd1 and --design-long-period")
+    return None if design[0] is None else dict(zip(TARGET_KEYS, (*design, *args.scaling_range, args.scaling_ratio)))
+
+
+def chosen_suite(args, bundled):
+    files = {"x": args.records_x, "y": args.records_y}
+    if args.model is None and not any(files.values()) and not args.names:
+        return [(name, {axis: path.read_bytes() for axis, path in paths.items()}) for name, paths in bundled]
+    if args.model is None or not any(files.values()):
+        raise ValueError("Supply --model together with --records-x, --records-y or both")
+    counts = {len(paths) for paths in files.values() if paths}
+    if len(counts) != 1:
+        raise ValueError("Supply the same number of records along X and Y, in the same order")
+    count = counts.pop()
+    names = args.names or [(files["x"] or files["y"])[index].stem for index in range(count)]
+    if len(names) != count:
+        raise ValueError("Supply one name for every record")
+    return [(names[index], {axis: paths[index].read_bytes() for axis, paths in files.items() if paths}) for index in range(count)]
+
+
+def report_writer(directory):
+    if directory is None:
+        return None
+    directory.mkdir(exist_ok=True)
+    if any(directory.iterdir()):
+        raise ValueError("--reports-dir needs a new or empty folder")
+    return lambda index, raw: (directory / f"record-{index + 1:02d}.json").write_bytes(raw)
+
+
 def main(argv=None) -> int:
     parser = argparse.ArgumentParser(prog="windforma")
     commands = parser.add_subparsers(dest="action", required=True)
@@ -501,17 +533,32 @@ def main(argv=None) -> int:
                                               "(default: bundled ten-story frame)")
     ground.add_argument("--record-x", type=Path, help="ground acceleration along X: PEER AT2 or CSV with time_s and acceleration_g")
     ground.add_argument("--record-y", type=Path, help="ground acceleration along Y in the same format and time step")
-    ground.add_argument("--drift-limit-pct", help="assess peak story drift against a project limit in percent")
-    ground.add_argument("--require-within-limit", action="store_true",
-                        help="exit with status 2 when any story exceeds the entered drift limit")
-    ground.add_argument("--design-sds", type=float, help="scale the records to a design spectrum: short-period acceleration SDS in g")
-    ground.add_argument("--design-sd1", type=float, help="design spectral acceleration at 1 s, SD1, in g")
-    ground.add_argument("--design-long-period", type=float, help="long-period transition TL of the design spectrum in s")
-    ground.add_argument("--scaling-range", type=float, nargs=2, metavar=("LOWER", "UPPER"), default=DEFAULT_PERIOD_FACTORS,
-                        help="scaling period range as factors of the fundamental period (default: 0.2 1.5)")
-    ground.add_argument("--scaling-ratio", type=float, default=DEFAULT_REQUIRED_RATIO,
-                        help="smallest allowed ratio of the scaled record spectrum to the design spectrum (default: 1)")
     ground.add_argument("--format", choices=("json", "history-csv"), default="json")
+    suite = commands.add_parser("analyze-ground-motion-suite",
+                                help="run one frame through several earthquake records and take their mean or largest response")
+    suite.add_argument("--model", type=Path, help="the model JSON of analyze-ground-motion (default: bundled ten-story frame)")
+    suite.add_argument("--records-x", type=Path, nargs="+", default=[],
+                       help="ground accelerations along X, one file per record (default: seven bundled synthetic records)")
+    suite.add_argument("--records-y", type=Path, nargs="+", default=[],
+                       help="ground accelerations along Y in the same order as --records-x")
+    suite.add_argument("--names", nargs="+", help="a name for every record (default: the file name without its extension)")
+    suite.add_argument("--scaling", choices=("suite-mean", "each-record"), default="suite-mean",
+                       help="scale the mean spectrum of the suite to the design spectrum, or every record on its own")
+    suite.add_argument("--reports-dir", type=Path,
+                       help="new or empty folder that receives the full time history of every record as record-01.json, ...")
+    suite.add_argument("--format", choices=("json", "story-csv"), default="json")
+    for seismic in (ground, suite):
+        seismic.add_argument("--drift-limit-pct", help="assess peak story drift against a project limit in percent")
+        seismic.add_argument("--require-within-limit", action="store_true",
+                             help="exit with status 2 when any story exceeds the entered drift limit")
+        seismic.add_argument("--design-sds", type=float,
+                             help="scale the records to a design spectrum: short-period acceleration SDS in g")
+        seismic.add_argument("--design-sd1", type=float, help="design spectral acceleration at 1 s, SD1, in g")
+        seismic.add_argument("--design-long-period", type=float, help="long-period transition TL of the design spectrum in s")
+        seismic.add_argument("--scaling-range", type=float, nargs=2, metavar=("LOWER", "UPPER"), default=DEFAULT_PERIOD_FACTORS,
+                             help="scaling period range as factors of the fundamental period (default: 0.2 1.5)")
+        seismic.add_argument("--scaling-ratio", type=float, default=DEFAULT_REQUIRED_RATIO,
+                             help="smallest allowed ratio of the scaled record spectrum to the design spectrum (default: 1)")
     gust = commands.add_parser("analyze-gust", help="run a linear gust time history of the OpenSees frame under CFD story loads")
     gust.add_argument("--case", type=Path, help="solved STL case (default: bundled 45-degree tower)")
     gust.add_argument("--loads", type=Path, help="simultaneous structural load CSV")
@@ -1017,6 +1064,25 @@ def main(argv=None) -> int:
             if args.require_within_limit and report["drift_check"]["exceeded_count"]:
                 return 2
             return 0 if report["verified"] else 2
+        if args.action == "analyze-ground-motion-suite":
+            from .record_suite import analyze_suite, story_csv
+            from .workspace_example import SEISMIC_MODEL, SUITE_RECORDS
+
+            if args.require_within_limit and args.drift_limit_pct is None:
+                raise ValueError("--require-within-limit requires --drift-limit-pct.")
+            try:
+                summary = analyze_suite((args.model or SEISMIC_MODEL).read_bytes(),
+                                        chosen_suite(args, SUITE_RECORDS), args.drift_limit_pct, design_target(args),
+                                        args.scaling.replace("-", "_"), report_writer(args.reports_dir))
+            except (KeyError, TypeError, IndexError) as error:
+                raise ValueError(f"incomplete record suite input ({error})") from error
+            if args.format == "json":
+                print(json.dumps(summary, allow_nan=False, separators=(",", ":")))
+            else:
+                sys.stdout.write(story_csv(summary))
+            if args.require_within_limit and summary["drift_check"]["exceeded_count"]:
+                return 2
+            return 0 if summary["verified"] else 2
         if args.action in ("analyze-ground-motion", "analyze-gust"):
             from .time_history import analyze_ground_motion, analyze_gust, history_csv
             from .workspace_example import FRAME_LOADS, FRAME_MODEL, FRAME_SCHEDULE, GUST_RECORD, SEISMIC_MODEL, SEISMIC_RECORDS, TOWER
@@ -1030,13 +1096,9 @@ def main(argv=None) -> int:
                         chosen = SEISMIC_RECORDS
                     elif args.model is None or not any(chosen.values()):
                         raise ValueError("Supply --model together with --record-x, --record-y or both")
-                    design = (args.design_sds, args.design_sd1, args.design_long_period)
-                    if any(value is not None for value in design) and None in design:
-                        raise ValueError("To scale to a design spectrum, supply --design-sds, --design-sd1 and --design-long-period")
-                    target = None if design[0] is None else dict(zip(TARGET_KEYS, (*design, *args.scaling_range, args.scaling_ratio)))
                     report = analyze_ground_motion((args.model or SEISMIC_MODEL).read_bytes(),
                                                    {axis: path.read_bytes() for axis, path in chosen.items() if path},
-                                                   args.drift_limit_pct, target)
+                                                   args.drift_limit_pct, design_target(args))
                 else:
                     if args.case is not None and not all((args.loads, args.schedule, args.model)):
                         raise ValueError("For a project case, supply --loads, --schedule and --model")

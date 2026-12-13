@@ -6,6 +6,7 @@ import json
 from math import cos, cosh, exp, pi, sin, sinh, sqrt
 from types import SimpleNamespace
 import unittest
+from unittest.mock import patch
 
 from windforma import p_delta
 from windforma.time_history import (
@@ -507,6 +508,20 @@ class OpenSeesTimeHistoryTests(unittest.TestCase):
         self.assertTrue(automatic["verified"], automatic["checks"])
         self.assertGreater(automatic["steps_per_sample"], 1)
         self.assertAlmostEqual(automatic["time_step_s"] * automatic["steps_per_sample"], 0.08, delta=1e-12)
+
+    def test_automatic_step_halves_until_the_independent_solutions_agree(self):
+        record = pulse(0.08, 76, 0.5)
+        with patch("windforma.time_history.POINTS_PER_PERIOD", 3):
+            refined = analyze_ground_motion(model(), {"x": record})
+            with patch("windforma.time_history.MAX_REFINEMENTS", 0):
+                coarse = analyze_ground_motion(model(), {"x": record})
+        self.assertFalse(coarse["checks"]["time_step_accuracy"])
+        self.assertNotIn("time_step_refinements", coarse)
+        self.assertTrue(refined["verified"], refined["checks"])
+        self.assertEqual((refined["time_step_refinements"], refined["steps_per_sample"]), (1, 2 * coarse["steps_per_sample"]))
+        self.assertLess(refined["errors"]["peak_relative"], LIMITS["peak_relative"])
+        self.assertNotIn("time_step_refinements", analyze_ground_motion(model(), {"x": record}))
+        self.assertNotIn("time_step_refinements", SEISMIC)
 
     def test_records_must_match_the_scaled_directions(self):
         with self.assertRaisesRegex(ValueError, "one ground motion file for each direction"):

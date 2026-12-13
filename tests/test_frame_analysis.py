@@ -7,8 +7,8 @@ import unittest
 
 from windforma.drift_check import DriftLimitError
 from windforma.frame_analysis import (
-    Frame, analyze_frame, applied_resultant, drift_assessment, frame_history_csv, member_csv, read_frame_model, solve_modes,
-    solve_static, transfer_loads,
+    Frame, analyze_frame, applied_resultant, drift_assessment, frame_history_csv, member_csv, modal_rows, read_frame_model,
+    solve_modes, solve_static, transfer_loads,
 )
 from windforma.workspace_example import FRAME_LOADS, FRAME_MODEL, FRAME_RECORD, FRAME_SCHEDULE, TOWER
 
@@ -213,6 +213,11 @@ class OpenSeesFrameTests(unittest.TestCase):
         np.testing.assert_allclose(flexibility, flexibility.T, rtol=1e-9, atol=1e-18)
         self.assertLess(kinematics, 1e-10)
         self.assertEqual((len(columns), shapes.shape), (12, (6, 6)))
+        rows = modal_rows(frame, omega, omega, shapes)
+        self.assertEqual(rows, modal_rows(frame, omega, omega, -shapes))
+        for row in rows:
+            roof = row["shape"][-1][{"x": "ux_m", "y": "uy_m", "torsion": "rz_rad"}[row["direction"]]]
+            self.assertGreater(roof, 0)
         swapped = Frame({**SMALL, "column_width_x_m": 0.4, "column_depth_y_m": 0.7}, STORIES)
         self.assertGreater(np.max(np.abs(direct_stiffness(swapped, loads)[0] / expected_state - 1)), 0.1)
 

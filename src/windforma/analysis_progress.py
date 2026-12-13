@@ -11,19 +11,38 @@ from .run_monitor import stage_progress
 KEY = re.compile(r"[0-9a-f]{32}")
 LIMIT = 8
 TRANSIENT_SHARE = 0.85
+RECORD_STAGE = "record-"
+ESTIMATE_FROM = 0.03
 STARTING = "Starting OpenSees"
 MODEL = ("model", "Check the frame and its vibration modes")
-CHECKS = (("newmark", "Repeat with an independent Newmark solution"), ("exact", "Compare with the exact modal solution"))
-REPORT = ("report", "Collect the results")
-GUST_STAGES = (("transfer", "Verify the story load transfer"), MODEL, ("transient", "Step through the wind record in OpenSees"),
-               *CHECKS, REPORT)
+REFERENCE = ("reference", "Solve independently and exactly, and settle the time step")
+REPORT = ("report", "Compare the solutions and collect the results")
+GUST_STAGES = (("transfer", "Verify the story load transfer"), MODEL, REFERENCE,
+               ("transient", "Step through the wind record in OpenSees"), REPORT)
 
 
 def ground_stages(scaled: bool, gravity: bool = False) -> tuple[tuple[str, str], ...]:
     weight = (("gravity", "Put the building weight on the columns and check the P-Δ stiffness"),) if gravity else ()
     scaling = (("scaling", "Scale the record to the design spectrum"),) if scaled else ()
-    return (MODEL, *weight, *scaling, ("transient", "Step through the earthquake record in OpenSees"), *CHECKS,
+    return (MODEL, *weight, *scaling, REFERENCE, ("transient", "Step through the earthquake record in OpenSees"),
             ("spectrum", "Calculate the response spectrum"), REPORT)
+
+
+def suite_stages(names: list[str]) -> tuple[tuple[str, str], ...]:
+    return (*((f"{RECORD_STAGE}{index}", f"Record {index} of {len(names)} · {name}") for index, name in enumerate(names, 1)),
+            ("statistics", "Take the mean and the largest response of the suite"), ("report", "Collect the results"))
+
+
+def suite_progress(run: dict, stages: list[dict]) -> float:
+    records = [stage for stage in stages if stage["key"].startswith(RECORD_STAGE)]
+    inner = 0.0
+    parts = [name for name, _ in run["parts"]]
+    if str(run["stage"]).startswith(RECORD_STAGE) and run["part"] in parts:
+        position = parts.index(run["part"])
+        states = [{"key": name, "state": "done" if index < position else "active" if index == position else "pending"}
+                  for index, name in enumerate(parts)]
+        inner = stage_progress(states, "transient", run["done"], run["total"], TRANSIENT_SHARE) or 0.0
+    return round((sum(stage["state"] == "done" for stage in records) + inner) / len(records), 4)
 
 
 class AnalysisProgress:
@@ -31,25 +50,26 @@ class AnalysisProgress:
         self.lock = Lock()
         self.runs: OrderedDict[str, dict] = OrderedDict()
 
-    def watch(self, key: str, stages: tuple[tuple[str, str], ...]):
+    def watch(self, key: str, stages: tuple[tuple[str, str], ...], parts: tuple[tuple[str, str], ...] = ()):
         if KEY.fullmatch(key) is None:
             return None
         with self.lock:
             self.runs.pop(key, None)
             while len(self.runs) >= LIMIT:
                 self.runs.popitem(last=False)
-            self.runs[key] = {"stages": stages, "stage": None, "done": None, "total": None, "started": monotonic(),
-                              "begun": {}, "finished": False}
+            self.runs[key] = {"stages": stages, "parts": parts, "stage": None, "part": None, "done": None, "total": None,
+                              "started": monotonic(), "begun": {}, "finished": False}
         return lambda record: self.update(key, record)
 
     def update(self, key: str, record: dict) -> None:
-        stage, done, total = record.get("stage"), record.get("done"), record.get("total")
+        stage, part, done, total = record.get("stage"), record.get("part"), record.get("done"), record.get("total")
         with self.lock:
             run = self.runs.get(key)
             if run is None or not isinstance(stage, str) or stage not in dict(run["stages"]):
                 return
             counted = type(done) is int and type(total) is int and 0 <= done <= total and total > 0
-            run.update(stage=stage, done=done if counted else None, total=total if counted else None)
+            run.update(stage=stage, part=part if part in dict(run["parts"]) else None, done=done if counted else None,
+                       total=total if counted else None)
             run["begun"].setdefault(stage, monotonic())
 
     def finish(self, key: str, completed: bool) -> None:
@@ -80,10 +100,17 @@ class AnalysisProgress:
         report = {"state": "running", "operation": "analysis", "message": stages[current]["label"] if current >= 0 else STARTING,
                   "stage": run["stage"], "stages": stages, "elapsed_s": now - run["started"], "remaining_s": None,
                   "progress": stage_progress(stages, "transient", run["done"], run["total"], TRANSIENT_SHARE)}
-        if run["stage"] == "transient" and run["total"]:
+        if run["parts"]:
+            report["progress"] = suite_progress(run, stages) if current >= 0 else None
+            if run["part"]:
+                report["message"] = dict(run["parts"])[run["part"]]
+            if report["progress"] and ESTIMATE_FROM <= report["progress"] < 1:
+                report["remaining_s"] = report["elapsed_s"] * (1 - report["progress"]) / report["progress"]
+        stepping = run["part"] if run["parts"] else run["stage"]
+        if stepping == "transient" and run["total"]:
             report["count"] = {"label": "Time step", "done": run["done"], "total": run["total"]}
-            spent = now - run["begun"]["transient"]
-            if run["done"] and spent > 0.5:
+            spent = now - run["begun"].get("transient", now)
+            if not run["parts"] and run["done"] and spent > 0.5:
                 report["remaining_s"] = spent * (run["total"] - run["done"]) / run["done"]
         return report
 

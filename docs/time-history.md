@@ -6,7 +6,7 @@ title: Time history analysis
 
 A time history follows a building through an event, step by step. Windforma shakes a rigid-floor OpenSees moment frame with a recorded ground acceleration, or lets verified CFD story loads rise and fall with a wind speed record. Every run is solved three ways and reports how closely they agree.
 
-**Scope.** The frame is linear elastic. An earthquake run can carry the weight of the building on its columns, the P-Δ effect. Use the result to understand elastic dynamic response and to compare design options. It is not a nonlinear seismic assessment or a code wind-load procedure. [Assumptions and limits](#assumptions-and-limits)
+**Scope.** The frame is linear elastic. An earthquake run can carry the weight of the building on its columns, the P-Δ effect, and can take several records in one go and report the mean or the largest response that design codes ask for. Use the result to understand elastic dynamic response and to compare design options. It is not a nonlinear seismic assessment or a code wind-load procedure. [Assumptions and limits](#assumptions-and-limits)
 
 ![A ten-story frame in a synthetic earthquake with its drift profile and verification status](images/workspace-time-history.jpg)
 
@@ -25,7 +25,7 @@ The form has four steps.
 | --- | --- | --- |
 | 1 · Building | Stories, story height, mass of each floor | The mass is everything that moves with the floor: slab, beams, finishes, walls and the part of the live load your code counts for earthquakes |
 | 2 · Frame | Bays and bay widths in X and Y, column and beam sizes, Young's modulus | Columns stand at every grid crossing. Concrete is close to 30 GPa and steel to 200 GPa |
-| 3 · Ground motion | The built-in sample or your own records, and a scale factor per direction | A scale factor multiplies the record. Clear it to leave that direction out |
+| 3 · Ground motion | The built-in sample, the built-in suite of seven records or your own records, and a scale factor per direction | A scale factor multiplies the record. Clear it to leave that direction out. Several records run as a [suite](#run-a-suite-of-records) |
 | 4 · Damping, gravity and check | Damping in percent of critical, whether the weight of the building acts on the columns, optional story drift limit | 5 % is the usual assumption for concrete frames in earthquakes and 2 % for steel. [Gravity and the P-Δ effect](#gravity-and-the-p-δ-effect) is included unless you leave it out |
 
 ### Ground motion files
@@ -70,22 +70,86 @@ The design spectrum is the two-parameter spectrum of ASCE 7-10 §11.4.5, ASCE 7-
 
 ### Values in design codes
 
-Every code below applies its rule to the average spectrum of a suite of records, not to one record. Windforma scales each record on its own, which is stricter: when every record of a suite is scaled this way, their average meets the same level.
+Every code below applies its rule to the average spectrum of a suite of records, not to one record. With one record Windforma scales that record on its own, which is stricter. With several records it applies the rule to their average, as the codes do. [Scale a suite](#scale-a-suite-to-a-design-spectrum)
 
 | Code | Period range | Level for amplitude-scaled records | Records |
 | --- | --- | --- | --- |
-| ASCE 7-10 §16.1.3 | 0.2 T to 1.5 T | 100 % of the design spectrum. One direction: the 5 % spectrum. Two directions: the SRSS spectrum | At least 3 |
+| ASCE 7-10 §16.1.3 | 0.2 T to 1.5 T | 100 % of the design spectrum. One direction: the 5 % spectrum. Two directions: the SRSS spectrum | At least 3. Design for the largest response with fewer than 7 records; the average may be used with 7 or more |
 | KDS 41 17 00:2022 §7.3.4.1 | 0.2 T to 1.5 T | One direction: 90 %. Two directions: 117 % (1.3 × 90 %) on the SRSS spectrum | At least 3. Design for the largest response with 3 records; the average may be used with 7 or more |
 | ASCE 7-16 §16.2 | From at most 0.2 times the shortest first-mode period to at least 2.0 times the longest | 90 % of the MCE<sub>R</sub> target on the maximum-direction spectrum | At least 11 |
 
-These values were read from ASCE 7-10, an unofficial scan of ASCE 7-16 and the October 2022 edition of KDS 41 17 00. ASCE 7-22 was not checked. Confirm the range, level and number of records in the edition you design to.
+These values were read from ASCE 7-10, an unofficial scan of ASCE 7-16 and the October 2022 edition of KDS 41 17 00. The rule for the largest and the average response in ASCE/SEI 7 was confirmed in the summary of that procedure in USGS Open-File Report 2011-1083. ASCE 7-22 was not checked. Confirm the range, level and number of records in the edition you design to.
 
 Limits of the scaling:
 
-- It does not select records, average a suite or modify the frequency content of a record (spectral matching). The linear procedure of ASCE 7-16 §12.9.2 requires spectrally matched records, which amplitude scaling does not provide.
+- It does not select records or modify the frequency content of a record (spectral matching). The linear procedure of ASCE 7-16 §12.9.2 requires spectrally matched records, which amplitude scaling does not provide.
 - Two directions are combined by SRSS. The maximum-direction spectrum of ASCE 7-16 is not computed, and its requirement that the range covers the modes with 90 % of the mass is not checked.
-- KDS 41 17 00 asks for each pair of records to be analysed twice with the two components exchanged. Run a second analysis with the files swapped.
+- KDS 41 17 00 asks for each pair of records to be analysed twice with the two components exchanged. Run a second analysis, or a second suite, with the files swapped and design for the larger result.
 - The range must lie between 0.02 s and 10 s and the factor between 0.05 and 20. A factor outside those limits usually points to a unit error or an unsuitable record.
+
+## Run a suite of records
+
+Every earthquake shakes a building differently, so one record says little about the next earthquake. Design codes therefore ask for several records and take one design value from all of them. Windforma runs the same building through 2 to 14 records in one go and reports that value for every story.
+
+![Seven records of one frame: the design values, what the result says and the drift profile of every record with the mean and the largest value](images/workspace-record-suite.jpg)
+
+1. In step 3 choose **Built-in suite of seven records** to learn the workflow, or **My own records** and select several files in each box.
+2. Choose **Run time history**. The progress sheet names the record that is running and counts its time steps.
+3. Read **What the result says**, compare the drift profiles of all records, then open any record from the **Records** table for its own histories, 3D motion and checks.
+
+Choose **Time history → Open the solved suite of seven records** to see a finished result first.
+
+**Your own files.** Files along X and Y are paired in alphabetical order of their names, so name the two directions of a record alike, for example `kobe-x.at2` and `kobe-y.at2`. A record takes its name from its X file, or from its Y file when only Y is shaken. Each record may have its own time step and length; the two directions of one record must match. A suite holds up to 14 records of up to 8 MiB each and 32 MiB in all.
+
+**The design value.** For each record Windforma takes the largest magnitude of every response: displacement, story drift, floor acceleration and story shear of each story and direction, base shear and overturning moment. The design value of a response is then
+
+| Records in the suite | Design value | Why |
+| --- | --- | --- |
+| 7 or more | The mean of the peaks | With enough records the average is a stable estimate |
+| 3 to 6 | The largest peak | Too few records for an average, so the worst one governs |
+| 2 | The largest peak, with a warning | Fewer than the three records design codes ask for |
+
+This is the rule of ASCE 7-10 Chapter 16 and KDS 41 17 00:2022 §7.3.4.1. The result always lists the mean, the largest value and the record that causes it, whichever one is the design value. Peaks of different records, stories and directions do not occur at the same instant, so the design values are an envelope and not one deformed shape.
+
+In the bundled example the seven scaled records move the roof between 78.8 mm and 148.8 mm along X. The design value is their mean, 114.1 mm, and the design story drift is 0.409 % in the third story. The single worst record would give 0.571 %.
+
+### Scale a suite to a design spectrum
+
+Enter a design spectrum in step 3 as for one record. **With several records, scale** then offers two ways.
+
+**The average of the suite** is the default and what design codes describe. It works in two steps.
+
+1. *Fit.* Each record k gets the factor a<sub>k</sub> that brings its spectrum S<sub>k</sub> closest to the design spectrum S<sub>d</sub> over the period range, in the least-squares sense on a logarithmic scale: ln a<sub>k</sub> is the mean of ln (S<sub>d</sub> / S<sub>k</sub>) over the checked periods. This evens out records of different strength, so no single record dominates the average.
+2. *Lift.* One more factor b, shared by all records, is the largest ratio of the required level to the average of the fitted spectra. The average of the scaled spectra then touches the required level at one period, the controlling period, and lies above it everywhere else in the range.
+
+Record k is multiplied by b · a<sub>k</sub>, on top of the scale factors of the form. The periods, the damping and the combination of two directions are the same as for one record. In the bundled example the fit factors run from 0.525 to 0.944, the suite factor is 1.114, and the average only just reaches the design spectrum at 0.95 s.
+
+**How it is checked.** An independent Newmark oscillator is run at the controlling period for every scaled record. The suite is marked verified only if the average of their peaks lies within 1 % of the required level. In the bundled example the ratio is 0.9998.
+
+![The scaled spectrum of every record, their average and the design spectrum with the scaling range marked](images/workspace-record-suite-scaling.jpg)
+
+**Each record on its own** applies the single-record rule to every record. Every record then covers the required level by itself, so the average lies above it everywhere. This asks more of the records than the codes do and usually gives larger responses.
+
+### Suite results and files
+
+| Result | Meaning |
+| --- | --- |
+| Story drift of every record | One thin line per record against height, with the mean and the largest value. The design value is marked |
+| Design spectrum scaling | The scaled spectrum of every record, their average and the required level, with the scaling range marked. Without a design spectrum: the spectra of the records as supplied |
+| Records | One row per record: checks, scale factor, peak ground acceleration, roof displacement, largest drift and base shear. In a saved suite each row opens the full time history of that record |
+| Design story response | The design value of displacement, drift, acceleration and story shear for every story and direction, and each story against the drift limit you entered |
+| Gravity and sway stability | As for one record. It depends on the frame and its weight, not on the records |
+| `suite.json` | The suite record: every peak of every record, the mean, the largest value, the design value, the scaling and the checks |
+| `story-response.csv` | One row per story, response and direction with the design value, the mean, the largest value, its record, and one column per record |
+
+A suite is verified only when every record passes all of its own checks and, when the suite is scaled by its average, the suite scaling check passes.
+
+Limits of a suite run:
+
+- Windforma does not select records. Choose records that suit the magnitude, distance and soil of your site.
+- The exchange of the two components that KDS 41 17 00 asks for is not automatic. Run a second suite with the X and Y files swapped and design for the larger result.
+- The mean is the arithmetic mean of the peak magnitudes. Other statistics, such as a median or a mean plus one standard deviation, are not offered.
+- All records share one building model, one damping ratio and the scale factors of the form.
 
 ## Gravity and the P-Δ effect
 
@@ -147,6 +211,7 @@ Limits of the P-Δ model:
 | Design spectrum scaling | When requested: the scale factor, the controlling period, the building period of each direction, and the scaled record spectrum against the design spectrum |
 | Gravity and sway stability | When P-Δ is included: the gravity load on the columns, the first period with and without it, the stability coefficient θ of every story and direction, and the factor on the gravity load at which the frame would buckle sideways |
 | Drift check | Each story against the limit you entered, with the governing story |
+| Record suite | With several records: the design value of every response and the spread between the records. [Suite results and files](#suite-results-and-files) |
 
 Tables show magnitudes. The analysis record keeps the sign and time of every peak.
 
@@ -172,8 +237,11 @@ The built-in wind record is synthetic: a von Kármán spectrum with a 20 m/s mea
 | Solver agreement | The OpenSees Newmark history matches an independent NumPy Newmark solution of the condensed floor model at every step within 1 × 10⁻⁶. A floor motion that stays below 1 × 10⁻⁹ m or 1 × 10⁻¹⁰ rad, such as the rotation of a symmetric frame, must agree within that floor and is left out of the reported relative difference |
 | Time step accuracy | Peak displacements and drifts match the exact solution for a record that varies linearly between samples within 2 % |
 | Spectrum scaling | Only when a design spectrum is entered: an independent Newmark oscillator at the controlling period reaches the required level within 1 % |
+| Suite scaling | Only for a suite scaled by its average: independent Newmark oscillators, one for every scaled record, reach the required level on average within 1 % at the controlling period |
 
-The checks down to solver agreement show that the two programs solve the same equations. The time step check is different: it compares the numerical method with the exact modal solution, so a time step that is too coarse fails even though both solvers agree. The analysis step is chosen automatically at 25 steps per period of the mode that brings the effective mass to 90 %, then checked.
+The checks down to solver agreement show that the two programs solve the same equations. The time step check is different: it compares the numerical method with the exact modal solution, so a time step that is too coarse fails even though both solvers agree.
+
+**How the time step is chosen.** The analysis starts from 25 steps per period of the mode that brings the effective mass to 90 %. Before OpenSees runs, the independent Newmark solution and the exact solution are compared at that step. If their peaks differ by more than 2 %, the step is halved and the comparison repeated, up to four times and never beyond 120,000 steps. OpenSees then runs once at the step that was found, and its own result is checked against the exact solution as before. The analysis record states the number of halvings as `time_step_refinements`; the field is absent when the first step was fine enough. A step you set yourself with `steps_per_sample` is never changed.
 
 A record is marked verified only when every check passes. The workspace shows a warning above the results when the time step check fails.
 
@@ -207,7 +275,21 @@ windforma analyze-ground-motion \
 
 The record then holds a `spectrum_scaling` object with the target, the period range, the factor, the controlling period and both spectra, and each component lists its total scale.
 
-Run either command without arguments to reproduce the bundled example. Add `--format history-csv` for floor displacement and drift histories, or `--require-within-limit` to exit with status 2 when a story exceeds the drift limit. Both need the structural extra: `python -m pip install 'windforma[structural]'`.
+To run a suite, list the files of every record in the same order for both directions:
+
+```sh
+windforma analyze-ground-motion-suite \
+  --model building.json \
+  --records-x kobe-x.at2 northridge-x.at2 chichi-x.at2 \
+  --records-y kobe-y.at2 northridge-y.at2 chichi-y.at2 \
+  --names Kobe Northridge Chi-Chi \
+  --design-sds 0.5 --design-sd1 0.3 --design-long-period 5 \
+  --drift-limit-pct 1.5 --reports-dir reports > suite.json
+```
+
+The command prints the suite record. `--reports-dir` names a new or empty folder that receives the full time history of every record as `record-01.json`, `record-02.json` and so on; the suite record lists the SHA-256 of each. `--scaling each-record` scales every record on its own instead of the average, `--names` defaults to the file names, and `--format story-csv` prints the story table. The design spectrum, drift limit and `--require-within-limit` options work as for one record, with the drift limit applied to the design values.
+
+Run any of these commands without arguments to reproduce its bundled example. Add `--format history-csv` for floor displacement and drift histories, or `--require-within-limit` to exit with status 2 when a story exceeds the drift limit. All of them need the structural extra: `python -m pip install 'windforma[structural]'`.
 
 The building model for `analyze-ground-motion` is version 1 JSON:
 
@@ -234,7 +316,7 @@ The building model for `analyze-ground-motion` is version 1 JSON:
 
 `p_delta_gravity_factor` is optional. It puts that multiple of every floor weight on the columns as described under [Gravity and the P-Δ effect](#gravity-and-the-p-δ-effect); leave the field out for a first-order analysis. The record then holds a `p_delta` object with the floor loads, the share of each column line, the first-order periods, the stability coefficient of every story and the buckling factor.
 
-Set `steps_per_sample` to a whole number to override the automatic time step. The time step check still applies.
+Set `steps_per_sample` to a whole number to override the automatic time step. The time step check still applies, and a step you set is not refined.
 
 ### Follow a long run from a script
 
@@ -246,7 +328,14 @@ windforma-progress {"stage": "transient", "done": 1200, "total": 2400}
 windforma-progress {"stage": "report"}
 ```
 
-Stages are `model`, `gravity` when P-Δ is included, `scaling` when a design spectrum is given, `transfer` for a gust analysis, `transient`, `newmark`, `exact`, `spectrum` and `report`. The workspace gives the transient stage 85 % of its ring, close to its measured share of the run time in the bundled two-direction example, and shares the rest between the checks that follow. The ring estimates work done. No result depends on it.
+Stages are `transfer` for a gust analysis, `model`, `gravity` when P-Δ is included, `scaling` when a design spectrum is given, `reference` for the independent and exact solutions that settle the time step, `transient`, `spectrum` for an earthquake and `report`. The workspace gives the transient stage 85 % of its ring, close to its measured share of the run time in the bundled two-direction example, and shares the rest between the stages that follow. The ring estimates work done. No result depends on it.
+
+A suite reports the record it is working on as the stage and the step inside that record as `part`, then `statistics` and `report`:
+
+```text
+windforma-progress {"stage": "record-2", "part": "transient", "done": 1200, "total": 2000}
+windforma-progress {"stage": "statistics"}
+```
 
 ## Assumptions and limits
 
@@ -259,6 +348,6 @@ Stages are `model`, `gravity` when P-Δ is included, `scaling` when a design spe
 | Ground motion | The same horizontal acceleration under every column. No vertical motion and no soil–structure interaction |
 | Start of the record | Both solvers start at rest with zero acceleration. A record that begins with a large acceleration is caught by the time step check |
 | Gust loading | Quasi-steady and fully correlated: all floors gust together. This overstates along-wind gust loads on a large building. Vortex shedding, across-wind and torsional buffeting and aerodynamic damping are not modelled |
-| Design use | One record is not a design check, scaled or not. Codes ask for several records selected for the site and scaled to its spectrum, combined with gravity loads. Gust results do not replace a code gust factor or a wind tunnel study |
+| Design use | One record is not a design check, scaled or not. A suite gives the mean or the largest response that codes ask for, but the records still have to be selected for the site, and the response combined with gravity loads and the other requirements of the code. Gust results do not replace a code gust factor or a wind tunnel study |
 
 Stored histories keep at most 30,000 floor samples per analysis. Peaks are always taken from every analysis step.

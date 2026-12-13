@@ -7,7 +7,7 @@ import unittest
 from unittest.mock import patch
 
 from windforma import progress, workspace_time_history
-from windforma.analysis_progress import GUST_STAGES, LIMIT, AnalysisProgress, ground_stages
+from windforma.analysis_progress import GUST_STAGES, LIMIT, AnalysisProgress, ground_stages, suite_stages
 
 
 KEY = "0123456789abcdef0123456789abcdef"
@@ -37,6 +37,14 @@ class ReporterTests(unittest.TestCase):
         self.assertTrue(all(line.startswith(progress.PREFIX) for line in lines))
         self.assertEqual([json.loads(line.removeprefix(progress.PREFIX)) for line in lines],
                          [{"stage": "model"}, {"stage": "transient", "done": 3, "total": 12}])
+        stream = StringIO()
+        with patch.dict(os.environ, {progress.VARIABLE: "1"}), redirect_stderr(stream):
+            with self.assertRaises(RuntimeError), progress.scope("record-2"):
+                progress.report("transient", 1, 4)
+                raise RuntimeError
+            progress.report("statistics")
+        self.assertEqual([json.loads(line.removeprefix(progress.PREFIX)) for line in stream.getvalue().splitlines()],
+                         [{"stage": "record-2", "part": "transient", "done": 1, "total": 4}, {"stage": "statistics"}])
         self.assertEqual((progress.stride(10), progress.stride(2400), progress.stride(0)), (1, 12, 1))
 
 
@@ -50,7 +58,7 @@ class AnalysisProgressTests(unittest.TestCase):
         status = runs.status(KEY)
         self.assertEqual((status["state"], status["message"], status["progress"]), ("running", "Starting OpenSees", None))
         self.assertEqual([stage["key"] for stage in status["stages"]],
-                         ["model", "scaling", "transient", "newmark", "exact", "spectrum", "report"])
+                         ["model", "scaling", "reference", "transient", "spectrum", "report"])
         self.assertEqual({stage["state"] for stage in status["stages"]}, {"pending"})
         watch({"stage": "model"})
         watch({"stage": "unknown"})
@@ -58,7 +66,7 @@ class AnalysisProgressTests(unittest.TestCase):
         watch({})
         watch({"stage": "transient", "done": 600, "total": 2400})
         status = runs.status(KEY)
-        self.assertEqual([stage["state"] for stage in status["stages"]], ["done", "done", "active"] + ["pending"] * 4)
+        self.assertEqual([stage["state"] for stage in status["stages"]], ["done", "done", "done", "active", "pending", "pending"])
         self.assertEqual(status["message"], "Step through the earthquake record in OpenSees")
         self.assertEqual(status["count"], {"label": "Time step", "done": 600, "total": 2400})
         self.assertAlmostEqual(status["progress"], 0.85 * 0.25)
@@ -68,16 +76,51 @@ class AnalysisProgressTests(unittest.TestCase):
         self.assertNotIn("count", runs.status(KEY))
         watch({"stage": "spectrum"})
         status = runs.status(KEY)
-        self.assertAlmostEqual(status["progress"], 0.85 + 0.15 * 2 / 4)
+        self.assertAlmostEqual(status["progress"], 0.85)
         self.assertNotIn("count", status)
+        watch({"stage": "report"})
+        self.assertAlmostEqual(runs.status(KEY)["progress"], 0.85 + 0.15 / 2)
         runs.finish(KEY, True)
         self.assertEqual(runs.status(KEY)["state"], "finished")
         runs.watch(KEY, GUST_STAGES)
         runs.finish(KEY, False)
         self.assertEqual(runs.status(KEY), {"state": "idle"})
         self.assertNotIn("scaling", [key for key, _ in ground_stages(False)])
-        self.assertEqual([key for key, _ in ground_stages(True, True)][:4], ["model", "gravity", "scaling", "transient"])
+        self.assertEqual([key for key, _ in ground_stages(True, True)][:5], ["model", "gravity", "scaling", "reference", "transient"])
         self.assertNotIn("gravity", [key for key, _ in ground_stages(True)])
+        self.assertEqual([key for key, _ in GUST_STAGES], ["transfer", "model", "reference", "transient", "report"])
+
+    def test_suite_progress_counts_finished_records_and_the_part_inside_the_current_one(self):
+        runs = AnalysisProgress()
+        parts = ground_stages(False)
+        stages = suite_stages(["First", "Second <b>", "Third", "Fourth"])
+        self.assertEqual([key for key, _ in stages], ["record-1", "record-2", "record-3", "record-4", "statistics", "report"])
+        self.assertEqual(stages[1][1], "Record 2 of 4 · Second <b>")
+        watch = runs.watch(KEY, stages, parts)
+        self.assertIsNone(runs.status(KEY)["progress"])
+        watch({"stage": "record-1", "part": "model"})
+        status = runs.status(KEY)
+        self.assertEqual((status["progress"], status["message"], status["remaining_s"]), (0.0, "Check the frame and its vibration modes", None))
+        watch({"stage": "record-2", "part": "transient", "done": 500, "total": 1000})
+        status = runs.status(KEY)
+        self.assertAlmostEqual(status["progress"], (1 + 0.85 * 0.5) / 4, delta=1e-4)
+        self.assertEqual(status["message"], "Step through the earthquake record in OpenSees")
+        self.assertEqual(status["count"], {"label": "Time step", "done": 500, "total": 1000})
+        self.assertEqual([stage["state"] for stage in status["stages"]], ["done", "active", "pending", "pending", "pending", "pending"])
+        self.assertGreater(status["remaining_s"], 0)
+        self.assertAlmostEqual(status["remaining_s"], status["elapsed_s"] * (1 - status["progress"]) / status["progress"], delta=1e-6)
+        watch({"stage": "record-3", "part": "unknown"})
+        status = runs.status(KEY)
+        self.assertEqual((status["progress"], status["message"]), (0.5, "Record 3 of 4 · Third"))
+        self.assertNotIn("count", status)
+        watch({"stage": "record-4", "part": "report"})
+        self.assertAlmostEqual(runs.status(KEY)["progress"], (3 + 0.85 + 0.15 / 2) / 4, delta=1e-4)
+        watch({"stage": "statistics"})
+        status = runs.status(KEY)
+        self.assertEqual((status["progress"], status["message"]), (1.0, "Take the mean and the largest response of the suite"))
+        self.assertIsNone(status["remaining_s"])
+        runs.finish(KEY, True)
+        self.assertEqual(runs.status(KEY)["state"], "finished")
 
     def test_keeps_a_bounded_number_of_runs(self):
         runs = AnalysisProgress()
@@ -100,6 +143,8 @@ class FollowTests(unittest.TestCase):
     def test_stops_an_analysis_that_runs_past_the_time_limit(self):
         with patch.object(workspace_time_history, "TIME_LIMIT_S", 0.3), self.assertRaises(TimeoutError):
             workspace_time_history.follow_analysis([sys.executable, "-c", "import time; time.sleep(30)"], None)
+        with self.assertRaises(TimeoutError):
+            workspace_time_history.follow_analysis([sys.executable, "-c", "import time; time.sleep(30)"], None, 0.3)
 
     def test_watched_runs_report_their_outcome(self):
         with patch.object(workspace_time_history, "PROGRESS", AnalysisProgress()) as runs:

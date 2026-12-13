@@ -20,8 +20,8 @@ TOPOLOGY_FIELDS = (
 )
 
 
-def multipart_upload(content_type: str, body: bytes, token: str,
-                     fields: tuple[str, ...]) -> tuple[dict[str, bytes], dict[str, str | None]]:
+def multipart_upload(content_type: str, body: bytes, token: str, fields: tuple[str, ...],
+                     repeated: tuple[str, ...] = ()) -> tuple[dict, dict]:
     if "\r" in content_type or "\n" in content_type:
         raise ValueError("Use the upload form for this operation.")
     header = f"Content-Type: {content_type}\r\n\r\n".encode("ascii")
@@ -32,14 +32,18 @@ def multipart_upload(content_type: str, body: bytes, token: str,
     filenames = {}
     for part in message.iter_parts():
         name = part.get_param("name", header="content-disposition")
-        if (name not in ("token", *fields) or name in values or part.is_multipart() or part.defects
+        if (name not in ("token", *fields) or (name in values and name not in repeated) or part.is_multipart() or part.defects
                 or part.get_content_disposition() != "form-data" or part.get("Content-Transfer-Encoding") is not None):
             raise ValueError("Use the upload form for this operation.")
         data = part.get_payload(decode=True)
         if not isinstance(data, bytes):
             raise ValueError("Unable to read the upload.")
-        values[name] = data
-        filenames[name] = part.get_filename()
+        if name in repeated:
+            values.setdefault(name, []).append(data)
+            filenames.setdefault(name, []).append(part.get_filename())
+        else:
+            values[name] = data
+            filenames[name] = part.get_filename()
     if not compare_digest(values.get("token", b""), token.encode("ascii")):
         raise PermissionError("Invalid workspace form token")
     return values, filenames

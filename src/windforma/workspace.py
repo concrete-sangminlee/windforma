@@ -46,7 +46,7 @@ from .workspace_design import (
 )
 from .workspace_example import (
     EXAMPLE_NAME, EXAMPLE_ROOT, EXAMPLE_SCHEDULE, FRAME_LOADS, FRAME_MODEL, FRAME_RECORD, FRAME_SCHEDULE, GUST_HISTORY, GUST_RECORD,
-    SEISMIC_MODEL, SEISMIC_RECORD, SEISMIC_RECORDS,
+    SEISMIC_MODEL, SEISMIC_RECORD, SEISMIC_RECORDS, SUITE_RECORD,
     matches_tower_surface, prepare_tower_case, tower_setup_values,
 )
 from .workspace_force import TITLE as FORCE_DIAGNOSTICS_TITLE, render_force_report
@@ -1079,7 +1079,8 @@ class WorkspaceHandler(BaseHTTPRequestHandler):
         if route.path == "/example/frame-analysis":
             self.show_example_frame(route.query)
             return
-        if route.path in ("/time-history", "/example/time-history", "/gust-history", "/example/gust-history"):
+        if route.path in ("/time-history", "/example/time-history", "/example/time-history-suite", "/gust-history",
+                          "/example/gust-history"):
             self.show_time_history(route.path, route.query)
             return
         if route.path == "/example/structural-import":
@@ -1958,6 +1959,53 @@ class WorkspaceHandler(BaseHTTPRequestHandler):
             files[part] = folder / filename
         return folder, files
 
+    def show_record_suite(self, path: str, query: dict) -> None:
+        from .record_suite import KIND, story_csv
+        from . import workspace_suite
+
+        history = workspace_time_history
+        if path == "/example/time-history-suite":
+            raw = SUITE_RECORD.read_bytes()
+            sources = {history.MODEL: SEISMIC_MODEL}
+            page = {"heading": "Ten-story frame in seven synthetic earthquakes", "base": path, "link": lambda index: None,
+                    "extra": ('<section class="diagnostics" aria-labelledby="next-heading"><h2 id="next-heading">Try your own records</h2>'
+                              '<div class="panel padded"><p>Choose the built-in suite or upload your own records and run them again. '
+                              '<a href="/time-history">Set up an earthquake time history</a></p></div></section>')}
+        else:
+            key = query.pop("suite")[0]
+            folder = history.saved_folder(self.root, history.SUITE_STORE, key)
+            raw = workspace_frame.read_saved_file(folder / history.SUITE_RECORD, key)
+            sources = {history.MODEL: folder / history.MODEL}
+            page = {"heading": "Earthquake record suite", "base": history.suite_url(key),
+                    "link": lambda index: history.suite_url(key, record=index + 1), "extra": ""}
+        summary = json.loads(raw)
+        if summary.get("kind") != KIND:
+            raise ValueError("Unknown record suite.")
+        if query == {"data": ["1"]}:
+            self.send_content(raw, "application/json; charset=utf-8", 200)
+            return
+        if "file" in query:
+            filename = query["file"][0]
+            if len(query) != 1:
+                raise ValueError("Choose one suite file.")
+            if filename == history.SUITE_RECORD:
+                data = raw
+            elif filename == history.SUITE_STORIES:
+                data = story_csv(summary).encode()
+            else:
+                data = sources[filename].read_bytes()
+                if sha256(data).hexdigest() != summary["sha256"]["model"]:
+                    raise ValueError("A saved suite file differs from its verification fingerprint.")
+            mime = {"json": "application/json", "csv": "text/csv"}[filename.rsplit(".", 1)[1]]
+            self.send_content(data, mime + "; charset=utf-8", 200, attachment=filename)
+            return
+        if query:
+            raise ValueError("Unknown record suite option.")
+        sample = all(digest in history.sample_hashes() for row in summary["records"] for digest in row["sha256"].values())
+        body = workspace_suite.render_suite(summary, heading=page["heading"], back=("Earthquake time history", "/time-history"),
+                                            base=page["base"], link=page["link"], sample=sample, extra=page["extra"])
+        self.send_page(render_page("Record suite", body))
+
     def show_time_history(self, path: str, query_string: str) -> None:
         from .time_history import KIND, history_csv
 
@@ -1968,6 +2016,9 @@ class WorkspaceHandler(BaseHTTPRequestHandler):
                 raise ValueError("Choose one time history.")
             if path == "/time-history" and not query:
                 self.send_page(render_page("Earthquake time history", history.setup_page(self.token, self.root)))
+                return
+            if path == "/example/time-history-suite" or (path == "/time-history" and "suite" in query and "record" not in query):
+                self.show_record_suite(path, query)
                 return
             extra = ""
             if path == "/example/time-history":
@@ -1982,6 +2033,19 @@ class WorkspaceHandler(BaseHTTPRequestHandler):
                 raw = GUST_HISTORY.read_bytes()
                 sources = {history.WIND: GUST_RECORD}
                 page = {"heading": "Tower frame in gusting wind", "back": ("Frame analysis", "/example/frame-analysis"), "base": path}
+            elif path == "/time-history" and "suite" in query:
+                key, number = query.pop("suite")[0], query.pop("record")[0]
+                folder = history.saved_folder(self.root, history.SUITE_STORE, key)
+                summary = json.loads(workspace_frame.read_saved_file(folder / history.SUITE_RECORD, key))
+                if not number.isascii() or not number.isdigit() or not 1 <= int(number) <= len(summary["records"]):
+                    raise FileNotFoundError("Unknown record.")
+                index = int(number) - 1
+                row = summary["records"][index]
+                raw = workspace_frame.read_saved_file(folder / history.suite_report(index), row["report_sha256"])
+                sources = {history.MODEL: folder / history.MODEL,
+                           **{history.GROUND[axis]: folder / history.suite_file(index, axis) for axis in row["components"]}}
+                page = {"heading": f'{row["name"]} · record {number} of {len(summary["records"])}',
+                        "back": ("Record suite", history.suite_url(key)), "base": history.suite_url(key, record=number)}
             elif path == "/time-history":
                 key = query.pop("result")[0]
                 folder = history.saved_folder(self.root, history.STORE, key)
@@ -2040,16 +2104,17 @@ class WorkspaceHandler(BaseHTTPRequestHandler):
             return
         fields = {}
         try:
-            body = self.read_post_body(2 * history.UPLOAD_LIMIT + 65536)
+            body = self.read_post_body(history.SUITE_UPLOAD_LIMIT + 65536)
             if body is None:
                 return
-            values, _ = multipart_upload(self.headers["Content-Type"], body, self.token,
-                                         (*history.FIELD_NAMES, *history.UPLOADS, "progress"))
+            values, filenames = multipart_upload(self.headers["Content-Type"], body, self.token,
+                                                 (*history.FIELD_NAMES, *history.UPLOADS, "progress"), history.UPLOADS)
             if any(len(values.get(key, b"")) > 64 for key in (*history.FIELD_NAMES, "progress")):
                 raise ValueError("Check the length of the input fields.")
             fields = {key: values.get(key, b"").decode("utf-8") for key in history.FIELD_NAMES}
-            key = history.run_ground_motion(self.root, fields, {axis: values.get(f"record_{axis}", b"") for axis in history.GROUND},
-                                            values.get("progress", b"").decode("ascii", "replace"))
+            uploads = {axis: list(zip(filenames.get(f"record_{axis}", ()), values.get(f"record_{axis}", ()), strict=True))
+                       for axis in history.GROUND}
+            location = history.run_ground_motion(self.root, fields, uploads, values.get("progress", b"").decode("ascii", "replace"))
         except PermissionError:
             self.send_error(403)
             return
@@ -2059,7 +2124,7 @@ class WorkspaceHandler(BaseHTTPRequestHandler):
         except (ValueError, OSError) as error:
             self.send_page(render_page("Earthquake time history", history.setup_page(self.token, self.root, fields, str(error))), 422)
             return
-        self.redirect_page(history.history_url(key))
+        self.redirect_page(location)
 
     def calculate_gust_history(self) -> None:
         history = workspace_time_history

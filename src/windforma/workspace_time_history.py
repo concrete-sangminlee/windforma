@@ -1,6 +1,7 @@
 """Collect a building and a ground motion or wind record, run the time history outside the server and present it."""
 
 from errno import EEXIST, ENOTEMPTY
+from functools import cache
 from hashlib import sha256
 from html import escape
 import json
@@ -14,11 +15,12 @@ from tempfile import TemporaryDirectory
 from threading import Event, Thread, Timer
 from urllib.parse import urlencode
 
-from .analysis_progress import GUST_STAGES, PROGRESS, ground_stages
+from .analysis_progress import GUST_STAGES, PROGRESS, ground_stages, suite_stages
 from .frame_analysis import MAX_LINES, element_count
 from .progress import PREFIX, VARIABLE
+from .record_suite import EACH_RECORD, KIND as SUITE_KIND, MOST, NAME_LENGTH, SUITE_MEAN
 from .time_history import GRAVITY_KEY, GRAVITY_M_S2, KIND, MAX_BYTES, MAX_LEVELS
-from .workspace_example import GUST_RECORD, SEISMIC_RECORDS
+from .workspace_example import GUST_RECORD, SEISMIC_RECORDS, SUITE_RECORDS
 from .workspace_frame import TRANSFER_CHECKS, bar, drift_banner, frame_stage, mode_table, peak, read_saved_file
 from .workspace_runs import analysis_sheet
 from .workspace_shell import icon
@@ -27,14 +29,20 @@ from .workspace_static import static_url
 
 STORE = "time-history-analyses"
 GUST_STORE = "gust-histories"
+SUITE_STORE = "time-history-suites"
 RECORD = "time-history.json"
+SUITE_RECORD = "suite.json"
+SUITE_STORIES = "story-response.csv"
+REPORTS = "reports"
 MODEL = "building.json"
 HISTORY = "floor-history.csv"
 WIND = "wind-speed.csv"
 GROUND = {"x": "ground-motion-x.txt", "y": "ground-motion-y.txt"}
 UPLOAD_LIMIT = MAX_BYTES
+SUITE_UPLOAD_LIMIT = 4 * MAX_BYTES
 WORKSPACE_ELEMENTS = 1500
 TIME_LIMIT_S = 420
+SUITE_TIME_LIMIT_S = 3600
 LISTED = 12
 BUILDING = (
     ("stories", "Number of stories", "10", "whole"),
@@ -67,8 +75,10 @@ DESIGN = (
     ("scaling_level", "Required level (% of design spectrum)", "100", "optional"),
 )
 GRAVITY = (("include", "Include"), ("omit", "Leave out"))
-FIELD_NAMES = tuple(key for key, *_ in (*BUILDING, *FRAME, *MOTION, *DESIGN)) + ("motion", "damping", "gravity", "gravity_factor",
-                                                                                 "drift_limit")
+SOURCES = (("sample", "Built-in sample"), ("suite", "Built-in suite of seven records"), ("upload", "My own records"))
+SUITE_SCALING = ((SUITE_MEAN, "The average of the suite"), (EACH_RECORD, "Each record on its own"))
+FIELD_NAMES = tuple(key for key, *_ in (*BUILDING, *FRAME, *MOTION, *DESIGN)) + ("motion", "suite_scaling", "damping", "gravity",
+                                                                                 "gravity_factor", "drift_limit")
 DESIGN_REQUIRED = ("design_sds", "design_sd1", "design_long_period")
 UPLOADS = ("record_x", "record_y")
 CHECKS = (
@@ -91,6 +101,10 @@ def history_url(key=None, **options):
     return "/time-history" + ("?" + urlencode({**query, **options}) if query or options else "")
 
 
+def suite_url(key, **options):
+    return "/time-history?" + urlencode({"suite": key, **options})
+
+
 def gust_url(name, frame, key, **options):
     return "/gust-history?" + urlencode({"name": name, "result": frame, "gust": key, **options})
 
@@ -108,8 +122,10 @@ def setup_form(token, values=None, error=""):
                                                                                     ("motion", MOTION), ("design", DESIGN))}
     scaling = " open" if any(values.get(key, "").strip() for key in DESIGN_REQUIRED) else ""
     chosen = values.get("motion", "sample")
-    options = "".join(f'<option value="{value}"{" selected" if chosen == value else ""}>{label}</option>' for value, label in (
-        ("sample", "Built-in sample"), ("upload", "My own records")))
+    options = "".join(f'<option value="{value}"{" selected" if chosen == value else ""}>{label}</option>' for value, label in SOURCES)
+    together = values.get("suite_scaling", SUITE_MEAN)
+    modes = "".join(f'<option value="{value}"{" selected" if together == value else ""}>{label}</option>'
+                    for value, label in SUITE_SCALING)
     weight = values.get("gravity", GRAVITY[0][0])
     gravity = "".join(f'<option value="{value}"{" selected" if weight == value else ""}>{label}</option>' for value, label in GRAVITY)
     return f'''<form method="post" action="/time-history" enctype="multipart/form-data" class="panel setup" id="time-history-setup"
@@ -131,10 +147,14 @@ def setup_form(token, values=None, error=""):
       upload recorded accelerations: a PEER NGA <code>.AT2</code> file, or a CSV with <code>time_s</code> and
       <code>acceleration_g</code> (or <code>acceleration_m_s2</code>) columns. A scale factor multiplies the record;
       clear it to leave that direction out.</p>
+      <p class="path">Design codes ask for several records, because every earthquake shakes a building differently.
+      Choose the built-in suite, or select two to {MOST} files in each box, to run them all in one go: with seven or more
+      records the design value is the mean of their peak responses, with fewer it is the largest. Files along X and Y are
+      paired in alphabetical order of their names, so name the two directions of a record alike.</p>
       <div class="setup-fields"><div class="setup-field"><label for="motion-source">Record source</label>
           <select id="motion-source" name="motion">{options}</select></div>
-        <label>Record along X<input type="file" name="record_x" accept=".at2,.AT2,.csv,.txt,text/csv,text/plain"></label>
-        <label>Record along Y (optional)<input type="file" name="record_y" accept=".at2,.AT2,.csv,.txt,text/csv,text/plain"></label>
+        <label>Records along X<input type="file" name="record_x" multiple accept=".at2,.AT2,.csv,.txt,text/csv,text/plain"></label>
+        <label>Records along Y (optional)<input type="file" name="record_y" multiple accept=".at2,.AT2,.csv,.txt,text/csv,text/plain"></label>
         {fields["motion"]}</div>
       <details{scaling}><summary>Scale to a design spectrum (optional)</summary>
         <p class="path">A design spectrum states how strongly the ground at your site can shake buildings of each
@@ -146,7 +166,12 @@ def setup_form(token, values=None, error=""):
         records, ASCE 7-10 and KDS 41 17 00:2022 use 0.2 to 1.5 times the building period. ASCE 7-10 asks for 100 %;
         KDS asks for 117 % with two directions and 90 % with one, and fixes TL at 5 s. Leave SDS, SD1 and TL empty to
         skip.</p>
-        <div class="setup-fields">{fields["design"]}</div></details></fieldset>
+        <p class="path">Design codes apply this rule to the average spectrum of a suite. With several records Windforma
+        therefore fits every record to the design spectrum and lifts them together until their average reaches the
+        required level. Scaling each record on its own asks more of every record.</p>
+        <div class="setup-fields">{fields["design"]}
+          <div class="setup-field"><label for="suite-scaling">With several records, scale</label>
+            <select id="suite-scaling" name="suite_scaling">{modes}</select></div></div></details></fieldset>
     <fieldset><legend>4 · Damping, gravity and check</legend>
       <p class="path">Damping is the energy the building loses as it sways; 5 % is the usual assumption for concrete
       frames in earthquakes and 2 % for steel. Story drift is how far one floor moves relative to the floor below,
@@ -191,7 +216,25 @@ def lines(bays, width):
     return [round((index - bays / 2) * width, 9) for index in range(bays + 1)]
 
 
-def chosen_records(values, uploads):
+def record_name(filename, index):
+    stem = Path((filename or "").replace("\\", "/")).stem
+    text = "".join(character for character in stem if character.isprintable()).strip().lstrip("-").strip()[:NAME_LENGTH - 8]
+    return text or f"Record {index}"
+
+
+def distinct(names):
+    taken, result = set(), []
+    for name in names:
+        candidate, count = name, 1
+        while candidate in taken:
+            count += 1
+            candidate = f"{name} ({count})"
+        taken.add(candidate)
+        result.append(candidate)
+    return result
+
+
+def chosen_suite(values, uploads):
     scales = {}
     for axis in GROUND:
         text = values.get(f"scale_{axis}", "").strip()
@@ -203,21 +246,32 @@ def chosen_records(values, uploads):
             if not isfinite(scales[axis]) or scales[axis] == 0:
                 raise ValueError(f"The scale factor along {axis.upper()} must not be zero. Clear it to leave the direction out.")
     if values.get("motion") == "sample":
-        records = {axis: SEISMIC_RECORDS[axis].read_bytes() for axis in scales}
+        suite = [("Built-in sample", {axis: SEISMIC_RECORDS[axis].read_bytes() for axis in scales})]
+    elif values.get("motion") == "suite":
+        suite = [(name, {axis: paths[axis].read_bytes() for axis in scales}) for name, paths in SUITE_RECORDS]
     elif values.get("motion") == "upload":
-        records = {axis: uploads[axis] for axis in GROUND if uploads.get(axis)}
+        files = {axis: sorted(((name or "", raw) for name, raw in uploads.get(axis, ()) if raw), key=lambda item: item[0].lower())
+                 for axis in GROUND}
         for axis in GROUND:
-            if axis in scales and axis not in records:
+            if axis in scales and not files[axis]:
                 raise ValueError(f"Choose a record file along {axis.upper()}, or clear its scale factor.")
-            if axis in records and axis not in scales:
+            if files[axis] and axis not in scales:
                 raise ValueError(f"Enter a scale factor along {axis.upper()} for the uploaded record.")
+        used = [files[axis] for axis in scales]
+        if len({len(group) for group in used}) > 1:
+            raise ValueError("Choose the same number of record files along X and Y. They are paired in alphabetical order of their names.")
+        count = len(used[0]) if used else 0
+        if count > MOST:
+            raise ValueError(f"A suite holds up to {MOST} records.")
+        names = distinct([record_name(used[0][index][0], index + 1) for index in range(count)])
+        suite = [(names[index], {axis: files[axis][index][1] for axis in scales}) for index in range(count)]
     else:
-        raise ValueError("Choose the built-in sample or your own records.")
-    if not records:
+        raise ValueError("Choose the built-in sample, the built-in suite or your own records.")
+    if not scales:
         raise ValueError("Choose at least one ground motion direction.")
-    if any(len(raw) > UPLOAD_LIMIT for raw in records.values()):
+    if any(len(raw) > UPLOAD_LIMIT for _, records in suite for raw in records.values()):
         raise ValueError("A ground motion file exceeds 8 MiB.")
-    return records, scales
+    return suite, scales
 
 
 def model_bytes(values, scales):
@@ -314,7 +368,14 @@ def saved_folder(parent, name, key):
     return path
 
 
-def follow_analysis(command, watch):
+def suite_scaling(values):
+    mode = values.get("suite_scaling") or SUITE_MEAN
+    if mode not in dict(SUITE_SCALING):
+        raise ValueError("Choose how to scale several records: by their average or each on its own.")
+    return mode
+
+
+def follow_analysis(command, watch, limit_s=None):
     environment = {**os.environ, VARIABLE: "1"} if watch is not None else None
     process = subprocess.Popen(command, stdout=subprocess.PIPE, stderr=subprocess.PIPE, env=environment)
     messages = []
@@ -338,7 +399,7 @@ def follow_analysis(command, watch):
         process.kill()
 
     reader = Thread(target=read_messages, name="windforma-analysis-progress", daemon=True)
-    timer = Timer(TIME_LIMIT_S, stop)
+    timer = Timer(TIME_LIMIT_S if limit_s is None else limit_s, stop)
     reader.start()
     timer.start()
     try:
@@ -355,39 +416,60 @@ def follow_analysis(command, watch):
     return code, output, messages
 
 
-def run_analysis(root, inputs, command_for, hashes, failure, watch=None):
+def run_analysis(root, inputs, command_for, hashes, failure, watch=None, record=RECORD, limit_s=None):
     root.mkdir(exist_ok=True)
     with TemporaryDirectory(dir=root, prefix=".calculating-") as directory:
         staging = Path(directory)
         for filename, raw in inputs.items():
             (staging / filename).write_bytes(raw)
         try:
-            code, output, messages = follow_analysis([sys.executable, "-m", "windforma", *command_for(staging)], watch)
+            code, output, messages = follow_analysis([sys.executable, "-m", "windforma", *command_for(staging)], watch, limit_s)
         except TimeoutError as error:
             raise ValueError("OpenSees did not finish in time. Shorten the record or use fewer stories.") from error
         if code not in (0, 2):
             raise ValueError(next((line.removeprefix("windforma: ") for line in messages if line.startswith("windforma: ")), failure))
         report = json.loads(output)
         key = sha256(output).hexdigest()
-        (staging / RECORD).write_bytes(output)
+        (staging / record).write_bytes(output)
         try:
             staging.rename(root / key)
         except OSError as error:
             if error.errno not in (EEXIST, ENOTEMPTY):
                 raise
             existing = root / key
-            read_saved_file(existing / RECORD, key)
-            for filename in inputs:
-                read_saved_file(existing / filename, report["sha256"][hashes[filename]])
+            read_saved_file(existing / record, key)
+            for filename, digest in hashes(report).items():
+                read_saved_file(existing / filename, digest)
     return key
+
+
+def input_hashes(names):
+    return lambda report: {filename: report["sha256"][name] for filename, name in names.items()}
+
+
+def suite_file(index, axis):
+    return f"record-{index + 1:02d}-{axis}.txt"
+
+
+def suite_report(index):
+    return f"{REPORTS}/record-{index + 1:02d}.json"
+
+
+def suite_hashes(summary):
+    files = {MODEL: summary["sha256"]["model"]}
+    for index, row in enumerate(summary["records"]):
+        files[suite_report(index)] = row["report_sha256"]
+        for name, digest in row["sha256"].items():
+            files[suite_file(index, name.removeprefix("record_"))] = digest
+    return files
 
 
 def ground_hashes(report):
     return {MODEL: "model", **{GROUND[axis]: f"record_{axis}" for axis in report["excitation"]["components"]}}
 
 
-def watched(progress, stages, run):
-    watch = PROGRESS.watch(progress, stages)
+def watched(progress, stages, run, parts=()):
+    watch = PROGRESS.watch(progress, stages, parts)
     completed = False
     try:
         key = run(watch)
@@ -398,10 +480,14 @@ def watched(progress, stages, run):
 
 
 def run_ground_motion(workspace, values, uploads, progress=""):
-    records, scales = chosen_records(values, uploads)
+    suite, scales = chosen_suite(values, uploads)
     model = model_bytes(values, scales)
     limit = drift_limit(values)
     design = design_options(values)
+    stages = ground_stages(bool(design), GRAVITY_KEY in json.loads(model))
+    if len(suite) > 1:
+        return suite_url(run_suite(workspace, model, suite, limit, design, suite_scaling(values), stages, progress))
+    records = suite[0][1]
     inputs = {MODEL: model, **{GROUND[axis]: raw for axis, raw in records.items()}}
 
     def command(staging):
@@ -410,9 +496,26 @@ def run_ground_motion(workspace, values, uploads, progress=""):
             options += [f"--record-{axis}", str(staging / GROUND[axis])]
         return options + (["--drift-limit-pct", limit] if limit else []) + design
 
-    hashes = {MODEL: "model", **{GROUND[axis]: f"record_{axis}" for axis in records}}
-    return watched(progress, ground_stages(bool(design), GRAVITY_KEY in json.loads(model)), lambda watch: run_analysis(
-        store_root(workspace, STORE), inputs, command, hashes, "OpenSees could not complete the time history.", watch))
+    hashes = input_hashes({MODEL: "model", **{GROUND[axis]: f"record_{axis}" for axis in records}})
+    return history_url(watched(progress, stages, lambda watch: run_analysis(
+        store_root(workspace, STORE), inputs, command, hashes, "OpenSees could not complete the time history.", watch)))
+
+
+def run_suite(workspace, model, suite, limit, design, mode, parts, progress=""):
+    names = [name for name, _ in suite]
+    axes = list(suite[0][1])
+    inputs = {MODEL: model, **{suite_file(index, axis): raw for index, (_, records) in enumerate(suite) for axis, raw in records.items()}}
+
+    def command(staging):
+        options = ["analyze-ground-motion-suite", "--model", str(staging / MODEL), "--scaling", mode.replace("_", "-"),
+                   "--reports-dir", str(staging / REPORTS)]
+        for axis in axes:
+            options += [f"--records-{axis}", *(str(staging / suite_file(index, axis)) for index in range(len(suite)))]
+        return options + (["--drift-limit-pct", limit] if limit else []) + design + ["--names", *names]
+
+    return watched(progress, suite_stages(names), lambda watch: run_analysis(
+        store_root(workspace, SUITE_STORE), inputs, command, suite_hashes, "OpenSees could not complete the record suite.", watch,
+        SUITE_RECORD, min(SUITE_TIME_LIMIT_S, TIME_LIMIT_S * len(suite))), parts)
 
 
 def run_gust(case, frame_folder, files, wind, limit, progress=""):
@@ -425,7 +528,7 @@ def run_gust(case, frame_folder, files, wind, limit, progress=""):
         return options + (["--drift-limit-pct", limit] if limit else [])
 
     return watched(progress, GUST_STAGES, lambda watch: run_analysis(
-        store_root(frame_folder, GUST_STORE), {WIND: wind}, command, {WIND: "wind_record"},
+        store_root(frame_folder, GUST_STORE), {WIND: wind}, command, input_hashes({WIND: "wind_record"}),
         "OpenSees could not complete the gust time history.", watch))
 
 
@@ -447,7 +550,22 @@ def summary_label(report):
             f'roof {abs(value) * 1000:.1f} mm {axis} · {state}')
 
 
-def saved_histories(parent, name):
+def suite_design(summary, quantity, level=None):
+    source = summary[quantity] if level is None else summary["levels"][level][quantity]
+    return max(((source[axis]["design"], axis.upper()) for axis in GROUND), key=lambda item: item[0])
+
+
+def suite_label(summary):
+    statistic = summary["statistic"]
+    value, axis = suite_design(summary, "peak_displacement_m", -1)
+    rule = "mean of the peaks" if statistic["rule"] == "mean" else "largest peak"
+    state = "verified" if summary["verified"] else "review checks"
+    gravity = " · P-Δ" if "p_delta" in summary else ""
+    return (f'{statistic["record_count"]} records · {rule} · {len(summary["levels"])} stories{gravity} · '
+            f'roof {value * 1000:.1f} mm {axis} · {state}')
+
+
+def saved_histories(parent, name, record=RECORD, kind=KIND, label=None):
     root = store_root(parent, name)
     if not root.is_dir():
         return []
@@ -460,13 +578,13 @@ def saved_histories(parent, name):
                 continue
     rows = []
     for _, entry in sorted(entries, reverse=True)[:LISTED]:
-        path = entry / RECORD
+        path = entry / record
         try:
             if path.is_symlink() or not path.is_file():
                 continue
             report = json.loads(path.read_bytes())
-            if report.get("kind") == KIND:
-                rows.append((entry.name, summary_label(report)))
+            if report.get("kind") == kind:
+                rows.append((entry.name, (label or summary_label)(report)))
         except (OSError, ValueError, KeyError, TypeError):
             continue
     return rows
@@ -482,11 +600,14 @@ def saved_section(rows, url_for, heading, anchor):
 
 def setup_page(token, workspace, values=None, error=""):
     saved = saved_section(saved_histories(workspace, STORE), history_url, "Saved earthquake time histories", "saved-histories")
+    suites = saved_section(saved_histories(workspace, SUITE_STORE, SUITE_RECORD, SUITE_KIND, suite_label), suite_url,
+                           "Saved record suites", "saved-suites")
     return f'''<div class="page-head"><div><p class="eyebrow">OpenSees time history</p><h1>Earthquake time history</h1>
       <p>Shake a building frame with a recorded ground motion and follow every floor through time: displacement, story
       drift, floor acceleration and base shear, each checked against an independent solution.</p></div>
-      <div><a class="secondary" href="/example/time-history">Open the solved example</a></div></div>
-    {setup_form(token, values, error)}{saved}
+      <div class="head-actions"><a class="secondary" href="/example/time-history">Open the solved example</a>
+        <a class="secondary" href="/example/time-history-suite">Open the solved suite of seven records</a></div></div>
+    {setup_form(token, values, error)}{suites}{saved}
     <section class="diagnostics" aria-labelledby="wind-entry"><h2 id="wind-entry">Wind gust time history</h2>
       <div class="panel padded"><p>Gust loading starts from a frame analysis under CFD story loads. Open a saved frame
       analysis of your case and add a wind speed record there, or study the
@@ -541,7 +662,7 @@ def metric_tiles(report):
         floor = ("Peak roof acceleration", f"{abs(acceleration) / GRAVITY_M_S2 * 1000:.2f}", "milli-g", f"{acceleration_axis} direction")
     else:
         strongest, direction = max(((c["peak_ground_acceleration_g"], a.upper()) for a, c in excitation["components"].items()))
-        scaling = report.get("spectrum_scaling")
+        scaling = report.get("spectrum_scaling") or report.get("suite_scaling")
         scaled = f' · scaled × {scaling["factor"]:.3f}' if scaling else ""
         lead = (("Peak ground acceleration", f"{strongest:.3f}", "g",
                  f'{direction} component · {excitation["duration_s"]:g} s record{scaled}'),)
@@ -643,11 +764,16 @@ def model_facts(report):
         ("Damping", f'Rayleigh · {damping["ratio"] * 100:g} % of critical at {anchors[0]:.3f} s and {anchors[1]:.3f} s'),
         ("Gravity", weight),
         ("Record", record),
-        ("Analysis step", f'{report["time_step_s"]:.4g} s · {report["steps_per_sample"]} per record sample · '
+        ("Analysis step", f'{report["time_step_s"]:.4g} s · {report["steps_per_sample"]} per record sample{refined(report)} · '
                           f'histories stored every {report["stored_step_s"]:.4g} s'),
         ("Solvers", solvers),
     )
     return '<dl class="fact-grid">' + "".join(f"<div><dt>{label}</dt><dd>{value}</dd></div>" for label, value in facts) + "</dl>"
+
+
+def refined(report):
+    count = report.get("time_step_refinements")
+    return f' · halved {count} time{"s" if count != 1 else ""} to meet the time step check' if count else ""
 
 
 def reading(report):
@@ -687,6 +813,12 @@ def reading(report):
             points.insert(0, f'The record was multiplied by <strong>{scaling["factor"]:.3f}</strong> so that its 5 %-damped '
                              f'spectrum stays at or above {required_level(scaling)} from {low:.2f} s to {high:.2f} s. '
                              f'It only just reaches that level at {scaling["controlling_period_s"]:.2f} s.')
+        together = report.get("suite_scaling")
+        if together:
+            points.insert(0, f'This record is one of a suite. It was multiplied by <strong>{together["factor"]:.3f}</strong>: '
+                             f'{together["fit_factor"]:.3f} fits its spectrum to the design spectrum and '
+                             f'{together["suite_factor"]:.3f} lifts the whole suite until the average spectrum reaches the '
+                             'required level. The suite page shows that average.')
     return '<ul class="reading">' + "".join(f"<li>{point}</li>" for point in points) + "</ul>"
 
 
@@ -771,19 +903,22 @@ def gravity_section(report):
           <th scope="col">θ along Y</th></tr></thead><tbody>{rows}</tbody></table></div></section>'''
 
 
-def assumptions(report, sample):
+def shared_assumptions(report):
     if "p_delta" in report:
-        shared = ("Linear elastic members with rigid floor diaphragms and fixed column bases. Gravity enters only as the "
-                  "linearised story P-Δ effect of the floor weights: member bowing (P-δ), axial shortening, yielding, cracking "
-                  "and foundation flexibility are not modelled, so the result holds only while the structure stays elastic. ")
-    elif report["excitation"]["type"] == "wind_gust":
-        shared = ("Linear elastic members with rigid floor diaphragms and fixed column bases. Gravity load, second-order (P-Δ) "
-                  "effects, yielding, cracking and foundation flexibility are not modelled, so the result holds only while the "
-                  "structure stays elastic. ")
-    else:
-        shared = ("Linear elastic members with rigid floor diaphragms and fixed column bases. Gravity load and its second-order "
-                  "(P-Δ) effect were left out of this run. Yielding, cracking and foundation flexibility are not modelled, so "
-                  "the result holds only while the structure stays elastic. ")
+        return ("Linear elastic members with rigid floor diaphragms and fixed column bases. Gravity enters only as the "
+                "linearised story P-Δ effect of the floor weights: member bowing (P-δ), axial shortening, yielding, cracking "
+                "and foundation flexibility are not modelled, so the result holds only while the structure stays elastic. ")
+    if report.get("excitation", {}).get("type") == "wind_gust":
+        return ("Linear elastic members with rigid floor diaphragms and fixed column bases. Gravity load, second-order (P-Δ) "
+                "effects, yielding, cracking and foundation flexibility are not modelled, so the result holds only while the "
+                "structure stays elastic. ")
+    return ("Linear elastic members with rigid floor diaphragms and fixed column bases. Gravity load and its second-order "
+            "(P-Δ) effect were left out of this run. Yielding, cracking and foundation flexibility are not modelled, so "
+            "the result holds only while the structure stays elastic. ")
+
+
+def assumptions(report, sample):
+    shared = shared_assumptions(report)
     if report["excitation"]["type"] == "wind_gust":
         text = ("Every story load follows the squared ratio of wind speed to its record mean, with all floors gusting "
                 "together. This overstates along-wind gust loads on a large building, and it does not capture vortex "
@@ -793,7 +928,10 @@ def assumptions(report, sample):
     else:
         text = ("The same horizontal ground acceleration acts under every column; vertical motion and soil–structure "
                 "interaction are not included. ")
-        if "spectrum_scaling" in report:
+        if "suite_scaling" in report:
+            text += ("One record of a suite is not a design check by itself: design values come from the mean or the largest "
+                     "response of the whole suite, combined with gravity loads.")
+        elif "spectrum_scaling" in report:
             text += ("This record was scaled on its own until its spectrum covers the required level over the whole range, "
                      "which asks more of one record than a rule applied to the average of several. One scaled record is "
                      "still not a design check: codes ask for several records selected for the site, state their own "
@@ -805,12 +943,17 @@ def assumptions(report, sample):
     return f'<p class="assumptions">{shared}{text}</p>' + (f'<p class="assumptions">{note}</p>' if note else "")
 
 
+@cache
+def sample_hashes():
+    paths = [*SEISMIC_RECORDS.values(), *(path for _, paths in SUITE_RECORDS for path in paths.values())]
+    return frozenset(sha256(path.read_bytes()).hexdigest() for path in paths)
+
+
 def uses_sample(report):
     hashes = report["sha256"]
     if report["excitation"]["type"] == "wind_gust":
         return hashes["wind_record"] == sha256(GUST_RECORD.read_bytes()).hexdigest()
-    return all(hashes[f"record_{axis}"] == sha256(SEISMIC_RECORDS[axis].read_bytes()).hexdigest()
-               for axis in report["excitation"]["components"])
+    return all(hashes[f"record_{axis}"] in sample_hashes() for axis in report["excitation"]["components"])
 
 
 def downloads(base, report):

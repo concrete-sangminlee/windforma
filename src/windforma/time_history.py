@@ -23,6 +23,7 @@ GRAVITY_M_S2 = 9.80665
 ANCHOR_FREQUENCY_RATIO = 5.0
 MASS_TARGET = 0.9
 POINTS_PER_PERIOD = 25
+MAX_REFINEMENTS = 4
 MAX_BYTES = 8 * 1024 * 1024
 MAX_SAMPLES = 60000
 MAX_STEPS = 120000
@@ -326,6 +327,20 @@ def direction_periods(omega, shapes, mass, axes):
     return periods
 
 
+def oscillator_demand(records, dt, period, factor):
+    import numpy as np
+
+    omega = 2 * pi / period
+    substeps = max(1, ceil(SCALING_CHECK_POINTS * dt / period - 1e-9))
+    samples = len(next(iter(records.values())))
+    times = np.arange((samples - 1) * substeps + 1) * (dt / substeps)
+    ground = np.column_stack([np.interp(times, np.arange(samples) * dt, factor * values) for values in records.values()])
+    count = ground.shape[1]
+    history = newmark_history(omega**2 * np.eye(count), np.ones(count), 2 * TARGET_DAMPING * omega, 0.0, -ground,
+                              dt / substeps, np.zeros(count))
+    return omega**2 * float(np.sqrt(np.sum(np.max(np.abs(history), axis=0)**2)))
+
+
 def spectrum_scaling(records, dt, target, fundamental):
     import numpy as np
 
@@ -335,15 +350,7 @@ def spectrum_scaling(records, dt, target, fundamental):
     shape = (target["sds_g"], target["sd1_g"], target["long_period_s"])
     factor, index = scale_factor(spectra, design_spectrum(grid, *shape), target["required_ratio"], GRAVITY_M_S2)
     controlling = float(grid[index])
-    omega = 2 * pi / controlling
-    substeps = max(1, ceil(SCALING_CHECK_POINTS * dt / controlling - 1e-9))
-    samples = len(next(iter(records.values())))
-    times = np.arange((samples - 1) * substeps + 1) * (dt / substeps)
-    ground = np.column_stack([np.interp(times, np.arange(samples) * dt, factor * values) for values in records.values()])
-    count = ground.shape[1]
-    history = newmark_history(omega**2 * np.eye(count), np.ones(count), 2 * TARGET_DAMPING * omega, 0.0, -ground,
-                              dt / substeps, np.zeros(count))
-    independent = omega**2 * float(np.sqrt(np.sum(np.max(np.abs(history), axis=0)**2)))
+    independent = oscillator_demand(records, dt, controlling, factor)
     required = target["required_ratio"] * float(design_spectrum(controlling, *shape)) * GRAVITY_M_S2
     display = spectrum_periods()
     shown = {axis: factor * response_spectrum(values, dt, TARGET_DAMPING, display)[1] for axis, values in records.items()}
@@ -487,32 +494,40 @@ def solve(ops, frame, stories, modes, ratio, requested, record_dt, samples, dire
         checks["p_delta_stiffness"] = errors["p_delta_relative"] <= LIMITS["solver_relative"]
     alpha, beta = rayleigh(float(omega[0]), ratio)
     substeps = substeps_for(requested, record_dt, significant_period(reduced_omega, reduced_shapes, mass, directions), samples)
-    dt, steps = record_dt / substeps, (samples - 1) * substeps
-    times = np.linspace(0., record_dt * (samples - 1), steps + 1)
     start = preload * static.reshape(-1)
-    forcing = forcing_for(times, stiffness, mass, static.reshape(-1))
+    count = len(frame.zs)
+    progress.report("reference")
+    for refinements in range(MAX_REFINEMENTS + 1):
+        dt, steps = record_dt / substeps, (samples - 1) * substeps
+        times = np.linspace(0., record_dt * (samples - 1), steps + 1)
+        forcing = forcing_for(times, stiffness, mass, static.reshape(-1))
+        independent = newmark_history(stiffness, mass, alpha, beta, forcing, dt, start)
+        exact, ratios = exact_history(reduced_omega, reduced_shapes, mass, alpha, beta, forcing, dt, start)
+        accurate = peak_error(frame, exact.reshape(steps + 1, count, 3), independent.reshape(steps + 1, count, 3))[1]
+        if accurate or requested or 2 * steps > MAX_STEPS or refinements == MAX_REFINEMENTS:
+            break
+        substeps *= 2
     try:
         displacement, acceleration = transient(ops, frame, alpha, beta, dt, steps, excite_for(loads),
                                                scale_loads(loads, preload) if preload else None, gravity)
     finally:
         ops.wipe()
-    progress.report("newmark")
-    independent = newmark_history(stiffness, mass, alpha, beta, forcing, dt, start)
     errors["newmark_relative"], checks["newmark_solution"] = trace_error(independent, displacement, floors)
-    progress.report("exact")
-    exact, ratios = exact_history(reduced_omega, reduced_shapes, mass, alpha, beta, forcing, dt, start)
-    count = len(frame.zs)
     errors["peak_relative"], checks["time_step_accuracy"] = peak_error(
         frame, exact.reshape(steps + 1, count, 3), displacement.reshape(steps + 1, count, 3))
     summary = {"frame": frame_summary(frame, alpha, beta, ratio, omega, ratios),
                "modes": modal_rows(frame, omega, reduced_omega, shapes), "steps_per_sample": substeps}
+    if refinements:
+        summary["time_step_refinements"] = refinements
     if second_order is not None:
         summary["p_delta"] = second_order
     return checks, errors, summary, elastic, times, displacement, acceleration, static
 
 
-def analyze_ground_motion(model_raw: bytes, records: dict[str, bytes], drift_limit_pct=None, target=None) -> dict:
+def analyze_ground_motion(model_raw: bytes, records: dict[str, bytes], drift_limit_pct=None, target=None, shared=None) -> dict:
     model = read_building(model_raw)
+    if target is not None and shared is not None:
+        raise ValueError("Scale a record to its own design spectrum or as part of a suite, not both")
     target = None if target is None else read_target(target)
     if set(records) != set(model["record_scale"]):
         raise ValueError("Provide one ground motion file for each direction that has a scale factor")
@@ -551,7 +566,8 @@ def analyze_ground_motion(model_raw: bytes, records: dict[str, bytes], drift_lim
 
     def scale_to_target(omega, shapes, mass):
         progress.report("scaling")
-        scaling.update(spectrum_scaling(scaled, record_dt, target, direction_periods(omega, shapes, mass, list(scaled))))
+        periods = direction_periods(omega, shapes, mass, list(scaled))
+        scaling.update(spectrum_scaling(scaled, record_dt, target, periods) if shared is None else shared(periods))
         for axis in scaled:
             scaled[axis] = scaling["factor"] * scaled[axis]
 
@@ -559,12 +575,12 @@ def analyze_ground_motion(model_raw: bytes, records: dict[str, bytes], drift_lim
         checks, errors, summary, stiffness, times, displacement, acceleration, _ = solve(
             ops, frame, reference_pattern(frame, stories), model["modes"], model["damping_ratio"], model["steps_per_sample"],
             record_dt, samples, [d for d, axis in enumerate(AXES) if axis in scaled], forcing_for, excite_for,
-            before_forcing=scale_to_target if target is not None else None, gravity=gravity)
+            before_forcing=scale_to_target if target is not None or shared is not None else None, gravity=gravity)
     finally:
         ops.wipe()
     if gravity is not None:
         summary["p_delta"] = {"gravity_load_factor": model[GRAVITY_KEY], **summary["p_delta"]}
-    if scaling:
+    if target is not None:
         errors["spectrum_scaling_relative"] = abs(scaling["independent_ratio"] - 1)
         checks["spectrum_scaling"] = errors["spectrum_scaling_relative"] <= SCALING_TOLERANCE
     stride = stored_stride(samples, summary["steps_per_sample"], len(frame.zs))
@@ -595,7 +611,7 @@ def analyze_ground_motion(model_raw: bytes, records: dict[str, bytes], drift_lim
         "points_per_shortest_period": float(periods[0]) * spectrum_substeps(samples, record_dt, float(periods[0])) / record_dt,
     }
     if scaling:
-        report["spectrum_scaling"] = scaling
+        report["spectrum_scaling" if shared is None else "suite_scaling"] = scaling
     return report
 
 

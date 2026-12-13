@@ -64,7 +64,15 @@
     head.append(titles);
     if (spec.series.length > 1 || references.length) {
       const legend = element("ul", "chart-legend");
+      if (spec.mutedLabel && spec.series.some(item => item.muted)) {
+        const row = element("li");
+        const swatch = element("i");
+        swatch.dataset.muted = "";
+        row.append(swatch, document.createTextNode(spec.mutedLabel));
+        legend.append(row);
+      }
       spec.series.forEach((item, index) => {
+        if (item.muted) return;
         const row = element("li");
         const swatch = element("i");
         swatch.dataset.series = String(item.slot || index + 1);
@@ -188,7 +196,7 @@
           items.push(node("path", { class: "area", "data-series": slot,
             d: `${path}V${base}H${sx(item.points[0][0]).toFixed(1)}Z` }));
         }
-        const line = node("path", { class: "series", d: path, "data-series": slot });
+        const line = node("path", { class: item.muted ? "series muted" : "series", d: path, "data-series": slot });
         if (clip) line.setAttribute("clip-path", `url(#${clip})`);
         if (item.dash) line.setAttribute("data-dash", "");
         items.push(line);
@@ -198,7 +206,8 @@
       });
       const cursor = node("line", { class: "cursor", visibility: "hidden" });
       const crosshair = node("line", { class: "crosshair", visibility: "hidden" });
-      const dots = spec.series.map((item, index) => node("circle", { class: "marker", "data-series": String(item.slot || index + 1), r: 5, visibility: "hidden" }));
+      const dots = spec.series.map((item, index) => node("circle", { class: item.muted ? "marker muted" : "marker",
+        "data-series": String(item.slot || index + 1), r: item.muted ? 3 : 5, visibility: "hidden" }));
       items.push(crosshair, cursor, ...dots);
       svg.replaceChildren(...items);
       frame.cursor = cursor;
@@ -259,6 +268,7 @@
         frame.dots[order].setAttribute("cx", sx(point[0]));
         frame.dots[order].setAttribute("cy", sy(scaleY(point[1])));
         frame.dots[order].setAttribute("visibility", "visible");
+        if (item.muted) return;
         const row = element("li");
         const swatch = element("i");
         swatch.dataset.series = String(item.slot || order + 1);
