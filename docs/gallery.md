@@ -36,6 +36,12 @@ Every response spectrum analysis also moves the seismic force by 5 % of the plan
 
 ![Accidental torsion of a long, narrow plan: the plan with the moved force, the reading and the torsion of every story](images/workspace-accidental-torsion.jpg)
 
+## Member forces in two directions
+
+With design values, a response spectrum analysis also states the seismic force of every column and beam end and combines the two directions as KDS 41 17 00:2022 §8.1.3 asks. In seismic design category D the bundled ten-story frame takes 100 % of one direction plus 30 % of the other: the axial force of a first-story corner column rises from 626 kN to 795 kN. `member-forces.csv` lists every member end with both rules of the code. [Member forces in two directions](time-history.md#member-forces-in-two-directions)
+
+![Seismic member forces of the bundled response spectrum analysis: the reading and the largest design forces of every story](images/workspace-member-forces.jpg)
+
 ## Design spectrum of a site in Korea
 
 On the time history form, choose the seismic zone and the site class in place of S<sub>DS</sub> and S<sub>D1</sub>. For seismic zone I on site class S4 the effective ground acceleration is 0.22 g, the site coefficients are 1.36 and 1.96, and the design accelerations 0.4987 g and 0.2875 g. The result page lists every step with its clause in KDS 41 17 00:2022 and KDS 17 10 00:2024. [Design spectrum of a site in Korea](time-history.md#design-spectrum-of-a-site-in-korea)

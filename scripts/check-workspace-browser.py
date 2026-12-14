@@ -320,6 +320,50 @@ def check_solved_example(page, url: str, output: Path, *, accessibility: bool) -
         audit_accessibility(page, output, "example-structural-import")
 
 
+def check_member_table(page, report) -> None:
+    members = report["seismic_design"]["member_forces"]
+    rule = members["governing_rule"]
+    page.get_by_role("heading", name="Seismic member forces in two directions").wait_for()
+    table = page.get_by_role("region", name="Largest design member forces of every story")
+    rows = table.locator("tbody tr")
+    assert rows.count() == len(report["levels"])
+    quantities = (("columns", "axial_n"), ("columns", "moment_nm"), ("columns", "shear_n"), ("beams", "moment_nm"),
+                  ("beams", "shear_n"))
+    for row, story in zip(range(rows.count()), reversed(members["stories"]), strict=True):
+        cells = rows.nth(row).locator("td").all_inner_texts()
+        assert rows.nth(row).locator("th").inner_text() == story["id"]
+        assert cells == [f'{story[kind][name][rule]["value"] / 1000:,.0f}' for kind, name in quantities], (story["id"], cells)
+
+
+def check_member_values(report, path: Path) -> None:
+    code, members = report["seismic_design"], report["member_forces"]
+    block = code["member_forces"]
+    assert (block["seismic_design_category"], block["clause"], block["governing_rule"]) == ("D", "8.1.3.3", "100_30")
+    assert report["checks"]["member_equilibrium"] and report["errors"]["member_equilibrium_relative"] <= 1e-6
+    factors = {axis: code["force_factor"] * row["correction_factor"] for axis, row in code["directions"].items()}
+    assert block["force_factor"] == factors and abs(code["force_factor"] - 1 / 4.5) <= 1e-15
+    with path.open(newline="") as handle:
+        rows = list(csv.DictReader(handle))
+    assert len(rows) == 8 * len(members["columns"]) + 3 * len(members["beams"])
+    names = members["column_forces"]
+    for index, column in enumerate(members["columns"]):
+        for component, name in enumerate(names):
+            row = rows[index * len(names) + component]
+            assert (row["member"], row["story_id"], float(row["x_m"]), float(row["y_m"]), row["force"]) == (
+                "column", column["story"], column["x_m"], column["y_m"], name)
+            design = {axis: factors[axis] * (abs(members["directions"][axis]["columns"][index][component])
+                                             + abs(members["directions"][axis]["accidental_torsion"]["columns"][index][component]))
+                      for axis in ("x", "y")}
+            assert abs(float(row["design_x_direction"]) - design["x"]) <= 1e-9 * max(design["x"], 1)
+            assert abs(float(row["design_y_direction"]) - design["y"]) <= 1e-9 * max(design["y"], 1)
+            combined = max(design["x"] + 0.3 * design["y"], 0.3 * design["x"] + design["y"])
+            assert abs(float(row["combined_100_30"]) - combined) <= 1e-9 * max(combined, 1)
+            assert abs(float(row["combined_srss"]) - (design["x"] ** 2 + design["y"] ** 2) ** 0.5) <= 1e-9 * max(combined, 1)
+            assert row["governing_value"] == row["combined_100_30"]
+    largest = block["stories"][0]["columns"]["axial_n"]["100_30"]
+    assert members["columns"][largest["member"]]["story"] == report["levels"][0]["id"]
+
+
 def check_response_spectrum(page, url: str, output: Path, *, accessibility: bool) -> None:
     page.goto(f"{url}/time-history")
     page.get_by_role("link", name="Open the solved response spectrum analysis").click()
@@ -346,8 +390,10 @@ def check_response_spectrum(page, url: str, output: Path, *, accessibility: bool
     page.get_by_role("heading", name="Design values to KDS 41 17 00:2022", exact=True).wait_for()
     page.get_by_text("Within the KDS allowable drift", exact=True).wait_for()
     for label in ("Modes included · met", "Combination of the modes · met", "Level of the spectrum · met", "Sway stability · met",
-                  "Accidental torsion · met", "Modal response · passed", "All of the mass · passed", "Accidental torsion · passed"):
+                  "Accidental torsion · met", "Modal response · passed", "All of the mass · passed", "Accidental torsion · passed",
+                  "Member forces · passed"):
         page.get_by_text(label, exact=True).wait_for()
+    check_member_table(page, bundled)
     assert page.evaluate("document.documentElement.scrollWidth === innerWidth")
     check_printed_report(page, output, "example-response-spectrum", SPECTRUM_RECORD.read_bytes(), view=True, legend=MODE_SHAPE)
     if accessibility:
@@ -383,13 +429,14 @@ def check_response_spectrum(page, url: str, output: Path, *, accessibility: bool
     files = download_files(page, output, "response-spectrum", (
         ("Analysis record", "response-spectrum.json"), ("Combined story response", "story-response.csv"),
         ("Modal response", "modal-response.csv"), ("KDS design values of every story", "design-values.csv"),
-        ("Building model", "building.json")))
+        ("Design member forces in two directions", "member-forces.csv"), ("Building model", "building.json")))
     args = [sys.executable, "-m", "windforma", "analyze-response-spectrum", "--model", files["building.json"], "--design-sds", "0.5",
             "--design-sd1", "0.3", "--design-long-period", "5", "--drift-limit-pct", "1.5",
             "--design-system", "steel-intermediate-moment-frame", "--seismic-class", "ii"]
     raw = files["response-spectrum.json"].read_bytes()
     assert subprocess.check_output(args) == raw
-    for style, filename in (("story-csv", "story-response.csv"), ("modes-csv", "modal-response.csv"), ("design-csv", "design-values.csv")):
+    for style, filename in (("story-csv", "story-response.csv"), ("modes-csv", "modal-response.csv"), ("design-csv", "design-values.csv"),
+                            ("members-csv", "member-forces.csv")):
         assert subprocess.check_output([*args, "--format", style]) == files[filename].read_bytes(), filename
     report = json.loads(raw)
     assert report["kind"] == "opensees_frame_response_spectrum" and all(report["checks"].values())
@@ -418,6 +465,8 @@ def check_response_spectrum(page, url: str, output: Path, *, accessibility: bool
     assert abs(design["drift"]["governing"]["design_drift_ratio"] - worst) <= 1e-12 and design["drift"]["allowable_ratio"] == 0.020
     page.get_by_text("Within the KDS allowable drift" if worst <= 0.020 else "Above the KDS allowable drift", exact=True).wait_for()
     assert all(row["met"] for row in design["conditions"])
+    check_member_values(report, files["member-forces.csv"])
+    check_member_table(page, report)
     page.get_by_text("All of them are met.", exact=False).wait_for()
     assert page.get_by_role("region", name="Combined story response values").locator("tbody tr").count() == 5
     assert page.evaluate("document.documentElement.scrollWidth === innerWidth")

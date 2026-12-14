@@ -139,21 +139,24 @@ def static_error(frame, elastic, expected, state, carried, floors):
     return worst
 
 
-def checked_torsion(ops, frame, system, gravity, shears, edges, solve, part=MODES_PART):
+def checked_torsion(ops, frame, system, gravity, shears, edges, solve, part=MODES_PART, collect=None):
     import numpy as np
 
-    count, twists, worst = len(frame.zs), {}, 0.0
+    count, twists, worst, collected = len(frame.zs), {}, 0.0, {}
     for axis, story_shears in shears.items():
         torsion = direction_torsion(frame, system.stiffness, AXES.index(axis), story_shears, edges[axis], part)
+        collected[axis] = []
         for load, expected in torsion.cases:
             pattern = {"diaphragm": [tuple(load[3 * k:3 * k + 3]) for k in range(count)],
                        "column_vertical": [np.zeros(frame.per_level) for _ in range(count)]}
             state, _ = solve(ops, frame, pattern, gravity)
             carried = column_resultants(ops, frame)
+            if collect is not None:
+                collected[axis].append(collect(ops, frame, system.elastic @ expected))
             ops.wipe()
             worst = max(worst, static_error(frame, system.elastic, expected, state, carried, system.floors[:3]))
         twists[axis] = torsion
-    return twists, worst
+    return twists, worst, collected
 
 
 def summary(directions: dict) -> dict:

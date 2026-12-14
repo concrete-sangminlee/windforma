@@ -3,6 +3,7 @@
 from html import escape
 
 from .accidental_torsion import KEY as TORSION_KEY
+from .member_forces import KEY as MEMBERS_KEY
 from .seismic_design import AMPLIFIED_CATEGORIES, CATEGORY_KEY, KEY, RESPONSE_SPECTRUM, TIME_HISTORY
 from .site_spectrum import MAP_FLOOR, SHORT_PERIOD_AMPLIFICATION, SITE_KEY, STIFF_DEEP, UNCLEAR_DEPTH
 from .workspace_frame import bar
@@ -274,6 +275,9 @@ def design_section(summary):
       {share} of the equivalent static base shear (§7.3.3.5), and judges drift with the
       displacement C<sub>d</sub> δ<sub>xe</sub> / I<sub>E</sub> of Eq. (7.2-13) against the allowable drift of Table 8.2-1.''')
     torsion = TORSION_KEY in block
+    members = MEMBERS_KEY in block
+    paired = ('The forces of the columns and beams, with the two directions combined by §8.1.3, are under '
+              '<a href="#members-heading">Seismic member forces in two directions</a> below. ') if members else ""
     twisted = ("; drift is at the plan edge and contains the accidental torsion, and the torsional moment of every story is "
                'listed under <a href="#torsion-heading">Accidental torsion</a>' if torsion else "")
     return f'''<section class="diagnostics design-values" aria-labelledby="design-heading"><h2 id="design-heading">Design values to {escape(block["code"])}</h2>
@@ -290,8 +294,8 @@ def design_section(summary):
       <p class="assumptions">{combined}Windforma applies C<sub>m</sub> to the design value of each direction, and takes drift at the
       plan edge that moves most, which is never below the drift at the mass centre that KDS names. Story drift follows
       Eq. ({"7.3-7" if spectral(block) else "7.2-13"}) applied to the reduced elastic displacement, so it is the elastic drift times C<sub>d</sub> / R. The
-      stability coefficient of Eq. (7.2-14) is the elastic coefficient divided by I<sub>E</sub>. Not included: {"" if torsion else "accidental torsion, "}the
-      combination of the two directions for member design, vertical seismic force, special seismic loads
+      stability coefficient of Eq. (7.2-14) is the elastic coefficient divided by I<sub>E</sub>. {paired}Not included: {"" if torsion else "accidental torsion, "}{"" if members else "the combination of the two directions for member design, "}vertical
+      seismic force, special seismic loads
       with the overstrength factor Ω<sub>0</sub>, whether this system is permitted for the height and seismic design
       category of the building, the other irregularities of Tables 5.3-1 and 5.3-2, and member design itself. The approximate period uses the plain formula for moment
       frames, without infill walls. Confirm every factor in the edition you design to.</p></div></section>'''

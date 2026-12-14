@@ -222,6 +222,8 @@ def main() -> None:
                     capture("/example/response-spectrum", "workspace-response-spectrum.jpg", 1386, prepare=first_mode)
                     capture("/example/response-spectrum", "workspace-response-spectrum-modes.jpg", 1250, prepare=first_mode,
                             clip=".frame-layout", width=1440)
+                    capture("/example/response-spectrum", "workspace-member-forces.jpg", 1300,
+                            clip='section[aria-labelledby="members-heading"]')
                     capture("/time-history", "workspace-accidental-torsion.jpg", 1300, prepare=narrow_plan,
                             clip='section[aria-labelledby="torsion-heading"]', width=1180)
                     capture("/time-history", "workspace-site-spectrum-form.jpg", 1000, prepare=site_choice,

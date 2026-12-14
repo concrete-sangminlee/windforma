@@ -24,6 +24,7 @@ from windforma.runner import foam_command
 from windforma.stl_mesh import background_mesh
 from windforma.workspace import workspace_server
 from windforma.accidental_torsion import KEY as TORSION_KEY
+from windforma.member_forces import KEY as MEMBERS_KEY, member_csv
 from windforma.seismic_design import KEY as DESIGN_KEY, design_csv, spectrum_design_values
 from windforma.site_spectrum import SITE_KEY, site_spectrum
 from windforma.spectrum_analysis import modes_csv, story_csv
@@ -32,6 +33,7 @@ from windforma.workspace_example import (
     FRAME_LOADS, FRAME_MODEL, FRAME_RECORD, FRAME_SCHEDULE, GUST_HISTORY, GUST_RECORD, SEISMIC_MODEL, SEISMIC_RECORD, SEISMIC_RECORDS,
     SPECTRUM_RECORD, SUITE_DESIGN, SUITE_RECORD, SUITE_RECORDS, TOWER,
 )
+from windforma.workspace_members import MEMBER_FILE
 from windforma.workspace_shell import mark_current, render_page, report_sheet, section_key
 from windforma.workspace_static import STATIC_TYPES, static_asset
 from windforma.workspace_surface import surface_scene
@@ -315,7 +317,8 @@ class ServerTests(unittest.TestCase):
             self.assertEqual(workspace.get(f"{base}?file={spectrum.RECORD}")[2], SPECTRUM_RECORD.read_bytes())
             self.assertEqual(workspace.get(f"{base}?file={spectrum.MODEL}")[2], SEISMIC_MODEL.read_bytes())
             for filename, content in ((spectrum.STORIES, story_csv(record)), (spectrum.MODES, modes_csv(record)),
-                                      (spectrum.DESIGN_FILE, design_csv(record))):
+                                      (spectrum.DESIGN_FILE, design_csv(record)),
+                                      (MEMBER_FILE, member_csv(record, record[DESIGN_KEY]))):
                 status, headers, body = workspace.get(f"{base}?file={filename}")
                 self.assertEqual(status, 200)
                 self.assertIn(filename, headers["Content-Disposition"])
@@ -787,12 +790,19 @@ class ResponseSpectrumPageTests(unittest.TestCase):
                          "/example/response-spectrum?file=modal-response.csv", "/example/response-spectrum?file=design-values.csv",
                          "2 × 2 bays · 10 stories · design spectrum SDS 0.5 g, SD1 0.3 g along X and Y", "<p>extra</p>"):
             self.assertIn(expected, page)
-        self.assertEqual((page.count('data-state="passed"'), page.count('data-state="review"')), (9 + 6, 0))
+        self.assertEqual((page.count('data-state="passed"'), page.count('data-state="review"')), (10 + 6, 0))
         shown = sum(row["effective_mass_ratio"] >= workspace_spectrum.SHOWN_MASS_SHARE for row in x["modes"] + y["modes"])
-        modes, stories, torsion, design = (page.index(f'id="{name}-heading"') for name in ("modes", "stories", "torsion", "design"))
+        modes, stories, torsion, design, members, checks = (page.index(f'id="{name}-heading"') for name in (
+            "modes", "stories", "torsion", "design", "members", "gravity"))
         self.assertEqual(page.count('<tr><th scope="row">', modes, stories), shown)
         self.assertEqual(page.count('<tr><th scope="row">', stories, torsion), len(report["levels"]))
         self.assertEqual(page.count('<tr><th scope="row">', torsion, design), len(report["levels"]))
+        self.assertEqual(page.count('<tr><th scope="row">', members, checks), len(report["levels"]))
+        for expected in ("Seismic member forces in two directions", "KDS 41 17 00:2022 §8.1.3.3",
+                         "Member forces · passed", "/example/response-spectrum?file=member-forces.csv",
+                         "only the design member forces above combine the two directions"):
+            self.assertIn(expected, page)
+        self.assertLess(design, members)
         animated = sum(row["mode"] <= len(report["modes"]) and row["effective_mass_ratio"] >= workspace_spectrum.SHOWN_MASS_SHARE
                        for row in x["modes"] + y["modes"])
         self.assertEqual(page.count("data-show-mode="), animated)
@@ -807,6 +817,7 @@ class ResponseSpectrumPageTests(unittest.TestCase):
         report = self.report
         del report["directions"]["x"], report["p_delta"], report["drift_check"], report[DESIGN_KEY]
         del report["checks"]["p_delta_stiffness"], report["accidental_torsion"]["directions"]["x"]
+        del report[MEMBERS_KEY]["directions"]["x"]
         for level in report["levels"]:
             for key in ("displacement_m", "drift_ratio", "story_shear_n"):
                 del level[key]["x"]
@@ -820,7 +831,7 @@ class ResponseSpectrumPageTests(unittest.TestCase):
                         "Gravity and sway stability", "Gravity (P-Δ) ·", "including the P-Δ shear", "design-values.csv",
                         "Displacement X (mm)"):
             self.assertNotIn(missing, page)
-        self.assertEqual(page.count('data-state="passed"'), 8)
+        self.assertEqual(page.count('data-state="passed"'), 9)
         self.assertEqual(workspace_spectrum.summary_label(report),
                          f'10 stories · SDS 0.5 g · SD1 0.3 g · roof {report["directions"]["y"]["roof_displacement_m"] * 1000:.1f} mm Y · '
                          'verified')
@@ -917,7 +928,7 @@ class ResponseSpectrumPageTests(unittest.TestCase):
                          'and it contains the <a href="#torsion-heading">accidental torsion</a> below',
                          "L03 · Y direction · elastic · with accidental torsion",
                          "and vertical motion and soil–structure interaction are not included",
-                         "Not included: the\n      combination of the two directions"):
+                         "Not included: vertical\n      seismic force", "are under <a href=\"#members-heading\">Seismic member forces in two directions</a>"):
             self.assertIn(expected, page)
 
     def test_accidental_torsion_states_an_irregular_plan_and_its_amplification(self):
@@ -975,8 +986,9 @@ class ResponseSpectrumPageTests(unittest.TestCase):
     def test_record_from_before_the_accidental_torsion_still_opens(self):
         report = self.report
         del report[TORSION_KEY], report["checks"][TORSION_KEY], report["errors"]["accidental_torsion_relative"]
+        del report[MEMBERS_KEY], report["checks"]["member_equilibrium"], report["errors"]["member_equilibrium_relative"]
         block = report[DESIGN_KEY]
-        del block[TORSION_KEY], block["seismic_design_category"]
+        del block[TORSION_KEY], block["seismic_design_category"], block[MEMBERS_KEY]
         block["conditions"] = [row for row in block["conditions"] if row["key"] != TORSION_KEY]
         for level in report["levels"]:
             for axis in ("x", "y"):
@@ -985,10 +997,11 @@ class ResponseSpectrumPageTests(unittest.TestCase):
             del level["design_torsional_moment_nm"]
         page = self.render(report)
         for missing in ('id="torsion-heading"', "torsion-plan", "Seismic design category", "Accidental torsion · ",
+                        'id="members-heading"', "Member forces · ", "member-forces.csv", "design member forces above",
                         "with accidental torsion", "accidental torsion included"):
             self.assertNotIn(missing, page)
         for expected in ("vertical motion, accidental torsion and soil–structure interaction are not included",
-                         "Not included: accidental torsion, the\n      combination of the two directions"):
+                         "Not included: accidental torsion, the combination of the two directions for member design, vertical"):
             self.assertIn(expected, page)
         self.assertEqual((page.count('data-state="passed"'), page.count('data-state="review"')), (8 + 5, 0))
         self.assertNotIn("design_accidental_torsional_moment_nm", design_csv(report))

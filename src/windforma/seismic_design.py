@@ -5,6 +5,7 @@ from io import StringIO
 from math import fsum
 
 from .accidental_torsion import KEY as TORSION_KEY, SUITE_DRIFT_KEY
+from .member_forces import KEY as MEMBERS_KEY, design_block
 from .time_history import AXES, GRAVITY_M_S2
 
 
@@ -262,8 +263,12 @@ def spectrum_design_values(report: dict, design: dict) -> dict:
                            design_category(spectrum["sds_g"], spectrum["sd1_g"], design["seismic_class"]))
     source = {"method": RESPONSE_SPECTRUM, "combination": report["combination"]["rule"],
               "mode_count": report["combination"]["mode_count"]}
-    return code_values(design, source, spectrum, report["levels"], elastic, stories,
-                       spectrum_conditions(report, list(directions)), report.get("p_delta"), torsion)
+    block = code_values(design, source, spectrum, report["levels"], elastic, stories,
+                        spectrum_conditions(report, list(directions)), report.get("p_delta"), torsion)
+    if MEMBERS_KEY in report:
+        factors = {axis: block["force_factor"] * row["correction_factor"] for axis, row in block["directions"].items()}
+        block[MEMBERS_KEY] = design_block(report, factors, torsion["amplified"], block[CATEGORY_KEY]["governing"])
+    return block
 
 
 def design_csv(summary: dict) -> str:
