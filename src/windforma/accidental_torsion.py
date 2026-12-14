@@ -13,6 +13,9 @@ ECCENTRICITY_PERCENT = 5
 IRREGULAR_ABOVE = 1.2
 LARGEST_AMPLIFICATION = 3.0
 EQUAL_EDGES_RELATIVE = 1e-9
+MODES_PART = "combined_modes"
+RECORDS_PART = "records"
+SUITE_DRIFT_KEY = "drift_ratio_with_accidental_torsion"
 
 
 class Torsion(NamedTuple):
@@ -59,21 +62,26 @@ def torque_loads(count, story_moments):
     return loads
 
 
-def edge_drift(frame, axis, modal_edges, twist):
+def plan_edges(frame, axis, values):
+    lines = frame.ys if axis == "x" else frame.xs
+    return [(lines[0], list(values)), (lines[-1], list(values))]
+
+
+def edge_drift(frame, axis, base_edges, twist, part=MODES_PART):
     count = len(frame.zs)
     added = drift_fields(frame, twist.reshape(count, 3))[axis]["edges"]
     rows = []
     for k in range(count):
-        edges = [{"value": float(modal[k] + abs(extra[k])), "edge_m": position, "combined_modes": float(modal[k]),
+        edges = [{"value": float(base[k] + abs(extra[k])), "edge_m": position, part: float(base[k]),
                   "accidental_torsion": float(abs(extra[k]))}
-                 for (position, modal), (_, extra) in zip(modal_edges, added, strict=True)]
+                 for (position, base), (_, extra) in zip(base_edges, added, strict=True)]
         largest = max(row["value"] for row in edges)
         rows.append(max((row for row in edges if row["value"] >= largest * (1 - EQUAL_EDGES_RELATIVE)),
                         key=lambda row: row["edge_m"]))
     return rows
 
 
-def direction_torsion(frame, stiffness, d, shears, modal_edges) -> Torsion:
+def direction_torsion(frame, stiffness, d, shears, base_edges, part=MODES_PART) -> Torsion:
     import numpy as np
 
     count, axis = len(frame.zs), AXES[d]
@@ -91,8 +99,8 @@ def direction_torsion(frame, stiffness, d, shears, modal_edges) -> Torsion:
     if np.any(factors > 1):
         raised = torque_loads(count, factors * moments)
         cases.append((raised, np.linalg.solve(stiffness, raised)))
-    drift = edge_drift(frame, axis, modal_edges, cases[1][1])
-    amplified = edge_drift(frame, axis, modal_edges, cases[-1][1])
+    drift = edge_drift(frame, axis, base_edges, cases[1][1], part)
+    amplified = edge_drift(frame, axis, base_edges, cases[-1][1], part)
     worst = int(np.argmax(ratios))
     block = {
         "plan_dimension_m": width, "eccentricity_m": eccentricity, "irregular": bool(np.any(ratios > IRREGULAR_ABOVE)),
@@ -129,6 +137,23 @@ def static_error(frame, elastic, expected, state, carried, floors):
         if size > floor:
             worst = max(worst, float(np.max(np.abs(state[d::3] - expected[d::3])) / size))
     return worst
+
+
+def checked_torsion(ops, frame, system, gravity, shears, edges, solve, part=MODES_PART):
+    import numpy as np
+
+    count, twists, worst = len(frame.zs), {}, 0.0
+    for axis, story_shears in shears.items():
+        torsion = direction_torsion(frame, system.stiffness, AXES.index(axis), story_shears, edges[axis], part)
+        for load, expected in torsion.cases:
+            pattern = {"diaphragm": [tuple(load[3 * k:3 * k + 3]) for k in range(count)],
+                       "column_vertical": [np.zeros(frame.per_level) for _ in range(count)]}
+            state, _ = solve(ops, frame, pattern, gravity)
+            carried = column_resultants(ops, frame)
+            ops.wipe()
+            worst = max(worst, static_error(frame, system.elastic, expected, state, carried, system.floors[:3]))
+        twists[axis] = torsion
+    return twists, worst
 
 
 def summary(directions: dict) -> dict:

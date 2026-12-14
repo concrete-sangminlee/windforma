@@ -153,7 +153,7 @@ class BundledSuiteTests(unittest.TestCase):
     def test_bundled_suite_states_every_record_and_consistent_design_values(self):
         statistic_block = BUNDLED["statistic"]
         self.assertEqual((BUNDLED["schema_version"], BUNDLED["kind"], BUNDLED["verified"]), (1, KIND, True))
-        self.assertEqual(BUNDLED["checks"], {"records_verified": True, "suite_scaling": True})
+        self.assertEqual(BUNDLED["checks"], {"records_verified": True, "accidental_torsion": True, "suite_scaling": True})
         self.assertEqual((statistic_block["rule"], statistic_block["record_count"]), ("mean", len(SUITE_RECORDS)))
         self.assertEqual(BUNDLED["sha256"]["model"], sha256(SEISMIC_MODEL.read_bytes()).hexdigest())
         self.assertEqual([row["name"] for row in BUNDLED["records"]], [name for name, _ in SUITE_RECORDS])
@@ -199,7 +199,7 @@ class SuiteAnalysisTests(unittest.TestCase):
         suite, kept = pulses(3), {}
         summary = analyze_suite(model(), suite, drift_limit_pct="1.0", keep=lambda index, turned, raw: kept.__setitem__(index, raw))
         self.assertTrue(summary["verified"], summary["checks"])
-        self.assertEqual(summary["checks"], {"records_verified": True})
+        self.assertEqual(summary["checks"], {"records_verified": True, "accidental_torsion": True})
         self.assertEqual((summary["statistic"]["rule"], summary["statistic"]["record_count"]), ("largest", 3))
         self.assertNotIn("spectrum_scaling", summary)
         self.assertEqual(len(summary["response_spectra"]["record_pseudo_acceleration_m_s2"]), 3)
@@ -242,7 +242,7 @@ class SuiteAnalysisTests(unittest.TestCase):
         scaled = analyze_suite(model(), suite, target=TARGET, keep=lambda index, turned, raw: kept.__setitem__(index, raw))
         scaling = scaled["spectrum_scaling"]
         self.assertTrue(scaled["verified"], scaled["checks"])
-        self.assertEqual(scaled["checks"], {"records_verified": True, "suite_scaling": True})
+        self.assertEqual(scaled["checks"], {"records_verified": True, "accidental_torsion": True, "suite_scaling": True})
         self.assertLess(scaled["errors"]["spectrum_scaling_relative"], SCALING_TOLERANCE)
         self.assertEqual((scaling["mode"], scaling["combination"]), (SUITE_MEAN, "single_component"))
         self.assertNotIn("response_spectra", scaled)
@@ -266,7 +266,7 @@ class SuiteAnalysisTests(unittest.TestCase):
         scaled = analyze_suite(model(), suite, target=TARGET, scaling=EACH_RECORD)
         scaling = scaled["spectrum_scaling"]
         self.assertTrue(scaled["verified"], scaled["checks"])
-        self.assertEqual(scaled["checks"], {"records_verified": True})
+        self.assertEqual(scaled["checks"], {"records_verified": True, "accidental_torsion": True})
         self.assertEqual(scaling["mode"], EACH_RECORD)
         self.assertNotIn("suite_factor", scaling)
         for index, (_, records) in enumerate(suite):
@@ -352,16 +352,17 @@ class SuiteAnalysisTests(unittest.TestCase):
             self.assertGreaterEqual(direction["design_base_shear_n"], 0.85 * direction["static_base_shear_n"] * (1 - 1e-12))
         self.assertEqual({row["key"]: row["met"] for row in block["conditions"]},
                          {"scaling_level": False, "scaling_range": True, "long_period": True, "components_exchanged": True,
-                          "second_order": False})
+                          "accidental_torsion": True, "second_order": False})
         self.assertNotIn("stability", block)
         rows = list(csv.reader(StringIO(design_csv({DESIGN_KEY: block}))))
         self.assertEqual(rows[0], ["story_id", "top_z_m", "direction", "design_story_shear_n", "design_displacement_m",
-                                   "design_drift_ratio", "allowable_drift_ratio", "drift_utilization"])
+                                   "design_drift_ratio", "allowable_drift_ratio", "drift_utilization",
+                                   "design_accidental_torsional_moment_nm"])
         self.assertEqual(len(rows), 1 + 2 * len(plain["levels"]))
         roof = block["levels"][-1]
         self.assertEqual(rows[-1], [roof["id"], repr(roof["z_m"]), "y", repr(roof["design_story_shear_n"]["y"]),
                                     repr(roof["design_displacement_m"]["y"]), repr(roof["design_drift_ratio"]["y"]), "0.01",
-                                    repr(roof["drift_utilization"]["y"])])
+                                    repr(roof["drift_utilization"]["y"]), repr(roof["design_torsional_moment_nm"]["y"])])
 
     def test_invalid_requests_stop_before_any_analysis(self):
         suite = pulses(2)
@@ -396,7 +397,7 @@ class SuiteAnalysisTests(unittest.TestCase):
         stages = [(record["stage"], record.get("part")) for record in records if "total" not in record]
         self.assertEqual(stages, [(f"record-{index}", part) for index in (1, 2)
                                   for part in ("model", "scaling", "reference", "spectrum", "report")]
-                         + [("statistics", None), ("report", None)])
+                         + [("statistics", None), ("torsion", None), ("torsion", "model"), ("report", None)])
         steps = [record for record in records if "total" in record]
         self.assertEqual({(record["stage"], record["part"]) for record in steps}, {("record-1", "transient"), ("record-2", "transient")})
         self.assertEqual(progress.SCOPES, [])
@@ -405,7 +406,7 @@ class SuiteAnalysisTests(unittest.TestCase):
             analyze_suite(two_way(), pairs(2, 60), exchange=True)
         scopes = [json.loads(line.removeprefix(progress.PREFIX))["stage"] for line in stream.getvalue().splitlines()
                   if line.startswith(progress.PREFIX)]
-        self.assertEqual(list(dict.fromkeys(scopes)), ["record-1", "record-2", "record-3", "record-4", "statistics", "report"])
+        self.assertEqual(list(dict.fromkeys(scopes)), ["record-1", "record-2", "record-3", "record-4", "statistics", "torsion", "report"])
 
 
 @unittest.skipUnless(HAS_OPENSEES, "requires numpy and OpenSeesPy")

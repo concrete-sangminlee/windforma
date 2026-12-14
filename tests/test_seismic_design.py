@@ -3,6 +3,7 @@ from importlib.util import find_spec
 import json
 import unittest
 
+from windforma.accidental_torsion import SUITE_DRIFT_KEY
 from windforma.design_spectrum import design_spectrum
 from windforma.seismic_design import (CLASSES, KEY, RESPONSE_SPECTRUM, SYSTEMS, TIME_HISTORY, approximate_period, design_csv,
                                       design_values, period_limit_coefficient, response_coefficient, spectrum_design_values)
@@ -89,7 +90,7 @@ class DesignValueTests(unittest.TestCase):
         self.assertAlmostEqual(x["design_base_shear_n"] / 1000, 960.84, places=2)
         first = block["levels"][0]
         self.assertAlmostEqual(first["design_story_shear_n"]["x"], x["design_base_shear_n"], places=3)
-        drift = self.summary["levels"][2]["peak_drift_ratio"]["x"]["design"] * 4.5 / 5
+        drift = self.summary["levels"][2][SUITE_DRIFT_KEY]["x"]["value"] * 4.5 / 5
         self.assertEqual((block["drift"]["governing"]["id"], block["drift"]["governing"]["axis"]), ("L03", "x"))
         self.assertAlmostEqual(block["drift"]["governing"]["design_drift_ratio"], drift, places=15)
         self.assertAlmostEqual(block["levels"][2]["drift_utilization"]["x"], drift / 0.015, places=12)
@@ -109,7 +110,7 @@ class DesignValueTests(unittest.TestCase):
                                summary["overturning_moment_nm"]["y"]["design"] * 1.2 / 5 * y["correction_factor"], places=3)
         self.assertEqual({row["key"]: row["met"] for row in block["conditions"]},
                          {"scaling_level": False, "scaling_range": True, "long_period": True, "components_exchanged": False,
-                          "second_order": True})
+                          "accidental_torsion": True, "second_order": True})
         elastic = summary["p_delta"]["largest_stability_coefficient"]
         self.assertEqual((block["stability"]["largest"]["story"], block["stability"]["largest"]["axis"]),
                          (elastic["story"], elastic["axis"]))
@@ -126,7 +127,7 @@ class DesignValueTests(unittest.TestCase):
         block = design_values(summary, CHOICE)
         self.assertEqual({row["key"]: row["met"] for row in block["conditions"]},
                          {"scaling_level": True, "scaling_range": False, "long_period": False, "components_exchanged": True,
-                          "second_order": False})
+                          "accidental_torsion": True, "second_order": False})
         self.assertNotIn("stability", block)
         summary["model"]["record_scale"] = {"y": 1.0}
         summary["spectrum_scaling"]["target"]["required_ratio"] = 0.9
@@ -154,7 +155,7 @@ class DesignValueTests(unittest.TestCase):
         block = design_values(self.summary, CHOICE)
         self.assertGreater(block["directions"]["y"]["correction_factor"], 1.3)
         for level, source in zip(block["levels"], self.summary["levels"], strict=True):
-            self.assertAlmostEqual(level["design_drift_ratio"]["y"], source["peak_drift_ratio"]["y"]["design"] * 0.9, places=15)
+            self.assertAlmostEqual(level["design_drift_ratio"]["y"], source[SUITE_DRIFT_KEY]["y"]["value"] * 0.9, places=15)
 
     def test_stability_limit_depends_on_the_system(self):
         block = design_values(self.summary, {"system": "rc_ordinary_moment_frame", "seismic_class": "ii"})

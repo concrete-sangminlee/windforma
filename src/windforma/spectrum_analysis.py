@@ -172,7 +172,7 @@ def analyze_response_spectrum(model_raw: bytes, spectrum, combination=CQC, drift
     gravity = [model[GRAVITY_KEY] * GRAVITY_M_S2 * mass for mass in frame.masses] if GRAVITY_KEY in model else None
     count = len(frame.zs)
     axes = [axis for axis in AXES if axis in model["record_scale"]]
-    directions, responses, twists = {}, {}, {}
+    directions, responses = {}, {}
     try:
         system = linear_model(ops, frame, reference_pattern(frame, stories), model["modes"], gravity)
         checks, errors, omega, shapes = system.checks, system.errors, system.reduced_omega, system.reduced_shapes
@@ -198,20 +198,9 @@ def analyze_response_spectrum(model_raw: bytes, spectrum, combination=CQC, drift
             errors["modal_static_relative"] = max(errors["modal_static_relative"], static_error(
                 response["displacement"][:, index], carried, state, shears, system.floors[:3]))
         progress.report("torsion")
-        errors["accidental_torsion_relative"] = 0.0
-        for axis in axes:
-            combined = responses[axis]["combined"]
-            torsion = accidental_torsion.direction_torsion(frame, system.stiffness, AXES.index(axis), combined["shear"],
-                                                           combined["drift"])
-            for load, expected in torsion.cases:
-                pattern = {"diaphragm": [tuple(load[3 * k:3 * k + 3]) for k in range(count)],
-                           "column_vertical": [np.zeros(frame.per_level) for _ in range(count)]}
-                state, _ = static_response(ops, frame, pattern, gravity)
-                carried = accidental_torsion.column_resultants(ops, frame)
-                ops.wipe()
-                errors["accidental_torsion_relative"] = max(errors["accidental_torsion_relative"], accidental_torsion.static_error(
-                    frame, system.elastic, expected, state, carried, system.floors[:3]))
-            twists[axis] = torsion
+        twists, errors["accidental_torsion_relative"] = accidental_torsion.checked_torsion(
+            ops, frame, system, gravity, {axis: responses[axis]["combined"]["shear"] for axis in axes},
+            {axis: responses[axis]["combined"]["drift"] for axis in axes}, static_response)
         for axis in axes:
             response = responses[axis]
             share, combined = response["share"], response["combined"]

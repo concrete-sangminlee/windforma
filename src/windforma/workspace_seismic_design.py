@@ -210,8 +210,8 @@ def condition_text(row, block):
                  f'{worst["value"]:.3f} times the mean of its two ends')
         if not twist["irregular"]:
             return "Accidental torsion", f"{moved}, not above 1.2: no torsional irregularity (Table 5.3-1, type H-1)."
-        dynamic = ("A response spectrum analysis is a dynamic analysis, which §7.1 accepts for an irregular building in every "
-                   "seismic design category.")
+        dynamic = (f'{"A response spectrum analysis" if spectral(block) else "A linear time history analysis"} is a dynamic '
+                   "analysis, which §7.1 accepts for an irregular building in every seismic design category.")
         if twist["amplified"]:
             return "Accidental torsion", (f"{moved}, above 1.2: torsional irregularity H-1 (Table 5.3-1). In seismic design "
                                           f"category {category} the torsional moments carry A<sub>x</sub>, up to "

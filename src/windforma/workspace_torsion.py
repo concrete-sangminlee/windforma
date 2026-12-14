@@ -2,7 +2,7 @@
 
 from html import escape
 
-from .accidental_torsion import KEY
+from .accidental_torsion import KEY, SUITE_DRIFT_KEY
 from .seismic_design import AMPLIFIED_CATEGORIES, CATEGORY_KEY, KEY as DESIGN_KEY
 
 
@@ -68,9 +68,28 @@ def plan_figure(report):
       X runs to the right and Y upwards.</figcaption></figure>'''
 
 
+def suite(report):
+    return SUITE_DRIFT_KEY in report["levels"][0]
+
+
+def twisted_drift(report, level, axis):
+    return level[SUITE_DRIFT_KEY][axis] if suite(report) else level["drift_ratio"][axis]
+
+
 def largest_share(report, axis):
-    return max(((level["drift_ratio"][axis]["accidental_torsion"] / level["drift_ratio"][axis]["combined_modes"], level["id"])
-                for level in report["levels"]), key=lambda item: item[0])
+    shares = []
+    for level in report["levels"]:
+        drift = twisted_drift(report, level, axis)
+        base = drift["value"] - drift["accidental_torsion"]
+        shares.append((drift["accidental_torsion"] / base if base > 0 else 0.0, level["id"]))
+    return max(shares, key=lambda item: item[0])
+
+
+def shear_name(report):
+    if suite(report):
+        rule = "mean" if report["statistic"]["rule"] == "mean" else "largest"
+        return f"story shear of the suite (the {rule} of the record peaks)"
+    return "combined story shear"
 
 
 def verdict(report):
@@ -154,7 +173,7 @@ def table_note(report):
                        f'it belongs to seismic design categories {" and ".join(AMPLIFIED_CATEGORIES)}.'))
         return (f'The moment is the torsional moment about the vertical axis for member design: the design story shear × the '
                 f'eccentricity{factor}, acting in either sense. {ratio} {applied}')
-    return (f'The moment is elastic: the combined story shear × the eccentricity, acting in either sense. {ratio} '
+    return (f'The moment is elastic: the {shear_name(report)} × the eccentricity, acting in either sense. {ratio} '
             'A<sub>x</sub> = (δ<sub>max</sub> / (1.2 δ<sub>avg</sub>))², between 1 and '
             f'{twist["largest_amplification"]:g}, is listed for reference; whether it applies depends on the seismic design '
             'category.')
@@ -165,16 +184,25 @@ def torsion_section(report):
     if not twist:
         return ""
     stiffness = " with its P-Δ stiffness" if "p_delta" in report else ""
+    if suite(report):
+        added = ("the largest edge drift of the twist is added to the story drift of the suite. That drift is the largest at "
+                 "either plan edge and the twist may be largest at the other one, so the sum is on the safe side. The drift "
+                 "charts, the story table and the drift limit check above show the records alone; the KDS design drift includes "
+                 "the twist")
+        within = "every time history"
+    else:
+        added = ("the edge drift of the twist is added to the combined drift of the modes at each plan edge, in the less "
+                 "favourable sense")
+        within = "the 3D modal analysis"
     return f'''<section class="diagnostics accidental-torsion" aria-labelledby="torsion-heading">
       <h2 id="torsion-heading">Accidental torsion</h2>
       <div class="torsion-overview">{plan_figure(report)}<div class="panel padded reading-panel">{reading(report)}</div></div>
       <p>{table_note(report)}</p>
       {story_table(report)}
       <p class="assumptions">Windforma applies the accidental torsion as static floor torques on the same frame{stiffness}. The
-      torsional moment of a story is its combined story shear times the eccentricity ({escape(twist["code"])} §7.2.6.4), and the
-      edge drift of the twist is added to the combined drift of the modes at each plan edge, in the less favourable sense.
-      The displacement ratio of Table 5.3-1 and A<sub>x</sub> of Eq. (7.2-11) come from one static solution under the
-      floor forces that give the combined story shears, moved to either side. A<sub>x</sub> is taken from that solution
+      torsional moment of a story is its {shear_name(report)} times the eccentricity ({escape(twist["code"])} §7.2.6.4), and
+      {added}. The displacement ratio of Table 5.3-1 and A<sub>x</sub> of Eq. (7.2-11) come from one static solution under
+      the floor forces that give these story shears, moved to either side. A<sub>x</sub> is taken from that solution
       without iteration and is never below 1. The plan dimension is the distance between the outer column lines; a floor
-      that reaches beyond them needs a larger eccentricity. Torsion from an uneven column layout is part of the 3D modal
-      analysis itself.</p></section>'''
+      that reaches beyond them needs a larger eccentricity. Torsion from an uneven column layout is part of {within}
+      itself.</p></section>'''

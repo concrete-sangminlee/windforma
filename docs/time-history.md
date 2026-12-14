@@ -306,7 +306,7 @@ The first mode carries most of the base shear, and the higher modes add 6 %. The
 
 ### Accidental torsion
 
-Nobody knows exactly where the weight of a real floor sits, or how stiff each frame really is. KDS 41 17 00:2022 therefore moves the seismic force by 5 % of the plan dimension across it, to either side of the centre of mass (§7.2.6.4). Off centre, the force also twists the floors, and the frames at the plan edges move more. Every response spectrum analysis includes this; nothing has to be chosen.
+Nobody knows exactly where the weight of a real floor sits, or how stiff each frame really is. KDS 41 17 00:2022 therefore moves the seismic force by 5 % of the plan dimension across it, to either side of the centre of mass (§7.2.6.4). Off centre, the force also twists the floors, and the frames at the plan edges move more. Every response spectrum analysis and every suite of records includes this; nothing has to be chosen.
 
 | Step | What Windforma does | KDS 41 17 00:2022 |
 | --- | --- | --- |
@@ -328,13 +328,20 @@ In the files, `--format story-csv` holds the same values, and `--format design-c
 
 Where the code leaves room, Windforma states its reading:
 
-- §7.3 does not say how accidental torsion enters a response spectrum analysis. Windforma applies the static rule of §7.2.6.4 to the combined story shears.
+- §7.3 does not say how accidental torsion enters a response spectrum analysis or a time history. Windforma applies the static rule of §7.2.6.4 to the combined story shears, or to the design story shears of a suite.
 - Table 5.3-1 words the irregularity H-1 with story displacements, so the ratio is formed from the end displacements of every floor, the same ratio as in A<sub>x</sub>.
 - Eq. (7.2-11) names 3.0 as the largest A<sub>x</sub> and no smallest value. Windforma never takes it below 1, so the moment is never reduced.
 - A<sub>x</sub> comes from one static solution and is not iterated with the amplified moments.
 - The plan dimension is the distance between the outer column lines. A floor that reaches beyond them needs a larger eccentricity.
 - When both plan edges drift alike to nine digits, as on a symmetric plan, the edge on the positive side is reported.
-- A response spectrum analysis is a dynamic analysis, which §7.1 accepts for an irregular building in every seismic design category.
+- A response spectrum analysis and a linear time history are dynamic analyses, which §7.1 accepts for an irregular building in every seismic design category.
+
+**A suite of records** carries the same accidental torsion. The story shears are the design values of the suite, the mean of the record peaks with seven or more records and the largest of them with fewer, and the static twist is solved on the frame of the records. Two things differ from a response spectrum analysis:
+
+- The story drift of a suite is the largest at either plan edge, and the records do not say at which edge. Windforma adds the largest edge drift of the twist to it, which is on the safe side when the two are largest at different edges.
+- The drift charts, the story table and the project drift limit of the suite show the records alone. The accidental torsion has its own section on the page and enters the KDS design values: the design torsional moments, the design drift and the allowable drift check.
+
+In the bundled suite the force is moved by 0.65 m along X and 0.6 m along Y, as for the response spectrum analysis. The first story carries 3,619 kN along X, so its torsional moment is 3,619 kN × 0.65 m = 2,352 kN·m, and its design value 2,352 × 1.2 / 5 × C<sub>m</sub> 1.106 = 625 kN·m. The twist raises the drift of the third story along X from 0.409 % to 0.439 %. The plan is not torsionally irregular: the larger end moves at most 1.074 times the mean.
 
 In every run OpenSees is loaded with the story forces and then with the torsional moments. Its floor displacements and rotations must agree with the floor model, and its columns must carry the same story shears and story torques, to a relative 10⁻⁶. The bundled example agrees to 5.7 × 10⁻¹².
 
@@ -409,9 +416,9 @@ The solved suite of seven records is read as a reinforced concrete intermediate 
 | C<sub>m</sub> | 1.106 | 1.388 |
 | Design base shear | 961 kN | 941 kN |
 
-In both directions the reduced base shear is below 85 % of the equivalent static one, so the 85 % rule governs the forces. The design story drift is 0.409 % × 0.9 = 0.368 % in the third story along X, a quarter of the 1.5 % allowed for class I. The largest stability coefficient is 0.019, far below 0.10.
+In both directions the reduced base shear is below 85 % of the equivalent static one, so the 85 % rule governs the forces. The design story drift, accidental torsion included, is 0.439 % × 0.9 = 0.395 % in the third story along X, a quarter of the 1.5 % allowed for class I. The largest stability coefficient is 0.019, far below 0.10.
 
-The bundled suite is scaled to 100 % of the design spectrum and each record runs in one orientation, so its result page shows two conditions as open. Run the same suite the way KDS asks for two directions, scaled to 117 % and with X and Y exchanged, and the elastic base shear rises to 4,441 kN along X and 4,393 kN along Y. The reduced values, 1,066 kN and 1,054 kN, are then above 85 % of V, C<sub>m</sub> is 1 and they are the design base shears. The design story drift becomes 0.466 % in the third story along Y. The bundled records are synthetic and only demonstrate the workflow.
+The bundled suite is scaled to 100 % of the design spectrum and each record runs in one orientation, so its result page shows two conditions as open. Run the same suite the way KDS asks for two directions, scaled to 117 % and with X and Y exchanged, and the elastic base shear rises to 4,441 kN along X and 4,393 kN along Y. The reduced values, 1,066 kN and 1,054 kN, are then above 85 % of V, C<sub>m</sub> is 1 and they are the design base shears. The design story drift becomes 0.549 % × 0.9 = 0.494 % in the third story along Y, accidental torsion included. The bundled records are synthetic and only demonstrate the workflow.
 
 A response spectrum analysis of the same frame, with the same system and class, gives an elastic base shear of 4,019 kN along X and 3,945 kN along Y. The reduced values, 965 kN and 947 kN, are just above 85 % of V, so C<sub>m</sub> is 1 and they are the design base shears. The design story drift, accidental torsion included, is 0.514 % × 0.9 = 0.463 % in the third story along Y, 31 % of the 1.5 % allowed.
 
@@ -426,23 +433,23 @@ KDS attaches conditions to a linear time history and to a response spectrum anal
 | Scaling range | The spectra are compared over 0.2 T to 1.5 T or more | §7.3.4.1(2) |
 | Long-period transition | T<sub>L</sub> is 5 s | §7.2.2 |
 | Both orientations | With two directions: every record also ran with X and Y exchanged | §7.3.4.1(2) |
+| Accidental torsion | Always: the seismic force is moved by 5 % of the plan dimension, and the row states whether the plan is torsionally irregular and whether A<sub>x</sub> applies | §7.2.6.4, §7.2.6.5, Table 5.3-1 |
 | Sway stability | The weight of the building acts in the analysis (P-Δ) and θ of every story is within θ<sub>max</sub> | Eq. (7.2-14), (7.2-15), §7.3.3.6 |
 
-The long-period transition and sway stability apply to both methods; the other rows belong to a suite of records. A response spectrum analysis has four rows of its own:
+The long-period transition, accidental torsion and sway stability apply to both methods; the other rows belong to a suite of records. A response spectrum analysis has three rows of its own:
 
 | Condition | Met when | KDS 41 17 00:2022 |
 | --- | --- | --- |
 | Modes included | The combined modes move at least 90 % of the mass in each direction. Windforma combines all modes, so this is met | §7.3.3.1(1) |
 | Combination of the modes | The modes are combined by CQC, or by SRSS while no two modes that each move at least 1 % of the mass in one direction have periods within 25 % of each other | §7.3.3.5(1) |
 | Level of the spectrum | The scale factor of every analysed direction is at least 1, so the design spectrum acts at full size | Eq. (7.3-3) |
-| Accidental torsion | Always: the seismic force is moved by 5 % of the plan dimension, and the row states whether the plan is torsionally irregular and whether A<sub>x</sub> applies | §7.2.6.4, §7.2.6.5, Table 5.3-1 |
 
 ### Readings and limits
 
 Where the code leaves room, Windforma states its reading:
 
 - C<sub>m</sub> is found for each direction from the design value of the base shear of the suite, and applied to the design values of that direction.
-- Drift is taken at the plan edge that moves most. KDS names the drift at the mass centre, and at the corners for plan irregularity H-1 in seismic design categories C and D (§7.2.8.1); the edge value is never smaller. In a response spectrum analysis the edge drift includes the accidental torsion.
+- Drift is taken at the plan edge that moves most. KDS names the drift at the mass centre, and at the corners for plan irregularity H-1 in seismic design categories C and D (§7.2.8.1); the edge value is never smaller. The design drift includes the accidental torsion.
 - Eq. (7.2-14) divides by C<sub>d</sub> the drift that Eq. (7.2-13) multiplied by C<sub>d</sub> / I<sub>E</sub>, which leaves the elastic stability coefficient divided by I<sub>E</sub>.
 - §7.3.3.6 says for the response spectrum method that P-Δ is not considered again when the analysis includes it. Windforma reads the same for a time history, so a run with P-Δ does not amplify its drift a second time. Without P-Δ the stability condition stays open.
 - KDS asks for CQC when the periods of successive modes lie within 25 %. Windforma looks at successive modes among those that move at least 1 % of the mass in the analysed direction, because a mode that does not respond to that direction adds nothing to the combination.
@@ -450,7 +457,6 @@ Where the code leaves room, Windforma states its reading:
 
 What the design values do not include:
 
-- Accidental torsion in a suite of records: it is worked out for a response spectrum analysis only.
 - The combination of the two directions for member design, the vertical seismic force and the special seismic loads with the overstrength factor Ω<sub>0</sub>. The code asks for all of them; Windforma does not compute them.
 - The plan and vertical irregularities of Tables 5.3-1 and 5.3-2 other than the torsional irregularity H-1.
 - Whether the structural system is permitted for the height and the seismic design category of the building.
