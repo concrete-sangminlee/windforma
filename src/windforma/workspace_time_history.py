@@ -98,7 +98,8 @@ SITE_CLASSES = (("", "Choose a site class"), ("s1", "S1 · rock"), ("s2", "S2 ·
 SITE_VARIANTS = {"s4-stiff": ("s4", STIFF_DEEP), "s5-unclear": ("s5", UNCLEAR_DEPTH)}
 SITE_FIELDS = ("site_zone", "site_class", "site_map")
 FIELD_NAMES = tuple(key for key, *_ in (*BUILDING, *FRAME, *MOTION, *DESIGN)) + SITE_FIELDS + (
-    "motion", "orientation", "suite_scaling", "design_system", "seismic_class", "damping", "gravity", "gravity_factor", "drift_limit")
+    "motion", "orientation", "suite_scaling", "design_system", "seismic_class", "damping", "gravity", "gravity_factor", "drift_limit",
+    "live_load", "roof_live_load", "parking_or_assembly")
 DESIGN_REQUIRED = ("design_sds", "design_sd1", "design_long_period")
 RECORDS_ONLY = ("scaling_lower", "scaling_upper", "scaling_level", "damping")
 UPLOADS = ("record_x", "record_y")
@@ -163,6 +164,7 @@ def setup_form(token, values=None, error=""):
     grades = "".join(f'<option value="{value}"{" selected" if grade == value else ""}>{escape(label)}</option>'
                      for value, label in CLASS_CHOICES)
     designing = " open" if system or grade else ""
+    parking = " checked" if values.get("parking_or_assembly") == "yes" else ""
     return f'''<form method="post" action="/time-history" enctype="multipart/form-data" class="panel setup" id="time-history-setup"
       data-source="{escape(chosen)}" data-busy="Running OpenSees…" data-analysis-progress="/analysis-progress"><input type="hidden" name="progress">
     <h2>Set up an earthquake time history</h2>
@@ -255,7 +257,16 @@ def setup_form(token, values=None, error=""):
         <div class="setup-fields"><div class="setup-field"><label for="design-system">Structural system</label>
             <select id="design-system" name="design_system">{systems}</select></div>
           <div class="setup-field"><label for="seismic-class">Seismic class</label>
-            <select id="seismic-class" name="seismic_class">{grades}</select></div></div></details></fieldset>
+            <select id="seismic-class" name="seismic_class">{grades}</select></div></div>
+        <div data-for-spectrum><p class="path">A column or a beam is designed for the earthquake together with the weight it
+          carries. Enter the live load of the floors, and Windforma puts it with the floor weight and the roof live load on
+          the beams, solves the frame and combines the member forces with the earthquake by the strength design
+          combinations of KDS 41 12 00, 1.7.1. Take the live load of your use from the design load code. Leave it empty to
+          skip.</p>
+          <div class="setup-fields">{field(values, "live_load", "Live load of the floors (kN/m², optional)", "", "optional")}
+            {field(values, "roof_live_load", "Roof live load (kN/m²)", "", "optional")}
+            <label class="check-row"><input type="checkbox" name="parking_or_assembly" value="yes"{parking}>Parking or
+              public assembly</label></div></div></details></fieldset>
     <fieldset><legend>4 · Damping, gravity and check</legend>
       <p class="path"><span data-for-records>Damping is the energy the building loses as it sways; 5 % is the usual
       assumption for concrete frames in earthquakes and 2 % for steel.</span><span data-for-spectrum>Damping is the

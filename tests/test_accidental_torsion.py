@@ -16,7 +16,7 @@ from windforma.seismic_design import (
 )
 from windforma.spectrum_analysis import analyze_response_spectrum, story_csv
 from windforma.time_history import building_frame, read_building
-from windforma.workspace_example import SEISMIC_MODEL, SPECTRUM, SPECTRUM_RECORD, SUITE_DESIGN, SUITE_RECORD
+from windforma.workspace_example import SEISMIC_MODEL, SPECTRUM, SPECTRUM_GRAVITY, SPECTRUM_RECORD, SUITE_DESIGN, SUITE_RECORD
 
 from test_record_suite import TARGET, pairs
 from test_time_history import model
@@ -376,7 +376,8 @@ class OpenSeesTorsionTests(unittest.TestCase):
                     self.assertAlmostEqual(row["value"], row["combined_modes"] + row["accidental_torsion"], places=15)
 
     def test_bundled_frame_reproduces_the_recorded_torsion(self):
-        report = analyze_response_spectrum(SEISMIC_MODEL.read_bytes(), SPECTRUM, drift_limit_pct="1.5", design=SUITE_DESIGN)
+        report = analyze_response_spectrum(SEISMIC_MODEL.read_bytes(), SPECTRUM, drift_limit_pct="1.5", design=SUITE_DESIGN,
+                                           gravity_loads=SPECTRUM_GRAVITY)
         self.assertTrue(report["checks"][KEY])
         for axis, direction in report[KEY]["directions"].items():
             recorded = RECORD[KEY]["directions"][axis]

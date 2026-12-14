@@ -5,7 +5,7 @@ from hashlib import sha256
 from io import StringIO
 from math import isfinite, pi
 
-from . import accidental_torsion, member_forces, p_delta, progress
+from . import accidental_torsion, load_combinations, member_forces, p_delta, progress
 from .design_spectrum import TARGET_DAMPING, design_spectrum, number
 from .drift_check import DriftLimitError
 from .frame_analysis import drift_fields, modal_rows
@@ -159,7 +159,8 @@ def drift_check(levels, axes, limit):
             "exceeded_count": sum(row["status"] == "exceeds" for row in intervals)}
 
 
-def analyze_response_spectrum(model_raw: bytes, spectrum, combination=CQC, drift_limit_pct=None, design=None) -> dict:
+def analyze_response_spectrum(model_raw: bytes, spectrum, combination=CQC, drift_limit_pct=None, design=None,
+                              gravity_loads=None) -> dict:
     model = read_building(model_raw)
     spectrum = read_spectrum(spectrum)
     if combination not in COMBINATIONS:
@@ -168,6 +169,10 @@ def analyze_response_spectrum(model_raw: bytes, spectrum, combination=CQC, drift
         drift_limit_pct = read_limit(drift_limit_pct)
     if design is not None:
         design = read_design(design)
+    if gravity_loads is not None:
+        if design is None:
+            raise ValueError("Load combinations need the design values: choose the structural system and the seismic class")
+        gravity_loads = load_combinations.read_gravity(gravity_loads)
     import numpy as np
     import openseespy.opensees as ops
 
@@ -217,6 +222,11 @@ def analyze_response_spectrum(model_raw: bytes, spectrum, combination=CQC, drift
         member_torsion = {axis: {member_forces.TORSION_PART: twisted[axis][1][0],
                                  **({member_forces.AMPLIFIED_PART: twisted[axis][2][0]} if len(twisted[axis]) > 2 else {})}
                           for axis in axes}
+        gravity_block = None
+        if gravity_loads is not None:
+            progress.report("loads")
+            gravity_block = load_combinations.gravity_forces(ops, frame, gravity_loads)
+            errors["gravity_equilibrium_relative"] = gravity_block["equilibrium_relative"]
         for axis in axes:
             response = responses[axis]
             share, combined = response["share"], response["combined"]
@@ -243,6 +253,8 @@ def analyze_response_spectrum(model_raw: bytes, spectrum, combination=CQC, drift
     checks["modal_completeness"] = errors["modal_completeness"] <= COMPLETENESS
     checks["accidental_torsion"] = errors["accidental_torsion_relative"] <= LIMITS["solver_relative"]
     checks["member_equilibrium"] = errors["member_equilibrium_relative"] <= LIMITS["solver_relative"]
+    if gravity_block is not None:
+        checks["gravity_equilibrium"] = errors["gravity_equilibrium_relative"] <= LIMITS["solver_relative"]
     levels = []
     for k, story in enumerate(frame.ids):
         row = {"id": story, "z_m": frame.zs[k], "height_m": frame.heights[k], "mass_kg": frame.masses[k],
@@ -278,6 +290,8 @@ def analyze_response_spectrum(model_raw: bytes, spectrum, combination=CQC, drift
         accidental_torsion.KEY: accidental_torsion.summary({axis: twists[axis].block for axis in axes}),
         member_forces.KEY: member_forces.summary(frame, member_directions, member_torsion, errors["member_equilibrium_relative"]),
     }
+    if gravity_block is not None:
+        report[load_combinations.KEY] = gravity_block
     if system.second_order is not None:
         report["p_delta"] = {"gravity_load_factor": model[GRAVITY_KEY], **system.second_order}
     if drift_limit_pct is not None:

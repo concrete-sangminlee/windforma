@@ -94,6 +94,8 @@ class AnalysisProgressTests(unittest.TestCase):
         self.assertEqual([key for key, _ in spectrum_stages()], ["model", "modes", "verification", "members", "torsion", "report"])
         self.assertEqual([key for key, _ in spectrum_stages(True)],
                          ["model", "gravity", "modes", "verification", "members", "torsion", "report"])
+        self.assertEqual([key for key, _ in spectrum_stages(False, True)],
+                         ["model", "modes", "verification", "members", "torsion", "loads", "report"])
         runs = AnalysisProgress()
         watch = runs.watch(KEY, spectrum_stages(True))
         for stage in ("model", "gravity", "modes"):

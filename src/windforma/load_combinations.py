@@ -1,0 +1,311 @@
+"""Gravity member forces of a rigid-diaphragm OpenSees frame and their strength design combinations by KDS 41 12 00."""
+
+import csv
+from io import StringIO
+from math import isfinite
+
+from . import member_forces
+from .member_forces import BEAM_FORCES, BEAM_MOMENTS, COLUMN_FORCES, COLUMN_MOMENTS, COLUMN_SHEARS, beam_length
+from .time_history import GRAVITY_M_S2
+
+
+KEY = "gravity_member_forces"
+DESIGN_KEY = "load_combinations"
+CODE = "KDS 41 12 00"
+CLAUSE = "1.7.1"
+SEISMIC_CLAUSE = "KDS 41 17 00:2022 8.1.2.1"
+METHOD = "first_order_linear_static_frame_under_floor_loads_on_the_beams"
+SLABS = "45_degree_tributary_areas_of_every_panel_applied_as_uniform_pieces"
+SEGMENTS = 16
+PATTERN = 7
+INPUTS = ("live_load_kn_m2", "roof_live_load_kn_m2", "parking_or_assembly")
+DEAD, LIVE, ROOF_LIVE, SEISMIC = "dead", "live", "roof_live", "seismic"
+CASES = (DEAD, LIVE, ROOF_LIVE)
+REDUCED_LIVE_LIMIT_KN_M2 = 5.0
+REDUCED_LIVE_FACTOR = 0.5
+REDUCIBLE = ("1.7-3", "1.7-4", "1.7-5")
+COMBINATIONS = (
+    ("1.7-1", {DEAD: 1.4}),
+    ("1.7-2", {DEAD: 1.2, LIVE: 1.6, ROOF_LIVE: 0.5}),
+    ("1.7-3", {DEAD: 1.2, ROOF_LIVE: 1.6, LIVE: 1.0}),
+    ("1.7-5", {DEAD: 1.2, SEISMIC: 1.0, LIVE: 1.0}),
+    ("1.7-7", {DEAD: 0.9, SEISMIC: 1.0}),
+)
+SYMBOLS = {DEAD: "D", LIVE: "L", ROOF_LIVE: "Lr", SEISMIC: "E"}
+
+
+def read_gravity(values) -> dict:
+    if not isinstance(values, dict) or set(values) != set(INPUTS):
+        raise ValueError("Load combinations need the live load, the roof live load and whether the floors are parking or "
+                         "public assembly")
+    loads = [values[key] for key in INPUTS[:2]]
+    if any(type(value) not in (int, float) or not isfinite(value) or value < 0 for value in loads):
+        raise ValueError("The live load and the roof live load must be finite numbers of zero or more, in kN/m²")
+    if type(values["parking_or_assembly"]) is not bool:
+        raise ValueError("State whether the floors are parking or public assembly as true or false")
+    return {"live_load_kn_m2": float(loads[0]), "roof_live_load_kn_m2": float(loads[1]),
+            "parking_or_assembly": values["parking_or_assembly"]}
+
+
+def live_factor(gravity: dict) -> float:
+    reduced = not gravity["parking_or_assembly"] and gravity["live_load_kn_m2"] <= REDUCED_LIVE_LIMIT_KN_M2
+    return REDUCED_LIVE_FACTOR if reduced else 1.0
+
+
+def factors(live: float) -> list:
+    return [(name, {case: live if case == LIVE and name in REDUCIBLE else value for case, value in terms.items()})
+            for name, terms in COMBINATIONS]
+
+
+def formula(terms: dict) -> str:
+    return " + ".join(f"{factor:.1f}{SYMBOLS[case]}" for case, factor in terms.items())
+
+
+def floor_loads(frame, gravity: dict) -> dict:
+    area = frame.plan[0] * frame.plan[1]
+    count = len(frame.zs)
+    return {
+        DEAD: [mass * GRAVITY_M_S2 / area for mass in frame.masses],
+        LIVE: [gravity["live_load_kn_m2"] * 1000.0] * (count - 1) + [0.0],
+        ROOF_LIVE: [0.0] * (count - 1) + [gravity["roof_live_load_kn_m2"] * 1000.0],
+    }
+
+
+def depth_average(start, end, length, half_width):
+    points = sorted({start, end, *(p for p in (half_width, length - half_width, length / 2) if start < p < end)})
+    depth = [min(p, length - p, half_width) for p in points]
+    area = sum((b - a) * (da + db) / 2 for a, b, da, db in zip(points, points[1:], depth, depth[1:]))
+    return area / (end - start)
+
+
+def tributary(frame):
+    import numpy as np
+
+    depths = np.zeros((len(frame.beams), SEGMENTS))
+    for row, (_, _, i, j, direction) in enumerate(frame.beams):
+        length = beam_length(frame, i, j, direction)
+        lines, index = (frame.ys, j) if direction == "x" else (frame.xs, i)
+        widths = [lines[index] - lines[index - 1]] if index > 0 else []
+        widths += [lines[index + 1] - lines[index]] if index < len(lines) - 1 else []
+        step = length / SEGMENTS
+        for k in range(SEGMENTS):
+            depths[row, k] = sum(depth_average(k * step, (k + 1) * step, length, width / 2) for width in widths)
+    return depths
+
+
+def segment_points(frame):
+    rows = []
+    for _, level, i, j, direction in frame.beams:
+        length = beam_length(frame, i, j, direction)
+        step = length / SEGMENTS
+        for k in range(SEGMENTS):
+            along = (k + 0.5) * step
+            point = (frame.xs[i] + along, frame.ys[j]) if direction == "x" else (frame.xs[i], frame.ys[j] + along)
+            rows.append((level, point[0] - frame.center[0], point[1] - frame.center[1], step))
+    return rows
+
+
+def intensities(frame, depths, loads):
+    import numpy as np
+
+    level = np.array([loads[level - 1] for _, level, _, _, _ in frame.beams])
+    return depths * level[:, None]
+
+
+def expected_story(frame, intensity):
+    import numpy as np
+
+    points = segment_points(frame)
+    count = len(frame.zs)
+    floors = np.zeros((count, 3))
+    for (level, xi, eta, step), load in zip(points, intensity.reshape(-1), strict=True):
+        force = load * step
+        floors[level - 1] += (force, xi * force, eta * force)
+    above = np.cumsum(floors[::-1], axis=0)[::-1]
+    return above
+
+
+def equilibrium_error(frame, intensity, columns, beam_ends):
+    import numpy as np
+
+    above = expected_story(frame, intensity)
+    total = float(above[0, 0])
+    if total <= 0:
+        return 0.0
+    carried = member_forces.story_resultants(frame, columns)
+    axial = np.zeros(len(frame.zs))
+    for (_, level, _, _), row in zip(frame.columns, columns, strict=True):
+        axial[level - 1] += row[0]
+    size = max(frame.plan)
+    errors = [np.abs(axial + above[:, 0]) / total, np.abs(carried[:, 0]) / total, np.abs(carried[:, 1]) / total,
+              np.abs(carried[:, 2]) / (total * size), np.abs(carried[:, 3] + above[:, 2]) / (total * size),
+              np.abs(carried[:, 4] - above[:, 1]) / (total * size)]
+    step = np.array([beam_length(frame, i, j, direction) / SEGMENTS for _, _, i, j, direction in frame.beams])
+    applied = intensity.sum(axis=1) * step
+    largest = float(np.max(applied))
+    errors.append(np.abs(beam_ends - applied) / largest)
+    return float(max(float(np.max(error)) for error in errors))
+
+
+def gravity_case(ops, frame, intensity):
+    import numpy as np
+
+    frame.build(ops)
+    ops.timeSeries("Linear", PATTERN)
+    ops.pattern("Plain", PATTERN, PATTERN)
+    for row, (tag, _, _, _, _) in enumerate(frame.beams):
+        for k, load in enumerate(intensity[row]):
+            if load:
+                ops.eleLoad("-ele", tag, "-type", "-beamUniform", 0., -float(load), 0., k / SEGMENTS, (k + 1) / SEGMENTS)
+    ops.integrator("LoadControl", 1.)
+    ops.analysis("Static")
+    if ops.analyze(1) != 0:
+        raise ValueError("OpenSees could not solve the frame under its gravity loads")
+    columns, beams = member_forces.read(ops, frame, intensity)
+    beam_ends = np.array([ops.eleForce(tag)[2] + ops.eleForce(tag)[8] for tag, *_ in frame.beams])
+    ops.wipe()
+    return columns, beams, equilibrium_error(frame, intensity, columns, beam_ends)
+
+
+def gravity_forces(ops, frame, gravity: dict) -> dict:
+    depths = tributary(frame)
+    loads = floor_loads(frame, gravity)
+    cases, totals, worst = {}, {}, 0.0
+    step = [beam_length(frame, i, j, direction) / SEGMENTS for _, _, i, j, direction in frame.beams]
+    for case in CASES:
+        intensity = intensities(frame, depths, loads[case])
+        totals[case] = float(sum(row.sum() * length for row, length in zip(intensity, step, strict=True)))
+        if totals[case] > 0:
+            columns, beams, error = gravity_case(ops, frame, intensity)
+        else:
+            import numpy as np
+
+            columns, beams, error = np.zeros((len(frame.columns), len(COLUMN_FORCES))), np.zeros((len(frame.beams), len(BEAM_FORCES))), 0.0
+        worst = max(worst, error)
+        cases[case] = {"columns": member_forces.listed(columns), "beams": member_forces.listed(beams)}
+    return {
+        "code": CODE, "clause": CLAUSE, "method": METHOD, "slab_distribution": SLABS, "segments_per_beam": SEGMENTS,
+        "inputs": gravity, "live_load_factor": live_factor(gravity),
+        "floor_load_n_m2": {case: [float(value) for value in loads[case]] for case in CASES},
+        "total_load_n": totals, "cases": cases, "equilibrium_relative": worst,
+    }
+
+
+def seismic_forces(report: dict, design_factors: dict, amplified: bool, category: str) -> dict:
+    result = member_forces.combined(report[member_forces.KEY], design_factors, amplified, category)
+    return {kind: result["rules"][kind][result["governing"]][0] for kind in ("columns", "beams")}, result["governing"]
+
+
+def extremes(cases: dict, seismic, terms: dict):
+    import numpy as np
+
+    high = np.zeros_like(seismic)
+    low = np.zeros_like(seismic)
+    for case, factor in terms.items():
+        if case == SEISMIC:
+            high, low = high + factor * seismic, low - factor * seismic
+        elif case == DEAD:
+            high, low = high + factor * cases[DEAD], low + factor * cases[DEAD]
+        else:
+            value = factor * cases[case]
+            high, low = high + np.maximum(value, 0.0), low + np.minimum(value, 0.0)
+    return high, low
+
+
+def envelopes(block: dict, seismic: dict, live: float) -> dict:
+    import numpy as np
+
+    table = {}
+    for kind in ("columns", "beams"):
+        cases = {case: np.array(block["cases"][case][kind]) for case in CASES}
+        rows = [(name, *extremes(cases, seismic[kind], terms)) for name, terms in factors(live)]
+        highs, lows = np.array([row[1] for row in rows]), np.array([row[2] for row in rows])
+        table[kind] = {"cases": cases, "seismic": seismic[kind], "combinations": rows,
+                       "high": highs.max(axis=0), "high_by": highs.argmax(axis=0),
+                       "low": lows.min(axis=0), "low_by": lows.argmin(axis=0)}
+    return table
+
+
+def entry(table, names, places, components, sense):
+    import numpy as np
+
+    pick = [names.index(name) for name in components]
+    if sense == "high":
+        values = table["high"][places][:, pick]
+    elif sense == "low":
+        values = -table["low"][places][:, pick]
+    else:
+        values = np.maximum(table["high"][places][:, pick], -table["low"][places][:, pick])
+    local, column = np.unravel_index(int(np.argmax(values)), values.shape)
+    member, component = places[local], pick[column]
+    if sense == "both":
+        sense = "high" if table["high"][member, component] >= -table["low"][member, component] else "low"
+    by = table[f"{sense}_by"][member, component]
+    return {"value": float(values[local, column]), "member": int(member), "component": names[component],
+            "sense": "largest" if sense == "high" else "smallest", "combination": table["combinations"][by][0]}
+
+
+def story_rows(frame_members: dict, table: dict) -> list:
+    stories = []
+    for column in frame_members["columns"]:
+        if column["story"] not in stories:
+            stories.append(column["story"])
+    rows = []
+    for story in stories:
+        columns = [index for index, member in enumerate(frame_members["columns"]) if member["story"] == story]
+        beams = [index for index, member in enumerate(frame_members["beams"]) if member["level"] == story]
+        tension = entry(table["columns"], COLUMN_FORCES, columns, ("axial_n",), "high")
+        rows.append({
+            "id": story,
+            "columns": {"compression_n": entry(table["columns"], COLUMN_FORCES, columns, ("axial_n",), "low"),
+                        "tension_n": tension if tension["value"] > 0 else None,
+                        "moment_nm": entry(table["columns"], COLUMN_FORCES, columns, COLUMN_MOMENTS, "both"),
+                        "shear_n": entry(table["columns"], COLUMN_FORCES, columns, COLUMN_SHEARS, "both")},
+            "beams": {"end_moment_nm": entry(table["beams"], BEAM_FORCES, beams, BEAM_MOMENTS[:2], "both"),
+                      "midspan_moment_nm": entry(table["beams"], BEAM_FORCES, beams, ("moment_mid_nm",), "both"),
+                      "shear_n": entry(table["beams"], BEAM_FORCES, beams, ("shear_n",), "both")},
+        })
+    return rows
+
+
+def design_block(report: dict, design_factors: dict, amplified: bool, category: str) -> dict:
+    block = report[KEY]
+    seismic, rule = seismic_forces(report, design_factors, amplified, category)
+    live = block["live_load_factor"]
+    table = envelopes(block, seismic, live)
+    return {
+        "code": CODE, "clause": CLAUSE, "required_by": SEISMIC_CLAUSE, "live_load_factor": live,
+        "reduced_live_limit_kn_m2": REDUCED_LIVE_LIMIT_KN_M2, "seismic_rule": rule,
+        "combinations": [{"equation": name, "factors": terms, "formula": formula(terms)} for name, terms in factors(live)],
+        "stories": story_rows(report[member_forces.KEY], table),
+    }
+
+
+def combination_csv(report: dict, design: dict) -> str:
+    combos = design[DESIGN_KEY]
+    members_design = design[member_forces.KEY]
+    seismic, _ = seismic_forces(report, members_design["force_factor"],
+                                members_design["torsion"] == member_forces.AMPLIFIED_PART,
+                                members_design["seismic_design_category"])
+    table = envelopes(report[KEY], seismic, combos["live_load_factor"])
+    names = [row["equation"] for row in combos["combinations"]]
+    buffer = StringIO(newline="")
+    writer = csv.writer(buffer, lineterminator="\n")
+    writer.writerow(("member", "story_id", "x_m", "y_m", "end_x_m", "end_y_m", "force", "dead", "live", "roof_live",
+                     "seismic_design", *(f"{name}_{side}" for name in names for side in ("largest", "smallest")),
+                     "largest", "largest_by", "smallest", "smallest_by"))
+    block = report[member_forces.KEY]
+    for kind, forces in (("columns", COLUMN_FORCES), ("beams", BEAM_FORCES)):
+        rows = table[kind]
+        for index, member in enumerate(block[kind]):
+            if kind == "columns":
+                place = ("column", member["story"], member["x_m"], member["y_m"], member["x_m"], member["y_m"])
+            else:
+                place = (f"beam_{member['direction']}", member["level"], *member["start_xy_m"], *member["end_xy_m"])
+            for component, name in enumerate(forces):
+                values = [value for _, high, low in rows["combinations"] for value in (high[index, component], low[index, component])]
+                writer.writerow((*place, name, *(rows["cases"][case][index, component] for case in CASES),
+                                 rows["seismic"][index, component], *values,
+                                 rows["high"][index, component], names[rows["high_by"][index, component]],
+                                 rows["low"][index, component], names[rows["low_by"][index, component]]))
+    return buffer.getvalue()

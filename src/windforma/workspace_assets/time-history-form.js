@@ -2,11 +2,13 @@ const setupForm = document.getElementById("time-history-setup");
 const motionSource = document.getElementById("motion-source");
 const designSpectrum = setupForm.querySelector("[data-design-spectrum]");
 const recordInputs = [...setupForm.querySelectorAll("[data-for-records] input, [data-for-records] select")];
+const spectrumOnlyInputs = [...setupForm.querySelectorAll("[data-for-spectrum] input")];
 
 function showMotionSource() {
   const spectrumOnly = motionSource.value === "spectrum";
   setupForm.dataset.source = motionSource.value;
   recordInputs.forEach((input) => { input.disabled = spectrumOnly; });
+  spectrumOnlyInputs.forEach((input) => { input.disabled = !spectrumOnly; });
   if (spectrumOnly) designSpectrum.open = true;
 }
 

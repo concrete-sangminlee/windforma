@@ -2,6 +2,7 @@
 
 from html import escape
 import json
+from math import isfinite
 from urllib.parse import urlencode
 
 from .accidental_torsion import KEY as TORSION_KEY
@@ -19,6 +20,7 @@ from .workspace_static import static_url
 from .workspace_time_history import (CHECKS, MODEL, design_choice, direction_scales, drift_limit, gravity_section, input_hashes,
                                      model_bytes, run_analysis, saved_histories, saved_section, shared_assumptions,
                                      spectrum_options, store_root, watched)
+from .workspace_combinations import COMBINATION_FILE, check_item, combinations_section, facts_row, present
 from .workspace_members import MEMBER_FILE, members_section
 from .workspace_torsion import torsion_section
 
@@ -44,18 +46,46 @@ def spectrum_values(values):
                                     "site class, or enter SDS, SD1 and TL, under Design spectrum of the analysis.")
 
 
+def gravity_choice(values, design):
+    live, roof = values.get("live_load", "").strip(), values.get("roof_live_load", "").strip()
+    if not live:
+        if roof or values.get("parking_or_assembly"):
+            raise ValueError("Enter the live load of the floors to combine the member forces with gravity, or clear the roof "
+                             "live load and the parking box.")
+        return []
+    if not design:
+        raise ValueError("Load combinations need the design member forces: choose the structural system and the seismic "
+                         "class, or clear the live load.")
+    options = ["--live-load", str(loads_number(values, "live_load", "live load"))]
+    if roof:
+        options += ["--roof-live-load", str(loads_number(values, "roof_live_load", "roof live load"))]
+    return options + (["--parking-or-assembly"] if values.get("parking_or_assembly") == "yes" else [])
+
+
+def loads_number(values, key, label):
+    try:
+        value = float(values[key])
+    except ValueError as error:
+        raise ValueError(f"The {label} must be a number, in kN/m².") from error
+    if not isfinite(value) or value < 0:
+        raise ValueError(f"The {label} must be zero or more, in kN/m².")
+    return value
+
+
 def run_spectrum(workspace, values, progress=""):
     scales = direction_scales(values)
     if not scales:
         raise ValueError("Choose at least one direction: enter a scale factor along X, along Y or both.")
     model = model_bytes({**values, "damping": f"{TARGET_DAMPING * 100:g}"}, scales)
     limit = drift_limit(values)
-    options = spectrum_values(values) + design_choice(values) + (["--drift-limit-pct", limit] if limit else [])
+    design = design_choice(values)
+    loads = gravity_choice(values, design)
+    options = spectrum_values(values) + design + loads + (["--drift-limit-pct", limit] if limit else [])
 
     def command(staging):
         return ["analyze-response-spectrum", "--model", str(staging / MODEL), *options]
 
-    stages = spectrum_stages(GRAVITY_KEY in json.loads(model))
+    stages = spectrum_stages(GRAVITY_KEY in json.loads(model), bool(loads))
     return spectrum_url(watched(progress, stages, lambda watch: run_analysis(
         store_root(workspace, STORE), {MODEL: model}, command, input_hashes({MODEL: "model"}),
         "OpenSees could not complete the response spectrum analysis.", watch, RECORD)))
@@ -269,6 +299,9 @@ def check_grid(report):
                       'The forces OpenSees gives at the ends of the columns of every story, in every mode and every torsion '
                       'case, balance the floor forces above them: both shears, the torque and the overturning moment about '
                       f'both axes. Largest relative difference {errors["member_equilibrium_relative"]:.1e}.'))
+    gravity = check_item(report)
+    if gravity:
+        items.append(gravity)
     cells = []
     for key, label, text in items:
         passed = bool(checks.get(key))
@@ -295,6 +328,7 @@ def facts(report):
         ("Young’s modulus", f'{model["youngs_modulus_pa"] / 1e9:g} GPa · ν {model["poisson_ratio"]:g}'),
         ("Total mass", f"{mass / 1000:,.0f} t · weight {mass * GRAVITY_M_S2 / 1000:,.0f} kN"),
         ("Gravity", load),
+        *((facts_row(report),) if facts_row(report) else ()),
         ("Design spectrum", f'SDS {spectrum["sds_g"]:g} g · SD1 {spectrum["sd1_g"]:g} g · TL {spectrum["long_period_s"]:g} s · '
                             f'plateau from {0.2 * corner:.3f} s to {corner:.3f} s · {spectrum["damping_ratio"] * 100:g} % damping'),
         ("Directions", f"{scales} · each direction on its own"),
@@ -321,8 +355,14 @@ def assumptions(report):
             f'{direction_note(report)}, and vertical motion{"" if TORSION_KEY in report else ", accidental torsion"} and '
             'soil–structure interaction are not included. Story drift and overturning moment are combined from their own modal '
             'values, never taken from other combined values. A combination rule estimates the largest response; a time history '
-            'with a suite of records is the way to follow the response through time. The response has to be combined with '
-            'gravity loads.</p>')
+            'with a suite of records is the way to follow the response through time. '
+            f'{gravity_note(report)}</p>')
+
+
+def gravity_note(report):
+    if present(report):
+        return 'The member forces are combined with gravity loads above; the story responses are the earthquake alone.'
+    return 'The response has to be combined with gravity loads.'
 
 
 def downloads(base, report):
@@ -331,6 +371,8 @@ def downloads(base, report):
              *(((DESIGN_FILE, "KDS design values of every story", "CSV"),) if DESIGN_KEY in report else ()),
              *(((MEMBER_FILE, "Design member forces in two directions", "CSV"),)
                if DESIGN_KEY in report and MEMBERS_KEY in report[DESIGN_KEY] else ()),
+             *(((COMBINATION_FILE, "Member forces with gravity load combinations", "CSV"),)
+               if present(report) else ()),
              (MODEL, "Building model", "JSON"))
     return "".join(f'<li><a href="{escape(base + joiner + "file=" + filename)}">{label} <span>{kind}</span></a></li>'
                    for filename, label, kind in files)
@@ -383,6 +425,7 @@ def render_spectrum(report, *, heading, back, base, digest, extra=""):
     {torsion_section(report)}
     {design_section(report)}
     {members_section(report)}
+    {combinations_section(report)}
     {gravity_section(report)}
     <section class="diagnostics" aria-labelledby="checks-heading"><h2 id="checks-heading">Verification</h2>
       <p>The modal response is computed on the floor model and checked against OpenSees mode by mode. The combination rule

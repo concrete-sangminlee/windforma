@@ -2,6 +2,7 @@
 
 from html import escape
 
+from .load_combinations import KEY as GRAVITY_KEY
 from .member_forces import AMPLIFIED_PART, EACH_DIRECTION, HUNDRED_THIRTY, KEY, ORTHOGONAL_SHARE, SRSS
 from .seismic_design import KEY as DESIGN_KEY
 
@@ -78,6 +79,13 @@ def table_note(members):
             f'moment about either axis.{other}')
 
 
+def gravity(report):
+    if GRAVITY_KEY in report:
+        return 'They are combined with the gravity loads in <a href="#combinations-heading">the next section</a>.'
+    return ('Gravity loads and their load combinations, which KDS 41 17 00 §8.1.2 takes from the design load code, are not '
+            'included: enter a live load under the design values to add them.')
+
+
 def members_section(report):
     members = block(report)
     if not members:
@@ -88,8 +96,8 @@ def members_section(report):
       <p>{table_note(members)}</p>
       {story_table(report, members)}
       <p class="assumptions">These are the forces of the earthquake alone, without sign: a combined peak has no sense, so
-      each force is to be taken in whichever sense governs. Gravity loads and the load combinations of KDS 41 10 15 are
-      not included, and nor is the special seismic load of §8.1.2.3. The force of every column and beam end is read from
+      each force is to be taken in whichever sense governs. {gravity(report)} The special seismic load of §8.1.2.3 is not
+      included. The force of every column and beam end is read from
       OpenSees mode by mode; for every mode and every torsion case the column forces of each story are checked to balance
       the floor forces above, in shear, torsion and overturning. The modes of one direction are combined by the rule of the
       analysis before the two directions are combined. Components are combined one by one, so the axial force and the

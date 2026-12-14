@@ -24,6 +24,7 @@ from windforma.runner import foam_command
 from windforma.stl_mesh import background_mesh
 from windforma.workspace import workspace_server
 from windforma.accidental_torsion import KEY as TORSION_KEY
+from windforma.load_combinations import DESIGN_KEY as COMBINATIONS_KEY, KEY as GRAVITY_KEY, combination_csv
 from windforma.member_forces import KEY as MEMBERS_KEY, member_csv
 from windforma.seismic_design import KEY as DESIGN_KEY, design_csv, spectrum_design_values
 from windforma.site_spectrum import SITE_KEY, site_spectrum
@@ -318,7 +319,8 @@ class ServerTests(unittest.TestCase):
             self.assertEqual(workspace.get(f"{base}?file={spectrum.MODEL}")[2], SEISMIC_MODEL.read_bytes())
             for filename, content in ((spectrum.STORIES, story_csv(record)), (spectrum.MODES, modes_csv(record)),
                                       (spectrum.DESIGN_FILE, design_csv(record)),
-                                      (MEMBER_FILE, member_csv(record, record[DESIGN_KEY]))):
+                                      (MEMBER_FILE, member_csv(record, record[DESIGN_KEY])),
+                                      (workspace_spectrum.COMBINATION_FILE, combination_csv(record, record[DESIGN_KEY]))):
                 status, headers, body = workspace.get(f"{base}?file={filename}")
                 self.assertEqual(status, 200)
                 self.assertIn(filename, headers["Content-Disposition"])
@@ -357,7 +359,13 @@ class ServerTests(unittest.TestCase):
                                      ({"design_sd1": "0"}, "SD1 must be greater than 0"),
                                      ({"design_long_period": "0.2"}, "TL must be at least SD1/SDS"),
                                      ({"design_system": "rc_special_moment_frame"}, "Choose the seismic class"),
-                                     ({"drift_limit": "-1"}, "drift limit")):
+                                     ({"drift_limit": "-1"}, "drift limit"),
+                                     ({"live_load": "2.5"}, "Load combinations need the design member forces"),
+                                     ({"roof_live_load": "1"}, "Enter the live load of the floors"),
+                                     ({"live_load": "-1", "design_system": "rc_special_moment_frame", "seismic_class": "i"},
+                                      "live load must be zero or more"),
+                                     ({"live_load": "a lot", "design_system": "rc_special_moment_frame", "seismic_class": "i"},
+                                      "live load must be a number")):
                 with self.subTest(message):
                     status, _, body = workspace.post("/time-history", {**fields, **changes})
                     self.assertEqual(status, 422)
@@ -397,7 +405,7 @@ class ServerTests(unittest.TestCase):
             self.assertIn(f'href="/response-spectrum?result={key}"', setup)
             self.assertIn("3 stories · SDS 0.5 g · SD1 0.3 g · P-Δ · roof ", setup)
             code = {**fields, "scale_x": "1", "gravity": "omit", "drift_limit": "", "design_system": "steel_special_moment_frame",
-                    "seismic_class": "ii"}
+                    "seismic_class": "ii", "live_load": "6", "roof_live_load": "1.5", "parking_or_assembly": "yes"}
             status, headers, _ = workspace.post("/time-history", code)
             self.assertEqual(status, 303)
             designed = json.loads(workspace.get(headers["Location"] + "&data=1")[2])
@@ -406,11 +414,19 @@ class ServerTests(unittest.TestCase):
                              ("response_spectrum", "cqc", "steel_special_moment_frame", "ii"))
             self.assertNotIn("p_delta", designed)
             self.assertNotIn("drift_check", designed)
+            self.assertEqual(designed[GRAVITY_KEY]["inputs"], {"live_load_kn_m2": 6.0, "roof_live_load_kn_m2": 1.5,
+                                                               "parking_or_assembly": True})
+            self.assertEqual((designed[GRAVITY_KEY]["live_load_factor"], designed["checks"]["gravity_equilibrium"]), (1.0, True))
             page = workspace.get(headers["Location"])[2].decode()
             for expected in ("Design values to KDS 41 17 00:2022", "Conditions KDS attaches to a response spectrum analysis",
-                             "Not included · first-order analysis", "design-values.csv"):
+                             "Not included · first-order analysis", "design-values.csv", "Member forces with gravity loads",
+                             "The live load keeps its full factor of 1.0", "1.2D + 1.0E + 1.0L", "Gravity loads · passed",
+                             spectrum.COMBINATION_FILE):
                 self.assertIn(expected, page)
             self.assertEqual(workspace.get(headers["Location"] + f"&file={spectrum.DESIGN_FILE}")[2].decode(), design_csv(designed))
+            self.assertEqual(workspace.get(headers["Location"] + f"&file={spectrum.COMBINATION_FILE}")[2].decode(),
+                             combination_csv(designed, designed[DESIGN_KEY]))
+            self.assertEqual(workspace.get(f"{location}&file={spectrum.COMBINATION_FILE}")[0], 400)
             folder = workspace_time_history.saved_folder(Path(root), spectrum.STORE, key)
             (folder / spectrum.MODEL).write_bytes(b"{}")
             self.assertEqual(workspace.get(f"{location}&file={spectrum.MODEL}")[0], 400)
@@ -790,18 +806,28 @@ class ResponseSpectrumPageTests(unittest.TestCase):
                          "/example/response-spectrum?file=modal-response.csv", "/example/response-spectrum?file=design-values.csv",
                          "2 × 2 bays · 10 stories · design spectrum SDS 0.5 g, SD1 0.3 g along X and Y", "<p>extra</p>"):
             self.assertIn(expected, page)
-        self.assertEqual((page.count('data-state="passed"'), page.count('data-state="review"')), (10 + 6, 0))
+        self.assertEqual((page.count('data-state="passed"'), page.count('data-state="review"')), (10 + 7, 0))
         shown = sum(row["effective_mass_ratio"] >= workspace_spectrum.SHOWN_MASS_SHARE for row in x["modes"] + y["modes"])
-        modes, stories, torsion, design, members, checks = (page.index(f'id="{name}-heading"') for name in (
-            "modes", "stories", "torsion", "design", "members", "gravity"))
+        modes, stories, torsion, design, members, combinations, checks = (page.index(f'id="{name}-heading"') for name in (
+            "modes", "stories", "torsion", "design", "members", "combinations", "gravity"))
         self.assertEqual(page.count('<tr><th scope="row">', modes, stories), shown)
         self.assertEqual(page.count('<tr><th scope="row">', stories, torsion), len(report["levels"]))
         self.assertEqual(page.count('<tr><th scope="row">', torsion, design), len(report["levels"]))
-        self.assertEqual(page.count('<tr><th scope="row">', members, checks), len(report["levels"]))
+        self.assertEqual(page.count('<tr><th scope="row">', members, combinations), len(report["levels"]))
+        self.assertEqual(page.count('<tr><th scope="row">', combinations, checks), len(report["levels"]))
         for expected in ("Seismic member forces in two directions", "KDS 41 17 00:2022 §8.1.3.3",
                          "Member forces · passed", "/example/response-spectrum?file=member-forces.csv",
-                         "only the design member forces above combine the two directions"):
+                         "only the design member forces above combine the two directions",
+                         "Member forces with gravity loads", "Gravity loads · passed",
+                         "/example/response-spectrum?file=load-combinations.csv", "1.2D + 1.6L + 0.5Lr",
+                         "Eq. 1.7-7</span> 0.9D + 1.0E", "KDS 41 12 00 1.7.1 (2) lets its factor in Eq. (1.7-3) and (1.7-5) drop to 0.5",
+                         "D floor weight · L 2.5 kN/m² · L<sub>r</sub> 1 kN/m² · factor on L 0.5",
+                         'They are combined with the gravity loads in <a href="#combinations-heading">',
+                         "The member forces are combined with gravity loads above", "No column goes into tension"):
             self.assertIn(expected, page)
+        self.assertLess(members, combinations)
+        self.assertIn("so the table leaves column tension out", page)
+        self.assertNotIn("Column tension (kN)", page)
         self.assertLess(design, members)
         animated = sum(row["mode"] <= len(report["modes"]) and row["effective_mass_ratio"] >= workspace_spectrum.SHOWN_MASS_SHARE
                        for row in x["modes"] + y["modes"])
@@ -817,7 +843,7 @@ class ResponseSpectrumPageTests(unittest.TestCase):
         report = self.report
         del report["directions"]["x"], report["p_delta"], report["drift_check"], report[DESIGN_KEY]
         del report["checks"]["p_delta_stiffness"], report["accidental_torsion"]["directions"]["x"]
-        del report[MEMBERS_KEY]["directions"]["x"]
+        del report[MEMBERS_KEY]["directions"]["x"], report[GRAVITY_KEY], report["checks"]["gravity_equilibrium"]
         for level in report["levels"]:
             for key in ("displacement_m", "drift_ratio", "story_shear_n"):
                 del level[key]["x"]
@@ -983,12 +1009,43 @@ class ResponseSpectrumPageTests(unittest.TestCase):
         self.assertIn("The seismic force is assumed to act 0.6 m for the force along Y.", page)
         self.assertNotIn("Moment X", page)
 
+    def test_column_tension_is_listed_and_read_when_a_column_pulls_up(self):
+        report = self.report
+        story = report[DESIGN_KEY][COMBINATIONS_KEY]["stories"][0]
+        story["columns"]["tension_n"] = {**story["columns"]["compression_n"], "value": 125000.0, "sense": "largest",
+                                         "combination": "1.7-7"}
+        page = self.render(report)
+        for expected in ('<th scope="col">Column tension (kN)</th>', "<td>125<small>0.9D + 1.0E</small></td>",
+                         "Under 0.9D + 1.0E a column pulls up: <strong>125 kN</strong> of tension in story L01"):
+            self.assertIn(expected, page)
+        self.assertNotIn("No column goes into tension", page)
+
+    def test_record_from_before_the_gravity_loads_still_opens_with_three_beam_forces(self):
+        report = self.report
+        del report[GRAVITY_KEY], report["checks"]["gravity_equilibrium"], report["errors"]["gravity_equilibrium_relative"]
+        del report[DESIGN_KEY][COMBINATIONS_KEY]
+        block = report[MEMBERS_KEY]
+        block["beam_forces"] = block["beam_forces"][:3]
+        for direction in block["directions"].values():
+            for part in (direction, *(value for value in direction.values() if isinstance(value, dict))):
+                part["beams"] = [row[:3] for row in part["beams"]]
+        page = self.render(report)
+        for missing in ('id="combinations-heading"', "Gravity loads · ", "load-combinations.csv", "combined with gravity loads above"):
+            self.assertNotIn(missing, page)
+        for expected in ('id="members-heading"', "enter a live load under the design values to add them",
+                         "The response has to be combined with gravity loads."):
+            self.assertIn(expected, page)
+        rows = list(DictReader(StringIO(member_csv(report, report[DESIGN_KEY]))))
+        self.assertEqual({row["force"] for row in rows if row["member"].startswith("beam")},
+                         {"shear_n", "moment_start_nm", "moment_end_nm"})
+
     def test_record_from_before_the_accidental_torsion_still_opens(self):
         report = self.report
         del report[TORSION_KEY], report["checks"][TORSION_KEY], report["errors"]["accidental_torsion_relative"]
         del report[MEMBERS_KEY], report["checks"]["member_equilibrium"], report["errors"]["member_equilibrium_relative"]
+        del report[GRAVITY_KEY], report["checks"]["gravity_equilibrium"], report["errors"]["gravity_equilibrium_relative"]
         block = report[DESIGN_KEY]
-        del block[TORSION_KEY], block["seismic_design_category"], block[MEMBERS_KEY]
+        del block[TORSION_KEY], block["seismic_design_category"], block[MEMBERS_KEY], block[COMBINATIONS_KEY]
         block["conditions"] = [row for row in block["conditions"] if row["key"] != TORSION_KEY]
         for level in report["levels"]:
             for axis in ("x", "y"):

@@ -4,6 +4,7 @@ import csv
 from io import StringIO
 from math import fsum
 
+from . import load_combinations
 from .accidental_torsion import KEY as TORSION_KEY, SUITE_DRIFT_KEY
 from .member_forces import KEY as MEMBERS_KEY, design_block
 from .time_history import AXES, GRAVITY_M_S2
@@ -268,6 +269,9 @@ def spectrum_design_values(report: dict, design: dict) -> dict:
     if MEMBERS_KEY in report:
         factors = {axis: block["force_factor"] * row["correction_factor"] for axis, row in block["directions"].items()}
         block[MEMBERS_KEY] = design_block(report, factors, torsion["amplified"], block[CATEGORY_KEY]["governing"])
+        if load_combinations.KEY in report:
+            block[load_combinations.DESIGN_KEY] = load_combinations.design_block(
+                report, factors, torsion["amplified"], block[CATEGORY_KEY]["governing"])
     return block
 
 
