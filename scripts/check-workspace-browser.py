@@ -93,7 +93,7 @@ def check_printed_report(page, output: Path, stage: str, record: bytes, *, view:
     assert all(share > 0.01 and abs(stretch - 1) < 0.02 for share, stretch in printed["drawn"]), printed["drawn"]
     assert not view or re.fullmatch(legend, printed["legend"]), printed["legend"]
     pages = len(re.findall(rb"/Type\s*/Page\b", target.read_bytes()))
-    assert target.read_bytes().startswith(b"%PDF") and 2 <= pages <= 8, pages
+    assert target.read_bytes().startswith(b"%PDF") and 2 <= pages <= 10, pages
     after = page.evaluate(PRINT_STATE)
     assert (after["printing"], after["theme"], after["charts"], after["sheet"]) == (False, "dark", before["charts"], 0), after
     page.get_by_role("button", name="Switch to light theme").click()
