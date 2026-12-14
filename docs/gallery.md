@@ -16,7 +16,7 @@ Choose **Time history → Open the solved suite of seven records**. Each thin li
 
 ## From the elastic response to design values
 
-The same suite, read as a reinforced concrete intermediate moment frame in seismic class I of KDS 41 17 00:2022. The elastic base shear of 3,619 kN along X becomes a design base shear of 961 kN, set by 85% of the equivalent static base shear, and the design story drift is 0.368% against 1.5% allowed. The page lists two conditions of the code that this demonstration leaves open. [Design values, step by step](time-history.md#design-values-to-kds-41-17-002022)
+The same suite, read as a reinforced concrete intermediate moment frame in seismic class I of KDS 41 17 00:2022. The elastic base shear of 3,619 kN along X becomes a design base shear of 961 kN, set by 85% of the equivalent static base shear, and the design story drift, accidental torsion included, is 0.395% against 1.5% allowed. The page lists two conditions of the code that this demonstration leaves open. [Design values, step by step](time-history.md#design-values-to-kds-41-17-002022)
 
 ![Design values of the bundled suite: what they say, the design base shear step by step and the design values of every story](images/workspace-design-values.jpg)
 

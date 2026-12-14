@@ -2,12 +2,14 @@
 
 from html import escape
 
+from .accidental_torsion import KEY as TORSION_KEY
 from .seismic_design import KEY as DESIGN_KEY
 from .time_history import GRAVITY_M_S2
 from .workspace_frame import bar, engines
 from .workspace_seismic_design import DESIGN_FILE, design_banner, design_section, kilo, site_section
 from .workspace_shell import icon, report_actions, report_sheet
 from .workspace_static import static_url
+from .workspace_torsion import torsion_section
 from .workspace_time_history import (GROUND, MODEL, SUITE_RECORD, SUITE_STORIES, gravity_section, required_level, shared_assumptions,
                                      suite_design)
 
@@ -251,6 +253,13 @@ def spectra_section(summary):
       <p>{text}</p>{chart}<div class="panel padded">{grid}</div>{site_section(target)}</section>'''
 
 
+def twist_note(summary):
+    if TORSION_KEY not in summary:
+        return ""
+    return (' The values are those of the records; <a href="#torsion-heading">accidental torsion</a> is worked out below and '
+            "enters the KDS design values.")
+
+
 def suite_checks(summary):
     errors, checks, rows = summary["errors"], summary["checks"], summary["records"]
     failed = [name for name, part in analyses(summary) if not part["verified"]]
@@ -266,6 +275,11 @@ def suite_checks(summary):
                       "Independent Newmark oscillators, one for every scaled record, confirm that the average reaches the required "
                       f'level at the controlling period. Ratio {scaling["independent_ratio"]:.4f} at '
                       f'{scaling["controlling_period_s"]:.3f} s (tolerance {scaling["independent_tolerance"] * 100:g} %).'))
+    if TORSION_KEY in checks:
+        items.append((TORSION_KEY, "Accidental torsion",
+                      'OpenSees, loaded with the story forces of the suite and then with the torsional moments, gives the floor '
+                      'displacements and rotations of the floor model, and its columns carry the same story shears and story '
+                      f'torques. Largest relative difference {errors["accidental_torsion_relative"]:.1e}.'))
     cells = []
     for key, label, text in items:
         passed = bool(checks.get(key))
@@ -378,7 +392,8 @@ def render_suite(summary, *, heading, back, base, link, sample, digest, extra=""
       drift is the largest value at any plan edge, so floor rotation is included. Story shear is the force the columns of
       that story carry{", including the P-Δ shear of the weight above" if "p_delta" in summary else ""}. Peaks of different
       records and stories do not occur at the same instant. The story response file lists every record beside the mean and
-      the largest value.</p>{story_table(summary)}</section>
+      the largest value.{twist_note(summary)}</p>{story_table(summary)}</section>
+    {torsion_section(summary)}
     {design_section(summary)}
     {gravity_section(summary)}
     <section class="diagnostics" aria-labelledby="checks-heading"><h2 id="checks-heading">Verification</h2>

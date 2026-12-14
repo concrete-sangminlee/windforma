@@ -37,7 +37,8 @@ def spectrum_stages(gravity: bool = False) -> tuple[tuple[str, str], ...]:
 
 def suite_stages(names: list[str]) -> tuple[tuple[str, str], ...]:
     return (*((f"{RECORD_STAGE}{index}", f"Record {index} of {len(names)} · {name}") for index, name in enumerate(names, 1)),
-            ("statistics", "Take the mean and the largest response of the suite"), ("report", "Collect the results"))
+            ("statistics", "Take the mean and the largest response of the suite"),
+            ("torsion", "Move the seismic force by 5 % of the plan and check the twist in OpenSees"), ("report", "Collect the results"))
 
 
 def suite_progress(run: dict, stages: list[dict]) -> float:

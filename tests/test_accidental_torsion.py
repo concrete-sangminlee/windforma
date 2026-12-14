@@ -7,19 +7,25 @@ from types import SimpleNamespace
 import unittest
 
 from windforma.accidental_torsion import (
-    AXES, CODE, IRREGULAR_ABOVE, KEY, LARGEST_AMPLIFICATION, amplification, direction_torsion, floor_values, summary,
+    AXES, CODE, IRREGULAR_ABOVE, KEY, LARGEST_AMPLIFICATION, RECORDS_PART, SUITE_DRIFT_KEY, amplification, direction_torsion,
+    floor_values, plan_edges, summary,
 )
-from windforma.seismic_design import CATEGORY_KEY, KEY as DESIGN_KEY, design_category, design_csv, spectrum_design_values
+from windforma.record_suite import analyze_suite
+from windforma.seismic_design import (
+    CATEGORY_KEY, KEY as DESIGN_KEY, design_category, design_csv, design_values, spectrum_design_values,
+)
 from windforma.spectrum_analysis import analyze_response_spectrum, story_csv
 from windforma.time_history import building_frame, read_building
-from windforma.workspace_example import SEISMIC_MODEL, SPECTRUM, SPECTRUM_RECORD, SUITE_DESIGN
+from windforma.workspace_example import SEISMIC_MODEL, SPECTRUM, SPECTRUM_RECORD, SUITE_DESIGN, SUITE_RECORD
 
+from test_record_suite import TARGET, pairs
 from test_time_history import model
 
 
 HAS_NUMPY = find_spec("numpy") is not None
 HAS_OPENSEES = HAS_NUMPY and find_spec("openseespy") is not None
 RECORD = json.loads(SPECTRUM_RECORD.read_bytes())
+SUITE = json.loads(SUITE_RECORD.read_bytes())
 BOTH = {"record_scale": {"x": 1.0, "y": 1.0}}
 UNEVEN = {"column_lines_x_m": [-12.0, -9.0, -6.0, 0.0, 12.0], "column_lines_y_m": [-6.0, 0.0, 6.0], "modes": 9, **BOTH}
 NARROW = {"column_lines_x_m": [-28.0, -21.0, -14.0, -7.0, 0.0, 7.0, 14.0, 21.0, 28.0], "column_lines_y_m": [-3.5, 3.5],
@@ -449,3 +455,86 @@ class OpenSeesTorsionTests(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class SuiteTorsionRecordTests(unittest.TestCase):
+    def test_suite_moves_its_story_shears_and_adds_the_largest_edge_twist(self):
+        twist, levels = SUITE[KEY], SUITE["levels"]
+        frame, _ = building_frame(read_building(json.dumps(SUITE["model"]).encode()))
+        self.assertTrue(SUITE["checks"][KEY])
+        self.assertLessEqual(SUITE["errors"]["accidental_torsion_relative"], SUITE["tolerances"]["solver_relative"])
+        self.assertEqual((twist["directions"]["x"]["eccentricity_m"], twist["directions"]["y"]["eccentricity_m"]), (0.65, 0.6))
+        self.assertFalse(twist["irregular"])
+        for axis, direction in twist["directions"].items():
+            for level, story in zip(levels, direction["stories"], strict=True):
+                with self.subTest(axis=axis, story=story["id"]):
+                    shear = level["peak_story_shear_n"][axis]["design"]
+                    drift, records = level[SUITE_DRIFT_KEY][axis], level["peak_drift_ratio"][axis]["design"]
+                    self.assertEqual(story["story_shear_n"], shear)
+                    self.assertAlmostEqual(story["torsional_moment_nm"], direction["eccentricity_m"] * shear, places=6)
+                    self.assertEqual(drift[RECORDS_PART], records)
+                    self.assertAlmostEqual(drift["value"], records + drift["accidental_torsion"], places=15)
+                    self.assertTrue(0 < drift["accidental_torsion"] < 0.1 * records)
+                    self.assertIn(drift["edge_m"], [position for position, _ in plan_edges(frame, axis, [records])])
+
+    def test_suite_design_values_carry_the_torsion_and_leave_the_records_alone(self):
+        block = SUITE[DESIGN_KEY]
+        reduction = block["force_factor"]
+        self.assertEqual(block[CATEGORY_KEY]["governing"], "D")
+        self.assertEqual((block[KEY]["irregular"], block[KEY]["amplified"], block[KEY]["largest_amplification"]),
+                         (False, False, 1.0))
+        self.assertIn({"key": KEY, "met": True}, block["conditions"])
+        self.assertEqual(block["conditions"][-1]["key"], "second_order")
+        for level, source in zip(block["levels"], SUITE["levels"], strict=True):
+            for axis in AXES:
+                correction = block["directions"][axis]["correction_factor"]
+                moment = SUITE[KEY]["directions"][axis]["stories"][SUITE["levels"].index(source)]["torsional_moment_nm"]
+                self.assertAlmostEqual(level["design_torsional_moment_nm"][axis], moment * reduction * correction, places=6)
+                self.assertAlmostEqual(level["design_drift_ratio"][axis],
+                                       source[SUITE_DRIFT_KEY][axis]["value"] * block["displacement_factor"], places=15)
+        self.assertGreater(block["drift"]["governing"]["design_drift_ratio"],
+                           max(level["peak_drift_ratio"][axis]["design"] for level in SUITE["levels"] for axis in AXES)
+                           * block["displacement_factor"])
+        rows = list(csv.DictReader(StringIO(design_csv(SUITE))))
+        self.assertEqual(float(rows[0]["design_accidental_torsional_moment_nm"]), block["levels"][0]["design_torsional_moment_nm"]["x"])
+
+    def test_suite_from_before_the_torsion_keeps_its_design_values(self):
+        older = copy.deepcopy(SUITE)
+        del older[KEY], older[DESIGN_KEY], older["checks"][KEY], older["errors"]["accidental_torsion_relative"]
+        for level in older["levels"]:
+            del level[SUITE_DRIFT_KEY]
+        block = design_values(older, SUITE_DESIGN)
+        self.assertNotIn(KEY, block)
+        self.assertNotIn(KEY, [row["key"] for row in block["conditions"]])
+        self.assertNotIn("design_torsional_moment_nm", block["levels"][0])
+        self.assertEqual(block["levels"][0]["design_drift_ratio"]["x"],
+                         older["levels"][0]["peak_drift_ratio"]["x"]["design"] * block["displacement_factor"])
+
+
+@unittest.skipUnless(HAS_OPENSEES, "requires OpenSeesPy")
+class SuiteTorsionAnalysisTests(unittest.TestCase):
+    def test_narrow_suite_is_irregular_and_amplified_in_category_d(self):
+        raw = model(**NARROW)
+        suite = analyze_suite(raw, pairs(3), target=TARGET, design=SUITE_DESIGN)
+        self.assertTrue(suite["verified"], suite["checks"])
+        across, along = suite[KEY]["directions"]["y"], suite[KEY]["directions"]["x"]
+        self.assertTrue(across["irregular"])
+        self.assertFalse(along["irregular"])
+        self.assertTrue(1.2 < across["largest_ratio"]["value"] < 1.24)
+        block = suite[DESIGN_KEY]
+        self.assertEqual((block[CATEGORY_KEY]["governing"], block[KEY]["amplified"]), ("D", True))
+        self.assertAlmostEqual(block[KEY]["largest_amplification"], max(row["amplification_factor"] for row in across["stories"]),
+                               places=15)
+        for k, level in enumerate(block["levels"]):
+            row = across["stories"][k]
+            self.assertAlmostEqual(row["amplification_factor"], amplification(row["displacement_ratio"]), places=15)
+            self.assertAlmostEqual(level["design_torsional_moment_nm"]["y"],
+                                   row["amplified_torsional_moment_nm"] * block["force_factor"]
+                                   * block["directions"]["y"]["correction_factor"], places=6)
+            self.assertAlmostEqual(level["design_drift_ratio"]["y"],
+                                   row["amplified_drift_ratio"]["value"] * block["displacement_factor"], places=15)
+            self.assertGreater(row["amplified_drift_ratio"]["accidental_torsion"],
+                               suite["levels"][k][SUITE_DRIFT_KEY]["y"]["accidental_torsion"])
+        low = analyze_suite(raw, pairs(3), target={**TARGET, **MODERATE}, design={**SUITE_DESIGN, "seismic_class": "ii"})
+        self.assertEqual((low[DESIGN_KEY][CATEGORY_KEY]["governing"], low[DESIGN_KEY][KEY]["amplified"]), ("B", False))
+

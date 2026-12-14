@@ -555,7 +555,7 @@ class ServerTests(unittest.TestCase):
             status, headers, _ = workspace.post("/time-history", {**design, "suite_scaling": "each_record"}, files)
             self.assertEqual(status, 303)
             each = json.loads(workspace.get(headers["Location"] + "&data=1")[2])
-            self.assertEqual((each["spectrum_scaling"]["mode"], each["checks"]), ("each_record", {"records_verified": True}))
+            self.assertEqual((each["spectrum_scaling"]["mode"], each["checks"]), ("each_record", {"records_verified": True, "accidental_torsion": True}))
             status, headers, _ = workspace.post("/time-history", design, files)
             self.assertEqual(status, 303)
             together = json.loads(workspace.get(headers["Location"] + "&data=1")[2])
@@ -597,7 +597,8 @@ class ServerTests(unittest.TestCase):
             self.assertEqual((block["system"]["key"], block["seismic_class"]["key"], block["statistic"], list(block["directions"])),
                              ("steel_ordinary_moment_frame", "ii", "largest", ["x"]))
             self.assertEqual({row["key"]: row["met"] for row in block["conditions"]},
-                             {"scaling_level": True, "scaling_range": True, "long_period": True, "second_order": False})
+                             {"scaling_level": True, "scaling_range": True, "long_period": True, "accidental_torsion": True,
+                              "second_order": False})
             page = workspace.get(headers["Location"])[2].decode()
             for expected in ("Design values to KDS 41 17 00:2022", "steel ordinary moment frame", "90 % for one direction, §7.3.4.1(3)",
                              "Sway stability · open", "P-Δ was left out", "1 of them is open",
@@ -1014,8 +1015,8 @@ class RecordSuitePageTests(unittest.TestCase):
             self.assertIn(expected, page)
         self.assertEqual(page.count('<span class="status passed">Passed</span>'), 7)
         self.assertEqual(page.count('<th scope="row">Synthetic '), 7)
-        self.assertEqual((page.count('data-state="passed"'), page.count('data-state="review"')), (6, 2))
-        self.assertEqual(page.count('<th scope="row">L'), 3 * len(summary["levels"]))
+        self.assertEqual((page.count('data-state="passed"'), page.count('data-state="review"')), (8, 2))
+        self.assertEqual(page.count('<th scope="row">L'), 4 * len(summary["levels"]))
         self.assertNotIn("This suite holds", page)
         self.assertNotIn("<a href=\"/time-history?suite", page)
         linked = self.render(summary, lambda index: f"/time-history?suite=key&record={index + 1}", False)
@@ -1056,12 +1057,13 @@ class RecordSuitePageTests(unittest.TestCase):
                          "Scaling level · met", "Both orientations · met", "Every record was analysed a second time",
                          "Sway stability · open", "θ is above its limit", "1 of them is open"):
             self.assertIn(expected, page)
-        del block["stability"], block["directions"]["y"]
+        del block["stability"], block["directions"]["y"], summary[TORSION_KEY]["directions"]["y"]
         block["conditions"] = [row for row in block["conditions"] if row["key"] != "components_exchanged"]
         block["conditions"][-1]["met"] = False
         block["conditions"][1]["met"] = False
         for level in block["levels"]:
-            for quantity in ("design_story_shear_n", "design_displacement_m", "design_drift_ratio", "drift_utilization"):
+            for quantity in ("design_story_shear_n", "design_displacement_m", "design_drift_ratio", "drift_utilization",
+                             "design_torsional_moment_nm"):
                 del level[quantity]["y"]
         page = self.render(summary)
         for expected in ("P-Δ was left out", "90 % for one direction, §7.3.4.1(3)", "; KDS asks for 0.2 to 1.5 times", "2 of them are open"):

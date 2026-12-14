@@ -4,7 +4,7 @@ import csv
 from io import StringIO
 from math import fsum
 
-from .accidental_torsion import KEY as TORSION_KEY
+from .accidental_torsion import KEY as TORSION_KEY, SUITE_DRIFT_KEY
 from .time_history import AXES, GRAVITY_M_S2
 
 
@@ -118,6 +118,8 @@ def conditions(summary: dict, axes) -> list[dict]:
     ]
     if len(axes) == 2:
         rows.append({"key": "components_exchanged", "met": bool(summary["statistic"].get("components_exchanged"))})
+    if TORSION_KEY in summary:
+        rows.append({"key": TORSION_KEY, "met": True})
     rows.append({"key": "second_order", "met": "p_delta" in summary})
     return rows
 
@@ -224,8 +226,29 @@ def design_values(summary: dict, design: dict) -> dict:
                 "displacement_m": {axis: level["peak_displacement_m"][axis]["design"] for axis in axes},
                 "drift_ratio": {axis: level["peak_drift_ratio"][axis]["design"] for axis in axes}} for level in summary["levels"]]
     source = {"method": TIME_HISTORY, "statistic": summary["statistic"]["rule"], "record_count": count}
+    torsion = None
+    if TORSION_KEY in summary:
+        torsion = with_torsion(summary[TORSION_KEY], stories, [level[SUITE_DRIFT_KEY] for level in summary["levels"]], axes,
+                               design_category(scaling["target"]["sds_g"], scaling["target"]["sd1_g"], design["seismic_class"]))
     return code_values(design, source, scaling["target"], summary["levels"], elastic, stories, conditions(summary, axes),
-                       summary.get("p_delta"))
+                       summary.get("p_delta"), torsion)
+
+
+def with_torsion(twist, stories, drifts, axes, category):
+    amplified = twist["irregular"] and category["governing"] in AMPLIFIED_CATEGORIES
+    moment = "amplified_torsional_moment_nm" if amplified else "torsional_moment_nm"
+    for k, (story, drift) in enumerate(zip(stories, drifts, strict=True)):
+        rows = {axis: twist["directions"][axis]["stories"][k] for axis in axes}
+        story["drift_ratio"] = {axis: (rows[axis]["amplified_drift_ratio"] if amplified else drift[axis])["value"] for axis in axes}
+        story["torsional_moment_nm"] = {axis: rows[axis][moment] for axis in axes}
+    return {
+        "irregular": twist["irregular"], "amplified": amplified,
+        "eccentricity_m": {axis: twist["directions"][axis]["eccentricity_m"] for axis in axes},
+        "largest_ratio": max(({"axis": axis, **twist["directions"][axis]["largest_ratio"]} for axis in axes),
+                             key=lambda row: row["value"]),
+        "largest_amplification": max(row["amplification_factor"] for axis in axes
+                                     for row in twist["directions"][axis]["stories"]) if amplified else 1.0,
+    }
 
 
 def spectrum_design_values(report: dict, design: dict) -> dict:
@@ -233,27 +256,12 @@ def spectrum_design_values(report: dict, design: dict) -> dict:
     directions = report["directions"]
     elastic = {axis: {"period_s": row["fundamental_period_s"], "base_shear_n": row["base_shear_n"],
                       "overturning_moment_nm": row["overturning_moment_nm"]} for axis, row in directions.items()}
-    spectrum, twist = report["spectrum"], report[TORSION_KEY]
-    category = design_category(spectrum["sds_g"], spectrum["sd1_g"], design["seismic_class"])
-    amplified = twist["irregular"] and category["governing"] in AMPLIFIED_CATEGORIES
-    moment = "amplified_torsional_moment_nm" if amplified else "torsional_moment_nm"
-    stories = []
-    for k, level in enumerate(report["levels"]):
-        rows = {axis: twist["directions"][axis]["stories"][k] for axis in directions}
-        drift = {axis: (rows[axis]["amplified_drift_ratio"] if amplified else level["drift_ratio"][axis])["value"]
-                 for axis in directions}
-        stories.append({"story_shear_n": level["story_shear_n"], "displacement_m": level["displacement_m"], "drift_ratio": drift,
-                        "torsional_moment_nm": {axis: rows[axis][moment] for axis in directions}})
+    spectrum, axes = report["spectrum"], list(directions)
+    stories = [{"story_shear_n": level["story_shear_n"], "displacement_m": level["displacement_m"]} for level in report["levels"]]
+    torsion = with_torsion(report[TORSION_KEY], stories, [level["drift_ratio"] for level in report["levels"]], axes,
+                           design_category(spectrum["sds_g"], spectrum["sd1_g"], design["seismic_class"]))
     source = {"method": RESPONSE_SPECTRUM, "combination": report["combination"]["rule"],
               "mode_count": report["combination"]["mode_count"]}
-    torsion = {
-        "irregular": twist["irregular"], "amplified": amplified,
-        "eccentricity_m": {axis: twist["directions"][axis]["eccentricity_m"] for axis in directions},
-        "largest_ratio": max(({"axis": axis, **twist["directions"][axis]["largest_ratio"]} for axis in directions),
-                             key=lambda row: row["value"]),
-        "largest_amplification": max(row["amplification_factor"] for axis in directions
-                                     for row in twist["directions"][axis]["stories"]) if amplified else 1.0,
-    }
     return code_values(design, source, spectrum, report["levels"], elastic, stories,
                        spectrum_conditions(report, list(directions)), report.get("p_delta"), torsion)
 

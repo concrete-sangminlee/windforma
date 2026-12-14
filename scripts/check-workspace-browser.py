@@ -913,8 +913,12 @@ def check_record_suite(page, url: str, output: Path, *, accessibility: bool) -> 
     page.get_by_role("heading", name="Design values to KDS 41 17 00:2022", exact=True).wait_for()
     page.get_by_text("Within the KDS allowable drift", exact=True).wait_for()
     page.get_by_text("2 of them are open", exact=False).wait_for()
-    for label in ("Scaling level · open", "Both orientations · open", "Sway stability · met"):
+    for label in ("Scaling level · open", "Both orientations · open", "Sway stability · met", "Accidental torsion · met",
+                  "Accidental torsion · passed"):
         page.get_by_text(label, exact=True).wait_for()
+    page.get_by_role("heading", name="Accidental torsion", exact=True).wait_for()
+    assert not bundled["accidental_torsion"]["irregular"] and torsion_rows(page) == expected_torsion_rows(bundled)
+    assert page.locator("section.accidental-torsion").get_by_text("not torsionally irregular", exact=True).count() == 1
     with page.expect_download() as receipt:
         page.get_by_role("link", name="KDS design values of every story").click()
     assert receipt.value.path().read_text().splitlines()[0].startswith("story_id,top_z_m,direction,design_story_shear_n")
@@ -972,7 +976,20 @@ def check_record_suite(page, url: str, output: Path, *, accessibility: bool) -> 
         assert abs(direction["design_base_shear_n"] - expected) <= 1e-9 * expected
         first = design["levels"][0]["design_story_shear_n"][axis]
         assert abs(first - direction["design_base_shear_n"]) <= 1e-6 * expected
-    worst = max(level["peak_drift_ratio"][axis]["design"] for level in summary["levels"] for axis in design["directions"]) * 5.5 / 8
+    twist = summary["accidental_torsion"]["directions"]
+    assert not summary["accidental_torsion"]["irregular"] and not design["accidental_torsion"]["amplified"]
+    for axis, direction in design["directions"].items():
+        across = 13.0 if axis == "x" else 12.0
+        assert abs(twist[axis]["eccentricity_m"] - 0.05 * across) <= 1e-12
+        for level, row, designed in zip(summary["levels"], twist[axis]["stories"], design["levels"], strict=True):
+            shear = level["peak_story_shear_n"][axis]["design"]
+            drift = level["drift_ratio_with_accidental_torsion"][axis]
+            assert abs(row["torsional_moment_nm"] - 0.05 * across * shear) <= 1e-9 * shear
+            assert drift["records"] == level["peak_drift_ratio"][axis]["design"] and drift["accidental_torsion"] > 0
+            expected = row["torsional_moment_nm"] * 1.5 / 8 * direction["correction_factor"]
+            assert abs(designed["design_torsional_moment_nm"][axis] - expected) <= 1e-9 * expected
+    worst = max(level["drift_ratio_with_accidental_torsion"][axis]["value"] for level in summary["levels"]
+                for axis in design["directions"]) * 5.5 / 8
     assert abs(design["drift"]["governing"]["design_drift_ratio"] - worst) <= 1e-12
     assert design["drift"]["allowable_ratio"] == 0.010 and design["drift"]["within"] == (worst <= 0.010)
     page.get_by_text("Within the KDS allowable drift" if worst <= 0.010 else "Above the KDS allowable drift", exact=True).wait_for()

@@ -6,12 +6,14 @@ from io import StringIO
 import json
 from math import fsum
 
-from . import progress
+from . import accidental_torsion, progress
 from .design_spectrum import (FACTOR_LIMITS, TARGET_DAMPING, combined_spectrum, design_spectrum, read_target, scaling_periods,
                               scaling_range)
 from .seismic_design import KEY as DESIGN_KEY, design_values, read_design, require_suite
-from .time_history import (AXES, GRAVITY_M_S2, SCALING_TOLERANCE, analyze_ground_motion, oscillator_demand, read_building,
-                           read_ground_motion, response_spectrum, spectrum_periods)
+from .spectrum_analysis import static_response
+from .time_history import (AXES, GRAVITY_KEY, GRAVITY_M_S2, LIMITS, SCALING_TOLERANCE, analyze_ground_motion, building_frame,
+                           linear_model, oscillator_demand, read_building, read_ground_motion, reference_pattern, response_spectrum,
+                           spectrum_periods)
 
 
 KIND = "opensees_frame_time_history_suite"
@@ -192,6 +194,26 @@ def drift_check(levels, limit_pct):
             "exceeded_count": sum(row["status"] == "exceeds" for row in intervals)}
 
 
+def suite_torsion(model, levels):
+    import openseespy.opensees as ops
+
+    frame, stories = building_frame(model)
+    if ops.getNodeTags() or ops.getEleTags():
+        raise ValueError("Use a fresh OpenSees interpreter for the accidental torsion of the suite")
+    gravity = [model[GRAVITY_KEY] * GRAVITY_M_S2 * mass for mass in frame.masses] if GRAVITY_KEY in model else None
+    axes = [axis for axis in AXES if axis in model["record_scale"]]
+    shears = {axis: [level["peak_story_shear_n"][axis]["design"] for level in levels] for axis in axes}
+    edges = {axis: accidental_torsion.plan_edges(frame, axis, [level["peak_drift_ratio"][axis]["design"] for level in levels])
+             for axis in axes}
+    try:
+        system = linear_model(ops, frame, reference_pattern(frame, stories), model["modes"], gravity)
+        ops.wipe()
+        return accidental_torsion.checked_torsion(ops, frame, system, gravity, shears, edges, static_response,
+                                                  accidental_torsion.RECORDS_PART)
+    finally:
+        ops.wipe()
+
+
 def each_record_scaling(first, rows, spectra):
     import numpy as np
 
@@ -263,6 +285,13 @@ def analyze_suite(model_raw: bytes, suite, drift_limit_pct=None, target=None, sc
     }
     if drift_limit_pct is not None:
         summary["drift_check"] = drift_check(levels, drift_limit_pct)
+    progress.report("torsion")
+    with progress.scope("torsion"):
+        twists, errors["accidental_torsion_relative"] = suite_torsion(model, levels)
+    checks["accidental_torsion"] = errors["accidental_torsion_relative"] <= LIMITS["solver_relative"]
+    for k, level in enumerate(levels):
+        level[accidental_torsion.SUITE_DRIFT_KEY] = {axis: twist.drift[k] for axis, twist in twists.items()}
+    summary[accidental_torsion.KEY] = accidental_torsion.summary({axis: twist.block for axis, twist in twists.items()})
     if together:
         errors["spectrum_scaling_relative"] = abs(block["independent_ratio"] - 1)
         checks["suite_scaling"] = errors["spectrum_scaling_relative"] <= SCALING_TOLERANCE
