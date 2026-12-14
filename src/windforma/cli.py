@@ -172,10 +172,21 @@ def design_target(args):
     return None if design[0] is None else {**dict(zip(TARGET_KEYS, design)), **scaling}
 
 
+def gravity_choice(args):
+    if args.live_load is None:
+        if args.roof_live_load is not None or args.parking_or_assembly:
+            raise ValueError("--roof-live-load and --parking-or-assembly need --live-load")
+        if args.format == "combinations-csv":
+            raise ValueError("--format combinations-csv requires --live-load")
+        return None
+    return {"live_load_kn_m2": args.live_load, "roof_live_load_kn_m2": args.roof_live_load or 0.0,
+            "parking_or_assembly": args.parking_or_assembly}
+
+
 def design_choice(args):
     chosen = (args.design_system, args.seismic_class)
     if chosen == (None, None):
-        if args.format in ("design-csv", "members-csv"):
+        if args.format in ("design-csv", "members-csv", "combinations-csv"):
             raise ValueError(f"--format {args.format} requires --design-system and --seismic-class")
         return None
     if None in chosen:
@@ -645,8 +656,16 @@ def main(argv=None) -> int:
     modal.add_argument("--design-system", choices=tuple(key.replace("_", "-") for key in SYSTEMS),
                        help="state KDS 41 17 00:2022 design values for this seismic force-resisting system")
     modal.add_argument("--seismic-class", choices=tuple(CLASSES), help="KDS seismic class of the building: special, i or ii")
-    modal.add_argument("--format", choices=("json", "story-csv", "modes-csv", "design-csv", "members-csv"), default="json",
-                       help="members-csv lists the design forces of every column and beam, combined over the two directions")
+    modal.add_argument("--live-load", type=float,
+                       help="live load of every floor below the roof in kN/m²; with a design system, combine the member forces "
+                            "with gravity by KDS 41 12 00 1.7.1")
+    modal.add_argument("--roof-live-load", type=float, help="roof live load in kN/m² (default: 0 when --live-load is given)")
+    modal.add_argument("--parking-or-assembly", action="store_true",
+                       help="the floors are parking or public assembly, so the live load factor is not reduced to 0.5")
+    modal.add_argument("--format", choices=("json", "story-csv", "modes-csv", "design-csv", "members-csv", "combinations-csv"),
+                       default="json",
+                       help="members-csv lists the design forces of every column and beam, combined over the two directions; "
+                            "combinations-csv their strength design load combinations with gravity")
     site = commands.add_parser("design-spectrum",
                                help="work out SDS and SD1 of KDS 41 17 00:2022 from the seismic zone and the site class")
     add_site_options(site, required=True)
@@ -1177,6 +1196,7 @@ def main(argv=None) -> int:
                 return 2
             return 0 if summary["verified"] else 2
         if args.action == "analyze-response-spectrum":
+            from .load_combinations import combination_csv
             from .member_forces import member_csv
             from .seismic_design import KEY as DESIGN_KEY, design_csv
             from .spectrum_analysis import analyze_response_spectrum, modes_csv, story_csv
@@ -1186,14 +1206,16 @@ def main(argv=None) -> int:
                 raise ValueError("--require-within-limit requires --drift-limit-pct.")
             try:
                 report = analyze_response_spectrum((args.model or SEISMIC_MODEL).read_bytes(), spectrum_choice(args, SPECTRUM),
-                                                   args.combination, args.drift_limit_pct, design_choice(args))
+                                                   args.combination, args.drift_limit_pct, design_choice(args),
+                                                   gravity_choice(args))
             except (KeyError, TypeError, IndexError) as error:
                 raise ValueError(f"incomplete response spectrum input ({error})") from error
             if args.format == "json":
                 print(json.dumps(report, allow_nan=False, separators=(",", ":")))
             else:
                 sys.stdout.write({"story-csv": story_csv, "modes-csv": modes_csv, "design-csv": design_csv,
-                                  "members-csv": lambda value: member_csv(value, value[DESIGN_KEY])}[args.format](report))
+                                  "members-csv": lambda value: member_csv(value, value[DESIGN_KEY]),
+                                  "combinations-csv": lambda value: combination_csv(value, value[DESIGN_KEY])}[args.format](report))
             if args.require_within_limit and report["drift_check"]["exceeded_count"]:
                 return 2
             return 0 if report["verified"] else 2

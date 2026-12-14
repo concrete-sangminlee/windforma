@@ -1,0 +1,163 @@
+"""Present the member forces of a response spectrum result combined with gravity loads by KDS 41 12 00."""
+
+from html import escape
+
+from .load_combinations import CASES, DEAD, DESIGN_KEY, KEY, LIVE, REDUCED_LIVE_FACTOR, ROOF_LIVE
+from .member_forces import KEY as MEMBERS_KEY
+from .seismic_design import KEY as SEISMIC_KEY
+
+
+COMBINATION_FILE = "load-combinations.csv"
+QUANTITIES = (("columns", "compression_n", "Column compression", "kN"), ("columns", "tension_n", "Column tension", "kN"),
+              ("columns", "moment_nm", "Column moment", "kN·m"), ("columns", "shear_n", "Column shear", "kN"),
+              ("beams", "end_moment_nm", "Beam end moment", "kN·m"), ("beams", "midspan_moment_nm", "Beam midspan moment", "kN·m"),
+              ("beams", "shear_n", "Beam shear", "kN"))
+CASE_NAMES = {DEAD: "Dead load D", LIVE: "Live load L", ROOF_LIVE: "Roof live load Lr"}
+
+
+def block(report):
+    code = report.get(SEISMIC_KEY)
+    return code.get(DESIGN_KEY) if code else None
+
+
+def present(report):
+    return bool(block(report)) and KEY in report
+
+
+def formulas(combos):
+    return {row["equation"]: row["formula"] for row in combos["combinations"]}
+
+
+def place(report, kind, index):
+    member = report[MEMBERS_KEY][kind][index]
+    if kind == "columns":
+        return f'the column at x {member["x_m"]:g} m, y {member["y_m"]:g} m'
+    (x0, y0), (x1, y1) = member["start_xy_m"], member["end_xy_m"]
+    return f'the {member["direction"].upper()} beam from ({x0:g}, {y0:g}) to ({x1:g}, {y1:g}) m'
+
+
+def largest(combos, kind, quantity):
+    rows = [(row[kind][quantity]["value"], row["id"], row[kind][quantity]) for row in combos["stories"] if row[kind][quantity]]
+    return max(rows, key=lambda item: item[0]) if rows else None
+
+
+def governed(combos, equation):
+    return [label.lower() for kind, quantity, label, _ in QUANTITIES
+            if any(row[kind][quantity] and row[kind][quantity]["combination"] == equation for row in combos["stories"])]
+
+
+def reading(report, combos):
+    names = formulas(combos)
+    value, story, entry = largest(combos, "columns", "compression_n")
+    text = (f'<p>The largest column compression is <strong>{value / 1000:,.0f} kN</strong>, in story {escape(story)} at '
+            f'{place(report, "columns", entry["member"])}, under {escape(names[entry["combination"]])} '
+            f'(KDS 41 12 00 Eq. {escape(entry["combination"])}).')
+    seismic = sorted({*governed(combos, "1.7-5"), *governed(combos, "1.7-7")})
+    if seismic:
+        text += (' The combinations with the earthquake govern somewhere for: ' + ", ".join(escape(name) for name in seismic)
+                 + '.')
+    else:
+        text += ' The combinations with the earthquake govern nowhere: gravity alone sets every largest force.'
+    pulled = largest(combos, "columns", "tension_n")
+    if pulled:
+        tension, where, row = pulled
+        text += (f' Under {escape(names[row["combination"]])} a column pulls up: <strong>{tension / 1000:,.0f} kN</strong> of '
+                 f'tension in story {escape(where)} at {place(report, "columns", row["member"])}, so its foundation and '
+                 'splices have to hold it down.')
+    else:
+        text += ' No column goes into tension, not even under the lightest gravity with the earthquake, 0.9D + 1.0E.'
+    return text + '</p>'
+
+
+def loads_note(report, combos):
+    gravity = report[KEY]
+    inputs, loads = gravity["inputs"], gravity["floor_load_n_m2"]
+    dead = sorted({round(value / 1000, 2) for value in loads[DEAD]})
+    dead_text = f'{dead[0]:g}' if len(dead) == 1 else f'{dead[0]:g} to {dead[-1]:g}'
+    if combos["live_load_factor"] == REDUCED_LIVE_FACTOR:
+        factor = (f'The live load is {inputs["live_load_kn_m2"]:g} kN/m², no more than '
+                  f'{combos["reduced_live_limit_kn_m2"]:g} kN/m², and the floors are not parking or public assembly, so '
+                  f'KDS 41 12 00 1.7.1 (2) lets its factor in Eq. (1.7-3) and (1.7-5) drop to {REDUCED_LIVE_FACTOR:g}.')
+    else:
+        factor = 'The live load keeps its full factor of 1.0 in Eq. (1.7-3) and (1.7-5).'
+    return (f'<p>Dead load D is the floor weight of the model spread over the plan, {dead_text} kN/m². Live load L is '
+            f'{inputs["live_load_kn_m2"]:g} kN/m² on every floor below the roof and roof live load L<sub>r</sub> '
+            f'{inputs["roof_live_load_kn_m2"]:g} kN/m² on the roof. {factor} E is the design member force of the earthquake '
+            f'above, with both directions and the accidental torsion. Combinations:</p>'
+            '<ul class="combination-list">' + "".join(
+                f'<li><span>Eq. {escape(row["equation"])}</span> {escape(row["formula"])}</li>' for row in combos["combinations"])
+            + '</ul>')
+
+
+def shown(combos):
+    pulled = any(row["columns"]["tension_n"] for row in combos["stories"])
+    return [row for row in QUANTITIES if pulled or row[1] != "tension_n"]
+
+
+def story_table(combos):
+    names = formulas(combos)
+    quantities = shown(combos)
+    rows = []
+    for row in reversed(combos["stories"]):
+        cells = []
+        for kind, quantity, _, _ in quantities:
+            entry = row[kind][quantity]
+            if entry is None:
+                cells.append('<td>None</td>')
+                continue
+            cells.append(f'<td>{entry["value"] / 1000:,.0f}<small>{escape(names[entry["combination"]])}</small></td>')
+        rows.append(f'<tr><th scope="row">{escape(row["id"])}</th>{"".join(cells)}</tr>')
+    heads = "".join(f'<th scope="col">{label} ({unit})</th>' for _, _, label, unit in quantities)
+    return f'''<div class="panel table-scroll" role="region" aria-label="Largest combined member forces of every story"
+      tabindex="0"><table><thead><tr><th scope="col">Story</th>{heads}</tr></thead><tbody>{"".join(rows)}</tbody></table></div>'''
+
+
+def combinations_section(report):
+    if not present(report):
+        return ""
+    combos = block(report)
+    return f'''<section class="diagnostics load-combinations" aria-labelledby="combinations-heading">
+      <h2 id="combinations-heading">Member forces with gravity loads</h2>
+      <div class="panel padded reading-panel">{reading(report, combos)}</div>
+      {loads_note(report, combos)}
+      <p>Each value is the largest of its kind among the members of that story, over every combination, with the
+      combination that gives it underneath. A load other than the dead load is also left off where that is worse, as
+      KDS 41 12 00 1.7 (2) asks, and the earthquake acts in whichever sense is worse. A column moment is the larger end
+      moment about either axis; a beam end moment the larger of its two ends.{tension_note(combos)}</p>
+      {story_table(combos)}
+      <p class="assumptions">KDS 41 17 00:2022 §8.1.2.1 sends the strength design combinations with the earthquake to the
+      design loads of KDS 41 10 15, §1.5; its §14.4.2 names the same combinations as KDS 41 12 00, §1.7, which is the text
+      Windforma follows. The slabs are not modelled: the load of every floor panel reaches its four edge beams by the
+      45° rule, as triangles and trapezoids applied in {report[KEY]["segments_per_beam"]} uniform pieces per beam. The
+      gravity analysis is linear and first-order and every live load covers a whole floor. The whole floor weight of
+      the model is spread over the plan, including the part that belongs to the beams and columns, so their self-weight
+      is not added a second time. Wind, snow, rain, earth pressure,
+      temperature and construction loads are not combined, and nor are the allowable stress combinations of 1.7.2, the
+      special seismic load of KDS 41 17 00 §8.1.2.3 or the vertical seismic force of §8.1.4. Pattern live loads that skip
+      spans, which the concrete and steel design codes ask for, are not applied.</p></section>'''
+
+
+def tension_note(combos):
+    if len(shown(combos)) == len(QUANTITIES):
+        return ""
+    return " No column goes into tension, so the table leaves column tension out."
+
+
+def facts_row(report):
+    gravity = report.get(KEY)
+    if not gravity:
+        return None
+    inputs = gravity["inputs"]
+    return ("Gravity loads", f'D floor weight · L {inputs["live_load_kn_m2"]:g} kN/m² · L<sub>r</sub> '
+                             f'{inputs["roof_live_load_kn_m2"]:g} kN/m² · factor on L {gravity["live_load_factor"]:g}')
+
+
+def check_item(report):
+    if "gravity_equilibrium" not in report["checks"]:
+        return None
+    totals = report[KEY]["total_load_n"]
+    loads = " · ".join(f'{CASE_NAMES[case]} {totals[case] / 1000:,.0f} kN' for case in CASES)
+    return ("gravity_equilibrium", "Gravity loads",
+            f'Under each gravity load ({loads}), the columns of every story carry the floor loads above them, in force and in '
+            'moment about both axes, and the two ends of every beam carry the load on it. Largest relative difference '
+            f'{report["errors"]["gravity_equilibrium_relative"]:.1e}.')

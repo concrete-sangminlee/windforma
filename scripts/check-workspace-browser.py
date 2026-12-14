@@ -93,7 +93,7 @@ def check_printed_report(page, output: Path, stage: str, record: bytes, *, view:
     assert all(share > 0.01 and abs(stretch - 1) < 0.02 for share, stretch in printed["drawn"]), printed["drawn"]
     assert not view or re.fullmatch(legend, printed["legend"]), printed["legend"]
     pages = len(re.findall(rb"/Type\s*/Page\b", target.read_bytes()))
-    assert target.read_bytes().startswith(b"%PDF") and 2 <= pages <= 10, pages
+    assert target.read_bytes().startswith(b"%PDF") and 2 <= pages <= 12, pages
     after = page.evaluate(PRINT_STATE)
     assert (after["printing"], after["theme"], after["charts"], after["sheet"]) == (False, "dark", before["charts"], 0), after
     page.get_by_role("button", name="Switch to light theme").click()
@@ -344,7 +344,7 @@ def check_member_values(report, path: Path) -> None:
     assert block["force_factor"] == factors and abs(code["force_factor"] - 1 / 4.5) <= 1e-15
     with path.open(newline="") as handle:
         rows = list(csv.DictReader(handle))
-    assert len(rows) == 8 * len(members["columns"]) + 3 * len(members["beams"])
+    assert len(rows) == 8 * len(members["columns"]) + 4 * len(members["beams"])
     names = members["column_forces"]
     for index, column in enumerate(members["columns"]):
         for component, name in enumerate(names):
@@ -362,6 +362,63 @@ def check_member_values(report, path: Path) -> None:
             assert row["governing_value"] == row["combined_100_30"]
     largest = block["stories"][0]["columns"]["axial_n"]["100_30"]
     assert members["columns"][largest["member"]]["story"] == report["levels"][0]["id"]
+
+
+def check_combination_table(page, report) -> None:
+    combos = report["seismic_design"]["load_combinations"]
+    formulas = {row["equation"]: row["formula"] for row in combos["combinations"]}
+    page.get_by_role("heading", name="Member forces with gravity loads").wait_for()
+    table = page.get_by_role("region", name="Largest combined member forces of every story")
+    rows = table.locator("tbody tr")
+    assert rows.count() == len(report["levels"])
+    pulled = any(story["columns"]["tension_n"] for story in combos["stories"])
+    quantities = (("columns", "compression_n"), *((("columns", "tension_n"),) if pulled else ()), ("columns", "moment_nm"),
+                  ("columns", "shear_n"), ("beams", "end_moment_nm"), ("beams", "midspan_moment_nm"), ("beams", "shear_n"))
+    heads = table.locator("thead th").all_inner_texts()
+    assert len(heads) == 1 + len(quantities) and any("TENSION" in head.upper() for head in heads) == pulled, heads
+    for row, story in zip(range(rows.count()), reversed(combos["stories"]), strict=True):
+        cells = rows.nth(row).locator("td").all_inner_texts()
+        expected = [f'{story[kind][name]["value"] / 1000:,.0f}\n{formulas[story[kind][name]["combination"]]}'
+                    if story[kind][name] else "None" for kind, name in quantities]
+        assert rows.nth(row).locator("th").inner_text() == story["id"]
+        assert cells == expected, (story["id"], cells, expected)
+
+
+def check_combination_values(report, path: Path, members_path: Path, live: float, roof: float) -> None:
+    gravity, combos = report["gravity_member_forces"], report["seismic_design"]["load_combinations"]
+    assert report["checks"]["gravity_equilibrium"] and report["errors"]["gravity_equilibrium_relative"] <= 1e-9
+    assert gravity["inputs"] == {"live_load_kn_m2": live, "roof_live_load_kn_m2": roof, "parking_or_assembly": False}
+    assert combos["live_load_factor"] == (0.5 if live <= 5 else 1.0) and combos["code"] == "KDS 41 12 00"
+    area = report["frame"]["plan_m"][0] * report["frame"]["plan_m"][1]
+    weight = 9.80665 * sum(level["mass_kg"] for level in report["levels"])
+    assert abs(gravity["total_load_n"]["dead"] - weight) <= 1e-9 * weight
+    assert abs(gravity["total_load_n"]["live"] - live * 1000 * area * (len(report["levels"]) - 1)) <= 1e-6 * weight
+    assert abs(gravity["total_load_n"]["roof_live"] - roof * 1000 * area) <= 1e-6 * weight
+    with path.open(newline="") as handle:
+        rows = list(csv.DictReader(handle))
+    with members_path.open(newline="") as handle:
+        seismic = list(csv.DictReader(handle))
+    assert len(rows) == len(seismic)
+    factor = combos["live_load_factor"]
+    for row, earthquake in zip(rows, seismic, strict=True):
+        assert [row[key] for key in ("member", "story_id", "x_m", "y_m", "force")] == [
+            earthquake[key] for key in ("member", "story_id", "x_m", "y_m", "force")]
+        d, l, r, e = (float(row[key]) for key in ("dead", "live", "roof_live", "seismic_design"))
+        assert abs(e - float(earthquake["governing_value"])) <= 1e-9 * max(e, 1)
+        sums = {"1.7-1": (1.4 * d, 1.4 * d),
+                "1.7-2": (1.2 * d + max(1.6 * l, 0) + max(0.5 * r, 0), 1.2 * d + min(1.6 * l, 0) + min(0.5 * r, 0)),
+                "1.7-3": (1.2 * d + max(1.6 * r, 0) + max(factor * l, 0), 1.2 * d + min(1.6 * r, 0) + min(factor * l, 0)),
+                "1.7-5": (1.2 * d + e + max(factor * l, 0), 1.2 * d - e + min(factor * l, 0)),
+                "1.7-7": (0.9 * d + e, 0.9 * d - e)}
+        size = max(abs(d), abs(l), abs(r), e, 1.0)
+        for name, (high, low) in sums.items():
+            assert abs(float(row[f"{name}_largest"]) - high) <= 1e-9 * size, (row, name)
+            assert abs(float(row[f"{name}_smallest"]) - low) <= 1e-9 * size, (row, name)
+        assert abs(float(row["largest"]) - max(high for high, _ in sums.values())) <= 1e-9 * size
+        assert abs(float(row["smallest"]) - min(low for _, low in sums.values())) <= 1e-9 * size
+    ground = [row for row in rows if row["member"] == "column" and row["story_id"] == report["levels"][0]["id"]
+              and row["force"] == "axial_n"]
+    assert abs(sum(float(row["dead"]) for row in ground) + weight) <= 1e-9 * weight
 
 
 def check_response_spectrum(page, url: str, output: Path, *, accessibility: bool) -> None:
@@ -391,9 +448,10 @@ def check_response_spectrum(page, url: str, output: Path, *, accessibility: bool
     page.get_by_text("Within the KDS allowable drift", exact=True).wait_for()
     for label in ("Modes included · met", "Combination of the modes · met", "Level of the spectrum · met", "Sway stability · met",
                   "Accidental torsion · met", "Modal response · passed", "All of the mass · passed", "Accidental torsion · passed",
-                  "Member forces · passed"):
+                  "Member forces · passed", "Gravity loads · passed"):
         page.get_by_text(label, exact=True).wait_for()
     check_member_table(page, bundled)
+    check_combination_table(page, bundled)
     assert page.evaluate("document.documentElement.scrollWidth === innerWidth")
     check_printed_report(page, output, "example-response-spectrum", SPECTRUM_RECORD.read_bytes(), view=True, legend=MODE_SHAPE)
     if accessibility:
@@ -418,6 +476,9 @@ def check_response_spectrum(page, url: str, output: Path, *, accessibility: bool
     page.get_by_text("Design values to KDS 41 17 00 (optional)", exact=True).click()
     page.get_by_label("Structural system").select_option("steel_intermediate_moment_frame")
     page.get_by_label("Seismic class").select_option("ii")
+    page.get_by_label("Live load of the floors (kN/m², optional)").fill("3")
+    page.get_by_label("Roof live load (kN/m²)").fill("1")
+    assert not page.get_by_label("Parking or public assembly").is_checked()
     if accessibility:
         audit_accessibility(page, output, "response-spectrum-setup")
     started = perf_counter()
@@ -429,14 +490,16 @@ def check_response_spectrum(page, url: str, output: Path, *, accessibility: bool
     files = download_files(page, output, "response-spectrum", (
         ("Analysis record", "response-spectrum.json"), ("Combined story response", "story-response.csv"),
         ("Modal response", "modal-response.csv"), ("KDS design values of every story", "design-values.csv"),
-        ("Design member forces in two directions", "member-forces.csv"), ("Building model", "building.json")))
+        ("Design member forces in two directions", "member-forces.csv"),
+        ("Member forces with gravity load combinations", "load-combinations.csv"), ("Building model", "building.json")))
     args = [sys.executable, "-m", "windforma", "analyze-response-spectrum", "--model", files["building.json"], "--design-sds", "0.5",
             "--design-sd1", "0.3", "--design-long-period", "5", "--drift-limit-pct", "1.5",
-            "--design-system", "steel-intermediate-moment-frame", "--seismic-class", "ii"]
+            "--design-system", "steel-intermediate-moment-frame", "--seismic-class", "ii", "--live-load", "3",
+            "--roof-live-load", "1"]
     raw = files["response-spectrum.json"].read_bytes()
     assert subprocess.check_output(args) == raw
     for style, filename in (("story-csv", "story-response.csv"), ("modes-csv", "modal-response.csv"), ("design-csv", "design-values.csv"),
-                            ("members-csv", "member-forces.csv")):
+                            ("members-csv", "member-forces.csv"), ("combinations-csv", "load-combinations.csv")):
         assert subprocess.check_output([*args, "--format", style]) == files[filename].read_bytes(), filename
     report = json.loads(raw)
     assert report["kind"] == "opensees_frame_response_spectrum" and all(report["checks"].values())
@@ -467,6 +530,8 @@ def check_response_spectrum(page, url: str, output: Path, *, accessibility: bool
     assert all(row["met"] for row in design["conditions"])
     check_member_values(report, files["member-forces.csv"])
     check_member_table(page, report)
+    check_combination_values(report, files["load-combinations.csv"], files["member-forces.csv"], 3.0, 1.0)
+    check_combination_table(page, report)
     page.get_by_text("All of them are met.", exact=False).wait_for()
     assert page.get_by_role("region", name="Combined story response values").locator("tbody tr").count() == 5
     assert page.evaluate("document.documentElement.scrollWidth === innerWidth")

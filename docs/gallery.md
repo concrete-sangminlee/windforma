@@ -42,6 +42,12 @@ With design values, a response spectrum analysis also states the seismic force o
 
 ![Seismic member forces of the bundled response spectrum analysis: the reading and the largest design forces of every story](images/workspace-member-forces.jpg)
 
+## Member forces with gravity loads
+
+Enter a live load, and the same analysis puts the floor weight, the live load and the roof live load on the beams by the 45° rule, solves the frame in OpenSees and combines the member forces with the earthquake by the strength design combinations of KDS 41 12 00 1.7.1. In the bundled frame 1.2D + 1.6L + 0.5L<sub>r</sub> sets the largest column compression, 6,500 kN at the centre of the first story, while the combinations with the earthquake set the column moments and the beam end moments. `load-combinations.csv` lists every member. [Member forces with gravity loads](time-history.md#member-forces-with-gravity-loads)
+
+![Member forces with gravity loads of the bundled response spectrum analysis: the reading, the combinations and the largest combined forces of every story](images/workspace-load-combinations.jpg)
+
 ## Design spectrum of a site in Korea
 
 On the time history form, choose the seismic zone and the site class in place of S<sub>DS</sub> and S<sub>D1</sub>. For seismic zone I on site class S4 the effective ground acceleration is 0.22 g, the site coefficients are 1.36 and 1.96, and the design accelerations 0.4987 g and 0.2875 g. The result page lists every step with its clause in KDS 41 17 00:2022 and KDS 17 10 00:2024. [Design spectrum of a site in Korea](time-history.md#design-spectrum-of-a-site-in-korea)

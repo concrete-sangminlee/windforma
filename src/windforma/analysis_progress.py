@@ -28,12 +28,13 @@ def ground_stages(scaled: bool, gravity: bool = False) -> tuple[tuple[str, str],
             ("spectrum", "Calculate the response spectrum"), REPORT)
 
 
-def spectrum_stages(gravity: bool = False) -> tuple[tuple[str, str], ...]:
+def spectrum_stages(gravity: bool = False, loads: bool = False) -> tuple[tuple[str, str], ...]:
     weight = (("gravity", "Put the building weight on the columns and check the P-Δ stiffness"),) if gravity else ()
+    combined = (("loads", "Put the dead, live and roof live loads on the beams and check every story"),) if loads else ()
     return (MODEL, *weight, ("modes", "Read the design spectrum at every vibration period and combine the modes"),
             ("verification", "Load the frame in OpenSees with the forces of each mode"),
             ("members", "Read the forces of every column and beam in each mode and check them against the floors"),
-            ("torsion", "Move the seismic force by 5 % of the plan and check the twist in OpenSees"), REPORT)
+            ("torsion", "Move the seismic force by 5 % of the plan and check the twist in OpenSees"), *combined, REPORT)
 
 
 def suite_stages(names: list[str]) -> tuple[tuple[str, str], ...]:

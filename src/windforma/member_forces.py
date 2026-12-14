@@ -9,9 +9,9 @@ KEY = "member_forces"
 CODE = "KDS 41 17 00:2022"
 COLUMN_FORCES = ("axial_n", "shear_x_n", "shear_y_n", "torsion_nm", "moment_x_bottom_nm", "moment_y_bottom_nm",
                  "moment_x_top_nm", "moment_y_top_nm")
-BEAM_FORCES = ("shear_n", "moment_start_nm", "moment_end_nm")
+BEAM_FORCES = ("shear_n", "moment_start_nm", "moment_end_nm", "moment_mid_nm")
 COLUMN_MOMENTS = ("moment_x_bottom_nm", "moment_y_bottom_nm", "moment_x_top_nm", "moment_y_top_nm")
-BEAM_MOMENTS = ("moment_start_nm", "moment_end_nm")
+BEAM_MOMENTS = ("moment_start_nm", "moment_end_nm", "moment_mid_nm")
 COLUMN_SHEARS = ("shear_x_n", "shear_y_n")
 ORTHOGONAL_SHARE = 0.3
 EACH_DIRECTION, HUNDRED_THIRTY, SRSS = "each_direction", "100_30", "srss"
@@ -20,7 +20,27 @@ COMBINED_CATEGORIES = ("D",)
 TORSION_PART, AMPLIFIED_PART = "accidental_torsion", "amplified_accidental_torsion"
 
 
-def read(ops, frame):
+def beam_length(frame, i, j, direction):
+    return frame.xs[i + 1] - frame.xs[i] if direction == "x" else frame.ys[j + 1] - frame.ys[j]
+
+
+def half_span_moment(intensity, length):
+    import numpy as np
+
+    pieces = len(intensity)
+    step = length / pieces
+    centres = (np.arange(pieces // 2) + 0.5) * step
+    return float(np.sum(np.asarray(intensity[:pieces // 2]) * step * (centres - length / 2)))
+
+
+def midspan(end, length, direction, intensity=None):
+    lever = 0.0 if intensity is None else half_span_moment(intensity, length)
+    if direction == "x":
+        return -(end[4] + length / 2 * end[2] + lever)
+    return -(end[3] - length / 2 * end[2] - lever)
+
+
+def read(ops, frame, spans=None):
     import numpy as np
 
     columns = np.zeros((len(frame.columns), len(COLUMN_FORCES)))
@@ -28,10 +48,11 @@ def read(ops, frame):
         end = ops.eleForce(tag)
         columns[row] = (end[8], end[6], end[7], end[11], end[3], end[4], end[9], end[10])
     beams = np.zeros((len(frame.beams), len(BEAM_FORCES)))
-    for row, (tag, _, _, _, direction) in enumerate(frame.beams):
+    for row, (tag, _, i, j, direction) in enumerate(frame.beams):
         end = ops.eleForce(tag)
         bending = 4 if direction == "x" else 3
-        beams[row] = (end[8], end[bending], end[6 + bending])
+        beams[row] = (end[8], end[bending], end[6 + bending],
+                      midspan(end, beam_length(frame, i, j, direction), direction, None if spans is None else spans[row]))
     return columns, beams
 
 
@@ -182,9 +203,9 @@ def story_rows(frame_members: dict, result: dict) -> list:
         if column["story"] not in stories:
             stories.append(column["story"])
     columns, beams = result["rules"]["columns"], result["rules"]["beams"]
-    groups = (("columns", COLUMN_FORCES, (("axial_n", ("axial_n",)), ("moment_nm", COLUMN_MOMENTS),
-                                          ("shear_n", COLUMN_SHEARS))),
-              ("beams", BEAM_FORCES, (("moment_nm", BEAM_MOMENTS), ("shear_n", ("shear_n",)))))
+    groups = (("columns", frame_members["column_forces"], (("axial_n", ("axial_n",)), ("moment_nm", COLUMN_MOMENTS),
+                                                           ("shear_n", COLUMN_SHEARS))),
+              ("beams", frame_members["beam_forces"], (("moment_nm", BEAM_MOMENTS), ("shear_n", ("shear_n",)))))
     for story in stories:
         row = {"id": story}
         for kind, names, quantities in groups:
@@ -193,7 +214,7 @@ def story_rows(frame_members: dict, result: dict) -> list:
             values = {"columns": columns, "beams": beams}[kind]
             row[kind] = {}
             for quantity, components in quantities:
-                pick = [names.index(name) for name in components]
+                pick = [names.index(name) for name in components if name in names]
                 entry = {}
                 for rule, (combined_values, _) in values.items():
                     local, component, value = largest(combined_values[places], names, pick)
@@ -226,7 +247,7 @@ def member_csv(report: dict, design: dict) -> str:
     writer.writerow(("member", "story_id", "x_m", "y_m", "end_x_m", "end_y_m", "force",
                      *(f"design_{axis}_direction" for axis in axes), *(f"combined_{rule}" for rule in rules),
                      "governing_rule", "governing_value"))
-    for kind, names in (("columns", COLUMN_FORCES), ("beams", BEAM_FORCES)):
+    for kind, names in (("columns", block["column_forces"]), ("beams", block["beam_forces"])):
         for index, member in enumerate(block[kind]):
             if kind == "columns":
                 place = ("column", member["story"], member["x_m"], member["y_m"], member["x_m"], member["y_m"])

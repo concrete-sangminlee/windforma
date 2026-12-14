@@ -2142,6 +2142,7 @@ class WorkspaceHandler(BaseHTTPRequestHandler):
         self.send_content(json.dumps(worked).encode("utf-8"), "application/json; charset=utf-8", 200)
 
     def show_response_spectrum(self, path: str, query_string: str) -> None:
+        from .load_combinations import combination_csv
         from .member_forces import KEY as MEMBERS_KEY, member_csv
         from .seismic_design import KEY as DESIGN_KEY, design_csv
         from .spectrum_analysis import KIND, modes_csv, story_csv
@@ -2186,6 +2187,8 @@ class WorkspaceHandler(BaseHTTPRequestHandler):
                     data = design_csv(report).encode()
                 elif filename == spectrum.MEMBER_FILE and MEMBERS_KEY in report.get(DESIGN_KEY, {}):
                     data = member_csv(report, report[DESIGN_KEY]).encode()
+                elif filename == spectrum.COMBINATION_FILE and spectrum.present(report):
+                    data = combination_csv(report, report[DESIGN_KEY]).encode()
                 elif filename == spectrum.MODEL:
                     data = model.read_bytes()
                     if sha256(data).hexdigest() != report["sha256"]["model"]:

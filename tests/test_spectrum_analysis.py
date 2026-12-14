@@ -21,7 +21,7 @@ from windforma.spectrum_analysis import (
     read_spectrum, story_csv,
 )
 from windforma.time_history import GRAVITY_KEY, GRAVITY_M_S2
-from windforma.workspace_example import SEISMIC_MODEL, SPECTRUM, SPECTRUM_RECORD, SUITE_DESIGN
+from windforma.workspace_example import SEISMIC_MODEL, SPECTRUM, SPECTRUM_GRAVITY, SPECTRUM_RECORD, SUITE_DESIGN
 
 from test_time_history import model
 
@@ -129,7 +129,7 @@ class RecordedSpectrumTests(unittest.TestCase):
         self.assertEqual(set(RECORD["checks"]), {
             "support_equilibrium", "story_shear_equilibrium", "diaphragm_kinematics", "flexibility_reciprocity", "modal_frequencies",
             "p_delta_stiffness", "modal_static_response", "modal_completeness", "accidental_torsion",
-            "member_equilibrium"})
+            "member_equilibrium", "gravity_equilibrium"})
         self.assertTrue(all(RECORD["checks"].values()))
         self.assertEqual(RECORD["combination"]["rule"], CQC)
         self.assertEqual(RECORD["combination"]["mode_count"], 3 * len(RECORD["levels"]))
@@ -176,7 +176,8 @@ class RecordedSpectrumTests(unittest.TestCase):
 @unittest.skipUnless(HAS_OPENSEES, "requires the structural extra")
 class OpenSeesSpectrumTests(unittest.TestCase):
     def test_bundled_frame_reproduces_the_record(self):
-        report = analyze_response_spectrum(SEISMIC_MODEL.read_bytes(), SPECTRUM, drift_limit_pct="1.5", design=SUITE_DESIGN)
+        report = analyze_response_spectrum(SEISMIC_MODEL.read_bytes(), SPECTRUM, drift_limit_pct="1.5", design=SUITE_DESIGN,
+                                           gravity_loads=SPECTRUM_GRAVITY)
         self.assertTrue(report["verified"], report["checks"])
         self.assertEqual(report["sha256"], RECORD["sha256"])
         self.assertEqual(report["checks"], RECORD["checks"])
@@ -203,6 +204,15 @@ class OpenSeesSpectrumTests(unittest.TestCase):
         for axis in ("x", "y"):
             self.assertAlmostEqual(design["directions"][axis]["design_base_shear_n"], kept["directions"][axis]["design_base_shear_n"],
                                    delta=1e-2)
+        for story, saved in zip(design["load_combinations"]["stories"], kept["load_combinations"]["stories"], strict=True):
+            for kind in ("columns", "beams"):
+                for quantity, entry in story[kind].items():
+                    if entry is None:
+                        self.assertIsNone(saved[kind][quantity])
+                        continue
+                    kept_entry = saved[kind][quantity]
+                    self.assertEqual((entry["member"], entry["combination"]), (kept_entry["member"], kept_entry["combination"]))
+                    self.assertAlmostEqual(entry["value"], kept_entry["value"], delta=1e-6 * max(1.0, abs(kept_entry["value"])))
 
     def test_one_story_frame_gives_the_single_mode_values_by_hand(self):
         report = analyze_response_spectrum(model(**ONE_STORY, **BOTH), SPECTRUM)
@@ -339,13 +349,14 @@ class OpenSeesSpectrumTests(unittest.TestCase):
             analyze_response_spectrum(b"{}", SPECTRUM)
 
     def test_progress_names_the_stages_the_run_sheet_lists(self):
-        for gravity in (False, True):
+        for gravity, loads in ((False, False), (True, False), (False, True)):
             stream = StringIO()
-            with self.subTest(gravity=gravity), patch.dict(os.environ, {progress.VARIABLE: "1"}), redirect_stderr(stream):
-                analyze_response_spectrum(model(**({GRAVITY_KEY: 1.0} if gravity else {})), SPECTRUM)
+            combined = {"design": SUITE_DESIGN, "gravity_loads": SPECTRUM_GRAVITY} if loads else {}
+            with self.subTest(gravity=gravity, loads=loads), patch.dict(os.environ, {progress.VARIABLE: "1"}), redirect_stderr(stream):
+                analyze_response_spectrum(model(**({GRAVITY_KEY: 1.0} if gravity else {})), SPECTRUM, **combined)
                 stages = [json.loads(line.removeprefix(progress.PREFIX))["stage"] for line in stream.getvalue().splitlines()
                           if line.startswith(progress.PREFIX)]
-                self.assertEqual(stages, [key for key, _ in spectrum_stages(gravity)])
+                self.assertEqual(stages, [key for key, _ in spectrum_stages(gravity, loads)])
 
 
 @unittest.skipUnless(HAS_OPENSEES, "requires the structural extra")
@@ -358,7 +369,8 @@ class SpectrumCommandTests(unittest.TestCase):
 
     def test_command_without_options_analyses_the_bundled_frame(self):
         code, output, _ = self.run_command("--drift-limit-pct", "1.5", "--design-system", "rc-intermediate-moment-frame",
-                                           "--seismic-class", "i", "--require-within-limit")
+                                           "--seismic-class", "i", "--require-within-limit", "--live-load", "2.5",
+                                           "--roof-live-load", "1")
         report = json.loads(output)
         self.assertEqual((code, report["kind"], report["verified"]), (0, KIND, True))
         self.assertEqual(report["sha256"], RECORD["sha256"])
@@ -372,6 +384,19 @@ class SpectrumCommandTests(unittest.TestCase):
         code, output, _ = self.run_command("--design-system", "steel-special-moment-frame", "--seismic-class", "ii", "--format",
                                            "design-csv")
         self.assertEqual((code, len(output.splitlines())), (0, 1 + 2 * len(RECORD["levels"])))
+        code, output, _ = self.run_command("--design-system", "rc-intermediate-moment-frame", "--seismic-class", "i",
+                                           "--live-load", "6", "--parking-or-assembly", "--format", "combinations-csv")
+        rows = list(csv.DictReader(StringIO(output)))
+        self.assertEqual((code, len(rows)), (0, RECORD["frame"]["column_count"] * 8 + RECORD["frame"]["beam_count"] * 4))
+        self.assertEqual(float(rows[0]["roof_live"]), 0.0)
+        for options, message in ((("--format", "combinations-csv"), "requires --design-system"),
+                                 (("--roof-live-load", "1"), "need --live-load"),
+                                 (("--live-load", "2"), "need the design values"),
+                                 (("--design-system", "rc-intermediate-moment-frame", "--seismic-class", "i", "--format",
+                                   "combinations-csv"), "requires --live-load")):
+            code, _, messages = self.run_command(*options)
+            self.assertNotEqual(code, 0, options)
+            self.assertIn(message, messages, options)
 
     def test_command_reads_a_model_a_spectrum_and_a_combination(self):
         with TemporaryDirectory() as root:

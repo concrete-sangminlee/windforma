@@ -1,0 +1,195 @@
+import csv
+from importlib.util import find_spec
+from io import StringIO
+import json
+import unittest
+
+from windforma.load_combinations import (
+    COMBINATIONS, DEAD, DESIGN_KEY, KEY, LIVE, REDUCED_LIVE_FACTOR, ROOF_LIVE, SEISMIC, SEGMENTS, combination_csv,
+    depth_average, extremes, factors, live_factor, read_gravity,
+)
+from windforma.member_forces import BEAM_FORCES, COLUMN_FORCES, KEY as MEMBERS_KEY
+from windforma.seismic_design import KEY as SEISMIC_KEY
+from windforma.time_history import GRAVITY_M_S2, LIMITS
+from windforma.workspace_example import SPECTRUM, SPECTRUM_GRAVITY, SPECTRUM_RECORD, SUITE_DESIGN
+
+from test_time_history import model
+
+
+HAS_NUMPY = find_spec("numpy") is not None
+HAS_OPENSEES = HAS_NUMPY and find_spec("openseespy") is not None
+RECORD = json.loads(SPECTRUM_RECORD.read_bytes())
+OFFICE = {"live_load_kn_m2": 2.5, "roof_live_load_kn_m2": 1.0, "parking_or_assembly": False}
+SQUARE = {"story_heights_m": [4.0], "story_mass_kg": [360000.0], "modes": 3, "column_lines_x_m": [-3.0, 3.0],
+          "column_lines_y_m": [-3.0, 3.0], "column_width_x_m": 5.0, "column_depth_y_m": 5.0}
+UNEVEN = {"story_heights_m": [4.5, 3.5, 3.5], "story_mass_kg": [300000.0, 260000.0, 150000.0], "modes": 9,
+          "column_lines_x_m": [-7.0, 1.0, 6.0], "column_lines_y_m": [-4.0, 0.5, 4.0, 9.0],
+          "record_scale": {"x": 1.0, "y": 1.0}}
+
+
+def fixed_end_moment(pieces, length):
+    def primitive(x):
+        return length**2 * x**2 / 2 - 2 * length * x**3 / 3 + x**4 / 4
+
+    step = length / len(pieces)
+    return sum(w * (primitive((k + 1) * step) - primitive(k * step)) for k, w in enumerate(pieces)) / length**2
+
+
+def simple_midspan(pieces, length):
+    step = length / len(pieces)
+    total = sum(pieces) * step
+    left = sum(w * step * (length / 2 - (k + 0.5) * step) for k, w in enumerate(pieces[:len(pieces) // 2]))
+    return total / 2 * length / 2 - left
+
+
+class InputTests(unittest.TestCase):
+    def test_inputs_are_checked(self):
+        self.assertEqual(read_gravity({**OFFICE, "live_load_kn_m2": 3}), {**OFFICE, "live_load_kn_m2": 3.0})
+        for wrong in ({"live_load_kn_m2": 2.5}, {**OFFICE, "live_load_kn_m2": -1.0}, {**OFFICE, "roof_live_load_kn_m2": "1"},
+                      {**OFFICE, "parking_or_assembly": "no"}, {**OFFICE, "live_load_kn_m2": float("nan")}, [OFFICE]):
+            with self.assertRaises(ValueError):
+                read_gravity(wrong)
+
+    def test_live_load_factor_drops_to_half_up_to_five_kilonewtons_unless_parking_or_assembly(self):
+        self.assertEqual(live_factor({**OFFICE, "live_load_kn_m2": 5.0}), REDUCED_LIVE_FACTOR)
+        self.assertEqual(live_factor({**OFFICE, "live_load_kn_m2": 5.01}), 1.0)
+        self.assertEqual(live_factor({**OFFICE, "parking_or_assembly": True}), 1.0)
+
+    def test_combinations_follow_the_code_and_reduce_only_the_listed_equations(self):
+        self.assertEqual([name for name, _ in COMBINATIONS], ["1.7-1", "1.7-2", "1.7-3", "1.7-5", "1.7-7"])
+        reduced = dict(factors(REDUCED_LIVE_FACTOR))
+        self.assertEqual(reduced["1.7-1"], {DEAD: 1.4})
+        self.assertEqual(reduced["1.7-2"], {DEAD: 1.2, LIVE: 1.6, ROOF_LIVE: 0.5})
+        self.assertEqual(reduced["1.7-3"], {DEAD: 1.2, ROOF_LIVE: 1.6, LIVE: 0.5})
+        self.assertEqual(reduced["1.7-5"], {DEAD: 1.2, SEISMIC: 1.0, LIVE: 0.5})
+        self.assertEqual(reduced["1.7-7"], {DEAD: 0.9, SEISMIC: 1.0})
+        self.assertEqual(dict(factors(1.0))["1.7-5"][LIVE], 1.0)
+
+    def test_tributary_depth_of_a_triangle_and_a_trapezoid(self):
+        self.assertAlmostEqual(depth_average(0.0, 6.0, 6.0, 3.25), 9.0 / 6.0, places=14)
+        self.assertAlmostEqual(depth_average(0.0, 6.0, 6.0, 2.0), (6.0 * 2.0 - 2.0 * 2.0) / 6.0, places=14)
+        self.assertAlmostEqual(depth_average(0.0, 1.0, 6.0, 2.0), 0.5, places=14)
+        self.assertAlmostEqual(depth_average(2.5, 3.5, 6.0, 2.0), 2.0, places=14)
+
+
+@unittest.skipUnless(HAS_NUMPY, "requires numpy")
+class EnvelopeTests(unittest.TestCase):
+    def test_variable_loads_are_left_off_where_worse_and_the_earthquake_acts_both_ways(self):
+        import numpy as np
+
+        cases = {DEAD: np.array([[10.0, -10.0]]), LIVE: np.array([[-4.0, 4.0]]), ROOF_LIVE: np.zeros((1, 2))}
+        seismic = np.array([[3.0, 3.0]])
+        high, low = extremes(cases, seismic, {DEAD: 1.2, SEISMIC: 1.0, LIVE: 0.5})
+        np.testing.assert_allclose(high, [[15.0, -12.0 + 2.0 + 3.0]])
+        np.testing.assert_allclose(low, [[12.0 - 2.0 - 3.0, -12.0 - 3.0]])
+        high, low = extremes(cases, seismic, {DEAD: 0.9, SEISMIC: 1.0})
+        np.testing.assert_allclose(high, [[12.0, -6.0]])
+        np.testing.assert_allclose(low, [[6.0, -12.0]])
+
+    def test_slab_panels_reach_the_beams_in_full(self):
+        import numpy as np
+        from windforma.load_combinations import tributary
+        from windforma.member_forces import beam_length
+        from windforma.time_history import building_frame, read_building
+
+        frame, _ = building_frame(read_building(model(**UNEVEN)))
+        depths = tributary(frame)
+        step = np.array([beam_length(frame, i, j, direction) / SEGMENTS for _, _, i, j, direction in frame.beams])
+        levels = np.array([level for _, level, _, _, _ in frame.beams])
+        for level in range(1, len(frame.zs) + 1):
+            area = float((depths[levels == level].sum(axis=1) * step[levels == level]).sum())
+            self.assertAlmostEqual(area, frame.plan[0] * frame.plan[1], delta=1e-12 * area)
+
+
+@unittest.skipUnless(HAS_OPENSEES, "requires the structural extra")
+class GravityAnalysisTests(unittest.TestCase):
+    def test_square_panel_gives_its_beams_the_fixed_end_moment_of_the_triangle(self):
+        import numpy as np
+        import openseespy.opensees as ops
+        from windforma.load_combinations import floor_loads, gravity_forces, intensities, tributary
+        from windforma.time_history import building_frame, read_building
+
+        frame, _ = building_frame(read_building(model(**SQUARE)))
+        ops.wipe()
+        gravity = gravity_forces(ops, frame, {**OFFICE, "roof_live_load_kn_m2": 0.0})
+        self.assertLessEqual(gravity["equilibrium_relative"], LIMITS["solver_relative"])
+        q = 360000.0 * GRAVITY_M_S2 / 36.0
+        self.assertAlmostEqual(gravity["floor_load_n_m2"][DEAD][0], q, delta=1e-9 * q)
+        pieces = intensities(frame, tributary(frame), floor_loads(frame, OFFICE)[DEAD])[0]
+        np.testing.assert_allclose(pieces, pieces[::-1], rtol=1e-14)
+        beams = np.array(gravity["cases"][DEAD]["beams"])
+        fixed = fixed_end_moment(pieces, 6.0)
+        np.testing.assert_allclose(np.abs(beams[:, 1]), fixed, rtol=1e-4)
+        np.testing.assert_allclose(np.abs(beams[:, 2]), fixed, rtol=1e-4)
+        np.testing.assert_allclose(np.abs(beams[:, 3]), simple_midspan(pieces, 6.0) - np.abs(beams[:, 1]), rtol=1e-9)
+        triangle = 5 * (3.0 * q) * 6.0**2 / 96
+        self.assertAlmostEqual(fixed / triangle, 1 - 0.003125, delta=1e-9)
+        np.testing.assert_allclose(np.abs(beams[:, 0]), 9.0 * q / 2, rtol=1e-9)
+        columns = np.array(gravity["cases"][DEAD]["columns"])
+        np.testing.assert_allclose(columns[:, 0], -360000.0 * GRAVITY_M_S2 / 4, rtol=1e-9)
+        self.assertEqual(gravity["cases"][LIVE]["beams"], [[0.0] * len(BEAM_FORCES)] * 4)
+
+    def test_uneven_frame_balances_every_story_and_combines_in_the_design_values(self):
+        import numpy as np
+        from windforma.spectrum_analysis import analyze_response_spectrum
+
+        report = analyze_response_spectrum(model(**UNEVEN), SPECTRUM, design=SUITE_DESIGN, gravity_loads=OFFICE)
+        self.assertTrue(report["verified"], report["checks"])
+        self.assertTrue(report["checks"]["gravity_equilibrium"])
+        gravity = report[KEY]
+        self.assertAlmostEqual(gravity["total_load_n"][DEAD], 710000.0 * GRAVITY_M_S2, delta=1e-9 * 7e6)
+        self.assertAlmostEqual(gravity["total_load_n"][LIVE], 2 * 2500.0 * 13.0 * 13.0, delta=1e-6)
+        self.assertAlmostEqual(gravity["total_load_n"][ROOF_LIVE], 1000.0 * 13.0 * 13.0, delta=1e-6)
+        columns = np.array(gravity["cases"][DEAD]["columns"])
+        ground = [index for index, member in enumerate(report[MEMBERS_KEY]["columns"]) if member["story"] == "L01"]
+        self.assertAlmostEqual(columns[ground, 0].sum(), -gravity["total_load_n"][DEAD], delta=1e-9 * 7e6)
+        combos = report[SEISMIC_KEY][DESIGN_KEY]
+        self.assertEqual((combos["code"], combos["clause"], combos["live_load_factor"]), ("KDS 41 12 00", "1.7.1", 0.5))
+        rows = list(csv.DictReader(StringIO(combination_csv(report, report[SEISMIC_KEY]))))
+        self.assertEqual(len(rows), len(report[MEMBERS_KEY]["columns"]) * len(COLUMN_FORCES)
+                         + len(report[MEMBERS_KEY]["beams"]) * len(BEAM_FORCES))
+        for row in rows:
+            dead, live, roof, seismic = (float(row[key]) for key in ("dead", "live", "roof_live", "seismic_design"))
+            self.assertGreaterEqual(seismic, 0.0)
+            expected = {
+                "1.7-1": (1.4 * dead, 1.4 * dead),
+                "1.7-2": (1.2 * dead + max(1.6 * live, 0) + max(0.5 * roof, 0), 1.2 * dead + min(1.6 * live, 0) + min(0.5 * roof, 0)),
+                "1.7-3": (1.2 * dead + max(1.6 * roof, 0) + max(0.5 * live, 0), 1.2 * dead + min(1.6 * roof, 0) + min(0.5 * live, 0)),
+                "1.7-5": (1.2 * dead + seismic + max(0.5 * live, 0), 1.2 * dead - seismic + min(0.5 * live, 0)),
+                "1.7-7": (0.9 * dead + seismic, 0.9 * dead - seismic),
+            }
+            size = max(abs(dead), abs(live), abs(roof), seismic, 1.0)
+            for name, (high, low) in expected.items():
+                self.assertAlmostEqual(float(row[f"{name}_largest"]), high, delta=1e-9 * size)
+                self.assertAlmostEqual(float(row[f"{name}_smallest"]), low, delta=1e-9 * size)
+            self.assertAlmostEqual(float(row["largest"]), max(high for high, _ in expected.values()), delta=1e-9 * size)
+            self.assertAlmostEqual(float(row["smallest"]), min(low for _, low in expected.values()), delta=1e-9 * size)
+        for story in combos["stories"]:
+            compression = story["columns"]["compression_n"]
+            member = report[MEMBERS_KEY]["columns"][compression["member"]]
+            listed = [row for row in rows if row["member"] == "column" and row["story_id"] == story["id"]
+                      and row["force"] == "axial_n"]
+            self.assertEqual(member["story"], story["id"])
+            self.assertAlmostEqual(compression["value"], -min(float(row["smallest"]) for row in listed), delta=1e-6)
+            self.assertEqual(compression["combination"], min(listed, key=lambda row: float(row["smallest"]))["smallest_by"])
+
+    def test_load_combinations_need_the_design_values(self):
+        from windforma.spectrum_analysis import analyze_response_spectrum
+
+        with self.assertRaisesRegex(ValueError, "design values"):
+            analyze_response_spectrum(model(**SQUARE), SPECTRUM, gravity_loads=OFFICE)
+
+
+class BundledRecordTests(unittest.TestCase):
+    def test_bundled_record_combines_the_member_forces_with_gravity(self):
+        self.assertEqual(RECORD[KEY]["inputs"], SPECTRUM_GRAVITY)
+        self.assertTrue(RECORD["checks"]["gravity_equilibrium"])
+        self.assertLessEqual(RECORD["errors"]["gravity_equilibrium_relative"], LIMITS["solver_relative"])
+        combos = RECORD[SEISMIC_KEY][DESIGN_KEY]
+        self.assertEqual([row["equation"] for row in combos["combinations"]], [name for name, _ in COMBINATIONS])
+        self.assertEqual(len(combos["stories"]), len(RECORD["levels"]))
+        self.assertEqual(RECORD[KEY]["segments_per_beam"], SEGMENTS)
+
+
+if __name__ == "__main__":
+    unittest.main()
