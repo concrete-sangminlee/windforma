@@ -209,7 +209,7 @@ def suite_torsion(model, levels):
         system = linear_model(ops, frame, reference_pattern(frame, stories), model["modes"], gravity)
         ops.wipe()
         return accidental_torsion.checked_torsion(ops, frame, system, gravity, shears, edges, static_response,
-                                                  accidental_torsion.RECORDS_PART)
+                                                  accidental_torsion.RECORDS_PART)[:2]
     finally:
         ops.wipe()
 

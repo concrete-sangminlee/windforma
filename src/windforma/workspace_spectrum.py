@@ -7,6 +7,7 @@ from urllib.parse import urlencode
 from .accidental_torsion import KEY as TORSION_KEY
 from .analysis_progress import spectrum_stages
 from .design_spectrum import TARGET_DAMPING
+from .member_forces import KEY as MEMBERS_KEY
 from .seismic_design import KEY as DESIGN_KEY
 from .site_spectrum import SITE_KEY
 from .spectrum_analysis import KIND, SIGNIFICANT_MASS_SHARE
@@ -18,6 +19,7 @@ from .workspace_static import static_url
 from .workspace_time_history import (CHECKS, MODEL, design_choice, direction_scales, drift_limit, gravity_section, input_hashes,
                                      model_bytes, run_analysis, saved_histories, saved_section, shared_assumptions,
                                      spectrum_options, store_root, watched)
+from .workspace_members import MEMBER_FILE, members_section
 from .workspace_torsion import torsion_section
 
 
@@ -262,6 +264,11 @@ def check_grid(report):
                       'OpenSees, loaded with the story forces and then with the torsional moments, gives the floor displacements '
                       'and rotations of the floor model, and its columns carry the same story shears and story torques. Largest '
                       f'relative difference {errors["accidental_torsion_relative"]:.1e}.'))
+    if "member_equilibrium" in checks:
+        items.append(("member_equilibrium", "Member forces",
+                      'The forces OpenSees gives at the ends of the columns of every story, in every mode and every torsion '
+                      'case, balance the floor forces above them: both shears, the torque and the overturning moment about '
+                      f'both axes. Largest relative difference {errors["member_equilibrium_relative"]:.1e}.'))
     cells = []
     for key, label, text in items:
         passed = bool(checks.get(key))
@@ -298,13 +305,20 @@ def facts(report):
     return '<dl class="fact-grid">' + "".join(f"<div><dt>{label}</dt><dd>{value}</dd></div>" for label, value in rows) + "</dl>"
 
 
+def direction_note(report):
+    if DESIGN_KEY in report and MEMBERS_KEY in report[DESIGN_KEY]:
+        return ("the story responses are given for each direction on its own; only the design member forces above combine "
+                "the two directions")
+    return "the responses to the two directions are not combined with each other"
+
+
 def assumptions(report):
     model, spectrum = report["model"], report["spectrum"]
     damping = ("" if model["damping_ratio"] == spectrum["damping_ratio"] else
                f'The damping of {model["damping_ratio"] * 100:g} % entered for the frame is not used. ')
     return (f'<p class="assumptions">{shared_assumptions(report)}The design spectrum follows KDS 41 17 00:2022 Eq. (4.2-1) to '
             f'(4.2-3) and holds for {spectrum["damping_ratio"] * 100:g} % damping. {damping}It acts along each direction on its own: '
-            f'the responses to the two directions are not combined with each other, and vertical motion{"" if TORSION_KEY in report else ", accidental torsion"} and '
+            f'{direction_note(report)}, and vertical motion{"" if TORSION_KEY in report else ", accidental torsion"} and '
             'soil–structure interaction are not included. Story drift and overturning moment are combined from their own modal '
             'values, never taken from other combined values. A combination rule estimates the largest response; a time history '
             'with a suite of records is the way to follow the response through time. The response has to be combined with '
@@ -315,6 +329,8 @@ def downloads(base, report):
     joiner = "&" if "?" in base else "?"
     files = ((RECORD, "Analysis record", "JSON"), (STORIES, "Combined story response", "CSV"), (MODES, "Modal response", "CSV"),
              *(((DESIGN_FILE, "KDS design values of every story", "CSV"),) if DESIGN_KEY in report else ()),
+             *(((MEMBER_FILE, "Design member forces in two directions", "CSV"),)
+               if DESIGN_KEY in report and MEMBERS_KEY in report[DESIGN_KEY] else ()),
              (MODEL, "Building model", "JSON"))
     return "".join(f'<li><a href="{escape(base + joiner + "file=" + filename)}">{label} <span>{kind}</span></a></li>'
                    for filename, label, kind in files)
@@ -366,6 +382,7 @@ def render_spectrum(report, *, heading, back, base, digest, extra=""):
       Every value is a combined peak without sign.</p>{story_table(report)}</section>
     {torsion_section(report)}
     {design_section(report)}
+    {members_section(report)}
     {gravity_section(report)}
     <section class="diagnostics" aria-labelledby="checks-heading"><h2 id="checks-heading">Verification</h2>
       <p>The modal response is computed on the floor model and checked against OpenSees mode by mode. The combination rule

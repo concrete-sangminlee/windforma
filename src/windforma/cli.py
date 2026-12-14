@@ -175,8 +175,8 @@ def design_target(args):
 def design_choice(args):
     chosen = (args.design_system, args.seismic_class)
     if chosen == (None, None):
-        if args.format == "design-csv":
-            raise ValueError("--format design-csv requires --design-system and --seismic-class")
+        if args.format in ("design-csv", "members-csv"):
+            raise ValueError(f"--format {args.format} requires --design-system and --seismic-class")
         return None
     if None in chosen:
         raise ValueError("For design values, supply --design-system together with --seismic-class")
@@ -645,7 +645,8 @@ def main(argv=None) -> int:
     modal.add_argument("--design-system", choices=tuple(key.replace("_", "-") for key in SYSTEMS),
                        help="state KDS 41 17 00:2022 design values for this seismic force-resisting system")
     modal.add_argument("--seismic-class", choices=tuple(CLASSES), help="KDS seismic class of the building: special, i or ii")
-    modal.add_argument("--format", choices=("json", "story-csv", "modes-csv", "design-csv"), default="json")
+    modal.add_argument("--format", choices=("json", "story-csv", "modes-csv", "design-csv", "members-csv"), default="json",
+                       help="members-csv lists the design forces of every column and beam, combined over the two directions")
     site = commands.add_parser("design-spectrum",
                                help="work out SDS and SD1 of KDS 41 17 00:2022 from the seismic zone and the site class")
     add_site_options(site, required=True)
@@ -1176,7 +1177,8 @@ def main(argv=None) -> int:
                 return 2
             return 0 if summary["verified"] else 2
         if args.action == "analyze-response-spectrum":
-            from .seismic_design import design_csv
+            from .member_forces import member_csv
+            from .seismic_design import KEY as DESIGN_KEY, design_csv
             from .spectrum_analysis import analyze_response_spectrum, modes_csv, story_csv
             from .workspace_example import SEISMIC_MODEL, SPECTRUM
 
@@ -1190,7 +1192,8 @@ def main(argv=None) -> int:
             if args.format == "json":
                 print(json.dumps(report, allow_nan=False, separators=(",", ":")))
             else:
-                sys.stdout.write({"story-csv": story_csv, "modes-csv": modes_csv, "design-csv": design_csv}[args.format](report))
+                sys.stdout.write({"story-csv": story_csv, "modes-csv": modes_csv, "design-csv": design_csv,
+                                  "members-csv": lambda value: member_csv(value, value[DESIGN_KEY])}[args.format](report))
             if args.require_within_limit and report["drift_check"]["exceeded_count"]:
                 return 2
             return 0 if report["verified"] else 2

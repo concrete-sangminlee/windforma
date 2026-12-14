@@ -393,6 +393,7 @@ jobs:
         run: |
           python -m unittest discover -s tests -p test_spectrum_analysis.py -v
           python -m unittest discover -s tests -p test_accidental_torsion.py -v
+          python -m unittest discover -s tests -p test_member_forces.py -v
           python -m unittest discover -s tests -p test_site_spectrum.py -v
       - name: Solve matched scenes and verify exported structural loads in OpenSees through the browser
         run: |

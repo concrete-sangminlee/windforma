@@ -128,7 +128,8 @@ class RecordedSpectrumTests(unittest.TestCase):
         self.assertEqual({key: RECORD["spectrum"][key] for key in SPECTRUM}, SPECTRUM)
         self.assertEqual(set(RECORD["checks"]), {
             "support_equilibrium", "story_shear_equilibrium", "diaphragm_kinematics", "flexibility_reciprocity", "modal_frequencies",
-            "p_delta_stiffness", "modal_static_response", "modal_completeness", "accidental_torsion"})
+            "p_delta_stiffness", "modal_static_response", "modal_completeness", "accidental_torsion",
+            "member_equilibrium"})
         self.assertTrue(all(RECORD["checks"].values()))
         self.assertEqual(RECORD["combination"]["rule"], CQC)
         self.assertEqual(RECORD["combination"]["mode_count"], 3 * len(RECORD["levels"]))

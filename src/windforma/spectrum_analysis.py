@@ -5,7 +5,7 @@ from hashlib import sha256
 from io import StringIO
 from math import isfinite, pi
 
-from . import accidental_torsion, p_delta, progress
+from . import accidental_torsion, member_forces, p_delta, progress
 from .design_spectrum import TARGET_DAMPING, design_spectrum, number
 from .drift_check import DriftLimitError
 from .frame_analysis import drift_fields, modal_rows
@@ -133,6 +133,11 @@ def direction_response(frame, elastic, mass, omega, shapes, d, acceleration, wei
     }
 
 
+def checked_members(ops, frame, floor_forces):
+    columns, beams = member_forces.read(ops, frame)
+    return (columns, beams), member_forces.equilibrium_error(frame, floor_forces, columns)
+
+
 def modes_for(share, target):
     import numpy as np
 
@@ -197,10 +202,21 @@ def analyze_response_spectrum(model_raw: bytes, spectrum, combination=CQC, drift
             carried = np.cumsum(response["restoring"][:, index].reshape(count, 3)[::-1, :2], axis=0)[::-1]
             errors["modal_static_relative"] = max(errors["modal_static_relative"], static_error(
                 response["displacement"][:, index], carried, state, shears, system.floors[:3]))
+        progress.report("members")
+        modal_columns, modal_beams, errors["member_equilibrium_relative"] = member_forces.modal_forces(
+            ops, frame, system, gravity, static_response)
         progress.report("torsion")
-        twists, errors["accidental_torsion_relative"] = accidental_torsion.checked_torsion(
+        twists, errors["accidental_torsion_relative"], twisted = accidental_torsion.checked_torsion(
             ops, frame, system, gravity, {axis: responses[axis]["combined"]["shear"] for axis in axes},
-            {axis: responses[axis]["combined"]["drift"] for axis in axes}, static_response)
+            {axis: responses[axis]["combined"]["drift"] for axis in axes}, static_response, collect=checked_members)
+        errors["member_equilibrium_relative"] = max(errors["member_equilibrium_relative"],
+                                                    *(error for axis in axes for _, error in twisted[axis]))
+        member_directions = {axis: member_forces.direction_forces(
+            modal_columns, modal_beams, responses[axis]["participation"] * abs(model["record_scale"][axis])
+            * ordinate * GRAVITY_M_S2 / omega**2, weights, combine) for axis in axes}
+        member_torsion = {axis: {member_forces.TORSION_PART: twisted[axis][1][0],
+                                 **({member_forces.AMPLIFIED_PART: twisted[axis][2][0]} if len(twisted[axis]) > 2 else {})}
+                          for axis in axes}
         for axis in axes:
             response = responses[axis]
             share, combined = response["share"], response["combined"]
@@ -226,6 +242,7 @@ def analyze_response_spectrum(model_raw: bytes, spectrum, combination=CQC, drift
     checks["modal_static_response"] = errors["modal_static_relative"] <= LIMITS["solver_relative"]
     checks["modal_completeness"] = errors["modal_completeness"] <= COMPLETENESS
     checks["accidental_torsion"] = errors["accidental_torsion_relative"] <= LIMITS["solver_relative"]
+    checks["member_equilibrium"] = errors["member_equilibrium_relative"] <= LIMITS["solver_relative"]
     levels = []
     for k, story in enumerate(frame.ids):
         row = {"id": story, "z_m": frame.zs[k], "height_m": frame.heights[k], "mass_kg": frame.masses[k],
@@ -259,6 +276,7 @@ def analyze_response_spectrum(model_raw: bytes, spectrum, combination=CQC, drift
                         "close_modes": any(row["period_ratio"] > 1 - CLOSE_PERIODS for row in closest)},
         "directions": directions, "levels": levels,
         accidental_torsion.KEY: accidental_torsion.summary({axis: twists[axis].block for axis in axes}),
+        member_forces.KEY: member_forces.summary(frame, member_directions, member_torsion, errors["member_equilibrium_relative"]),
     }
     if system.second_order is not None:
         report["p_delta"] = {"gravity_load_factor": model[GRAVITY_KEY], **system.second_order}

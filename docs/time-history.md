@@ -422,6 +422,42 @@ The bundled suite is scaled to 100 % of the design spectrum and each record runs
 
 A response spectrum analysis of the same frame, with the same system and class, gives an elastic base shear of 4,019 kN along X and 3,945 kN along Y. The reduced values, 965 kN and 947 kN, are just above 85 % of V, so C<sub>m</sub> is 1 and they are the design base shears. The design story drift, accidental torsion included, is 0.514 % × 0.9 = 0.463 % in the third story along Y, 31 % of the 1.5 % allowed.
 
+### Member forces in two directions
+
+The design values above are story values. A column or a beam has to be designed for the forces at its own ends, and an earthquake does not keep to one direction: a corner column is pulled by sway along X and along Y at the same time. KDS 41 17 00:2022 §8.1.3 says how much of the two directions a member has to carry together. With design values, a response spectrum analysis also states the seismic force of every column and beam end and combines the two directions.
+
+| Seismic design category | What KDS asks | What Windforma does |
+| --- | --- | --- |
+| A and B | Apply the force in the direction that gives each member its largest effect; applying it along two orthogonal directions in turn satisfies this (§8.1.3.1) | Takes for every force the larger of the X and Y values |
+| C | §8.1.3.1, and for a plan of the non-parallel type H-5 of Table 5.3-1 either rule of category D (§8.1.3.2) | The column lines of a Windforma frame are always parallel to X and Y, so the plan is never H-5: the larger of the X and Y values |
+| D | For every member, either ① 100 % of the effect of one direction plus 30 % of the other, the larger of the two sums, or ② the square root of the sum of the squares (SRSS) of the two (§8.1.3.3) | Shows rule ① on the page; the file lists both, so you choose |
+
+**How a member force is found.**
+
+1. For every vibration mode, OpenSees is loaded with the floor forces that hold the frame in that mode shape, and the forces at both ends of every column and beam are read. Columns give the axial force, the two shears, the torsion and the moments about X and Y at the bottom and the top; beams give the vertical shear and the bending moment at each end.
+2. The modes of one direction are combined by the rule of the analysis, CQC or SRSS, one force at a time.
+3. The force of the accidental torsion of that direction is added on the unfavourable side, with A<sub>x</sub> where it applies.
+4. The sum is multiplied by I<sub>E</sub> / R and by C<sub>m</sub> of that direction, as the story shears are.
+5. The two directions are combined by the rule of the category.
+
+The forces are those of the earthquake alone, without sign. Gravity loads, the load combinations of KDS 41 10 15 and member design itself stay with you.
+
+![Seismic member forces of the bundled response spectrum analysis: the reading and the largest design forces of every story](images/workspace-member-forces.jpg)
+
+**Verification.** In every mode and every torsion case, the column forces of every story are summed and compared with the floor forces above that story. This covers both shears, the torque about the vertical axis and the overturning moment about X and about Y. The largest relative difference is in the analysis record as `member_equilibrium_relative` and has to stay below 10<sup>−6</sup>; in the bundled example it is 7 × 10<sup>−12</sup>. The tests also take a one-story, one-bay frame of square plan. There every column carries a quarter of the story shear, its two end moments add up to that shear times the story height, and its axial force closes the overturning moment.
+
+**The bundled example.** The corner column of the first story at x = 6 m, y = 6.5 m:
+
+| | Along X | Along Y |
+| --- | --- | --- |
+| Elastic axial force from the combined modes | 2,575 kN | 2,324 kN |
+| Added by the accidental torsion | 33 kN | 30 kN |
+| Design value, × 1.2 / 5 × C<sub>m</sub> = 0.24 | 626 kN | 565 kN |
+
+In category D, rule ① gives 626 + 0.3 × 565 = 795 kN, 27 % more than either direction alone, and rule ② gives √(626² + 565²) = 843 kN. All four corner columns rise alike. The column in the middle of an edge stays at 618 kN or 558 kN: sway in only one direction gives it an axial force, so 30 % of the other adds nothing. The column at the centre of the plan carries almost no axial force from the earthquake.
+
+**Files.** `member-forces.csv` on the result page, and `--format members-csv` from the command line, list every force of every column and beam end. Each row gives the design value of X and of Y, the larger of the two, rule ① and rule ②, and the rule the category asks for.
+
 ### Conditions that are checked
 
 KDS attaches conditions to a linear time history and to a response spectrum analysis. The result page lists the ones Windforma can see in the run as **met** or **open**, and the analysis record holds them under `seismic_design.conditions`. An open condition does not stop the run: it tells you what separates the result from the procedure of the code.
@@ -457,10 +493,10 @@ Where the code leaves room, Windforma states its reading:
 
 What the design values do not include:
 
-- The combination of the two directions for member design, the vertical seismic force and the special seismic loads with the overstrength factor Ω<sub>0</sub>. The code asks for all of them; Windforma does not compute them.
+- The vertical seismic force (§8.1.4) and the special seismic loads with the overstrength factor Ω<sub>0</sub> (§8.1.2.3). The code asks for both; Windforma does not compute them.
 - The plan and vertical irregularities of Tables 5.3-1 and 5.3-2 other than the torsional irregularity H-1.
 - Whether the structural system is permitted for the height and the seismic design category of the building.
-- Member forces and member design. The values are story shears, overturning moments, displacements and drifts.
+- Member design and the load combinations of KDS 41 10 15. A response spectrum analysis states the seismic member forces with the two directions combined ([Member forces in two directions](#member-forces-in-two-directions)); a suite of records states story values only.
 - Systems other than the six moment frames above. Walls, braced frames and dual systems are not offered.
 - The alternatives for the approximate period: two thirds of the formula for moment frames whose infill walls stiffen them, and 0.1 N for moment frames of up to 12 stories (Eq. 7.2-7). The plain formula is always used.
 - The reduction factor τ that Eq. (7.2-12) applies to the overturning moment of the equivalent static method.
