@@ -4,6 +4,7 @@ import csv
 from io import StringIO
 from math import fsum
 
+from .accidental_torsion import KEY as TORSION_KEY
 from .time_history import AXES, GRAVITY_M_S2
 
 
@@ -45,6 +46,10 @@ CLASSES = {
     "ii": {"name": "II", "importance_factor": 1.0, "allowable_drift_ratio": 0.020},
 }
 PERIOD_LIMITS = ((0.1, 1.7), (0.15, 1.6), (0.2, 1.5), (0.3, 1.4), (0.4, 1.4))
+CATEGORY_KEY = "seismic_design_category"
+CATEGORY_LIMITS_G = {"short_period": (0.17, 0.33, 0.50), "one_second": (0.07, 0.14, 0.20)}
+CATEGORIES = {"special": "ACDD", "i": "ABCD", "ii": "ABCD"}
+AMPLIFIED_CATEGORIES = ("C", "D")
 
 
 def read_design(values) -> dict:
@@ -92,6 +97,13 @@ def response_coefficient(sds_g: float, sd1_g: float, long_period_s: float, perio
     return (least, "7.2-5") if value < least else (value, governing)
 
 
+def design_category(sds_g: float, sd1_g: float, seismic_class: str) -> dict:
+    letters = CATEGORIES[seismic_class]
+    short, one_second = (letters[sum(value >= limit for limit in CATEGORY_LIMITS_G[key])]
+                         for key, value in (("short_period", sds_g), ("one_second", sd1_g)))
+    return {"short_period": short, "one_second": one_second, "governing": max(short, one_second)}
+
+
 def conditions(summary: dict, axes) -> list[dict]:
     target = summary["spectrum_scaling"]["target"]
     level = RECORDED_LEVEL[len(axes)]
@@ -123,6 +135,7 @@ def spectrum_conditions(report: dict, axes) -> list[dict]:
          "scale": {axis: directions[axis]["spectrum_scale"] for axis in axes}},
         {"key": "long_period", "met": spectrum["long_period_s"] == CODE_LONG_PERIOD_S,
          "long_period_s": spectrum["long_period_s"], "code_long_period_s": CODE_LONG_PERIOD_S},
+        {"key": TORSION_KEY, "met": True},
         {"key": "second_order", "met": "p_delta" in report},
     ]
 
@@ -136,7 +149,8 @@ def stability(second_order: dict, axes, importance: float, amplification: float)
             "limit": limit, "within": value <= limit}
 
 
-def code_values(design: dict, source: dict, target: dict, levels, elastic: dict, stories, checks, second_order) -> dict:
+def code_values(design: dict, source: dict, target: dict, levels, elastic: dict, stories, checks, second_order,
+                torsion=None) -> dict:
     system, grade = SYSTEMS[design["system"]], CLASSES[design["seismic_class"]]
     modification, amplification = system["response_modification"], system["deflection_amplification"]
     importance = grade["importance_factor"]
@@ -167,6 +181,9 @@ def code_values(design: dict, source: dict, target: dict, levels, elastic: dict,
     for level, story in zip(levels, stories, strict=True):
         row = {"id": level["id"], "z_m": level["z_m"], "design_story_shear_n": {}, "design_displacement_m": {},
                "design_drift_ratio": {}, "drift_utilization": {}}
+        if torsion is not None:
+            row["design_torsional_moment_nm"] = {axis: story["torsional_moment_nm"][axis] / reduction
+                                                 * directions[axis]["correction_factor"] for axis in elastic}
         for axis in elastic:
             row["design_story_shear_n"][axis] = story["story_shear_n"][axis] / reduction * directions[axis]["correction_factor"]
             row["design_displacement_m"][axis] = story["displacement_m"][axis] * displacement_factor
@@ -179,6 +196,7 @@ def code_values(design: dict, source: dict, target: dict, levels, elastic: dict,
     block = {
         "code": CODE, "system": {"key": design["system"], **system},
         "seismic_class": {"key": design["seismic_class"], **grade}, **source,
+        CATEGORY_KEY: design_category(target["sds_g"], target["sd1_g"], design["seismic_class"]),
         "effective_weight_n": weight, "height_m": height, "approximate_period_s": approximate,
         "period_limit_coefficient": limit, "period_limit_s": limit * approximate, "base_shear_share": SHEAR_SHARE,
         "force_factor": 1 / reduction, "displacement_factor": displacement_factor,
@@ -187,6 +205,8 @@ def code_values(design: dict, source: dict, target: dict, levels, elastic: dict,
                   "within": governing["design_drift_ratio"] <= allowable},
         "conditions": checks,
     }
+    if torsion is not None:
+        block[TORSION_KEY] = torsion
     if second_order is not None:
         block["stability"] = stability(second_order, list(elastic), importance, amplification)
     return block
@@ -213,23 +233,42 @@ def spectrum_design_values(report: dict, design: dict) -> dict:
     directions = report["directions"]
     elastic = {axis: {"period_s": row["fundamental_period_s"], "base_shear_n": row["base_shear_n"],
                       "overturning_moment_nm": row["overturning_moment_nm"]} for axis, row in directions.items()}
-    stories = [{"story_shear_n": level["story_shear_n"], "displacement_m": level["displacement_m"],
-                "drift_ratio": {axis: level["drift_ratio"][axis]["value"] for axis in directions}} for level in report["levels"]]
+    spectrum, twist = report["spectrum"], report[TORSION_KEY]
+    category = design_category(spectrum["sds_g"], spectrum["sd1_g"], design["seismic_class"])
+    amplified = twist["irregular"] and category["governing"] in AMPLIFIED_CATEGORIES
+    moment = "amplified_torsional_moment_nm" if amplified else "torsional_moment_nm"
+    stories = []
+    for k, level in enumerate(report["levels"]):
+        rows = {axis: twist["directions"][axis]["stories"][k] for axis in directions}
+        drift = {axis: (rows[axis]["amplified_drift_ratio"] if amplified else level["drift_ratio"][axis])["value"]
+                 for axis in directions}
+        stories.append({"story_shear_n": level["story_shear_n"], "displacement_m": level["displacement_m"], "drift_ratio": drift,
+                        "torsional_moment_nm": {axis: rows[axis][moment] for axis in directions}})
     source = {"method": RESPONSE_SPECTRUM, "combination": report["combination"]["rule"],
               "mode_count": report["combination"]["mode_count"]}
-    return code_values(design, source, report["spectrum"], report["levels"], elastic, stories,
-                       spectrum_conditions(report, list(directions)), report.get("p_delta"))
+    torsion = {
+        "irregular": twist["irregular"], "amplified": amplified,
+        "eccentricity_m": {axis: twist["directions"][axis]["eccentricity_m"] for axis in directions},
+        "largest_ratio": max(({"axis": axis, **twist["directions"][axis]["largest_ratio"]} for axis in directions),
+                             key=lambda row: row["value"]),
+        "largest_amplification": max(row["amplification_factor"] for axis in directions
+                                     for row in twist["directions"][axis]["stories"]) if amplified else 1.0,
+    }
+    return code_values(design, source, spectrum, report["levels"], elastic, stories,
+                       spectrum_conditions(report, list(directions)), report.get("p_delta"), torsion)
 
 
 def design_csv(summary: dict) -> str:
     block = summary[KEY]
     buffer = StringIO(newline="")
     writer = csv.writer(buffer, lineterminator="\n")
+    twisted = TORSION_KEY in block
     writer.writerow(("story_id", "top_z_m", "direction", "design_story_shear_n", "design_displacement_m", "design_drift_ratio",
-                     "allowable_drift_ratio", "drift_utilization"))
+                     "allowable_drift_ratio", "drift_utilization", *(("design_accidental_torsional_moment_nm",) if twisted else ())))
     for level in block["levels"]:
         for axis in block["directions"]:
             writer.writerow((level["id"], level["z_m"], axis, level["design_story_shear_n"][axis],
                              level["design_displacement_m"][axis], level["design_drift_ratio"][axis],
-                             block["drift"]["allowable_ratio"], level["drift_utilization"][axis]))
+                             block["drift"]["allowable_ratio"], level["drift_utilization"][axis],
+                             *((level["design_torsional_moment_nm"][axis],) if twisted else ())))
     return buffer.getvalue()

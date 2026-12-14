@@ -22,13 +22,19 @@ The same suite, read as a reinforced concrete intermediate moment frame in seism
 
 ## Design without a record
 
-Choose **Time history → Open the solved response spectrum analysis**. No earthquake record is needed: the design spectrum states how hard each vibration mode is pushed, and the peaks of all 30 modes are combined. Two modes in each direction already move 90% of the mass. The elastic base shear of 4,019 kN along X becomes a design base shear of 965 kN, and the design story drift is 0.437% against 1.5% allowed. [Response spectrum analysis](time-history.md#response-spectrum-analysis)
+Choose **Time history → Open the solved response spectrum analysis**. No earthquake record is needed: the design spectrum states how hard each vibration mode is pushed, and the peaks of all 30 modes are combined. Two modes in each direction already move 90% of the mass. The elastic base shear of 4,019 kN along X becomes a design base shear of 965 kN, and the design story drift, accidental torsion included, is 0.463% against 1.5% allowed. [Response spectrum analysis](time-history.md#response-spectrum-analysis)
 
 ![A ten-story frame under a design spectrum: the peak values, the drift and KDS checks, what the result says and the vibration modes placed on the design spectrum](images/workspace-response-spectrum.jpg)
 
 Each dot on the spectrum is a mode. **Animate** in the modes table shows how the frame sways in it, beside the combined drift and shear of every story.
 
 ![The first vibration mode of the frame in 3D beside the combined story drift and the combined story shear of each direction](images/workspace-response-spectrum-modes.jpg)
+
+## Accidental torsion
+
+Every response spectrum analysis also moves the seismic force by 5 % of the plan dimension to either side of the centre of mass, as KDS 41 17 00:2022 asks. On a long, narrow plan of 56 m by 7 m the force along Y is moved by 2.8 m, the end of a floor moves 1.225 times the mean of its two ends, and the plan has the torsional irregularity H-1. In seismic design category D the torsional moments are multiplied by A<sub>x</sub>, up to 1.042. [Accidental torsion](time-history.md#accidental-torsion)
+
+![Accidental torsion of a long, narrow plan: the plan with the moved force, the reading and the torsion of every story](images/workspace-accidental-torsion.jpg)
 
 ## Design spectrum of a site in Korea
 

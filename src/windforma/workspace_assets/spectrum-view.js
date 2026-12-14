@@ -49,6 +49,7 @@
     if (!host) return;
     const references = [];
     let note = "Combined peak drift ratio at the plan edge that moves most, elastic";
+    if (report.accidental_torsion) note += ", with accidental torsion";
     if (report.drift_check) {
       const limit = report.drift_check.limit_pct;
       const most = Math.max(...report.drift_check.intervals.map(row => row.drift_pct));

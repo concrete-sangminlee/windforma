@@ -221,7 +221,8 @@ class SpectrumDesignValueTests(unittest.TestCase):
         self.assertAlmostEqual(governing["design_drift_ratio"], report["levels"][2]["drift_ratio"]["y"]["value"] * 0.9, places=15)
         self.assertEqual((block["drift"]["allowable_ratio"], block["drift"]["within"]), (0.015, True))
         self.assertEqual({row["key"]: row["met"] for row in block["conditions"]},
-                         {"modal_mass": True, "combination": True, "spectrum_level": True, "long_period": True, "second_order": True})
+                         {"modal_mass": True, "combination": True, "spectrum_level": True, "long_period": True,
+                          "accidental_torsion": True, "second_order": True})
         elastic = report["p_delta"]["largest_stability_coefficient"]
         self.assertAlmostEqual(block["stability"]["largest"]["value"], elastic["value"] / 1.2, places=15)
         self.assertEqual(len(design_csv(self.report).splitlines()), 1 + 2 * len(report["levels"]))
@@ -251,7 +252,7 @@ class SpectrumDesignValueTests(unittest.TestCase):
         rows = {row["key"]: row for row in block["conditions"]}
         self.assertEqual({key: row["met"] for key, row in rows.items()},
                          {"modal_mass": False, "combination": False, "spectrum_level": False, "long_period": False,
-                          "second_order": False})
+                          "accidental_torsion": True, "second_order": False})
         self.assertEqual(rows["modal_mass"]["modes_for_code_ratio"], {"x": 2, "y": 2})
         self.assertEqual((rows["combination"]["rule"], rows["combination"]["close_within"]), ("srss", 0.25))
         self.assertEqual(rows["spectrum_level"]["scale"], {"x": 0.8, "y": 1.0})

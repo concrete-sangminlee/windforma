@@ -91,14 +91,16 @@ class AnalysisProgressTests(unittest.TestCase):
         self.assertEqual([key for key, _ in GUST_STAGES], ["transfer", "model", "reference", "transient", "report"])
 
     def test_response_spectrum_run_lists_its_stages_and_finishes(self):
-        self.assertEqual([key for key, _ in spectrum_stages()], ["model", "modes", "verification", "report"])
-        self.assertEqual([key for key, _ in spectrum_stages(True)], ["model", "gravity", "modes", "verification", "report"])
+        self.assertEqual([key for key, _ in spectrum_stages()], ["model", "modes", "verification", "torsion", "report"])
+        self.assertEqual([key for key, _ in spectrum_stages(True)],
+                         ["model", "gravity", "modes", "verification", "torsion", "report"])
         runs = AnalysisProgress()
         watch = runs.watch(KEY, spectrum_stages(True))
         for stage in ("model", "gravity", "modes"):
             watch({"stage": stage})
         status = runs.status(KEY)
-        self.assertEqual([stage["state"] for stage in status["stages"]], ["done", "done", "active", "pending", "pending"])
+        self.assertEqual([stage["state"] for stage in status["stages"]],
+                         ["done", "done", "active", "pending", "pending", "pending"])
         self.assertIn("design spectrum", status["message"])
         runs.finish(KEY, True)
         status = runs.status(KEY)

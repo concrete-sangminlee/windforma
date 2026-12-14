@@ -93,7 +93,7 @@ def check_printed_report(page, output: Path, stage: str, record: bytes, *, view:
     assert all(share > 0.01 and abs(stretch - 1) < 0.02 for share, stretch in printed["drawn"]), printed["drawn"]
     assert not view or re.fullmatch(legend, printed["legend"]), printed["legend"]
     pages = len(re.findall(rb"/Type\s*/Page\b", target.read_bytes()))
-    assert target.read_bytes().startswith(b"%PDF") and 2 <= pages <= 8, pages
+    assert target.read_bytes().startswith(b"%PDF") and 2 <= pages <= 10, pages
     after = page.evaluate(PRINT_STATE)
     assert (after["printing"], after["theme"], after["charts"], after["sheet"]) == (False, "dark", before["charts"], 0), after
     page.get_by_role("button", name="Switch to light theme").click()
@@ -346,7 +346,7 @@ def check_response_spectrum(page, url: str, output: Path, *, accessibility: bool
     page.get_by_role("heading", name="Design values to KDS 41 17 00:2022", exact=True).wait_for()
     page.get_by_text("Within the KDS allowable drift", exact=True).wait_for()
     for label in ("Modes included · met", "Combination of the modes · met", "Level of the spectrum · met", "Sway stability · met",
-                  "Modal response · passed", "All of the mass · passed"):
+                  "Accidental torsion · met", "Modal response · passed", "All of the mass · passed", "Accidental torsion · passed"):
         page.get_by_text(label, exact=True).wait_for()
     assert page.evaluate("document.documentElement.scrollWidth === innerWidth")
     check_printed_report(page, output, "example-response-spectrum", SPECTRUM_RECORD.read_bytes(), view=True, legend=MODE_SHAPE)
@@ -430,6 +430,142 @@ def check_response_spectrum(page, url: str, output: Path, *, accessibility: bool
     assert page.get_by_role("link", name=re.compile(r"^5 stories · SDS 0\.5 g · SD1 0\.3 g · P-Δ · KDS design values")).count() == 1
     print(json.dumps({"response_spectrum_seconds": seconds, "modal_static_relative": report["errors"]["modal_static_relative"],
                       "modal_completeness": report["errors"]["modal_completeness"]}))
+
+
+def torsion_rows(page) -> list[list[str]]:
+    table = page.get_by_role("region", name="Accidental torsion of every story")
+    return [[cell.inner_text() for cell in row.locator("th, td").all()] for row in table.locator("tbody tr").all()]
+
+
+def expected_torsion_rows(report: dict) -> list[list[str]]:
+    twist, design = report["accidental_torsion"]["directions"], report["seismic_design"]["levels"]
+    rows = []
+    for k in reversed(range(len(report["levels"]))):
+        stories = [twist[axis]["stories"][k] for axis in twist]
+        rows.append([report["levels"][k]["id"],
+                     *[f'{design[k]["design_torsional_moment_nm"][axis] / 1000:,.0f}' for axis in twist],
+                     *[f'{story["displacement_ratio"]:.3f}' for story in stories],
+                     *[f'{story["amplification_factor"]:.3f}' for story in stories]])
+    return rows
+
+
+def run_narrow_plan(page, output: Path, prefix: str, sds: str, sd1: str) -> tuple[dict, bytes]:
+    for label, value in (("Number of stories", "3"), ("Bays along X", "8"), ("Bay width along X (m)", "7"), ("Bays along Y", "1"),
+                         ("Bay width along Y (m)", "7")):
+        page.get_by_label(label).fill(value)
+    page.get_by_label("Record source").select_option("spectrum")
+    page.get_by_label("Short-period design acceleration SDS (g)").fill(sds)
+    page.get_by_label("Design acceleration at 1 s, SD1 (g)").fill(sd1)
+    page.get_by_label("Long-period transition TL (s)").fill("5")
+    if not page.get_by_label("Structural system").is_visible():
+        page.get_by_text("Design values to KDS 41 17 00 (optional)", exact=True).click()
+    page.get_by_label("Structural system").select_option("steel_intermediate_moment_frame")
+    page.get_by_label("Seismic class").select_option("ii")
+    page.get_by_role("button", name="Run analysis").click(no_wait_after=True)
+    page.wait_for_url(re.compile(r"/response-spectrum\?result=[0-9a-f]{64}$"), timeout=180000)
+    page.get_by_text("All verification checks passed", exact=True).wait_for()
+    page.get_by_role("heading", name="Accidental torsion", exact=True).wait_for()
+    files = download_files(page, output, prefix, (
+        ("Analysis record", "response-spectrum.json"), ("Combined story response", "story-response.csv"),
+        ("KDS design values of every story", "design-values.csv"), ("Building model", "building.json")))
+    args = [sys.executable, "-m", "windforma", "analyze-response-spectrum", "--model", files["building.json"], "--design-sds", sds,
+            "--design-sd1", sd1, "--design-long-period", "5", "--drift-limit-pct", "1.5",
+            "--design-system", "steel-intermediate-moment-frame", "--seismic-class", "ii"]
+    raw = files["response-spectrum.json"].read_bytes()
+    assert subprocess.check_output(args) == raw
+    for style, filename in (("story-csv", "story-response.csv"), ("design-csv", "design-values.csv")):
+        assert subprocess.check_output([*args, "--format", style]) == files[filename].read_bytes(), filename
+    report = json.loads(raw)
+    assert all(report["checks"].values()) and report["checks"]["accidental_torsion"]
+    assert report["errors"]["accidental_torsion_relative"] <= report["tolerances"]["solver_relative"]
+    return report, raw
+
+
+def check_torsion_values(report: dict, *, amplified: bool) -> None:
+    twist, design = report["accidental_torsion"], report["seismic_design"]
+    lines = report["frame"]["column_lines_x_m"]
+    assert report["frame"]["plan_m"] == [56, 7] and len(lines) == 9
+    assert twist["irregular"] and design["accidental_torsion"]["irregular"] and design["accidental_torsion"]["amplified"] is amplified
+    centre = sum(lines) / len(lines)
+    identical_frames = 1 + 0.05 * 56 * 28 * len(lines) / sum((line - centre) ** 2 for line in lines)
+    assert abs(identical_frames - 1.24) < 1e-12
+    assert 1.2 < twist["directions"]["y"]["largest_ratio"]["value"] < identical_frames
+    assert 1 <= twist["directions"]["x"]["largest_ratio"]["value"] < 1.01
+    largest = 1.0
+    for axis, across in (("x", 7.0), ("y", 56.0)):
+        direction, correction = twist["directions"][axis], design["directions"][axis]["correction_factor"]
+        assert abs(direction["eccentricity_m"] - 0.05 * across) <= 1e-12 and direction["plan_dimension_m"] == across
+        for level, row, designed in zip(report["levels"], direction["stories"], design["levels"], strict=True):
+            moment = 0.05 * across * level["story_shear_n"][axis]
+            factor = min(max((row["displacement_ratio"] / 1.2) ** 2, 1.0), 3.0)
+            drift, turned = level["drift_ratio"][axis], row["amplified_drift_ratio"]
+            assert abs(row["torsional_moment_nm"] - moment) <= 1e-9 * moment
+            assert abs(row["amplification_factor"] - factor) <= 1e-12
+            assert abs(row["amplified_torsional_moment_nm"] - factor * moment) <= 1e-9 * moment
+            assert abs(drift["value"] - drift["combined_modes"] - drift["accidental_torsion"]) <= 1e-15
+            assert turned["value"] >= drift["value"] > drift["combined_modes"] and turned["combined_modes"] == drift["combined_modes"]
+            used, edge = (factor, turned) if amplified else (1.0, drift)
+            largest = max(largest, used)
+            assert abs(designed["design_torsional_moment_nm"][axis] - used * moment / 4.5 * correction) <= 1e-9 * moment
+            assert abs(designed["design_drift_ratio"][axis] - edge["value"] * 4 / 4.5) <= 1e-15
+    assert abs(design["accidental_torsion"]["largest_amplification"] - largest) <= 1e-12 and (largest > 1) is amplified
+    worst = max(level["design_drift_ratio"][axis] for level in design["levels"] for axis in ("x", "y"))
+    assert abs(design["drift"]["governing"]["design_drift_ratio"] - worst) <= 1e-15
+
+
+def check_accidental_torsion(page, url: str, output: Path, *, accessibility: bool) -> None:
+    page.goto(f"{url}/time-history")
+    page.get_by_role("link", name="Open the solved response spectrum analysis").click()
+    page.get_by_role("heading", name="Accidental torsion", exact=True).wait_for()
+    bundled = json.loads(SPECTRUM_RECORD.read_bytes())
+    section, plan = page.locator("section.accidental-torsion"), page.locator("figure.torsion-plan")
+    assert not bundled["accidental_torsion"]["irregular"] and bundled["seismic_design"]["seismic_design_category"]["governing"] == "D"
+    page.get_by_role("img", name="Floor plan of 12 by 13 m with the columns and the centre of mass. The seismic force is assumed to "
+                                 "act 0.65 m to either side of the centre for the force along X and 0.6 m for the force along Y."
+                     ).wait_for()
+    assert plan.locator("circle.plan-column").count() == 9 and plan.locator("line.force-line").count() == 4
+    assert section.get_by_text("not torsionally irregular", exact=True).count() == 1
+    assert torsion_rows(page) == expected_torsion_rows(bundled)
+    assert all(row[5:] == ["1.000", "1.000"] for row in torsion_rows(page))
+    page.get_by_role("link", name="Set up an earthquake time history").click()
+    report, raw = run_narrow_plan(page, output, "torsion", "0.5", "0.3")
+    check_torsion_values(report, amplified=True)
+    design = report["seismic_design"]
+    assert design["seismic_design_category"] == {"short_period": "D", "one_second": "D", "governing": "D"}
+    section, plan = page.locator("section.accidental-torsion"), page.locator("figure.torsion-plan")
+    page.get_by_role("img", name="Floor plan of 56 by 7 m with the columns and the centre of mass. The seismic force is assumed to "
+                                 "act 0.35 m to either side of the centre for the force along X and 2.8 m for the force along Y."
+                     ).wait_for()
+    assert plan.locator("circle.plan-column").count() == 18 and plan.locator("line.force-line").count() == 4
+    assert section.get_by_text("torsional irregularity H-1", exact=True).count() == 1
+    heads = [cell.inner_text() for cell in page.get_by_role("region", name="Accidental torsion of every story").locator("thead th").all()]
+    assert [" ".join(head.split()) for head in heads] == [
+        "STORY", "DESIGN MOMENT X (KN·M)", "DESIGN MOMENT Y (KN·M)", "δmax / δavg X", "δmax / δavg Y", "Ax X", "Ax Y"], heads
+    assert torsion_rows(page) == expected_torsion_rows(report)
+    largest = design["accidental_torsion"]["largest_amplification"]
+    assert section.get_by_text(f"{largest:.3f}", exact=True).count() >= 1
+    condition = page.locator(".condition-list li").filter(has_text="Accidental torsion · met")
+    assert "torsional irregularity H-1 (Table 5.3-1). In seismic design category D" in condition.inner_text()
+    assert page.locator(".fact-grid div").filter(has_text="Seismic design category").locator("dd").inner_text().startswith("D · ")
+    assert page.evaluate("document.documentElement.scrollWidth === innerWidth")
+    check_printed_report(page, output, "torsion", raw, view=True, legend=MODE_SHAPE)
+    if accessibility:
+        audit_accessibility(page, output, "accidental-torsion-results")
+    page.screenshot(path=output / "accidental-torsion-mobile.png", full_page=True)
+    page.get_by_role("link", name="← Earthquake time history").click()
+    page.get_by_role("heading", name="Saved response spectrum analyses").wait_for()
+    low, _ = run_narrow_plan(page, output, "torsion-low", "0.2", "0.08")
+    check_torsion_values(low, amplified=False)
+    assert low["seismic_design"]["seismic_design_category"] == {"short_period": "B", "one_second": "B", "governing": "B"}
+    section = page.locator("section.accidental-torsion")
+    assert section.get_by_text("this building is in category B, so the moments are used as they are.", exact=False).count() == 1
+    assert section.get_by_text("listed for reference and not applied", exact=False).count() == 1
+    assert torsion_rows(page) == expected_torsion_rows(low)
+    condition = page.locator(".condition-list li").filter(has_text="Accidental torsion · met")
+    assert "this building is in category B." in condition.inner_text()
+    print(json.dumps({"torsion_ratio": report["accidental_torsion"]["directions"]["y"]["largest_ratio"],
+                      "torsion_amplification": largest,
+                      "accidental_torsion_relative": report["errors"]["accidental_torsion_relative"]}))
 
 
 def check_site_spectrum(page, url: str, output: Path, *, accessibility: bool) -> None:
@@ -1593,6 +1729,7 @@ def main() -> None:
                     check_time_history(page, url, output, accessibility=args.axe is not None)
                     check_record_suite(page, url, output, accessibility=args.axe is not None)
                     check_response_spectrum(page, url, output, accessibility=args.axe is not None)
+                    check_accidental_torsion(page, url, output, accessibility=args.axe is not None)
                     check_site_spectrum(page, url, output, accessibility=args.axe is not None)
                     check_building_response(page, url, output, accessibility=args.axe is not None)
                     check_story_directions(page, url, output, accessibility=args.axe is not None)
