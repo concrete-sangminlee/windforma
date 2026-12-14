@@ -179,6 +179,20 @@ def main() -> None:
                         view.get_by_role("heading", name="Where the design spectrum comes from").wait_for(timeout=180000)
                         view.locator('[data-chart="spectrum-modes"] circle.marker').first.wait_for()
 
+                    def narrow_plan(view):
+                        for label, value in (("Number of stories", "3"), ("Bays along X", "8"), ("Bay width along X (m)", "7"),
+                                             ("Bays along Y", "1"), ("Bay width along Y (m)", "7")):
+                            view.get_by_label(label).fill(value)
+                        view.get_by_label("Record source").select_option("spectrum")
+                        view.get_by_label("Short-period design acceleration SDS (g)").fill("0.5")
+                        view.get_by_label("Design acceleration at 1 s, SD1 (g)").fill("0.3")
+                        view.get_by_label("Long-period transition TL (s)").fill("5")
+                        view.get_by_text("Design values to KDS 41 17 00 (optional)", exact=True).click()
+                        view.get_by_label("Structural system").select_option("steel_intermediate_moment_frame")
+                        view.get_by_label("Seismic class").select_option("ii")
+                        view.get_by_role("button", name="Run analysis").click(no_wait_after=True)
+                        view.get_by_role("heading", name="Accidental torsion", exact=True).wait_for(timeout=180000)
+
                     def printed_report(view):
                         view.get_by_role("status").filter(has_text="columns ·").wait_for()
                         view.evaluate("document.body.style.paddingTop = '15mm'; dispatchEvent(new Event('beforeprint'))")
@@ -208,6 +222,8 @@ def main() -> None:
                     capture("/example/response-spectrum", "workspace-response-spectrum.jpg", 1386, prepare=first_mode)
                     capture("/example/response-spectrum", "workspace-response-spectrum-modes.jpg", 1250, prepare=first_mode,
                             clip=".frame-layout", width=1440)
+                    capture("/time-history", "workspace-accidental-torsion.jpg", 1300, prepare=narrow_plan,
+                            clip='section[aria-labelledby="torsion-heading"]', width=1180)
                     capture("/time-history", "workspace-site-spectrum-form.jpg", 1000, prepare=site_choice,
                             clip="[data-design-spectrum]", width=1180)
                     capture("/time-history", "workspace-site-spectrum.jpg", 1500, prepare=site_analysis,

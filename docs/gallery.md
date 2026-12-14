@@ -30,6 +30,12 @@ Each dot on the spectrum is a mode. **Animate** in the modes table shows how the
 
 ![The first vibration mode of the frame in 3D beside the combined story drift and the combined story shear of each direction](images/workspace-response-spectrum-modes.jpg)
 
+## Accidental torsion
+
+Every response spectrum analysis also moves the seismic force by 5 % of the plan dimension to either side of the centre of mass, as KDS 41 17 00:2022 asks. On a long, narrow plan of 56 m by 7 m the force along Y is moved by 2.8 m, the end of a floor moves 1.225 times the mean of its two ends, and the plan has the torsional irregularity H-1. In seismic design category D the torsional moments are multiplied by A<sub>x</sub>, up to 1.042. [Accidental torsion](time-history.md#accidental-torsion)
+
+![Accidental torsion of a long, narrow plan: the plan with the moved force, the reading and the torsion of every story](images/workspace-accidental-torsion.jpg)
+
 ## Design spectrum of a site in Korea
 
 On the time history form, choose the seismic zone and the site class in place of S<sub>DS</sub> and S<sub>D1</sub>. For seismic zone I on site class S4 the effective ground acceleration is 0.22 g, the site coefficients are 1.36 and 1.96, and the design accelerations 0.4987 g and 0.2875 g. The result page lists every step with its clause in KDS 41 17 00:2022 and KDS 17 10 00:2024. [Design spectrum of a site in Korea](time-history.md#design-spectrum-of-a-site-in-korea)

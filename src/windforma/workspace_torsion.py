@@ -6,8 +6,10 @@ from .accidental_torsion import KEY
 from .seismic_design import AMPLIFIED_CATEGORIES, CATEGORY_KEY, KEY as DESIGN_KEY
 
 
-VIEW = (420, 300)
-PLAN_CENTRE = (172, 156)
+VIEW_WIDTH = 420
+PLAN_CENTRE_X = 172
+ABOVE_PLAN = 48
+BELOW_PLAN = 44
 PLAN_SPACE = (224, 170)
 OVERHANG = 16
 HEAD = (7, 3.5)
@@ -23,7 +25,8 @@ def plan_figure(report):
     length, width = frame["plan_m"]
     scale = min(PLAN_SPACE[0] / length, PLAN_SPACE[1] / width)
     half_w, half_h = length * scale / 2, width * scale / 2
-    cx, cy = PLAN_CENTRE
+    cx, cy = PLAN_CENTRE_X, ABOVE_PLAN + half_h
+    height = ABOVE_PLAN + 2 * half_h + BELOW_PLAN
     left, right, top, bottom = cx - half_w, cx + half_w, cy - half_h, cy + half_h
     middle_x, middle_y = (xs[0] + xs[-1]) / 2, (ys[0] + ys[-1]) / 2
     parts = [f'<rect class="plan-outline" x="{left:.2f}" y="{top:.2f}" width="{2 * half_w:.2f}" height="{2 * half_h:.2f}"/>']
@@ -52,14 +55,14 @@ def plan_figure(report):
         parts.append(f'<text class="plan-label" x="{cx:.2f}" y="{tip - 10:.2f}" text-anchor="middle">Force along Y · ± '
                      f'{metres(offset)} m</text>')
         spoken.append(f"{metres(offset)} m for the force along Y")
-    parts.append(f'<circle class="plan-centre" cx="{cx}" cy="{cy}" r="4.5"/>'
-                 f'<path class="plan-cross" d="M{cx - 8},{cy}H{cx + 8}M{cx},{cy - 8}V{cy + 8}"/>')
+    parts.append(f'<circle class="plan-centre" cx="{cx}" cy="{cy:.2f}" r="4.5"/>'
+                 f'<path class="plan-cross" d="M{cx - 8},{cy:.2f}H{cx + 8}M{cx},{cy - 8:.2f}V{cy + 8:.2f}"/>')
     parts.append(f'<text class="plan-note" x="{cx:.2f}" y="{bottom + OVERHANG + 20:.2f}" text-anchor="middle">{metres(length)} m</text>'
                  f'<text class="plan-note" x="{left - OVERHANG - 10:.2f}" y="{cy:.2f}" text-anchor="middle" '
                  f'transform="rotate(-90 {left - OVERHANG - 10:.2f} {cy:.2f})">{metres(width)} m</text>')
     label = (f"Floor plan of {metres(length)} by {metres(width)} m with the columns and the centre of mass. The seismic force is "
              f'assumed to act {" and ".join(spoken)}.')
-    return f'''<figure class="panel torsion-plan"><svg viewBox="0 0 {VIEW[0]} {VIEW[1]}" role="img" aria-label="{escape(label)}">
+    return f'''<figure class="panel torsion-plan"><svg viewBox="0 0 {VIEW_WIDTH} {height:.0f}" role="img" aria-label="{escape(label)}">
       {"".join(parts)}</svg><figcaption>Plan between the outer column lines. Dots are columns and the ring is the centre of
       mass. Each dashed line is a position the seismic force is assumed to act in: 5 % of the plan dimension to either side.
       X runs to the right and Y upwards.</figcaption></figure>'''

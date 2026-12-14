@@ -316,7 +316,11 @@ Nobody knows exactly where the weight of a real floor sits, or how stiff each fr
 | 4 | States A<sub>x</sub> = (δ<sub>max</sub> / (1.2 δ<sub>avg</sub>))² for every story, between 1 and 3 | §7.2.6.5, Eq. (7.2-11) |
 | 5 | With design values: works out the seismic design category from S<sub>DS</sub>, S<sub>D1</sub> and the seismic class. For an irregular plan in category C or D the torsional moments are multiplied by A<sub>x</sub>, and the design drift is taken with the amplified twist | §5.2, Tables 5.2-1 and 5.2-2, §7.2.6.5 |
 
-The page draws the plan with the positions of the moved force and lists the torsional moment, δ<sub>max</sub> / δ<sub>avg</sub> and A<sub>x</sub> of every story. `--format story-csv` holds the same values, and `--format design-csv` the design torsional moments.
+The page draws the plan with the positions of the moved force and lists the torsional moment, δ<sub>max</sub> / δ<sub>avg</sub> and A<sub>x</sub> of every story.
+
+![Accidental torsion of a long, narrow three-story plan: the plan with the force moved 2.8 m to either side, the reading that finds the torsional irregularity H-1 with A<sub>x</sub> up to 1.042, and the design torsional moment, displacement ratio and A<sub>x</sub> of every story](images/workspace-accidental-torsion.jpg)
+
+In the files, `--format story-csv` holds the same values, and `--format design-csv` the design torsional moments.
 
 **The bundled example** has a plan of 12 m by 13 m. The force along X is moved by 0.65 m and the force along Y by 0.6 m. In the first story the torsional moment is 4,019 kN × 0.65 m = 2,612 kN·m along X, and 627 kN·m as a design value. The larger end of a floor moves at most 1.074 times the mean of its two ends, so the plan is not torsionally irregular and A<sub>x</sub> is 1. The twist adds up to 7.6 % to the drift at the plan edge.
 
