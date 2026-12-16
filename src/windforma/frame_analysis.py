@@ -15,6 +15,7 @@ from .structural_import import ABSOLUTE_TOLERANCE, RELATIVE_TOLERANCE, verify_st
 KIND = "opensees_frame_response"
 LIMITS = {"reciprocity_relative": 1e-9, "frequency_relative": 1e-6, "kinematics_relative": 1e-9, "trace_relative": 0.005,
           "displacement_floor_m": 1e-9, "rotation_floor_rad": 1e-10, "drift_ratio_floor": 1e-10}
+GRAVITY_LIMIT = 1e-6
 MAX_LINES = 24
 MAX_ELEMENTS = 6000
 FULL_EIGEN_EQUATIONS = 1500
@@ -353,7 +354,12 @@ def drift_assessment(levels, limit_pct):
             "exceeded_count": sum(row["status"] == "exceeds" for row in intervals)}
 
 
-def analyze_frame(case: Path, loads_raw: bytes, schedule_raw: bytes, model_raw: bytes, selection=None, drift_limit_pct=None):
+def analyze_frame(case: Path, loads_raw: bytes, schedule_raw: bytes, model_raw: bytes, selection=None, drift_limit_pct=None,
+                  combination=None):
+    from . import load_combinations, wind_combinations
+
+    if combination is not None:
+        combination = wind_combinations.read_inputs(combination)
     transfer = verify_story_import(case, loads_raw, schedule_raw, selection)
     if not transfer["verified"] or transfer["numerical_screening"] != "screening_checks_passed":
         raise ValueError("Frame analysis requires a verified pressure transfer and a screened source case")
@@ -373,6 +379,10 @@ def analyze_frame(case: Path, loads_raw: bytes, schedule_raw: bytes, model_raw: 
         ops.wipe()
         steps = model["time_steps"]
         history = solve_history(ops, frame, loads, omega[0], steps).reshape(steps + 1, -1, 3)
+        gravity = None
+        if combination is not None:
+            ops.wipe()
+            gravity = load_combinations.gravity_forces(ops, frame, {key: combination[key] for key in load_combinations.INPUTS})
     finally:
         ops.wipe()
     target = applied_resultant(stories)
@@ -444,6 +454,14 @@ def analyze_frame(case: Path, loads_raw: bytes, schedule_raw: bytes, model_raw: 
         "roof_reference_history": {name: reference[:, -1, d].tolist() for d, name in enumerate(DOF)},
         "members": {"columns": columns, "beams": beams},
     }
+    if gravity is not None:
+        report["errors"]["gravity_equilibrium_relative"] = gravity["equilibrium_relative"]
+        checks["gravity_equilibrium"] = gravity["equilibrium_relative"] <= GRAVITY_LIMIT
+        report["verified"] = all(checks.values())
+        report["tolerances"] = {**LIMITS, "gravity_equilibrium_relative": GRAVITY_LIMIT}
+        report[load_combinations.KEY] = gravity
+        report[load_combinations.DESIGN_KEY] = wind_combinations.design_block(
+            report["members"], gravity, combination[wind_combinations.MULTIPLIER])
     if drift_limit_pct is not None:
         report["drift_check"] = drift_assessment(levels, drift_limit_pct)
     return report

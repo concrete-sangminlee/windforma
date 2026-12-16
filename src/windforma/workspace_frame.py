@@ -4,7 +4,7 @@ from errno import EEXIST, ENOTEMPTY
 from hashlib import sha256
 from html import escape
 import json
-from math import hypot
+from math import hypot, isfinite
 from pathlib import Path
 import re
 import subprocess
@@ -13,6 +13,8 @@ from tempfile import TemporaryDirectory
 from urllib.parse import urlencode
 
 from .frame_analysis import MAX_LINES, element_count, read_frame_model
+from .workspace_combinations import check_item, facts_row
+from .workspace_wind_combinations import COMBINATION_FILE, FILE_LABEL, combinations_section, present
 from .workspace_shell import icon, report_actions, report_sheet
 from .workspace_static import static_url
 
@@ -48,6 +50,13 @@ DYNAMICS = (
     ("modes", "Modes to report", "6", "number"),
     ("drift_limit", "Drift limit (%, optional)", "", "number"),
 )
+COMBINATION = (
+    ("live_load", "Live load of the floors (kN/m², optional)", "", "number"),
+    ("roof_live_load", "Roof live load (kN/m²)", "", "number"),
+    ("wind_multiplier", "Design wind load ÷ CFD load", "", "number"),
+)
+LOADS_FIELDS = tuple(row[0] for row in COMBINATION)
+OPTIONAL = ("drift_limit", *LOADS_FIELDS)
 CHECKS = (
     ("support_equilibrium", "Support equilibrium", "Reactions balance every applied story load."),
     ("story_shear_equilibrium", "Story shear equilibrium", "Column shears in each story equal the loads above it."),
@@ -79,11 +88,14 @@ def setup_form(name, key, token, stories, values=None, error="", *, embedded=Fal
         attributes = 'type="text" inputmode="decimal" placeholder="-9, -3, 3"' if kind == "text" else 'type="number" step="any"'
         if key_name in ("steps", "modes"):
             attributes = 'type="number" step="1" min="1"'
-        required = "" if key_name == "drift_limit" else " required"
+        required = "" if key_name in OPTIONAL else " required"
+        if key_name in LOADS_FIELDS:
+            attributes += ' min="0"'
         return (f'<label>{escape(label)}<input name="{key_name}" {attributes}{required} '
                 f'value="{escape(values.get(key_name, default))}"></label>')
 
     note = f'<p class="form-error" role="alert">{escape(error)}</p>' if error else ""
+    parking = " checked" if values.get("parking_or_assembly") == "yes" else ""
     masses = "".join(field(f"mass_{i}", f'{row["id"]} · {row["node_xyz_m"][2]:g} m · mass (t)', "", "number")
                      for i, row in enumerate(stories))
     shell = 'class="setup"' if embedded else 'class="panel setup"'
@@ -101,6 +113,17 @@ def setup_form(name, key, token, stories, values=None, error="", *, embedded=Fal
     <fieldset><legend>Floor masses</legend>
       <label class="fill-all">Same mass on every floor (t)<input type="number" step="any" min="0" data-fill-all="mass_"></label>
       <div class="setup-fields">{masses}</div></fieldset>
+    <fieldset><legend>Load combinations with gravity (optional)</legend>
+      <p class="path">A column or a beam is designed for the wind together with the weight it carries. Enter the live
+      load of the floors and the multiplier of the wind loads, and Windforma puts the floor weight and the live loads
+      on the beams, solves the frame and combines the member forces with the wind by the strength design combinations
+      of KDS 41 12 00, 1.7.1. The CFD story loads are mean loads at the reference speed of the case. The design wind
+      load W is those loads times the multiplier: enter the gust effect factor of your wind load calculation, times
+      (design wind speed ÷ reference speed of the case)² when the two speeds differ. Take the live load of your use
+      from the design load code. Leave both empty to skip.</p>
+      <div class="setup-fields">{"".join(field(*f) for f in COMBINATION)}
+        <label class="check-row"><input type="checkbox" name="parking_or_assembly" value="yes"{parking}>Parking or
+          public assembly</label></div></fieldset>
     <button class="primary" type="submit">Run frame analysis</button>
     <p class="path">Requires the structural extra. Results and replay inputs are saved with the case.</p></form>'''
 
@@ -152,6 +175,39 @@ def drift_limit(values):
     return text
 
 
+def loads_number(values, key, label):
+    try:
+        value = float(values[key])
+    except ValueError as error:
+        raise ValueError(f"The {label} must be a number, in kN/m².") from error
+    if not isfinite(value) or value < 0:
+        raise ValueError(f"The {label} must be zero or more, in kN/m².")
+    return value
+
+
+def combination_options(values):
+    live, roof, wind = (values.get(key, "").strip() for key in LOADS_FIELDS)
+    if not live and not wind:
+        if roof or values.get("parking_or_assembly"):
+            raise ValueError("Enter the live load of the floors and the multiplier of the wind loads to combine the member "
+                             "forces with gravity, or clear the roof live load and the parking box.")
+        return []
+    if not live or not wind:
+        raise ValueError("Load combinations need both the live load of the floors and the multiplier of the wind loads. "
+                         "Enter both, or clear both.")
+    options = ["--live-load", str(loads_number(values, "live_load", "live load"))]
+    if roof:
+        options += ["--roof-live-load", str(loads_number(values, "roof_live_load", "roof live load"))]
+    try:
+        multiplier = float(wind)
+    except ValueError as error:
+        raise ValueError("The multiplier of the wind loads must be a number.") from error
+    if not isfinite(multiplier) or multiplier <= 0:
+        raise ValueError("The multiplier of the wind loads must be above zero.")
+    options += ["--wind-load-multiplier", str(multiplier)]
+    return options + (["--parking-or-assembly"] if values.get("parking_or_assembly") == "yes" else [])
+
+
 def saved_root(case):
     root = case / STORE
     if root.is_symlink():
@@ -178,7 +234,7 @@ def read_saved_file(path, expected):
     return data
 
 
-def run_frame_analysis(case, loads, schedule, model, source_digest, limit=None):
+def run_frame_analysis(case, loads, schedule, model, source_digest, limit=None, options=()):
     root = saved_root(case)
     root.mkdir(exist_ok=True)
     with TemporaryDirectory(dir=root, prefix=".calculating-") as directory:
@@ -189,6 +245,7 @@ def run_frame_analysis(case, loads, schedule, model, source_digest, limit=None):
                    "--loads", str(staging / LOADS), "--schedule", str(staging / SCHEDULE), "--model", str(staging / MODEL)]
         if limit is not None:
             command += ["--drift-limit-pct", limit]
+        command += options
         try:
             process = subprocess.run(command, capture_output=True, timeout=TIME_LIMIT_S)
         except subprocess.TimeoutExpired as error:
@@ -349,6 +406,11 @@ def check_grid(report):
             detail = f"{text} {note[0].upper() + note[1:]}." if note else text
             items.append(f'<li data-state="{"passed" if passed else "review"}">{icon("check" if passed else "alert", 18)}'
                          f'<strong>{label} · {"passed" if passed else "review"}</strong><span>{detail}</span></li>')
+        if source is report["checks"] and check_item(report):
+            key, label, detail = check_item(report)
+            passed = bool(source[key])
+            items.append(f'<li data-state="{"passed" if passed else "review"}">{icon("check" if passed else "alert", 18)}'
+                         f'<strong>{label} · {"passed" if passed else "review"}</strong><span>{detail}</span></li>')
     return f'<ul class="check-grid">{"".join(items)}</ul>'
 
 
@@ -394,6 +456,7 @@ def model_facts(report):
         ("Damping", f'{model["first_mode_damping_ratio"] * 100:g} % of critical in the first mode'),
         ("Load history", f'{model["ramp_s"]:g} s ramp · {model["duration_s"]:g} s record · {report["time_step_s"]:g} s step'),
         ("Solvers", f'OpenSees {escape(str(report["opensees_version"]))} · OpenFOAM build {escape(str(report["openfoam_build"]))}'),
+        *((facts_row(report),) if facts_row(report) else ()),
     )
     return '<dl class="fact-grid">' + "".join(f"<div><dt>{label}</dt><dd>{value}</dd></div>" for label, value in facts) + "</dl>"
 
@@ -470,6 +533,7 @@ def render_frame(report, *, heading, context, back, data_url, downloads, digest,
     stale = ('<p class="notice" role="status">The pressure case has changed since this analysis was saved. '
              'Calculate the story loads again before relying on it.</p>') if source_changed else ""
     back_label, back_url = back
+    gravity = ("Gravity load enters only the load combinations above;" if present(report) else "Gravity load,")
     return f'''
     <nav class="case-nav" aria-label="Case navigation"><a href="{escape(back_url)}">← {escape(back_label)}</a></nav>
     <div class="page-head"><div><p class="eyebrow">OpenSees frame analysis</p><h1>{escape(heading)}</h1>
@@ -486,11 +550,12 @@ def render_frame(report, *, heading, context, back, data_url, downloads, digest,
     <section class="diagnostics" aria-labelledby="members-heading"><h2 id="members-heading">Governing member forces</h2>
       <p>Largest static end forces in each story under the full wind load. The member CSV lists every column and beam.</p>
       {member_table(report)}</section>
+    {combinations_section(report)}
     <section class="diagnostics" aria-labelledby="checks-heading"><h2 id="checks-heading">Verification</h2>
       <p>Each analysis repeats these independent checks before its results are shown.</p>{check_grid(report)}</section>
     <section class="diagnostics" aria-labelledby="model-heading"><h2 id="model-heading">Model and assumptions</h2>
       <div class="panel padded">{model_facts(report)}
-      <p class="assumptions">Linear elastic members with rigid floor diaphragms and fixed column bases. Gravity load,
+      <p class="assumptions">Linear elastic members with rigid floor diaphragms and fixed column bases. {gravity}
       second-order (P-Δ) effects, cracking and foundation flexibility are not modeled. The mean CFD story loads are
       applied as one ramp and held; this shows how the frame responds to that load pattern and is not a gust or
       resonant wind-load assessment.</p></div></section>

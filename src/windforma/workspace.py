@@ -1249,7 +1249,7 @@ class WorkspaceHandler(BaseHTTPRequestHandler):
             body = self.read_post_body(limit)
             if body is None:
                 return
-            fields = {"/building-response": project_response.MAX_NODES + 10, "/frame-analysis": project_response.MAX_NODES + 20, "/new": 24, "/new-tower": len(STL_SETUP_FIELDS) + 2, CLADDING_SETUP_PATH: FIELD_LIMIT, ROOF_SETUP_PATH: FIELD_LIMIT}.get(self.path, 16)
+            fields = {"/building-response": project_response.MAX_NODES + 10, "/frame-analysis": project_response.MAX_NODES + 24, "/new": 24, "/new-tower": len(STL_SETUP_FIELDS) + 2, CLADDING_SETUP_PATH: FIELD_LIMIT, ROOF_SETUP_PATH: FIELD_LIMIT}.get(self.path, 16)
             query = parse_qs(body.decode("utf-8"), errors="strict", max_num_fields=fields,
                              keep_blank_values=True)
             if any(len(items) != 1 for items in query.values()):
@@ -1908,6 +1908,10 @@ class WorkspaceHandler(BaseHTTPRequestHandler):
             data = frame_history_csv(report).encode()
         elif filename == workspace_frame.MEMBERS:
             data = member_csv(report).encode()
+        elif filename == workspace_frame.COMBINATION_FILE and workspace_frame.present(report):
+            from .wind_combinations import combination_csv
+
+            data = combination_csv(report).encode()
         elif filename in workspace_frame.INPUT_HASHES:
             data = inputs(filename)
         else:
@@ -1916,9 +1920,10 @@ class WorkspaceHandler(BaseHTTPRequestHandler):
         self.send_content(data, mime + "; charset=utf-8", 200, attachment=filename)
 
     @staticmethod
-    def frame_downloads(base: str) -> list[tuple[str, str, str]]:
+    def frame_downloads(base: str, report: dict) -> list[tuple[str, str, str]]:
+        combined = ((workspace_frame.COMBINATION_FILE, workspace_frame.FILE_LABEL),) if workspace_frame.present(report) else ()
         files = ((workspace_frame.RECORD, "Analysis record"), (workspace_frame.HISTORY, "Floor time histories"),
-                 (workspace_frame.MEMBERS, "Member end forces"), (workspace_frame.MODEL, "Frame model inputs"),
+                 (workspace_frame.MEMBERS, "Member end forces"), *combined, (workspace_frame.MODEL, "Frame model inputs"),
                  (workspace_frame.LOADS, "Story loads"), (workspace_frame.SCHEDULE, "Floor node schedule"))
         joiner = "" if base.endswith("?") else "&"
         return [(label, f"{base}{joiner}file={filename}", filename.rsplit(".", 1)[1].upper()) for filename, label in files]
@@ -1950,7 +1955,7 @@ class WorkspaceHandler(BaseHTTPRequestHandler):
                    f'{len(frame["column_lines_y_m"]) - 1} bays · {len(report["levels"])} stories · CFD story loads from OpenFOAM')
         body = workspace_frame.render_frame(
             report, heading="Tower moment frame", context=context, back=("Solved example", "/example"),
-            data_url="/example/frame-analysis?data=1", downloads=self.frame_downloads("/example/frame-analysis?"),
+            data_url="/example/frame-analysis?data=1", downloads=self.frame_downloads("/example/frame-analysis?", report),
             digest=sha256(raw).hexdigest())
         body += ('<section class="diagnostics screen-only" aria-labelledby="gust-heading"><h2 id="gust-heading">Gust time history</h2>'
                  '<div class="panel padded"><p>The same frame and story loads under a three-minute gusting wind record. '
@@ -2337,7 +2342,7 @@ class WorkspaceHandler(BaseHTTPRequestHandler):
         base = workspace_frame.frame_url(name, key)
         body = workspace_frame.render_frame(
             report, heading="Frame analysis", context=context, back=("Case results", case_url(name)),
-            data_url=base + "&data=1", downloads=self.frame_downloads(base), source_changed=changed, digest=key)
+            data_url=base + "&data=1", downloads=self.frame_downloads(base, report), source_changed=changed, digest=key)
         body += workspace_time_history.gust_panel(
             name, key, self.token, workspace_time_history.saved_histories(folder, workspace_time_history.GUST_STORE))
         self.send_page(render_page("Frame analysis", body))
@@ -2360,7 +2365,8 @@ class WorkspaceHandler(BaseHTTPRequestHandler):
         try:
             model = workspace_frame.model_bytes(values, stories)
             limit = workspace_frame.drift_limit(values)
-            result = workspace_frame.run_frame_analysis(folder, loads, schedule, model, source["source_summary_sha256"], limit)
+            result = workspace_frame.run_frame_analysis(folder, loads, schedule, model, source["source_summary_sha256"], limit,
+                                                        workspace_frame.combination_options(values))
         except (OSError, ValueError) as error:
             form = workspace_frame.setup_form(name, key, self.token, stories, values, str(error))
             back = escape(case_url(name))

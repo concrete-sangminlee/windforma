@@ -18,6 +18,8 @@ FRAME_SCHEDULE = TOWER / "frame-floors.csv"
 FRAME_LOADS = TOWER / "frame-story-loads.csv"
 FRAME_MODEL = TOWER / "frame-model.json"
 FRAME_RECORD = TOWER / "frame-response.json"
+FRAME_COMBINATION = {"live_load_kn_m2": 2.5, "roof_live_load_kn_m2": 1.0, "parking_or_assembly": False,
+                     "wind_load_multiplier": 2.0}
 SEISMIC = EXAMPLE_ROOT / "seismic"
 SEISMIC_MODEL = SEISMIC / "building.json"
 SEISMIC_RECORDS = {"x": SEISMIC / "ground-motion-x.csv", "y": SEISMIC / "ground-motion-y.csv"}

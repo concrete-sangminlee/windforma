@@ -183,6 +183,17 @@ def gravity_choice(args):
             "parking_or_assembly": args.parking_or_assembly}
 
 
+def wind_combination_choice(args):
+    if args.live_load is None or args.wind_load_multiplier is None:
+        if (args.live_load, args.roof_live_load, args.wind_load_multiplier) != (None, None, None) or args.parking_or_assembly:
+            raise ValueError("Load combinations with wind need both --live-load and --wind-load-multiplier")
+        if args.format == "combinations-csv":
+            raise ValueError("--format combinations-csv requires --live-load and --wind-load-multiplier")
+        return None
+    return {"live_load_kn_m2": args.live_load, "roof_live_load_kn_m2": args.roof_live_load or 0.0,
+            "parking_or_assembly": args.parking_or_assembly, "wind_load_multiplier": args.wind_load_multiplier}
+
+
 def design_choice(args):
     chosen = (args.design_system, args.seismic_class)
     if chosen == (None, None):
@@ -601,7 +612,17 @@ def main(argv=None) -> int:
     frame.add_argument("--drift-limit-pct", help="assess peak story drift against a project limit in percent")
     frame.add_argument("--require-within-limit", action="store_true",
                        help="exit with status 2 when any story exceeds the entered drift limit")
-    frame.add_argument("--format", choices=("json", "history-csv", "member-csv"), default="json")
+    frame.add_argument("--live-load", type=float,
+                       help="live load of every floor below the roof in kN/m²; with --wind-load-multiplier, combine the member "
+                            "forces of the wind with gravity by KDS 41 12 00 1.7.1")
+    frame.add_argument("--roof-live-load", type=float, help="roof live load in kN/m² (default: 0 when --live-load is given)")
+    frame.add_argument("--parking-or-assembly", action="store_true",
+                       help="the floors are parking or public assembly, so the live load factor is not reduced to 0.5")
+    frame.add_argument("--wind-load-multiplier", type=float,
+                       help="design wind load W divided by the CFD story loads: the gust effect factor of your wind load "
+                            "calculation, times the square of design speed over CFD reference speed where they differ")
+    frame.add_argument("--format", choices=("json", "history-csv", "member-csv", "combinations-csv"), default="json",
+                       help="combinations-csv lists every member force under each load combination with wind and gravity")
     ground = commands.add_parser("analyze-ground-motion",
                                  help="run a linear earthquake time history of a rigid-diaphragm OpenSees moment frame")
     ground.add_argument("--model", type=Path, help="story heights, masses, column lines, sections, damping and optional P-Δ gravity factor JSON "
@@ -1159,6 +1180,7 @@ def main(argv=None) -> int:
             return 0 if report["verified"] else 2
         if args.action == "analyze-frame":
             from .frame_analysis import analyze_frame, frame_history_csv, member_csv
+            from .wind_combinations import combination_csv
             from .workspace_example import FRAME_LOADS, FRAME_MODEL, FRAME_SCHEDULE, TOWER
 
             if args.case is not None and not all((args.loads, args.schedule, args.model)):
@@ -1169,11 +1191,14 @@ def main(argv=None) -> int:
                 report = analyze_frame(
                     args.case or TOWER, (args.loads or FRAME_LOADS).read_bytes(), (args.schedule or FRAME_SCHEDULE).read_bytes(),
                     (args.model or FRAME_MODEL).read_bytes(), args.load_case, args.drift_limit_pct,
+                    wind_combination_choice(args),
                 )
             except (KeyError, TypeError, IndexError) as error:
                 raise ValueError(f"incomplete frame analysis input ({error})") from error
             if args.format == "json":
                 print(json.dumps(report, allow_nan=False, separators=(",", ":")))
+            elif args.format == "combinations-csv":
+                sys.stdout.write(combination_csv(report))
             else:
                 sys.stdout.write(frame_history_csv(report) if args.format == "history-csv" else member_csv(report))
             if args.require_within_limit and report["drift_check"]["exceeded_count"]:
