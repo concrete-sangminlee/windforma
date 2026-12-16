@@ -192,7 +192,7 @@ def gravity_forces(ops, frame, gravity: dict) -> dict:
 
 
 def seismic_forces(report: dict, design_factors: dict, amplified: bool, category: str) -> dict:
-    result = member_forces.combined(report[member_forces.KEY], design_factors, amplified, category)
+    result = member_forces.design_forces(report[member_forces.KEY], design_factors, amplified, category)
     return {kind: result["rules"][kind][result["governing"]][0] for kind in ("columns", "beams")}, result["governing"]
 
 
@@ -298,10 +298,7 @@ def combination_csv(report: dict, design: dict) -> str:
     for kind, forces in (("columns", COLUMN_FORCES), ("beams", BEAM_FORCES)):
         rows = table[kind]
         for index, member in enumerate(block[kind]):
-            if kind == "columns":
-                place = ("column", member["story"], member["x_m"], member["y_m"], member["x_m"], member["y_m"])
-            else:
-                place = (f"beam_{member['direction']}", member["level"], *member["start_xy_m"], *member["end_xy_m"])
+            place = member_forces.member_place(kind, member)
             for component, name in enumerate(forces):
                 values = [value for _, high, low in rows["combinations"] for value in (high[index, component], low[index, component])]
                 writer.writerow((*place, name, *(rows["cases"][case][index, component] for case in CASES),

@@ -25,7 +25,7 @@ from windforma.stl_mesh import background_mesh
 from windforma.workspace import workspace_server
 from windforma.accidental_torsion import KEY as TORSION_KEY
 from windforma.load_combinations import DESIGN_KEY as COMBINATIONS_KEY, KEY as GRAVITY_KEY, combination_csv
-from windforma.member_forces import KEY as MEMBERS_KEY, member_csv
+from windforma.member_forces import KEY as MEMBERS_KEY, history_member_csv, member_csv, suite_member_csv
 from windforma.seismic_design import KEY as DESIGN_KEY, design_csv, spectrum_design_values
 from windforma.site_spectrum import SITE_KEY, site_spectrum
 from windforma.spectrum_analysis import modes_csv, story_csv
@@ -243,6 +243,10 @@ class ServerTests(unittest.TestCase):
             self.assertIn(history.HISTORY, headers["Content-Disposition"])
             self.assertEqual(len(body.decode().splitlines()), 1 + len(record["time_s"]) * len(record["levels"]))
             self.assertEqual(workspace.get(f"/example/time-history?file={history.MODEL}")[2], SEISMIC_MODEL.read_bytes())
+            status, headers, body = workspace.get(f"/example/time-history?file={MEMBER_FILE}")
+            self.assertEqual((status, body.decode()), (200, history_member_csv(json.loads(SEISMIC_RECORD.read_bytes()))))
+            self.assertIn(MEMBER_FILE, headers["Content-Disposition"])
+            self.assertEqual(workspace.get(f"/example/gust-history?file={MEMBER_FILE}")[0], 400)
             for axis, source in SEISMIC_RECORDS.items():
                 self.assertEqual(workspace.get(f"/example/time-history?file={history.GROUND[axis]}")[2], source.read_bytes())
             gust = workspace.get("/example/gust-history")[2].decode()
@@ -291,6 +295,14 @@ class ServerTests(unittest.TestCase):
             self.assertIn("design-values.csv", headers["Content-Disposition"])
             self.assertEqual(body.decode(), design_csv(summary))
             self.assertIn(f'href="{base}?file=design-values.csv"', page)
+            for filename, content in ((MEMBER_FILE, suite_member_csv(summary, summary[DESIGN_KEY])),
+                                      (workspace_spectrum.COMBINATION_FILE, combination_csv(summary, summary[DESIGN_KEY]))):
+                status, headers, body = workspace.get(f"{base}?file={filename}")
+                self.assertEqual(status, 200)
+                self.assertIn(filename, headers["Content-Disposition"])
+                self.assertTrue(headers["Content-Type"].startswith("text/csv"))
+                self.assertEqual(body.decode(), content)
+                self.assertIn(f'href="{base}?file={filename}"', page)
             for path, expected in ((f"{base}?file=inputs.json", 400), (f"{base}?data=2", 400), (f"{base}?record=1", 400),
                                    (f"{base}?file={history.MODEL}&data=1", 400), ("/time-history?suite=" + "0" * 64, 404),
                                    ("/time-history?suite=..", 400), (f"/time-history?suite={'0' * 64}&record=1", 404)):
@@ -574,7 +586,7 @@ class ServerTests(unittest.TestCase):
             status, headers, _ = workspace.post("/time-history", {**design, "suite_scaling": "each_record"}, files)
             self.assertEqual(status, 303)
             each = json.loads(workspace.get(headers["Location"] + "&data=1")[2])
-            self.assertEqual((each["spectrum_scaling"]["mode"], each["checks"]), ("each_record", {"records_verified": True, "accidental_torsion": True}))
+            self.assertEqual((each["spectrum_scaling"]["mode"], each["checks"]), ("each_record", {"records_verified": True, "accidental_torsion": True, "member_equilibrium": True}))
             status, headers, _ = workspace.post("/time-history", design, files)
             self.assertEqual(status, 303)
             together = json.loads(workspace.get(headers["Location"] + "&data=1")[2])
@@ -625,6 +637,42 @@ class ServerTests(unittest.TestCase):
                 self.assertIn(expected, page)
             self.assertNotIn("Along Y", page)
             self.assertEqual(workspace.get(headers["Location"] + "&file=design-values.csv")[2].decode(), design_csv(designed))
+            for expected in ('id="members-heading"', "Seismic member forces", "largest of the 3 peaks", "The records act along X only",
+                             f'{headers["Location"].replace("&", "&amp;")}&amp;file={MEMBER_FILE}', "Member forces · passed"):
+                self.assertIn(expected, page)
+            self.assertNotIn("Member forces with gravity loads", page)
+            self.assertEqual(workspace.get(headers["Location"] + f"&file={MEMBER_FILE}")[2].decode(),
+                             suite_member_csv(designed, designed[DESIGN_KEY]))
+            self.assertEqual(workspace.get(headers["Location"] + f"&file={workspace_spectrum.COMBINATION_FILE}")[0], 400)
+            self.assertEqual(workspace.get(f"{location}&file={MEMBER_FILE}")[0], 400)
+            single = workspace.get(f"{location}&record=1")[2].decode()
+            self.assertIn("Largest member forces", single)
+            self.assertIn("Member force peaks", single)
+            loaded = {**code, "live_load": "2.5", "roof_live_load": "1", "progress": "f" * 32}
+            with patch.object(history, "suite_stages", wraps=history.suite_stages) as staged:
+                status, headers, _ = workspace.post("/time-history", loaded, three)
+            self.assertEqual(status, 303)
+            self.assertEqual(staged.call_args.args[1], True)
+            combined = json.loads(workspace.get(headers["Location"] + "&data=1")[2])
+            self.assertTrue(combined["verified"], combined["checks"])
+            self.assertEqual((combined[GRAVITY_KEY]["inputs"], combined["checks"]["gravity_equilibrium"],
+                              combined[DESIGN_KEY][COMBINATIONS_KEY]["live_load_factor"]),
+                             ({"live_load_kn_m2": 2.5, "roof_live_load_kn_m2": 1.0, "parking_or_assembly": False}, True, 0.5))
+            self.assertEqual(combined[DESIGN_KEY][MEMBERS_KEY], designed[DESIGN_KEY][MEMBERS_KEY])
+            self.assertEqual(json.loads(workspace.get(f"/analysis-progress?id={'f' * 32}")[2])["state"], "finished")
+            page = workspace.get(headers["Location"])[2].decode()
+            for expected in ("Member forces with gravity loads", "KDS 41 12 00", "Gravity loads · passed",
+                             f"&amp;file={workspace_spectrum.COMBINATION_FILE}"):
+                self.assertIn(expected, page)
+            self.assertEqual(workspace.get(headers["Location"] + f"&file={workspace_spectrum.COMBINATION_FILE}")[2].decode(),
+                             combination_csv(combined, combined[DESIGN_KEY]))
+            for message, values in (("Load combinations need the design member forces", {**design, "live_load": "2.5"}),
+                                    ("Enter the live load of the floors", {**code, "roof_live_load": "1"}),
+                                    ("The live load must be zero or more", {**code, "live_load": "-1"})):
+                with self.subTest(message):
+                    status, _, body = workspace.post("/time-history", values, three)
+                    self.assertEqual(status, 422)
+                    self.assertIn(message, body.decode())
             self.assertIn("3 records · largest peak · 3 stories · KDS design values · roof ", workspace.get("/time-history")[2].decode())
             folder = history.saved_folder(Path(root), history.SUITE_STORE, key)
             (folder / history.suite_report(1)).write_bytes(b"{}")
@@ -1085,8 +1133,8 @@ class RecordSuitePageTests(unittest.TestCase):
             self.assertIn(expected, page)
         self.assertEqual(page.count('<span class="status passed">Passed</span>'), 7)
         self.assertEqual(page.count('<th scope="row">Synthetic '), 7)
-        self.assertEqual((page.count('data-state="passed"'), page.count('data-state="review"')), (8, 2))
-        self.assertEqual(page.count('<th scope="row">L'), 4 * len(summary["levels"]))
+        self.assertEqual((page.count('data-state="passed"'), page.count('data-state="review"')), (10, 2))
+        self.assertEqual(page.count('<th scope="row">L'), 6 * len(summary["levels"]))
         self.assertNotIn("This suite holds", page)
         self.assertNotIn("<a href=\"/time-history?suite", page)
         linked = self.render(summary, lambda index: f"/time-history?suite=key&record={index + 1}", False)
@@ -1096,6 +1144,30 @@ class RecordSuitePageTests(unittest.TestCase):
         self.assertEqual(workspace_time_history.suite_label(summary),
                          f'7 records · mean of the peaks · 10 stories · P-Δ · KDS design values · roof '
                          f'{summary["levels"][-1]["peak_displacement_m"]["x"]["design"] * 1000:.1f} mm X · verified')
+
+    def test_suite_page_states_the_design_member_forces_and_their_gravity_combinations(self):
+        summary = json.loads(SUITE_RECORD.read_bytes())
+        members = summary[DESIGN_KEY][MEMBERS_KEY]
+        axial = max(row["columns"]["axial_n"]["simultaneous"]["value"] for row in members["stories"])
+        page = self.render(summary)
+        for expected in ('id="members-heading"', "Seismic member forces", "<strong>mean of the 7 peaks</strong>", "§7.3.4.2",
+                         "no 100 % + 30 % rule is added", "C<sub>m</sub> is 1.106 along X and 1.388 along Y",
+                         f'the whole factor is {members["force_factor"]:.4g}', f"<strong>{axial / 1000:,.0f} kN</strong>",
+                         "does not split a member force by the component that causes it", "KDS does not say how the accidental",
+                         'id="combinations-heading"', "Member forces with gravity loads", "Member forces · passed",
+                         "Gravity loads · passed", f"/example/time-history-suite?file={MEMBER_FILE}",
+                         f"/example/time-history-suite?file={workspace_spectrum.COMBINATION_FILE}"):
+            self.assertIn(expected, page)
+        self.assertNotIn(' style="', page)
+        older = json.loads(SUITE_RECORD.read_bytes())
+        del older[MEMBERS_KEY], older[GRAVITY_KEY], older[DESIGN_KEY][MEMBERS_KEY], older[DESIGN_KEY][COMBINATIONS_KEY]
+        del older["checks"]["member_equilibrium"], older["checks"]["gravity_equilibrium"]
+        page = self.render(older)
+        for missing in ('id="members-heading"', 'id="combinations-heading"', MEMBER_FILE, workspace_spectrum.COMBINATION_FILE,
+                        "Member forces · ", "Gravity loads · "):
+            self.assertNotIn(missing, page)
+        self.assertEqual((page.count('data-state="passed"'), page.count('data-state="review"')), (8, 2))
+        self.assertIn("Design values to KDS 41 17 00:2022", page)
 
     def test_suite_page_states_design_values_and_the_conditions_of_the_code(self):
         summary = json.loads(SUITE_RECORD.read_bytes())
@@ -1384,7 +1456,7 @@ class TimeHistoryFormTests(unittest.TestCase):
                 self.assertNotIn(' style="', page)
                 self.assertTrue(history.uses_sample(report))
                 self.assertEqual(page.count('data-state="passed"'), len(report["checks"]) + len(report.get("pressure_transfer_checks", {})))
-                self.assertEqual(page.count('<th scope="row">L'), len(report["levels"]) * (2 if "p_delta" in report else 1))
+                self.assertEqual(page.count('<th scope="row">L'), len(report["levels"]) * (3 if "p_delta" in report else 1))
                 for text in expected:
                     self.assertIn(text, page)
                 self.assertNotIn('data-chart="scaling"', page)
@@ -1393,6 +1465,28 @@ class TimeHistoryFormTests(unittest.TestCase):
             failed = history.render_history(report, heading="h", context="c", back=("Back", "/"), base="/x", digest="d" * 64)
             self.assertIn("too coarse for this record", failed)
             self.assertIn("Review verification checks", failed)
+
+    def test_record_page_states_the_largest_member_forces_and_older_records_leave_them_out(self):
+        history = workspace_time_history
+        report = json.loads(SEISMIC_RECORD.read_bytes())
+        axial = max(max(row[0] for row in report[MEMBERS_KEY]["peak"]["columns"]), 0.0)
+
+        def render(record):
+            return history.render_history(record, heading="h", context="c", back=("Back", "/"), base="/x", digest="d" * 64)
+
+        page = render(report)
+        for expected in ('id="members-heading"', "Largest member forces", f"<strong>{axial / 1000:,.0f} kN</strong>",
+                         'aria-label="Largest member forces of every story during the record"', "Member forces", "Member force peaks",
+                         f'href="/x?file={MEMBER_FILE}"', "run a suite of\n      at least three records"):
+            self.assertIn(expected, page)
+        del report[MEMBERS_KEY], report["checks"]["member_equilibrium"], report["checks"]["member_envelope"]
+        page = render(report)
+        for missing in ('id="members-heading"', MEMBER_FILE, "Member force peaks"):
+            self.assertNotIn(missing, page)
+        self.assertEqual((page.count('data-state="passed"'), page.count('data-state="review"')), (len(report["checks"]), 0))
+        gust = render(json.loads(GUST_HISTORY.read_bytes()))
+        self.assertNotIn('id="members-heading"', gust)
+        self.assertNotIn(MEMBER_FILE, gust)
 
     def test_gravity_section_reads_the_stability_coefficient_against_code_levels(self):
         history = workspace_time_history

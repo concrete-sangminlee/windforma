@@ -25,6 +25,7 @@ def ground_stages(scaled: bool, gravity: bool = False) -> tuple[tuple[str, str],
     weight = (("gravity", "Put the building weight on the columns and check the P-Δ stiffness"),) if gravity else ()
     scaling = (("scaling", "Scale the record to the design spectrum"),) if scaled else ()
     return (MODEL, *weight, *scaling, REFERENCE, ("transient", "Step through the earthquake record in OpenSees"),
+            ("members", "Find the largest force of every column and beam and compare it with the OpenSees record"),
             ("spectrum", "Calculate the response spectrum"), REPORT)
 
 
@@ -37,10 +38,12 @@ def spectrum_stages(gravity: bool = False, loads: bool = False) -> tuple[tuple[s
             ("torsion", "Move the seismic force by 5 % of the plan and check the twist in OpenSees"), *combined, REPORT)
 
 
-def suite_stages(names: list[str]) -> tuple[tuple[str, str], ...]:
+def suite_stages(names: list[str], loads: bool = False) -> tuple[tuple[str, str], ...]:
+    combined = (("loads", "Put the dead, live and roof live loads on the beams and check every story"),) if loads else ()
     return (*((f"{RECORD_STAGE}{index}", f"Record {index} of {len(names)} · {name}") for index, name in enumerate(names, 1)),
             ("statistics", "Take the mean and the largest response of the suite"),
-            ("torsion", "Move the seismic force by 5 % of the plan and check the twist in OpenSees"), ("report", "Collect the results"))
+            ("torsion", "Move the seismic force by 5 % of the plan and check the twist in OpenSees"), *combined,
+            ("report", "Collect the results"))
 
 
 def suite_progress(run: dict, stages: list[dict]) -> float:

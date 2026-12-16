@@ -7,9 +7,10 @@ import json
 from math import ceil, hypot, isclose, isfinite, pi
 from pathlib import Path
 import re
+from tempfile import TemporaryDirectory
 from typing import NamedTuple
 
-from . import progress
+from . import member_forces, progress
 from .design_spectrum import TARGET_DAMPING, combined_spectrum, design_spectrum, read_target, scale_factor, scaling_periods, scaling_range
 from .frame_analysis import (DOF, LINES, MAX_ELEMENTS, MAX_LINES, Frame, applied_resultant, drift_assessment, drift_fields,
                              element_count, governing, modal_rows, number, read_frame_model, solve_modes, solve_static,
@@ -241,7 +242,7 @@ def response_spectrum(acceleration, dt, ratio, periods=None):
     return periods, omega**2 * peak
 
 
-def transient(ops, frame, alpha, beta, dt, steps, excite, preload=None, gravity=None):
+def transient(ops, frame, alpha, beta, dt, steps, excite, preload=None, gravity=None, envelope=None):
     import numpy as np
 
     frame.build(ops)
@@ -263,6 +264,8 @@ def transient(ops, frame, alpha, beta, dt, steps, excite, preload=None, gravity=
     ops.algorithm("Linear", "-factorOnce")
     ops.rayleigh(float(alpha), float(beta), 0., 0.)
     excite(ops)
+    if envelope is not None:
+        member_forces.record_envelope(ops, frame, envelope)
     ops.integrator("Newmark", 0.5, 0.25)
     ops.analysis("Transient")
     displacement = np.empty((steps + 1, 3 * len(frame.zs)))
@@ -511,11 +514,12 @@ def linear_model(ops, frame, stories, modes, gravity=None) -> LinearModel:
 
 
 def solve(ops, frame, stories, modes, ratio, requested, record_dt, samples, directions, forcing_for, excite_for, preload=0.0,
-          before_forcing=None, gravity=None):
+          before_forcing=None, gravity=None, envelope=None):
     import numpy as np
 
+    system = linear_model(ops, frame, stories, modes, gravity)
     (checks, errors, static, loads, elastic, stiffness, mass, omega, shapes, reduced_omega, reduced_shapes, floors,
-     second_order) = linear_model(ops, frame, stories, modes, gravity)
+     second_order) = system
     if before_forcing is not None:
         before_forcing(reduced_omega, reduced_shapes, mass)
     alpha, beta = rayleigh(float(omega[0]), ratio)
@@ -535,7 +539,7 @@ def solve(ops, frame, stories, modes, ratio, requested, record_dt, samples, dire
         substeps *= 2
     try:
         displacement, acceleration = transient(ops, frame, alpha, beta, dt, steps, excite_for(loads),
-                                               scale_loads(loads, preload) if preload else None, gravity)
+                                               scale_loads(loads, preload) if preload else None, gravity, envelope)
     finally:
         ops.wipe()
     errors["newmark_relative"], checks["newmark_solution"] = trace_error(independent, displacement, floors)
@@ -547,10 +551,26 @@ def solve(ops, frame, stories, modes, ratio, requested, record_dt, samples, dire
         summary["time_step_refinements"] = refinements
     if second_order is not None:
         summary["p_delta"] = second_order
-    return checks, errors, summary, elastic, times, displacement, acceleration, static
+    return checks, errors, summary, elastic, times, displacement, acceleration, static, system
 
 
-def analyze_ground_motion(model_raw: bytes, records: dict[str, bytes], drift_limit_pct=None, target=None, shared=None) -> dict:
+def member_history(ops, frame, system, gravity, displacement, envelope, shared=None):
+    from .spectrum_analysis import static_response
+
+    store = {} if shared is None else shared
+    if not store:
+        try:
+            columns, beams, store["equilibrium"] = member_forces.modal_forces(ops, frame, system, gravity, static_response)
+        finally:
+            ops.wipe()
+        store["columns"], store["beams"] = (member_forces.influence(modal, system) for modal in (columns, beams))
+    peaks = tuple(member_forces.history_peaks(store[kind], displacement) for kind in ("columns", "beams"))
+    return member_forces.history_block(frame, peaks, store["equilibrium"],
+                                       member_forces.envelope_error(member_forces.recorded_envelope(envelope, frame), peaks))
+
+
+def analyze_ground_motion(model_raw: bytes, records: dict[str, bytes], drift_limit_pct=None, target=None, shared=None,
+                          members=None) -> dict:
     model = read_building(model_raw)
     if target is not None and shared is not None:
         raise ValueError("Scale a record to its own design spectrum or as part of a suite, not both")
@@ -597,13 +617,22 @@ def analyze_ground_motion(model_raw: bytes, records: dict[str, bytes], drift_lim
         for axis in scaled:
             scaled[axis] = scaling["factor"] * scaled[axis]
 
-    try:
-        checks, errors, summary, stiffness, times, displacement, acceleration, _ = solve(
-            ops, frame, reference_pattern(frame, stories), model["modes"], model["damping_ratio"], model["steps_per_sample"],
-            record_dt, samples, [d for d, axis in enumerate(AXES) if axis in scaled], forcing_for, excite_for,
-            before_forcing=scale_to_target if target is not None or shared is not None else None, gravity=gravity)
-    finally:
-        ops.wipe()
+    with TemporaryDirectory() as folder:
+        envelope = Path(folder) / "member-envelope.out"
+        try:
+            checks, errors, summary, stiffness, times, displacement, acceleration, _, system = solve(
+                ops, frame, reference_pattern(frame, stories), model["modes"], model["damping_ratio"], model["steps_per_sample"],
+                record_dt, samples, [d for d, axis in enumerate(AXES) if axis in scaled], forcing_for, excite_for,
+                before_forcing=scale_to_target if target is not None or shared is not None else None, gravity=gravity,
+                envelope=envelope)
+        finally:
+            ops.wipe()
+        progress.report("members")
+        forces = member_history(ops, frame, system, gravity, displacement, envelope, members)
+    errors["member_equilibrium_relative"], errors["member_envelope_relative"] = (forces["equilibrium_relative"],
+                                                                                 forces["envelope_relative"])
+    checks["member_equilibrium"] = errors["member_equilibrium_relative"] <= LIMITS["solver_relative"]
+    checks["member_envelope"] = errors["member_envelope_relative"] <= LIMITS["solver_relative"]
     if gravity is not None:
         summary["p_delta"] = {"gravity_load_factor": model[GRAVITY_KEY], **summary["p_delta"]}
     if target is not None:
@@ -632,6 +661,7 @@ def analyze_ground_motion(model_raw: bytes, records: dict[str, bytes], drift_lim
     progress.report("report")
     report = assemble(frame, header, stiffness, times, stride, displacement, acceleration, ground, drift_limit_pct)
     report["ground_acceleration_m_s2"] = {axis: values[::stride].tolist() for axis, values in ground.items()}
+    report[member_forces.KEY] = forces
     report["response_spectrum"] = {
         "damping_ratio": model["damping_ratio"], "period_s": periods.tolist(), "pseudo_acceleration_m_s2": spectra,
         "points_per_shortest_period": float(periods[0]) * spectrum_substeps(samples, record_dt, float(periods[0])) / record_dt,
@@ -674,7 +704,7 @@ def analyze_gust(case: Path, loads_raw: bytes, schedule_raw: bytes, model_raw: b
         return excite
 
     try:
-        checks, errors, summary, stiffness, times, displacement, acceleration, static = solve(
+        checks, errors, summary, stiffness, times, displacement, acceleration, static, _ = solve(
             ops, frame, stories, model["modes"], model["first_mode_damping_ratio"], None, record_dt, len(speeds), (0, 1),
             forcing_for, excite_for, float(factor[0]))
     finally:

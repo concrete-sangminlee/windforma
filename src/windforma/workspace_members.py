@@ -1,9 +1,9 @@
-"""Present the seismic member forces of a response spectrum result and how the two directions are combined."""
+"""Present the seismic member forces of a response spectrum result, a record or a suite of records."""
 
 from html import escape
 
 from .load_combinations import KEY as GRAVITY_KEY
-from .member_forces import AMPLIFIED_PART, EACH_DIRECTION, HUNDRED_THIRTY, KEY, ORTHOGONAL_SHARE, SRSS
+from .member_forces import AMPLIFIED_PART, EACH_DIRECTION, HUNDRED_THIRTY, KEY, ORTHOGONAL_SHARE, PEAK, SRSS, history_rows
 from .seismic_design import KEY as DESIGN_KEY
 
 
@@ -53,14 +53,14 @@ def reading(report, members):
             f'{escape(story_both)} at {column_place(report, index_both)}.</p>')
 
 
-def story_table(report, members):
+def story_table(report, members, label="Largest design member forces of every story"):
     rule = members["governing_rule"]
     rows = []
     for row in reversed(members["stories"]):
         cells = [f'{row[kind][quantity][rule]["value"] / 1000:,.0f}' for kind, quantity, _, _ in QUANTITIES]
         rows.append(f'<tr><th scope="row">{escape(row["id"])}</th>' + "".join(f"<td>{cell}</td>" for cell in cells) + "</tr>")
     heads = "".join(f'<th scope="col">{label} ({unit})</th>' for _, _, label, unit in QUANTITIES)
-    return f'''<div class="panel table-scroll" role="region" aria-label="Largest design member forces of every story"
+    return f'''<div class="panel table-scroll" role="region" aria-label="{label}"
       tabindex="0"><table><thead><tr><th scope="col">Story</th>{heads}</tr></thead><tbody>{"".join(rows)}</tbody></table></div>'''
 
 
@@ -102,3 +102,83 @@ def members_section(report):
       the floor forces above, in shear, torsion and overturning. The modes of one direction are combined by the rule of the
       analysis before the two directions are combined. Components are combined one by one, so the axial force and the
       moments in a row need not occur at the same moment.</p></section>'''
+
+
+def history_section(report):
+    forces = report.get(KEY)
+    if not forces:
+        return ""
+    members = {"governing_rule": PEAK, "stories": history_rows(forces)}
+    axial, story, index = largest_column(members, PEAK)
+    return f'''<section class="diagnostics member-forces" aria-labelledby="members-heading">
+      <h2 id="members-heading">Largest member forces</h2>
+      <p>The largest force of each kind that a column or a beam of the story carries at any instant of the record. The
+      values are elastic, as the analysis is, and without sign. The largest column axial force is
+      <strong>{axial / 1000:,.0f} kN</strong>, in story {escape(story)} at {column_place(report, index)}. A design takes
+      the mean or the largest of several records and reduces it by the factor of the structural system: run a suite of
+      at least three records with design values for the design member forces and their combination with gravity
+      loads.</p>
+      {story_table(report, members, "Largest member forces of every story during the record")}
+      <p class="assumptions">These are the forces of the earthquake alone. The force of every column and beam end
+      follows from the displacements and the rotation of the floors at every analysis step, through the member forces
+      that OpenSees finds for each vibration shape of the floors. The largest values are then compared with the envelope
+      that OpenSees itself records in every member during the run. A column moment is the larger end moment about either
+      axis; a beam moment the largest of its two ends and its midspan. The values of a row need not occur at the same
+      instant.</p></section>'''
+
+
+def suite_reading(summary, members):
+    design = summary[DESIGN_KEY]
+    count = len(summary["records"])
+    twice = ", the larger of its two runs" if summary["statistic"].get("components_exchanged") else ""
+    rule = (f'the <strong>mean of the {count} peaks</strong>' if members["statistic"] == "mean"
+            else f'the <strong>largest of the {count} peaks</strong>')
+    corrections = {axis: row["correction_factor"] for axis, row in design["directions"].items()}
+    text = (f'<p>Each record gives every column and beam the largest force it carries at any instant{twice}. The value of '
+            f'the suite is {rule} (KDS 41 17 00:2022 §7.3.4.1). The design force is that value × I<sub>E</sub> / R, '
+            f'{design["force_factor"]:.4g}, and × C<sub>m</sub> where the base shear of the records falls short of 85 % of '
+            f'the equivalent static base shear (§{members["clause"]}). ')
+    if len(corrections) == 2:
+        listed = " and ".join(f'{value:.4g} along {axis.upper()}' for axis, value in corrections.items())
+        text += ('Both components shake the frame at the same time, so a member force already holds both directions and no '
+                 f'100 % + {ORTHOGONAL_SHARE * 100:g} % rule is added. C<sub>m</sub> is {listed}; Windforma does not split a '
+                 f'member force by the component that causes it, so every member takes the larger, '
+                 f'{members["correction_factor"]:.4g}: the whole factor is {members["force_factor"]:.4g}. ')
+    else:
+        text += (f'The records act along {members["directions"][0].upper()} only, with C<sub>m</sub> '
+                 f'{members["correction_factor"]:.4g}: the whole factor is {members["force_factor"]:.4g}. KDS asks for the '
+                 'direction that gives each member its largest effect, so enter both directions to check that. ')
+    axial, story, index = largest_column(members, members["governing_rule"])
+    return (text + f'The largest design column axial force is <strong>{axial / 1000:,.0f} kN</strong>, in story '
+            f'{escape(story)} at {column_place(summary, index)}.</p>')
+
+
+def suite_note(members):
+    torsion = "amplified by A<sub>x</sub>" if members["torsion"] == AMPLIFIED_PART else "as listed above"
+    one = "" if len(members["directions"]) == 1 else " of the direction that adds more"
+    return (f'Each value is the largest of its kind among the members of that story. A design force is the value of the '
+            f'suite × {members["force_factor"]:.4g}, plus the force from the accidental torsion{one}, {torsion}, always '
+            'added on the unfavourable side. A column moment is the larger end moment about either axis; a beam moment '
+            'the largest of its two ends and its midspan.')
+
+
+def suite_section(summary):
+    members = block(summary)
+    if not members:
+        return ""
+    both = ""
+    if len(members["directions"]) == 2:
+        both = (' KDS does not say how the accidental eccentricities of two directions enter when both components act at '
+                'once: Windforma moves the force of one direction at a time and gives each member the larger of the two '
+                'effects. Nor does it say which C<sub>m</sub> a force caused by both components takes: the larger one '
+                'keeps the base shear of both directions at or above 85 % of the static one.')
+    return f'''<section class="diagnostics member-forces" aria-labelledby="members-heading">
+      <h2 id="members-heading">Seismic member forces</h2>
+      <div class="panel padded reading-panel">{suite_reading(summary, members)}</div>
+      <p>{suite_note(members)}</p>
+      {story_table(summary, members)}
+      <p class="assumptions">These are the forces of the earthquake alone, without sign: each force is to be taken in
+      whichever sense governs. {gravity(summary)} The special seismic load of §8.1.2.3 is not included. In every record
+      the force of every column and beam end follows from the motion of the floors at every analysis step and is compared
+      with the envelope that OpenSees records in that member during the run. Components are treated one by one, so the
+      axial force and the moments in a row need not occur at the same instant or in the same record.{both}</p></section>'''

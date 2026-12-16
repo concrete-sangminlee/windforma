@@ -608,7 +608,8 @@ def main(argv=None) -> int:
                                               "(default: bundled ten-story frame)")
     ground.add_argument("--record-x", type=Path, help="ground acceleration along X: PEER AT2 or CSV with time_s and acceleration_g")
     ground.add_argument("--record-y", type=Path, help="ground acceleration along Y in the same format and time step")
-    ground.add_argument("--format", choices=("json", "history-csv"), default="json")
+    ground.add_argument("--format", choices=("json", "history-csv", "members-csv"), default="json",
+                        help="members-csv lists the largest elastic force of every column and beam during the record")
     suite = commands.add_parser("analyze-ground-motion-suite",
                                 help="run one frame through several earthquake records and take their mean or largest response")
     suite.add_argument("--model", type=Path, help="the model JSON of analyze-ground-motion (default: bundled ten-story frame)")
@@ -627,7 +628,9 @@ def main(argv=None) -> int:
                        help="state KDS 41 17 00:2022 design values for this seismic force-resisting system (needs a design spectrum "
                             "and at least three records)")
     suite.add_argument("--seismic-class", choices=tuple(CLASSES), help="KDS seismic class of the building: special, i or ii")
-    suite.add_argument("--format", choices=("json", "story-csv", "design-csv"), default="json")
+    suite.add_argument("--format", choices=("json", "story-csv", "design-csv", "members-csv", "combinations-csv"), default="json",
+                       help="members-csv lists the design forces of every column and beam with the peak of every record; "
+                            "combinations-csv their strength design load combinations with gravity")
     for seismic in (ground, suite):
         seismic.add_argument("--drift-limit-pct", help="assess peak story drift against a project limit in percent")
         seismic.add_argument("--require-within-limit", action="store_true",
@@ -656,12 +659,14 @@ def main(argv=None) -> int:
     modal.add_argument("--design-system", choices=tuple(key.replace("_", "-") for key in SYSTEMS),
                        help="state KDS 41 17 00:2022 design values for this seismic force-resisting system")
     modal.add_argument("--seismic-class", choices=tuple(CLASSES), help="KDS seismic class of the building: special, i or ii")
-    modal.add_argument("--live-load", type=float,
-                       help="live load of every floor below the roof in kN/m²; with a design system, combine the member forces "
-                            "with gravity by KDS 41 12 00 1.7.1")
-    modal.add_argument("--roof-live-load", type=float, help="roof live load in kN/m² (default: 0 when --live-load is given)")
-    modal.add_argument("--parking-or-assembly", action="store_true",
-                       help="the floors are parking or public assembly, so the live load factor is not reduced to 0.5")
+    for combined in (suite, modal):
+        combined.add_argument("--live-load", type=float,
+                              help="live load of every floor below the roof in kN/m²; with a design system, combine the member "
+                                   "forces with gravity by KDS 41 12 00 1.7.1")
+        combined.add_argument("--roof-live-load", type=float,
+                              help="roof live load in kN/m² (default: 0 when --live-load is given)")
+        combined.add_argument("--parking-or-assembly", action="store_true",
+                              help="the floors are parking or public assembly, so the live load factor is not reduced to 0.5")
     modal.add_argument("--format", choices=("json", "story-csv", "modes-csv", "design-csv", "members-csv", "combinations-csv"),
                        default="json",
                        help="members-csv lists the design forces of every column and beam, combined over the two directions; "
@@ -1175,8 +1180,10 @@ def main(argv=None) -> int:
                 return 2
             return 0 if report["verified"] else 2
         if args.action == "analyze-ground-motion-suite":
+            from .load_combinations import combination_csv
+            from .member_forces import suite_member_csv
             from .record_suite import analyze_suite, story_csv
-            from .seismic_design import design_csv
+            from .seismic_design import KEY as DESIGN_KEY, design_csv
             from .workspace_example import SEISMIC_MODEL, SUITE_RECORDS
 
             if args.require_within_limit and args.drift_limit_pct is None:
@@ -1185,13 +1192,15 @@ def main(argv=None) -> int:
                 summary = analyze_suite((args.model or SEISMIC_MODEL).read_bytes(),
                                         chosen_suite(args, SUITE_RECORDS), args.drift_limit_pct, design_target(args),
                                         args.scaling.replace("-", "_"), report_writer(args.reports_dir),
-                                        args.exchange_components, design_choice(args))
+                                        args.exchange_components, design_choice(args), gravity_choice(args))
             except (KeyError, TypeError, IndexError) as error:
                 raise ValueError(f"incomplete record suite input ({error})") from error
             if args.format == "json":
                 print(json.dumps(summary, allow_nan=False, separators=(",", ":")))
             else:
-                sys.stdout.write(story_csv(summary) if args.format == "story-csv" else design_csv(summary))
+                sys.stdout.write({"story-csv": story_csv, "design-csv": design_csv,
+                                  "members-csv": lambda value: suite_member_csv(value, value[DESIGN_KEY]),
+                                  "combinations-csv": lambda value: combination_csv(value, value[DESIGN_KEY])}[args.format](summary))
             if args.require_within_limit and summary["drift_check"]["exceeded_count"]:
                 return 2
             return 0 if summary["verified"] else 2
@@ -1225,6 +1234,7 @@ def main(argv=None) -> int:
             print(json.dumps(site_spectrum(site_choice(args)), indent=2, allow_nan=False))
             return 0
         if args.action in ("analyze-ground-motion", "analyze-gust"):
+            from .member_forces import history_member_csv
             from .time_history import analyze_ground_motion, analyze_gust, history_csv
             from .workspace_example import FRAME_LOADS, FRAME_MODEL, FRAME_SCHEDULE, GUST_RECORD, SEISMIC_MODEL, SEISMIC_RECORDS, TOWER
 
@@ -1252,7 +1262,7 @@ def main(argv=None) -> int:
             if args.format == "json":
                 print(json.dumps(report, allow_nan=False, separators=(",", ":")))
             else:
-                sys.stdout.write(history_csv(report))
+                sys.stdout.write(history_member_csv(report) if args.format == "members-csv" else history_csv(report))
             if args.require_within_limit and report["drift_check"]["exceeded_count"]:
                 return 2
             return 0 if report["verified"] else 2

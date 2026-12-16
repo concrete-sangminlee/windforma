@@ -120,7 +120,8 @@ class RecordedHistoryTests(unittest.TestCase):
         self.assertEqual((SEISMIC["schema_version"], SEISMIC["kind"], SEISMIC["verified"]), (1, KIND, True))
         self.assertEqual(set(SEISMIC["checks"]), {"support_equilibrium", "story_shear_equilibrium", "diaphragm_kinematics",
                                                   "flexibility_reciprocity", "modal_frequencies", "p_delta_stiffness",
-                                                  "newmark_solution", "time_step_accuracy"})
+                                                  "newmark_solution", "time_step_accuracy", "member_equilibrium",
+                                                  "member_envelope"})
         self.assertTrue(all(SEISMIC["checks"].values()))
         self.assertEqual(SEISMIC["sha256"]["model"], sha256(SEISMIC_MODEL.read_bytes()).hexdigest())
         for axis, path in SEISMIC_RECORDS.items():

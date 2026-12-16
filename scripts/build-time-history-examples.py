@@ -9,8 +9,8 @@ import sys
 
 from windforma.time_history import GRAVITY_M_S2
 from windforma.workspace_example import (GUST_HISTORY, GUST_RECORD, SEISMIC_MODEL, SEISMIC_RECORD, SEISMIC_RECORDS,
-                                         SPECTRUM_RECORD, SUITE_DESIGN, SUITE_DRIFT_LIMIT_PCT, SUITE_RECORD, SUITE_RECORDS,
-                                         SUITE_TARGET)
+                                         SPECTRUM_GRAVITY, SPECTRUM_RECORD, SUITE_DESIGN, SUITE_DRIFT_LIMIT_PCT, SUITE_GRAVITY,
+                                         SUITE_RECORD, SUITE_RECORDS, SUITE_TARGET)
 
 
 STEP_S = 0.01
@@ -117,6 +117,11 @@ def solved(path, action, *options):
     return json.loads(completed.stdout)
 
 
+def live_loads(choice):
+    return ("--live-load", repr(choice["live_load_kn_m2"]), "--roof-live-load", repr(choice["roof_live_load_kn_m2"]),
+            *(("--parking-or-assembly",) if choice["parking_or_assembly"] else ()))
+
+
 def build_suite():
     SUITE_RECORD.parent.mkdir(exist_ok=True)
     for (_, paths), (seed, peak_x, peak_y, ground_rad_s, strong_s) in zip(SUITE_RECORDS, SUITE, strict=True):
@@ -125,7 +130,8 @@ def build_suite():
     summary = solved(SUITE_RECORD, "analyze-ground-motion-suite", "--drift-limit-pct", SUITE_DRIFT_LIMIT_PCT,
                      "--design-sds", repr(SUITE_TARGET["sds_g"]), "--design-sd1", repr(SUITE_TARGET["sd1_g"]),
                      "--design-long-period", repr(SUITE_TARGET["long_period_s"]),
-                     "--design-system", SUITE_DESIGN["system"].replace("_", "-"), "--seismic-class", SUITE_DESIGN["seismic_class"])
+                     "--design-system", SUITE_DESIGN["system"].replace("_", "-"), "--seismic-class", SUITE_DESIGN["seismic_class"],
+                     *live_loads(SUITE_GRAVITY))
     scaling = summary["spectrum_scaling"]
     print(f"suite rule {summary['statistic']['rule']}, scale factors {min(scaling['factors']):.3f} to {max(scaling['factors']):.3f}, "
           f"controlling period {scaling['controlling_period_s']:.3f} s")
@@ -141,7 +147,8 @@ def main():
     print(f"peak ground acceleration {peak / GRAVITY_M_S2:.3f} g")
     build_suite()
     modal = solved(SPECTRUM_RECORD, "analyze-response-spectrum", "--drift-limit-pct", SUITE_DRIFT_LIMIT_PCT,
-                   "--design-system", SUITE_DESIGN["system"].replace("_", "-"), "--seismic-class", SUITE_DESIGN["seismic_class"])
+                   "--design-system", SUITE_DESIGN["system"].replace("_", "-"), "--seismic-class", SUITE_DESIGN["seismic_class"],
+                   *live_loads(SPECTRUM_GRAVITY))
     print("response spectrum base shear " + ", ".join(f"{axis.upper()} {row['base_shear_n'] / 1000:.0f} kN"
                                                       for axis, row in modal["directions"].items()))
     GUST_RECORD.parent.mkdir(exist_ok=True)

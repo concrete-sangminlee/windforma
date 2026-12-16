@@ -320,10 +320,10 @@ def check_solved_example(page, url: str, output: Path, *, accessibility: bool) -
         audit_accessibility(page, output, "example-structural-import")
 
 
-def check_member_table(page, report) -> None:
+def check_member_table(page, report, heading: str = "Seismic member forces in two directions") -> None:
     members = report["seismic_design"]["member_forces"]
     rule = members["governing_rule"]
-    page.get_by_role("heading", name="Seismic member forces in two directions").wait_for()
+    page.get_by_role("heading", name=heading, exact=True).wait_for()
     table = page.get_by_role("region", name="Largest design member forces of every story")
     rows = table.locator("tbody tr")
     assert rows.count() == len(report["levels"])
@@ -333,6 +333,56 @@ def check_member_table(page, report) -> None:
         cells = rows.nth(row).locator("td").all_inner_texts()
         assert rows.nth(row).locator("th").inner_text() == story["id"]
         assert cells == [f'{story[kind][name][rule]["value"] / 1000:,.0f}' for kind, name in quantities], (story["id"], cells)
+
+
+def check_peak_table(page, report) -> None:
+    block = report["member_forces"]
+    page.get_by_role("heading", name="Largest member forces", exact=True).wait_for()
+    rows = page.get_by_role("region", name="Largest member forces of every story during the record").locator("tbody tr")
+    assert rows.count() == len(report["levels"])
+    groups = (("columns", "story", "axial_n"), ("columns", "story", "moment_"), ("columns", "story", "shear_"),
+              ("beams", "level", "moment_"), ("beams", "level", "shear_n"))
+    for row, level in zip(range(rows.count()), reversed(report["levels"]), strict=True):
+        expected = []
+        for kind, place, start in groups:
+            names = block["column_forces" if kind == "columns" else "beam_forces"]
+            pick = [index for index, name in enumerate(names) if name.startswith(start)]
+            expected.append(max(peak[index] for member, peak in zip(block[kind], block["peak"][kind], strict=True)
+                                if member[place] == level["id"] for index in pick))
+        assert rows.nth(row).locator("th").inner_text() == level["id"]
+        assert rows.nth(row).locator("td").all_inner_texts() == [f"{value / 1000:,.0f}" for value in expected], level["id"]
+
+
+def check_suite_member_values(summary, path: Path) -> None:
+    code, members = summary["seismic_design"], summary["member_forces"]
+    block = code["member_forces"]
+    corrections = {axis: row["correction_factor"] for axis, row in code["directions"].items()}
+    factor = code["force_factor"] * max(corrections.values())
+    assert summary["checks"]["member_equilibrium"] and summary["errors"]["member_envelope_relative"] <= 1e-9
+    assert summary["errors"]["member_equilibrium_relative"] <= 1e-6
+    assert (block["clause"], block["governing_rule"], block["force_factor"]) == ("7.3.4.2", "simultaneous", factor)
+    assert block["correction_direction"] == max(corrections, key=corrections.get)
+    part = block["torsion"]
+    names = [row["name"] for row in summary["records"]]
+    with path.open(newline="") as handle:
+        rows = iter(list(csv.DictReader(handle)))
+    largest = {}
+    for kind, forces in (("columns", members["column_forces"]), ("beams", members["beam_forces"])):
+        for index, member in enumerate(members[kind]):
+            for component, force in enumerate(forces):
+                row = next(rows)
+                peaks = [float(row[name]) for name in names]
+                assert row["force"] == force and peaks == [record[index][component] for record in members["records"][kind]]
+                mean = sum(peaks) / len(peaks)
+                twist = max(abs(members["accidental_torsion"][axis][part][kind][index][component]) for axis in corrections)
+                expected = factor * (mean + twist)
+                assert abs(float(row["suite_mean"]) - mean) <= 1e-12 * max(mean, 1), row
+                assert abs(float(row["design_value"]) - expected) <= 1e-9 * max(expected, 1), row
+                if kind == "columns" and force == "axial_n":
+                    largest[member["story"]] = max(largest.get(member["story"], 0.0), float(row["design_value"]))
+    assert next(rows, None) is None
+    for story in block["stories"]:
+        assert story["columns"]["axial_n"]["simultaneous"]["value"] == largest[story["id"]], story["id"]
 
 
 def check_member_values(report, path: Path) -> None:
@@ -404,7 +454,7 @@ def check_combination_values(report, path: Path, members_path: Path, live: float
         assert [row[key] for key in ("member", "story_id", "x_m", "y_m", "force")] == [
             earthquake[key] for key in ("member", "story_id", "x_m", "y_m", "force")]
         d, l, r, e = (float(row[key]) for key in ("dead", "live", "roof_live", "seismic_design"))
-        assert abs(e - float(earthquake["governing_value"])) <= 1e-9 * max(e, 1)
+        assert abs(e - float(earthquake.get("governing_value") or earthquake["design_value"])) <= 1e-9 * max(e, 1)
         sums = {"1.7-1": (1.4 * d, 1.4 * d),
                 "1.7-2": (1.2 * d + max(1.6 * l, 0) + max(0.5 * r, 0), 1.2 * d + min(1.6 * l, 0) + min(0.5 * r, 0)),
                 "1.7-3": (1.2 * d + max(1.6 * r, 0) + max(factor * l, 0), 1.2 * d + min(1.6 * r, 0) + min(factor * l, 0)),
@@ -909,6 +959,14 @@ def check_time_history(page, url: str, output: Path, *, accessibility: bool) -> 
     with page.expect_download() as receipt:
         page.get_by_role("link", name="Analysis record").click()
     assert receipt.value.path().read_bytes() == SEISMIC_RECORD.read_bytes()
+    check_peak_table(page, record)
+    for label in ("Member forces", "Member force peaks"):
+        assert page.locator('[data-state="passed"]').filter(has_text=label).count() >= 1, label
+    with page.expect_download() as receipt:
+        page.get_by_role("link", name="Largest force of every column and beam").click()
+    assert receipt.value.suggested_filename == "member-forces.csv"
+    assert receipt.value.path().read_bytes() == subprocess.check_output(
+        [sys.executable, "-m", "windforma", "analyze-ground-motion", "--format", "members-csv"])
     assert page.evaluate("document.documentElement.scrollWidth === innerWidth")
     check_printed_report(page, output, "example-time-history", SEISMIC_RECORD.read_bytes(), view=True)
     check_printed_report(page, output, "example-time-history-reduced-motion", SEISMIC_RECORD.read_bytes(), view=True,
@@ -1028,8 +1086,10 @@ def check_record_suite(page, url: str, output: Path, *, accessibility: bool) -> 
     page.get_by_text("Within the KDS allowable drift", exact=True).wait_for()
     page.get_by_text("2 of them are open", exact=False).wait_for()
     for label in ("Scaling level · open", "Both orientations · open", "Sway stability · met", "Accidental torsion · met",
-                  "Accidental torsion · passed"):
+                  "Accidental torsion · passed", "Member forces · passed", "Gravity loads · passed"):
         page.get_by_text(label, exact=True).wait_for()
+    check_member_table(page, bundled, "Seismic member forces")
+    check_combination_table(page, bundled)
     page.get_by_role("heading", name="Accidental torsion", exact=True).wait_for()
     assert not bundled["accidental_torsion"]["irregular"] and torsion_rows(page) == expected_torsion_rows(bundled)
     assert page.locator("section.accidental-torsion").get_by_text("not torsionally irregular", exact=True).count() == 1
@@ -1053,6 +1113,8 @@ def check_record_suite(page, url: str, output: Path, *, accessibility: bool) -> 
     page.get_by_text("Design values to KDS 41 17 00 (optional)", exact=True).click()
     page.get_by_label("Structural system").select_option("rc_special_moment_frame")
     page.get_by_label("Seismic class").select_option("special")
+    page.get_by_label("Live load of the floors (kN/m², optional)").fill("2.5")
+    page.get_by_label("Roof live load (kN/m²)").fill("1")
     started = perf_counter()
     page.get_by_role("button", name="Run analysis").click(no_wait_after=True)
     page.wait_for_url(re.compile(r"/time-history\?suite=[0-9a-f]{64}$"), timeout=600000)
@@ -1063,18 +1125,28 @@ def check_record_suite(page, url: str, output: Path, *, accessibility: bool) -> 
     page.get_by_role("heading", name="Scaled records against the design spectrum", exact=True).wait_for()
     files = download_files(page, output, "suite", (
         ("Suite record", "suite.json"), ("Story response of every record", "story-response.csv"),
-        ("KDS design values of every story", "design-values.csv"), ("Building model", "building.json")))
+        ("KDS design values of every story", "design-values.csv"),
+        ("Design member forces with the peak of every record", "member-forces.csv"),
+        ("Member forces with gravity load combinations", "load-combinations.csv"), ("Building model", "building.json")))
     check_printed_report(page, output, "record-suite", files["suite.json"].read_bytes(), view=False)
     args = [sys.executable, "-m", "windforma", "analyze-ground-motion-suite", "--model", files["building.json"],
             "--records-x", *(paths["x"] for _, paths in SUITE_RECORDS), "--records-y", *(paths["y"] for _, paths in SUITE_RECORDS),
             "--names", *(name for name, _ in SUITE_RECORDS), "--drift-limit-pct", "1.5", "--design-sds", "0.5",
             "--design-sd1", "0.3", "--design-long-period", "5", "--scaling-ratio", "1.17", "--exchange-components",
-            "--design-system", "rc-special-moment-frame", "--seismic-class", "special"]
+            "--design-system", "rc-special-moment-frame", "--seismic-class", "special", "--live-load", "2.5",
+            "--roof-live-load", "1"]
     raw = files["suite.json"].read_bytes()
     assert subprocess.check_output(args) == raw
     assert subprocess.check_output([*args, "--format", "story-csv"]) == files["story-response.csv"].read_bytes()
     assert subprocess.check_output([*args, "--format", "design-csv"]) == files["design-values.csv"].read_bytes()
+    assert subprocess.check_output([*args, "--format", "members-csv"]) == files["member-forces.csv"].read_bytes()
+    assert subprocess.check_output([*args, "--format", "combinations-csv"]) == files["load-combinations.csv"].read_bytes()
     summary = json.loads(raw)
+    check_suite_member_values(summary, files["member-forces.csv"])
+    check_member_table(page, summary, "Seismic member forces")
+    check_combination_values(summary, files["load-combinations.csv"], files["member-forces.csv"], 2.5, 1.0)
+    check_combination_table(page, summary)
+    page.get_by_text("no 100 % + 30 % rule is added", exact=False).wait_for()
     scaling = summary["spectrum_scaling"]
     design = summary["seismic_design"]
     assert all(row["met"] for row in design["conditions"]) and design["stability"]["within"]
@@ -1126,6 +1198,7 @@ def check_record_suite(page, url: str, output: Path, *, accessibility: bool) -> 
     record = receipt.value.path().read_bytes()
     assert sha256(record).hexdigest() == summary["records"][1]["report_sha256"]
     assert json.loads(record)["suite_scaling"]["factor"] == scaling["factors"][1]
+    check_peak_table(page, json.loads(record))
     assert page.evaluate("document.documentElement.scrollWidth === innerWidth")
     if accessibility:
         audit_accessibility(page, output, "record-suite-record")

@@ -48,6 +48,12 @@ Enter a live load, and the same analysis puts the floor weight, the live load an
 
 ![Member forces with gravity loads of the bundled response spectrum analysis: the reading, the combinations and the largest combined forces of every story](images/workspace-load-combinations.jpg)
 
+## Member forces from seven records
+
+A suite of records with design values states the design force of every column and beam as well. Each record gives a member the largest force it carries at any instant, and OpenSees confirms that peak with its own record of every member. The suite takes the mean of the seven peaks, adds the accidental torsion and reduces the sum by I<sub>E</sub> / R × C<sub>m</sub>: a first-story corner column of the bundled frame gets 972 kN. With a live load the forces are combined with gravity as above. [Member forces from ground motion records](time-history.md#member-forces-from-ground-motion-records)
+
+![Seismic member forces of the bundled suite of seven records: the reading and the largest design forces of every story](images/workspace-suite-member-forces.jpg)
+
 ## Design spectrum of a site in Korea
 
 On the time history form, choose the seismic zone and the site class in place of S<sub>DS</sub> and S<sub>D1</sub>. For seismic zone I on site class S4 the effective ground acceleration is 0.22 g, the site coefficients are 1.36 and 1.96, and the design accelerations 0.4987 g and 0.2875 g. The result page lists every step with its clause in KDS 41 17 00:2022 and KDS 17 10 00:2024. [Design spectrum of a site in Korea](time-history.md#design-spectrum-of-a-site-in-korea)
