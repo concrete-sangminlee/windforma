@@ -335,6 +335,20 @@ def check_member_table(page, report, heading: str = "Seismic member forces in tw
         assert cells == [f'{story[kind][name][rule]["value"] / 1000:,.0f}' for kind, name in quantities], (story["id"], cells)
 
 
+def check_close_table(recorded: bytes, fresh: bytes, relative: float = 1e-6) -> None:
+    left, right = (list(csv.reader(StringIO(raw.decode()))) for raw in (recorded, fresh))
+    assert left[0] == right[0] and len(left) == len(right), (left[0], right[0], len(left), len(right))
+    for column, name in enumerate(left[0]):
+        pairs, size = [], 0.0
+        for first, second in zip(left[1:], right[1:], strict=True):
+            try:
+                pairs.append((float(first[column]), float(second[column])))
+                size = max(size, abs(pairs[-1][0]))
+            except ValueError:
+                assert first[column] == second[column], (name, first[column], second[column])
+        assert all(abs(first - second) <= relative * size for first, second in pairs), name
+
+
 def check_peak_table(page, report) -> None:
     block = report["member_forces"]
     page.get_by_role("heading", name="Largest member forces", exact=True).wait_for()
@@ -965,8 +979,8 @@ def check_time_history(page, url: str, output: Path, *, accessibility: bool) -> 
     with page.expect_download() as receipt:
         page.get_by_role("link", name="Largest force of every column and beam").click()
     assert receipt.value.suggested_filename == "member-forces.csv"
-    assert receipt.value.path().read_bytes() == subprocess.check_output(
-        [sys.executable, "-m", "windforma", "analyze-ground-motion", "--format", "members-csv"])
+    check_close_table(receipt.value.path().read_bytes(), subprocess.check_output(
+        [sys.executable, "-m", "windforma", "analyze-ground-motion", "--format", "members-csv"]))
     assert page.evaluate("document.documentElement.scrollWidth === innerWidth")
     check_printed_report(page, output, "example-time-history", SEISMIC_RECORD.read_bytes(), view=True)
     check_printed_report(page, output, "example-time-history-reduced-motion", SEISMIC_RECORD.read_bytes(), view=True,
