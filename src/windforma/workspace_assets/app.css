@@ -369,6 +369,7 @@ td { font-variant-numeric: tabular-nums; }
 
 .setup { padding: clamp(1rem, 2.4vw, 1.5rem); max-width: 54rem; }
 .setup label { display: grid; gap: .3rem; }
+.setup label.check-row { display: flex; }
 .setup .case-name { max-width: 24rem; }
 .setup fieldset { border: 0; border-top: 1px solid var(--border); padding: .9rem 0 0; margin: 1.25rem 0 0; min-width: 0; }
 .setup legend { padding: 0 .75rem 0 0; font-size: .95rem; font-weight: 700; }
