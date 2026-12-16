@@ -502,10 +502,13 @@ class SuiteTorsionRecordTests(unittest.TestCase):
     def test_suite_from_before_the_torsion_keeps_its_design_values(self):
         older = copy.deepcopy(SUITE)
         del older[KEY], older[DESIGN_KEY], older["checks"][KEY], older["errors"]["accidental_torsion_relative"]
+        del older["member_forces"], older["gravity_member_forces"]
         for level in older["levels"]:
             del level[SUITE_DRIFT_KEY]
         block = design_values(older, SUITE_DESIGN)
         self.assertNotIn(KEY, block)
+        self.assertNotIn("member_forces", block)
+        self.assertNotIn("load_combinations", block)
         self.assertNotIn(KEY, [row["key"] for row in block["conditions"]])
         self.assertNotIn("design_torsional_moment_nm", block["levels"][0])
         self.assertEqual(block["levels"][0]["design_drift_ratio"]["x"],

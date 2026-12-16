@@ -13,6 +13,10 @@ from unittest.mock import patch
 
 from windforma import progress
 from windforma.cli import main
+from windforma.load_combinations import DESIGN_KEY as COMBINATIONS_KEY, KEY as GRAVITY_KEY, combination_csv
+from windforma.member_forces import (
+    AMPLIFIED_PART, BEAM_FORCES, COLUMN_FORCES, KEY as MEMBERS_KEY, PEAK, SIMULTANEOUS, TIME_HISTORY, TORSION_PART, suite_member_csv,
+)
 from windforma.design_spectrum import DEFAULT_PERIOD_FACTORS, TARGET_DAMPING, TARGET_KEYS, design_spectrum, scaling_periods
 from windforma.record_suite import (
     CODE_MINIMUM, EACH_RECORD, KIND, MEAN_FROM, MOST, QUANTITIES, SUITE_MEAN, TOTALS, analyze_suite, drift_check, encoded, read_suite,
@@ -24,6 +28,7 @@ from windforma.time_history import (
 )
 from windforma.workspace_example import SEISMIC_MODEL, SUITE_RECORD, SUITE_RECORDS
 
+from test_load_combinations import OFFICE, check_rows
 from test_time_history import model, pulse
 
 
@@ -153,7 +158,8 @@ class BundledSuiteTests(unittest.TestCase):
     def test_bundled_suite_states_every_record_and_consistent_design_values(self):
         statistic_block = BUNDLED["statistic"]
         self.assertEqual((BUNDLED["schema_version"], BUNDLED["kind"], BUNDLED["verified"]), (1, KIND, True))
-        self.assertEqual(BUNDLED["checks"], {"records_verified": True, "accidental_torsion": True, "suite_scaling": True})
+        self.assertEqual(BUNDLED["checks"], {"records_verified": True, "accidental_torsion": True, "member_equilibrium": True,
+                                             "gravity_equilibrium": True, "suite_scaling": True})
         self.assertEqual((statistic_block["rule"], statistic_block["record_count"]), ("mean", len(SUITE_RECORDS)))
         self.assertEqual(BUNDLED["sha256"]["model"], sha256(SEISMIC_MODEL.read_bytes()).hexdigest())
         self.assertEqual([row["name"] for row in BUNDLED["records"]], [name for name, _ in SUITE_RECORDS])
@@ -199,7 +205,7 @@ class SuiteAnalysisTests(unittest.TestCase):
         suite, kept = pulses(3), {}
         summary = analyze_suite(model(), suite, drift_limit_pct="1.0", keep=lambda index, turned, raw: kept.__setitem__(index, raw))
         self.assertTrue(summary["verified"], summary["checks"])
-        self.assertEqual(summary["checks"], {"records_verified": True, "accidental_torsion": True})
+        self.assertEqual(summary["checks"], {"records_verified": True, "accidental_torsion": True, "member_equilibrium": True})
         self.assertEqual((summary["statistic"]["rule"], summary["statistic"]["record_count"]), ("largest", 3))
         self.assertNotIn("spectrum_scaling", summary)
         self.assertEqual(len(summary["response_spectra"]["record_pseudo_acceleration_m_s2"]), 3)
@@ -242,7 +248,8 @@ class SuiteAnalysisTests(unittest.TestCase):
         scaled = analyze_suite(model(), suite, target=TARGET, keep=lambda index, turned, raw: kept.__setitem__(index, raw))
         scaling = scaled["spectrum_scaling"]
         self.assertTrue(scaled["verified"], scaled["checks"])
-        self.assertEqual(scaled["checks"], {"records_verified": True, "accidental_torsion": True, "suite_scaling": True})
+        self.assertEqual(scaled["checks"], {"records_verified": True, "accidental_torsion": True, "member_equilibrium": True,
+                                            "suite_scaling": True})
         self.assertLess(scaled["errors"]["spectrum_scaling_relative"], SCALING_TOLERANCE)
         self.assertEqual((scaling["mode"], scaling["combination"]), (SUITE_MEAN, "single_component"))
         self.assertNotIn("response_spectra", scaled)
@@ -266,7 +273,7 @@ class SuiteAnalysisTests(unittest.TestCase):
         scaled = analyze_suite(model(), suite, target=TARGET, scaling=EACH_RECORD)
         scaling = scaled["spectrum_scaling"]
         self.assertTrue(scaled["verified"], scaled["checks"])
-        self.assertEqual(scaled["checks"], {"records_verified": True, "accidental_torsion": True})
+        self.assertEqual(scaled["checks"], {"records_verified": True, "accidental_torsion": True, "member_equilibrium": True})
         self.assertEqual(scaling["mode"], EACH_RECORD)
         self.assertNotIn("suite_factor", scaling)
         for index, (_, records) in enumerate(suite):
@@ -396,7 +403,7 @@ class SuiteAnalysisTests(unittest.TestCase):
                    if line.startswith(progress.PREFIX)]
         stages = [(record["stage"], record.get("part")) for record in records if "total" not in record]
         self.assertEqual(stages, [(f"record-{index}", part) for index in (1, 2)
-                                  for part in ("model", "scaling", "reference", "spectrum", "report")]
+                                  for part in ("model", "scaling", "reference", "members", "spectrum", "report")]
                          + [("statistics", None), ("torsion", None), ("torsion", "model"), ("report", None)])
         steps = [record for record in records if "total" in record]
         self.assertEqual({(record["stage"], record["part"]) for record in steps}, {("record-1", "transient"), ("record-2", "transient")})
@@ -407,6 +414,129 @@ class SuiteAnalysisTests(unittest.TestCase):
         scopes = [json.loads(line.removeprefix(progress.PREFIX))["stage"] for line in stream.getvalue().splitlines()
                   if line.startswith(progress.PREFIX)]
         self.assertEqual(list(dict.fromkeys(scopes)), ["record-1", "record-2", "record-3", "record-4", "statistics", "torsion", "report"])
+
+
+@unittest.skipUnless(HAS_OPENSEES, "requires numpy and OpenSeesPy")
+class SuiteMemberForceTests(unittest.TestCase):
+    def test_member_forces_keep_the_larger_of_the_exchanged_runs_and_the_largest_record(self):
+        import numpy as np
+
+        kept = {}
+        summary = analyze_suite(two_way(), pairs(2), keep=keep_in(kept), exchange=True)
+        block = summary[MEMBERS_KEY]
+        reports = {key: json.loads(raw) for key, raw in kept.items()}
+        self.assertTrue(summary["checks"]["member_equilibrium"])
+        self.assertEqual((block["source"], block["statistic"], block["column_forces"], block["beam_forces"]),
+                         (TIME_HISTORY, "largest", list(COLUMN_FORCES), list(BEAM_FORCES)))
+        self.assertEqual(block["envelope_relative"], max(report["errors"]["member_envelope_relative"] for report in reports.values()))
+        self.assertEqual(block["envelope_relative"], summary["errors"]["member_envelope_relative"])
+        self.assertLess(block["envelope_relative"], 1e-9)
+        self.assertEqual((block["columns"], block["beams"]), (reports[0, False][MEMBERS_KEY]["columns"], reports[0, False][MEMBERS_KEY]["beams"]))
+        for kind in ("columns", "beams"):
+            records = []
+            for index in range(2):
+                supplied, turned = (np.array(reports[index, way][MEMBERS_KEY][PEAK][kind]) for way in (False, True))
+                self.assertTrue(np.any(supplied > 1.05 * turned) and np.any(turned > 1.05 * supplied))
+                np.testing.assert_array_equal(block["records"][kind][index], np.maximum(supplied, turned))
+                records.append(np.maximum(supplied, turned))
+            np.testing.assert_array_equal(block["design"][kind], np.maximum(*records))
+        self.assertEqual(sorted(block[TORSION_PART]), ["x", "y"])
+        self.assertEqual(list(block[TORSION_PART]["x"]), [TORSION_PART])
+
+    def test_seven_records_take_the_mean_of_the_member_peaks(self):
+        import numpy as np
+
+        summary = analyze_suite(model(), pulses(7, 120))
+        block = summary[MEMBERS_KEY]
+        self.assertEqual((block["statistic"], len(block["records"]["columns"]), list(block[TORSION_PART])), ("mean", 7, ["x"]))
+        for kind in ("columns", "beams"):
+            np.testing.assert_allclose(block["design"][kind], np.mean(block["records"][kind], axis=0), rtol=1e-14, atol=1e-12)
+            self.assertTrue(np.all(np.array(block["design"][kind]) <= np.max(block["records"][kind], axis=0)))
+
+    def test_design_member_forces_take_one_factor_and_add_the_larger_accidental_torsion(self):
+        import numpy as np
+
+        summary = analyze_suite(two_way(), pairs(3, 120), target=TARGET, exchange=True,
+                                design={"system": "steel_special_moment_frame", "seismic_class": "special"})
+        code, block = summary[DESIGN_KEY], summary[MEMBERS_KEY]
+        design = code[MEMBERS_KEY]
+        corrections = {axis: row["correction_factor"] for axis, row in code["directions"].items()}
+        governing = max(corrections, key=corrections.get)
+        self.assertEqual((design["clause"], design["method"], design["rules"], design["governing_rule"], design["statistic"]),
+                         ("7.3.4.2", TIME_HISTORY, [SIMULTANEOUS], SIMULTANEOUS, "largest"))
+        self.assertEqual((design["correction_direction"], design["correction_factor"]), (governing, corrections[governing]))
+        self.assertEqual(design["force_factor"], code["force_factor"] * corrections[governing])
+        self.assertEqual(code["force_factor"], 1.5 / 8)
+        self.assertEqual(design["torsion"], AMPLIFIED_PART if code["accidental_torsion"]["amplified"] else TORSION_PART)
+        rows = list(csv.DictReader(StringIO(suite_member_csv(summary, code))))
+        self.assertEqual(len(rows), len(block["columns"]) * len(COLUMN_FORCES) + len(block["beams"]) * len(BEAM_FORCES))
+        names = [row["name"] for row in summary["records"]]
+        values = {"columns": np.array(block["records"]["columns"]), "beams": np.array(block["records"]["beams"])}
+        twists = {axis: {kind: np.abs(np.array(block[TORSION_PART][axis][design["torsion"]][kind])) for kind in values}
+                  for axis in ("x", "y")}
+        position = 0
+        for kind, forces in (("columns", COLUMN_FORCES), ("beams", BEAM_FORCES)):
+            for member in range(len(block[kind])):
+                for component, force in enumerate(forces):
+                    row = rows[position]
+                    position += 1
+                    peaks = values[kind][:, member, component]
+                    self.assertEqual((row["force"], [float(row[name]) for name in names]), (force, peaks.tolist()))
+                    self.assertEqual(float(row["suite_largest"]), peaks.max())
+                    shaken = design["force_factor"] * peaks.max()
+                    twisted = [design["force_factor"] * twists[axis][kind][member, component] for axis in ("x", "y")]
+                    size = max(shaken, *twisted, 1.0)
+                    self.assertAlmostEqual(float(row["design_of_records"]), shaken, delta=1e-12 * size)
+                    self.assertAlmostEqual(float(row["design_accidental_torsion_x"]), twisted[0], delta=1e-12 * size)
+                    self.assertAlmostEqual(float(row["design_accidental_torsion_y"]), twisted[1], delta=1e-12 * size)
+                    self.assertAlmostEqual(float(row["design_value"]), shaken + max(twisted), delta=1e-12 * size)
+        for story in design["stories"]:
+            axial = story["columns"]["axial_n"][SIMULTANEOUS]
+            listed = [float(row["design_value"]) for row in rows if row["member"] == "column" and row["story_id"] == story["id"]
+                      and row["force"] == "axial_n"]
+            self.assertEqual((axial["value"], block["columns"][axial["member"]]["story"]), (max(listed), story["id"]))
+        self.assertNotIn(GRAVITY_KEY, summary)
+        self.assertNotIn(COMBINATIONS_KEY, code)
+
+    def test_gravity_loads_combine_with_the_design_member_forces_of_the_suite(self):
+        choice = {"system": "rc_intermediate_moment_frame", "seismic_class": "i"}
+        plain = analyze_suite(two_way(), pairs(3, 120), target=TARGET, design=choice)
+        summary = analyze_suite(two_way(), pairs(3, 120), target=TARGET, design=choice, gravity_loads=OFFICE)
+        self.assertTrue(summary["verified"], summary["checks"])
+        self.assertTrue(summary["checks"]["gravity_equilibrium"])
+        self.assertLess(summary["errors"]["gravity_equilibrium_relative"], LIMITS["solver_relative"])
+        self.assertEqual(summary[GRAVITY_KEY]["inputs"], OFFICE)
+        self.assertEqual(summary[MEMBERS_KEY], plain[MEMBERS_KEY])
+        self.assertEqual(summary[DESIGN_KEY][MEMBERS_KEY], plain[DESIGN_KEY][MEMBERS_KEY])
+        combos = summary[DESIGN_KEY][COMBINATIONS_KEY]
+        self.assertEqual((combos["code"], combos["clause"], combos["live_load_factor"]), ("KDS 41 12 00", "1.7.1", 0.5))
+        rows = list(csv.DictReader(StringIO(combination_csv(summary, summary[DESIGN_KEY]))))
+        members = list(csv.DictReader(StringIO(suite_member_csv(summary, summary[DESIGN_KEY]))))
+        self.assertEqual(len(rows), len(members))
+        check_rows(self, rows)
+        for row, member in zip(rows, members, strict=True):
+            self.assertEqual((row["member"], row["story_id"], row["force"]), (member["member"], member["story_id"], member["force"]))
+            self.assertAlmostEqual(float(row["seismic_design"]), float(member["design_value"]),
+                                   delta=1e-12 * max(float(member["design_value"]), 1.0))
+        with self.assertRaisesRegex(ValueError, "Load combinations need the design values"):
+            analyze_suite(two_way(), pairs(3, 120), target=TARGET, gravity_loads=OFFICE)
+
+    def test_bundled_suite_reproduces_its_member_forces_and_load_combinations(self):
+        import numpy as np
+
+        code = BUNDLED[DESIGN_KEY]
+        design = code[MEMBERS_KEY]
+        corrections = {axis: row["correction_factor"] for axis, row in code["directions"].items()}
+        self.assertEqual((design["force_factor"], design["correction_direction"]),
+                         (code["force_factor"] * max(corrections.values()), max(corrections, key=corrections.get)))
+        block = BUNDLED[MEMBERS_KEY]
+        self.assertEqual((block["statistic"], len(block["records"]["columns"])), ("mean", len(SUITE_RECORDS)))
+        self.assertEqual((len(block["columns"]), len(block["beams"])), (BUNDLED["frame"]["column_count"], BUNDLED["frame"]["beam_count"]))
+        self.assertLess(BUNDLED["errors"]["member_envelope_relative"], 1e-9)
+        np.testing.assert_allclose(block["design"]["columns"], np.mean(block["records"]["columns"], axis=0), rtol=1e-13, atol=1e-9)
+        self.assertEqual(code, design_values(BUNDLED, {"system": code["system"]["key"], "seismic_class": code["seismic_class"]["key"]}))
+        check_rows(self, list(csv.DictReader(StringIO(combination_csv(BUNDLED, code)))))
+        self.assertEqual(len(code[COMBINATIONS_KEY]["stories"]), len(BUNDLED["levels"]))
 
 
 @unittest.skipUnless(HAS_OPENSEES, "requires numpy and OpenSeesPy")
@@ -459,6 +589,14 @@ class SuiteCommandTests(unittest.TestCase):
                              (0, "rc_ordinary_moment_frame", "ii", ["x"]))
             code, output, _ = self.run_command(*trio, "--format", "design-csv")
             self.assertEqual((code, output), (0, design_csv(summary)))
+            code, output, _ = self.run_command(*trio, "--format", "members-csv")
+            self.assertEqual((code, output), (0, suite_member_csv(summary, block)))
+            code, output, _ = self.run_command(*trio, "--live-load", "6", "--parking-or-assembly")
+            loaded = json.loads(output)
+            self.assertEqual((code, loaded[GRAVITY_KEY]["inputs"], loaded[DESIGN_KEY][COMBINATIONS_KEY]["live_load_factor"]),
+                             (0, {"live_load_kn_m2": 6.0, "roof_live_load_kn_m2": 0.0, "parking_or_assembly": True}, 1.0))
+            code, output, _ = self.run_command(*trio, "--live-load", "6", "--parking-or-assembly", "--format", "combinations-csv")
+            self.assertEqual((code, output), (0, combination_csv(loaded, loaded[DESIGN_KEY])))
             code, output, _ = self.run_command(*base, "--drift-limit-pct", "0.001", "--require-within-limit")
             self.assertEqual(code, 2)
             self.assertGreater(json.loads(output)["drift_check"]["exceeded_count"], 0)
@@ -474,6 +612,10 @@ class SuiteCommandTests(unittest.TestCase):
                 "along X and Y with the same scale factor": [*base, "--exchange-components"],
                 "--design-system together with --seismic-class": [*base, "--design-system", "rc-special-moment-frame"],
                 "design-csv requires --design-system and --seismic-class": [*base, "--format", "design-csv"],
+                "members-csv requires --design-system and --seismic-class": [*base, "--format", "members-csv"],
+                "combinations-csv requires --live-load": [*trio, "--format", "combinations-csv"],
+                "--roof-live-load and --parking-or-assembly need --live-load": [*trio, "--roof-live-load", "1"],
+                "Load combinations need the design values": [*base, "--live-load", "2"],
                 "at least 3 records; this suite has 2": [*trio[:len(base)], *trio[len(base) + 1:]],
                 "need the design spectrum": [*base, "--design-system", "rc-special-moment-frame", "--seismic-class", "i"],
             }

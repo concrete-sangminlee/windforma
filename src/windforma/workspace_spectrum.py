@@ -2,7 +2,6 @@
 
 from html import escape
 import json
-from math import isfinite
 from urllib.parse import urlencode
 
 from .accidental_torsion import KEY as TORSION_KEY
@@ -17,9 +16,9 @@ from .workspace_frame import bar, engines, frame_stage
 from .workspace_seismic_design import COMBINATIONS, DESIGN_FILE, design_banner, design_section, kilo, site_label, site_section
 from .workspace_shell import icon, report_actions, report_sheet
 from .workspace_static import static_url
-from .workspace_time_history import (CHECKS, MODEL, design_choice, direction_scales, drift_limit, gravity_section, input_hashes,
-                                     model_bytes, run_analysis, saved_histories, saved_section, shared_assumptions,
-                                     spectrum_options, store_root, watched)
+from .workspace_time_history import (CHECKS, MODEL, design_choice, direction_scales, drift_limit, gravity_choice, gravity_section,
+                                     input_hashes, model_bytes, run_analysis, saved_histories, saved_section,
+                                     shared_assumptions, spectrum_options, store_root, watched)
 from .workspace_combinations import COMBINATION_FILE, check_item, combinations_section, facts_row, present
 from .workspace_members import MEMBER_FILE, members_section
 from .workspace_torsion import torsion_section
@@ -44,32 +43,6 @@ def spectrum_url(key, **options):
 def spectrum_values(values):
     return spectrum_options(values, "A response spectrum analysis needs the design spectrum: choose the seismic zone and the "
                                     "site class, or enter SDS, SD1 and TL, under Design spectrum of the analysis.")
-
-
-def gravity_choice(values, design):
-    live, roof = values.get("live_load", "").strip(), values.get("roof_live_load", "").strip()
-    if not live:
-        if roof or values.get("parking_or_assembly"):
-            raise ValueError("Enter the live load of the floors to combine the member forces with gravity, or clear the roof "
-                             "live load and the parking box.")
-        return []
-    if not design:
-        raise ValueError("Load combinations need the design member forces: choose the structural system and the seismic "
-                         "class, or clear the live load.")
-    options = ["--live-load", str(loads_number(values, "live_load", "live load"))]
-    if roof:
-        options += ["--roof-live-load", str(loads_number(values, "roof_live_load", "roof live load"))]
-    return options + (["--parking-or-assembly"] if values.get("parking_or_assembly") == "yes" else [])
-
-
-def loads_number(values, key, label):
-    try:
-        value = float(values[key])
-    except ValueError as error:
-        raise ValueError(f"The {label} must be a number, in kN/m².") from error
-    if not isfinite(value) or value < 0:
-        raise ValueError(f"The {label} must be zero or more, in kN/m².")
-    return value
 
 
 def run_spectrum(workspace, values, progress=""):

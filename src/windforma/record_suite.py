@@ -6,11 +6,11 @@ from io import StringIO
 import json
 from math import fsum
 
-from . import accidental_torsion, progress
+from . import accidental_torsion, load_combinations, member_forces, progress
 from .design_spectrum import (FACTOR_LIMITS, TARGET_DAMPING, combined_spectrum, design_spectrum, read_target, scaling_periods,
                               scaling_range)
 from .seismic_design import KEY as DESIGN_KEY, design_values, read_design, require_suite
-from .spectrum_analysis import static_response
+from .spectrum_analysis import checked_members, static_response
 from .time_history import (AXES, GRAVITY_KEY, GRAVITY_M_S2, LIMITS, SCALING_TOLERANCE, analyze_ground_motion, building_frame,
                            linear_model, oscillator_demand, read_building, read_ground_motion, reference_pattern, response_spectrum,
                            spectrum_periods)
@@ -194,6 +194,23 @@ def drift_check(levels, limit_pct):
             "exceeded_count": sum(row["status"] == "exceeds" for row in intervals)}
 
 
+def member_peaks(reports):
+    import numpy as np
+
+    return {kind: np.maximum.reduce([np.array(report[member_forces.KEY][member_forces.PEAK][kind]) for report in reports])
+            for kind in ("columns", "beams")}
+
+
+def suite_gravity(model, gravity_loads):
+    import openseespy.opensees as ops
+
+    frame, _ = building_frame(model)
+    try:
+        return load_combinations.gravity_forces(ops, frame, gravity_loads)
+    finally:
+        ops.wipe()
+
+
 def suite_torsion(model, levels):
     import openseespy.opensees as ops
 
@@ -209,7 +226,7 @@ def suite_torsion(model, levels):
         system = linear_model(ops, frame, reference_pattern(frame, stories), model["modes"], gravity)
         ops.wipe()
         return accidental_torsion.checked_torsion(ops, frame, system, gravity, shears, edges, static_response,
-                                                  accidental_torsion.RECORDS_PART)[:2]
+                                                  accidental_torsion.RECORDS_PART, checked_members)
     finally:
         ops.wipe()
 
@@ -227,7 +244,7 @@ def each_record_scaling(first, rows, spectra):
 
 
 def analyze_suite(model_raw: bytes, suite, drift_limit_pct=None, target=None, scaling=SUITE_MEAN, keep=None,
-                  exchange=False, design=None) -> dict:
+                  exchange=False, design=None, gravity_loads=None) -> dict:
     import numpy as np
 
     model = read_building(model_raw)
@@ -236,6 +253,10 @@ def analyze_suite(model_raw: bytes, suite, drift_limit_pct=None, target=None, sc
     if design is not None:
         design = read_design(design)
         require_suite(target, len(suite))
+    if gravity_loads is not None:
+        if design is None:
+            raise ValueError("Load combinations need the design values: choose the structural system and the seismic class")
+        gravity_loads = load_combinations.read_gravity(gravity_loads)
     if scaling not in SCALING:
         raise ValueError("Scale the suite by its average spectrum or each record on its own")
     scales = model["record_scale"]
@@ -245,13 +266,14 @@ def analyze_suite(model_raw: bytes, suite, drift_limit_pct=None, target=None, sc
     block, factor_for = shared_scaling(model, names, suite, target) if together else ({}, None)
     rule = "mean" if len(suite) >= MEAN_FROM else "largest"
     turns = (False, True) if exchange else (False,)
-    rows, peaks, spectra, first = [], [], [], None
+    rows, peaks, forces, spectra, first, influence = [], [], [], [], None, {}
     for index, (name, records) in enumerate(suite):
         runs = []
         for turned in turns:
             with progress.scope(f"record-{len(turns) * index + turned + 1}"):
                 report = analyze_ground_motion(model_raw, exchanged(records) if turned else records, drift_limit_pct,
-                                               None if together else entered, factor_for(index) if together else None)
+                                               None if together else entered, factor_for(index) if together else None,
+                                               influence)
             raw = encoded(report)
             if keep is not None:
                 keep(index, turned, raw)
@@ -261,6 +283,7 @@ def analyze_suite(model_raw: bytes, suite, drift_limit_pct=None, target=None, sc
             row["exchanged"] = {key: value for key, value in record_row(name, *runs[1]).items() if key in EXCHANGED_ROW}
         rows.append(row)
         peaks.append(larger([record_peaks(report) for report, _ in runs]))
+        forces.append(member_peaks([report for report, _ in runs]))
         spectra.append(record_spectrum(runs[0][0]))
         if first is None:
             first = runs[0][0]
@@ -272,7 +295,8 @@ def analyze_suite(model_raw: bytes, suite, drift_limit_pct=None, target=None, sc
            for quantity in QUANTITIES}} for k, level in enumerate(first["levels"])]
     checks = {"records_verified": all(row["verified"] for row in analyses)}
     errors = {"largest_newmark_relative": max(row["errors"]["newmark_relative"] for row in analyses),
-              "largest_peak_relative": max(row["errors"]["peak_relative"] for row in analyses)}
+              "largest_peak_relative": max(row["errors"]["peak_relative"] for row in analyses),
+              "member_envelope_relative": max(row["errors"]["member_envelope_relative"] for row in analyses)}
     summary = {
         "schema_version": 1, "kind": KIND, "verified": False, "checks": checks, "errors": errors,
         "statistic": {"rule": rule, "record_count": len(suite), "analysis_count": len(analyses), "mean_from": MEAN_FROM,
@@ -287,8 +311,22 @@ def analyze_suite(model_raw: bytes, suite, drift_limit_pct=None, target=None, sc
         summary["drift_check"] = drift_check(levels, drift_limit_pct)
     progress.report("torsion")
     with progress.scope("torsion"):
-        twists, errors["accidental_torsion_relative"] = suite_torsion(model, levels)
+        twists, errors["accidental_torsion_relative"], twisted = suite_torsion(model, levels)
     checks["accidental_torsion"] = errors["accidental_torsion_relative"] <= LIMITS["solver_relative"]
+    errors["member_equilibrium_relative"] = max(*(row["errors"]["member_equilibrium_relative"] for row in analyses),
+                                                *(error for cases in twisted.values() for _, error in cases))
+    checks["member_equilibrium"] = errors["member_equilibrium_relative"] <= LIMITS["solver_relative"]
+    summary[member_forces.KEY] = member_forces.suite_summary(
+        first[member_forces.KEY], forces, rule,
+        {axis: {member_forces.TORSION_PART: cases[1][0],
+                **({member_forces.AMPLIFIED_PART: cases[2][0]} if len(cases) > 2 else {})} for axis, cases in twisted.items()},
+        errors["member_equilibrium_relative"], errors["member_envelope_relative"])
+    if gravity_loads is not None:
+        progress.report("loads")
+        loads = suite_gravity(model, gravity_loads)
+        errors["gravity_equilibrium_relative"] = loads["equilibrium_relative"]
+        checks["gravity_equilibrium"] = errors["gravity_equilibrium_relative"] <= LIMITS["solver_relative"]
+        summary[load_combinations.KEY] = loads
     for k, level in enumerate(levels):
         level[accidental_torsion.SUITE_DRIFT_KEY] = {axis: twist.drift[k] for axis, twist in twists.items()}
     summary[accidental_torsion.KEY] = accidental_torsion.summary({axis: twist.block for axis, twist in twists.items()})

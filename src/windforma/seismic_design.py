@@ -6,7 +6,7 @@ from math import fsum
 
 from . import load_combinations
 from .accidental_torsion import KEY as TORSION_KEY, SUITE_DRIFT_KEY
-from .member_forces import KEY as MEMBERS_KEY, design_block
+from .member_forces import KEY as MEMBERS_KEY, design_block, suite_design_block
 from .time_history import AXES, GRAVITY_M_S2
 
 
@@ -232,8 +232,18 @@ def design_values(summary: dict, design: dict) -> dict:
     if TORSION_KEY in summary:
         torsion = with_torsion(summary[TORSION_KEY], stories, [level[SUITE_DRIFT_KEY] for level in summary["levels"]], axes,
                                design_category(scaling["target"]["sds_g"], scaling["target"]["sd1_g"], design["seismic_class"]))
-    return code_values(design, source, scaling["target"], summary["levels"], elastic, stories, conditions(summary, axes),
-                       summary.get("p_delta"), torsion)
+    block = code_values(design, source, scaling["target"], summary["levels"], elastic, stories, conditions(summary, axes),
+                        summary.get("p_delta"), torsion)
+    if MEMBERS_KEY in summary:
+        category = block[CATEGORY_KEY]["governing"]
+        amplified = bool(torsion and torsion["amplified"])
+        block[MEMBERS_KEY] = suite_design_block(
+            summary, block["force_factor"], {axis: row["correction_factor"] for axis, row in block["directions"].items()},
+            amplified, category)
+        if load_combinations.KEY in summary:
+            block[load_combinations.DESIGN_KEY] = load_combinations.design_block(
+                summary, block[MEMBERS_KEY]["force_factor"], amplified, category)
+    return block
 
 
 def with_torsion(twist, stories, drifts, axes, category):

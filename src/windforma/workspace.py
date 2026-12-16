@@ -1967,6 +1967,8 @@ class WorkspaceHandler(BaseHTTPRequestHandler):
         return folder, files
 
     def show_record_suite(self, path: str, query: dict) -> None:
+        from .load_combinations import combination_csv
+        from .member_forces import KEY as MEMBERS_KEY, suite_member_csv
         from .record_suite import KIND, story_csv
         from .seismic_design import KEY as DESIGN_KEY, design_csv
         from . import workspace_suite
@@ -2003,6 +2005,10 @@ class WorkspaceHandler(BaseHTTPRequestHandler):
                 data = story_csv(summary).encode()
             elif filename == workspace_suite.DESIGN_FILE and DESIGN_KEY in summary:
                 data = design_csv(summary).encode()
+            elif filename == workspace_suite.MEMBER_FILE and MEMBERS_KEY in summary.get(DESIGN_KEY, {}):
+                data = suite_member_csv(summary, summary[DESIGN_KEY]).encode()
+            elif filename == workspace_suite.COMBINATION_FILE and workspace_suite.present(summary):
+                data = combination_csv(summary, summary[DESIGN_KEY]).encode()
             else:
                 data = sources[filename].read_bytes()
                 if sha256(data).hexdigest() != summary["sha256"]["model"]:
@@ -2019,6 +2025,7 @@ class WorkspaceHandler(BaseHTTPRequestHandler):
         self.send_page(render_page("Record suite", body))
 
     def show_time_history(self, path: str, query_string: str) -> None:
+        from .member_forces import KEY as MEMBERS_KEY, history_member_csv
         from .time_history import KIND, history_csv
 
         history = workspace_time_history
@@ -2096,6 +2103,8 @@ class WorkspaceHandler(BaseHTTPRequestHandler):
                     data = raw
                 elif filename == history.HISTORY:
                     data = history_csv(report).encode()
+                elif filename == history.MEMBER_FILE and MEMBERS_KEY in report:
+                    data = history_member_csv(report).encode()
                 else:
                     data = sources[filename].read_bytes()
                     digests = {history.WIND: "wind_record"} if history.WIND in sources else history.ground_hashes(report)

@@ -211,12 +211,16 @@ Record k is multiplied by b · a<sub>k</sub>, on top of the scale factors of the
 | Records | One row per record: checks, scale factor, peak ground acceleration, roof displacement, largest drift and base shear. In a saved suite each row opens the full time history of that record, and of its second run when the directions were exchanged |
 | Design story response | The design value of displacement, drift, acceleration and story shear for every story and direction, and each story against the drift limit you entered |
 | Design values to KDS 41 17 00:2022 | Only when a structural system and a seismic class were chosen: the design base shear step by step, the design shear, displacement and drift of every story against the allowable drift, and the conditions of the code. [Design values](#design-values-to-kds-41-17-002022) |
+| Seismic member forces | Only with KDS design values: the largest design force of the columns and beams of every story. [Member forces from ground motion records](#member-forces-from-ground-motion-records) |
+| Member forces with gravity loads | Only with KDS design values and a live load: the strength design load combinations of every story. [Member forces with gravity loads](#member-forces-with-gravity-loads) |
 | Gravity and sway stability | As for one record. It depends on the frame and its weight, not on the records |
 | `suite.json` | The suite record: every peak of every record, the mean, the largest value, the design value, the scaling and the checks |
 | `story-response.csv` | One row per story, response and direction with the design value, the mean, the largest value, its record, and one column per record |
 | `design-values.csv` | Only with KDS design values: one row per story and direction with the design story shear, displacement, drift, the allowable drift and the share of it that is used |
+| `member-forces.csv` | Only with KDS design values: one row per force of every column and beam with the peak of every record, the value of the suite and the design value |
+| `load-combinations.csv` | Only with KDS design values and a live load: the same rows with the gravity values and every load combination |
 
-A suite is verified only when every record passes all of its own checks and, when the suite is scaled by its average, the suite scaling check passes.
+A suite is verified only when every record passes all of its own checks, the member forces of the vibration shapes and of the accidental torsion balance the floors, the gravity loads balance when a live load was entered and, when the suite is scaled by its average, the suite scaling check passes.
 
 Limits of a suite run:
 
@@ -442,11 +446,13 @@ The design values above are story values. A column or a beam has to be designed 
 
 The forces are those of the earthquake alone, without sign. Enter a live load to [combine them with gravity](#member-forces-with-gravity-loads); member design itself stays with you.
 
+The table of every story names the member that carries the largest force. Symmetric members carry the same force, and rounding differs between computers in the last digits. Where several members come within one billionth of the largest value, the table states that largest value and names the first of them in the order of `member-forces.csv`, so the same model names the same member everywhere. The tables of the load combinations and of the ground motion records follow the same rule, also between two combinations or two senses that give the same value.
+
 ![Seismic member forces of the bundled response spectrum analysis: the reading and the largest design forces of every story](images/workspace-member-forces.jpg)
 
 **Verification.** In every mode and every torsion case, the column forces of every story are summed and compared with the floor forces above that story. This covers both shears, the torque about the vertical axis and the overturning moment about X and about Y. The largest relative difference is in the analysis record as `member_equilibrium_relative` and has to stay below 10<sup>−6</sup>; in the bundled example it is 7 × 10<sup>−12</sup>. The tests also take a one-story, one-bay frame of square plan. There every column carries a quarter of the story shear, its two end moments add up to that shear times the story height, and its axial force closes the overturning moment.
 
-**The bundled example.** The corner column of the first story at x = 6 m, y = 6.5 m:
+**The bundled example.** The corner column of the first story at x = −6 m, y = −6.5 m:
 
 | | Along X | Along Y |
 | --- | --- | --- |
@@ -460,14 +466,14 @@ In category D, rule ① gives 626 + 0.3 × 565 = 795 kN, 27 % more than either d
 
 ### Member forces with gravity loads
 
-A column or a beam is designed for the earthquake together with the weight it carries. KDS 41 17 00:2022 §8.1.2.1 sends the strength design combinations that contain the earthquake to the design load code: it names KDS 41 10 15, §1.5, and its own §14.4.2 names the same combinations as KDS 41 12 00, §1.7. Windforma follows the text of KDS 41 12 00, 1.7.1. Under **Design values to KDS 41 17 00** of a response spectrum analysis, enter the live load of the floors and the roof live load, and tick **Parking or public assembly** where that is the use.
+A column or a beam is designed for the earthquake together with the weight it carries. KDS 41 17 00:2022 §8.1.2.1 sends the strength design combinations that contain the earthquake to the design load code: it names KDS 41 10 15, §1.5, and its own §14.4.2 names the same combinations as KDS 41 12 00, §1.7. Windforma follows the text of KDS 41 12 00, 1.7.1. Under **Design values to KDS 41 17 00** of a response spectrum analysis or of a suite of records, enter the live load of the floors and the roof live load, and tick **Parking or public assembly** where that is the use.
 
 | Load | What Windforma puts on the frame |
 | --- | --- |
 | Dead load D | The floor weight of the model, mass × g, spread evenly over the plan. That weight already holds the beams, the columns and the finishes, so nothing is added to it |
 | Live load L | The live load you enter, in kN/m², on every floor below the roof |
 | Roof live load L<sub>r</sub> | The roof live load you enter, on the roof |
-| Earthquake E | The design member force of [Member forces in two directions](#member-forces-in-two-directions): both directions, the accidental torsion, I<sub>E</sub> / R and C<sub>m</sub> |
+| Earthquake E | The design member force of [Member forces in two directions](#member-forces-in-two-directions) or, for a suite of records, of [Member forces from ground motion records](#member-forces-from-ground-motion-records): both directions, the accidental torsion, I<sub>E</sub> / R and C<sub>m</sub> |
 
 The slabs are not modelled. The load of every floor panel reaches its four edge beams by the 45° rule: a triangle on the short sides and a trapezoid on the long sides, together the whole panel. Each beam takes its share as 16 uniform pieces, so the shape of the load and its total are both kept. A fixed-end beam under the triangle of a square panel gets 0.3 % less end moment from the pieces than from the exact triangle, because the pieces flatten its peak. OpenSees then solves the frame under each of the three loads on its own, and reads the forces at both ends of every column and beam and the bending moment at the middle of every beam.
 
@@ -500,6 +506,55 @@ Under 0.9D + 1.0E the corner column keeps 1,425 − 796 = 630 kN of compression,
 **Files.** `load-combinations.csv` on the result page, and `--format combinations-csv` from the command line, list every force of every column and beam: the dead, live and roof live values with their sign, the seismic design value, the largest and smallest result of each combination, and the overall largest and smallest with the combination that gives them.
 
 **Not included.** Wind, snow, rain, earth pressure, temperature and construction loads, and the combinations that contain them; the allowable stress combinations of 1.7.2; the special seismic load of KDS 41 17 00 §8.1.2.3 and the vertical seismic force of §8.1.4; pattern live loads that skip spans, which the concrete and steel design codes ask for; member P-δ and the P-Δ effect of the gravity loads themselves, which are solved first-order. The edition of KDS 41 12 00 was read from a copy of clause 1.7 that names no date: check the combinations against the edition you design to.
+
+### Member forces from ground motion records
+
+A time history analysis gives the member forces of every instant, so it needs no rule for combining modes. Windforma keeps, for every column and beam, the largest value that each force reaches during a record.
+
+**One record.** The result page of every earthquake run lists the **largest member forces** of every story, and `member-forces.csv` lists the largest value of every force of every column and beam end. These values are elastic and belong to that one record. They are not design forces.
+
+**A suite with design values.** With a structural system and a seismic class, a suite of at least three records states the design force of every column and beam:
+
+1. Each record gives every force its largest magnitude during the record. When the two directions were exchanged, the larger of the two runs counts, as for the story values.
+2. The value of the suite is the mean of those peaks with seven or more records and the largest with fewer (§7.3.4.1).
+3. The force of the accidental torsion is added on the unfavourable side. The design story shears of the suite are moved by 5 % of the plan, one direction at a time, and each member takes the larger of the two effects, with A<sub>x</sub> where it applies.
+4. The sum is multiplied by I<sub>E</sub> / R and by C<sub>m</sub> (§7.3.4.2).
+
+With a live load, the result is combined with gravity exactly as in [Member forces with gravity loads](#member-forces-with-gravity-loads).
+
+![Seismic member forces of the bundled suite of seven records: the reading and the largest design forces of every story](images/workspace-suite-member-forces.jpg)
+
+**No 100 % + 30 % rule.** When a record has two components, both shake the frame at the same time. A member force then already holds the effect of both directions at every instant, so the rule of §8.1.3.3 for separate analyses of each direction is not added. With records along one direction only, the forces hold that direction alone: KDS asks for the direction that gives each member its largest effect, so supply both components.
+
+**One factor for every member.** C<sub>m</sub> = 0.85 V / V<sub>t</sub> is found for each direction from its own base shear, so X and Y usually get different values. A force caused by both components at once does not belong to one direction, and KDS 41 17 00 does not say which C<sub>m</sub> it takes. Windforma multiplies every member force by the larger of the two. That keeps the base shear of both directions at or above 85 % of the static one, and it is on the safe side for members that mainly resist the other direction. In the bundled example C<sub>m</sub> is 1.106 along X and 1.388 along Y, so a member that works only along X gets a design force 25 % above what its own direction would ask for. The page and the files state both values and the one that was used.
+
+**How a member force is found.** The frame is linear, and its floors are rigid in their plane, so every member force is a fixed combination of the two displacements and the rotation of every floor. Windforma finds that combination once: OpenSees is loaded with the floor forces that hold the frame in each vibration shape of the floors, all of them and not only the modes of the analysis, and the member forces are read as in a response spectrum analysis. During a record, the floor motion of every analysis step then gives the force of every member, and the largest magnitude is kept. With P-Δ the same geometric stiffness is part of both solutions.
+
+**Verification.** Three checks cover the member forces of a record:
+
+- *Member forces.* For every vibration shape the column forces of every story are summed and compared with the floor forces above it, as in a response spectrum analysis: `member_equilibrium_relative`, at most 10<sup>−6</sup>.
+- *Member force peaks.* OpenSees keeps its own record of the largest force in every member during the transient run, through an envelope recorder that is independent of the floor motion Windforma uses. The two sets of peaks have to agree: `member_envelope_relative`, at most 10<sup>−6</sup>. In the bundled example the largest difference is 6 × 10<sup>−12</sup> of the largest force. The midspan moment of a beam is not part of that record; it follows from the two end moments.
+- The tests take a one-story, one-bay frame of square plan shaken along X. The peak shear of every column is a quarter of the peak base shear, its two end moments add up to that shear times the story height, the beam shear equals twice its end moment over the span and the column axial force, and doubling the record doubles every peak. A test that skews the rebuilt forces by 0.1 % makes the peak check fail.
+
+**The bundled example.** The corner column of the first story at x = −6 m, y = 6.5 m, in the seven records of the bundled suite:
+
+| Step | Axial force |
+| --- | --- |
+| Peak of each record | 3,045, 3,414, 2,258, 3,079, 2,829, 2,466 and 3,124 kN |
+| Mean of the seven peaks | 2,888 kN |
+| Added by the accidental torsion, the larger of X (30 kN) and Y (23 kN) | 30 kN |
+| Design value, × 1.2 / 5 × 1.388 = 0.333 | 972 kN |
+
+The response spectrum analysis of the same frame gives a corner column 795 kN by the 100 % + 30 % rule, from an elastic 2,575 + 0.3 × 2,324 = 3,272 kN. The elastic value of the suite, 2,888 kN, is lower. Its design value is higher only because the records of this suite give less than 85 % of the static base shear, most of all along Y, so every member force is raised by C<sub>m</sub> = 1.388; the response spectrum analysis needs no such correction. Under 1.2D + 1.0E + 0.5L the column carries 1.2 × 1,584 + 972 + 0.5 × 261 = 3,003 kN of compression, and under 0.9D + 1.0E it keeps 1,425 − 972 = 453 kN, so no column goes into tension. The bundled suite was not run with its directions exchanged; with the exchange C<sub>m</sub> becomes 1.055 and 1.044 and the largest column axial force is 764 kN.
+
+**Files.** `member-forces.csv` of a suite, and `--format members-csv` from the command line, list every force of every column and beam end: the peak of every record, the value of the suite, the factor, the design share of the records and of the accidental torsion of each direction, and the design value. `load-combinations.csv` and `--format combinations-csv` add the gravity values and every combination.
+
+**Readings and limits.**
+
+- Each force is treated on its own. The axial force and the moments of one column are peaks that need not occur at the same instant or in the same record, so designing for all of them together is on the safe side and may be conservative for a column in combined bending and compression.
+- The forces have no sign: each is to be taken in whichever sense governs.
+- The accidental torsion is the static one of §7.2.6.4, applied to the design story shears of the suite. The mass is not moved in the dynamic model.
+- The special seismic load of §8.1.2.3 and the vertical seismic force of §8.1.4 are not included.
 
 ### Conditions that are checked
 
@@ -539,7 +594,7 @@ What the design values do not include:
 - The vertical seismic force (§8.1.4) and the special seismic loads with the overstrength factor Ω<sub>0</sub> (§8.1.2.3). The code asks for both; Windforma does not compute them.
 - The plan and vertical irregularities of Tables 5.3-1 and 5.3-2 other than the torsional irregularity H-1.
 - Whether the structural system is permitted for the height and the seismic design category of the building.
-- Member design. A response spectrum analysis states the seismic member forces with the two directions combined ([Member forces in two directions](#member-forces-in-two-directions)) and, with a live load, their strength design load combinations with gravity ([Member forces with gravity loads](#member-forces-with-gravity-loads)); a suite of records states story values only.
+- Member design. A response spectrum analysis and a suite of records state the seismic member forces ([Member forces in two directions](#member-forces-in-two-directions), [Member forces from ground motion records](#member-forces-from-ground-motion-records)) and, with a live load, their strength design load combinations with gravity ([Member forces with gravity loads](#member-forces-with-gravity-loads)). Choosing sections and reinforcement for those forces stays with you.
 - Systems other than the six moment frames above. Walls, braced frames and dual systems are not offered.
 - The alternatives for the approximate period: two thirds of the formula for moment frames whose infill walls stiffen them, and 0.1 N for moment frames of up to 12 stories (Eq. 7.2-7). The plain formula is always used.
 - The reduction factor τ that Eq. (7.2-12) applies to the overturning moment of the equivalent static method.
@@ -608,8 +663,9 @@ Limits of the P-Δ model:
 | Design spectrum scaling | When requested: the scale factor, the controlling period, the building period of each direction, and the scaled record spectrum against the design spectrum |
 | Gravity and sway stability | When P-Δ is included: the gravity load on the columns, the first period with and without it, the stability coefficient θ of every story and direction, and the factor on the gravity load at which the frame would buckle sideways |
 | Drift check | Each story against the limit you entered, with the governing story |
+| Largest member forces | For an earthquake record: the largest elastic force of the columns and beams of every story during the record, and `member-forces.csv` with every force of every member. [Member forces from ground motion records](#member-forces-from-ground-motion-records) |
 | Record suite | With several records: the design value of every response and the spread between the records. [Suite results and files](#suite-results-and-files) |
-| Design values | For a suite with a structural system and a seismic class: story shears, displacements and drifts converted to the design values of KDS 41 17 00:2022. [Design values](#design-values-to-kds-41-17-002022) |
+| Design values | For a suite with a structural system and a seismic class: story shears, displacements, drifts and member forces converted to the design values of KDS 41 17 00:2022, and with a live load their combinations with gravity. [Design values](#design-values-to-kds-41-17-002022) |
 
 Tables show magnitudes. The analysis record keeps the sign and time of every peak.
 
@@ -662,6 +718,8 @@ The built-in wind record is synthetic: a von Kármán spectrum with a 20 m/s mea
 | Gravity (P-Δ) | Only when P-Δ is included: under gravity and a reference lateral load, the floor displacements and the story shears carried by the frame columns in OpenSees match the independent geometric stiffness within 1 × 10⁻⁶ |
 | Solver agreement | The OpenSees Newmark history matches an independent NumPy Newmark solution of the condensed floor model at every step within 1 × 10⁻⁶. A floor motion that stays below 1 × 10⁻⁹ m or 1 × 10⁻¹⁰ rad, such as the rotation of a symmetric frame, must agree within that floor and is left out of the reported relative difference |
 | Time step accuracy | Peak displacements and drifts match the exact solution for a record that varies linearly between samples within 2 % |
+| Member forces | Only for an earthquake record: for every vibration shape of the floors, the column forces of every story balance the floor forces above it within 1 × 10⁻⁶ |
+| Member force peaks | Only for an earthquake record: the largest force of every column and beam end, rebuilt from the floor motion of every step, matches the envelope that OpenSees records in that member during the run within 1 × 10⁻⁶ of the largest force. [Member forces from ground motion records](#member-forces-from-ground-motion-records) |
 | Spectrum scaling | Only when a design spectrum is entered: an independent Newmark oscillator at the controlling period reaches the required level within 1 % |
 | Suite scaling | Only for a suite scaled by its average: independent Newmark oscillators, one for every scaled record, reach the required level on average within 1 % at the controlling period |
 | Modal response | Only for a response spectrum analysis: OpenSees, loaded with the inertia forces of one mode at a time, gives the floor displacements and the story shears of the modal solution within 1 × 10⁻⁶. Enough modes are solved to cover 99 % of the mass in each direction |
@@ -731,7 +789,7 @@ windforma analyze-ground-motion-suite \
   --design-system rc-special-moment-frame --seismic-class i > suite.json
 ```
 
-`--design-system` takes `rc-special-moment-frame`, `rc-intermediate-moment-frame`, `rc-ordinary-moment-frame`, `steel-special-moment-frame`, `steel-intermediate-moment-frame` or `steel-ordinary-moment-frame`, and `--seismic-class` takes `special`, `i` or `ii`. The suite record then holds a `seismic_design` object with every step, and `--format design-csv` prints the design values of every story. The drift limit of `--drift-limit-pct` and `--require-within-limit` still refer to the elastic design values.
+`--design-system` takes `rc-special-moment-frame`, `rc-intermediate-moment-frame`, `rc-ordinary-moment-frame`, `steel-special-moment-frame`, `steel-intermediate-moment-frame` or `steel-ordinary-moment-frame`, and `--seismic-class` takes `special`, `i` or `ii`. The suite record then holds a `seismic_design` object with every step, and `--format design-csv` prints the design values of every story. `--format members-csv` prints the [design force of every column and beam](#member-forces-from-ground-motion-records) with the peak of every record. `--live-load 2.5 --roof-live-load 1` adds the gravity loads in kN/m², `--parking-or-assembly` keeps the full live load in the combinations with the earthquake, and `--format combinations-csv` prints every load combination of every member. The drift limit of `--drift-limit-pct` and `--require-within-limit` still refer to the elastic design values.
 
 A response spectrum analysis takes the same building model and the three values of the design spectrum:
 
@@ -752,7 +810,7 @@ windforma design-spectrum --seismic-zone 1 --site-class s4
 
 The directions are the keys of `record_scale` in the model, and each factor multiplies the spectrum. `--combination srss` replaces CQC. `--format story-csv` prints the combined response of every story, `--format modes-csv` every mode with its period, spectral acceleration, mass share and base shear, and `--format design-csv` the design values of every story. With a design system, `--live-load 2.5 --roof-live-load 1` combines the member forces with gravity loads in kN/m², `--parking-or-assembly` keeps the full live load factor, and `--format combinations-csv` lists the combined forces of every member. Without arguments the command analyses the bundled ten-story frame under S<sub>DS</sub> = 0.5 g, S<sub>D1</sub> = 0.3 g and T<sub>L</sub> = 5 s; add `--drift-limit-pct 1.5 --design-system rc-intermediate-moment-frame --seismic-class i --live-load 2.5 --roof-live-load 1` to reproduce the bundled example. In `modes-csv` and in the record, `participation_factor` belongs to the mode shape scaled to 1 at the roof in the analysed direction, so the factors of all modes add up to 1.
 
-Run `analyze-ground-motion` or `analyze-gust` without arguments to reproduce its bundled example. Without arguments, `analyze-ground-motion-suite` runs the seven bundled records as supplied; add `--design-sds 0.5 --design-sd1 0.3 --design-long-period 5 --drift-limit-pct 1.5 --design-system rc-intermediate-moment-frame --seismic-class i` to reproduce the bundled suite. Add `--format history-csv` for floor displacement and drift histories, or `--require-within-limit` to exit with status 2 when a story exceeds the drift limit. All of them need the structural extra: `python -m pip install 'windforma[structural]'`.
+Run `analyze-ground-motion` or `analyze-gust` without arguments to reproduce its bundled example. Without arguments, `analyze-ground-motion-suite` runs the seven bundled records as supplied; add `--design-sds 0.5 --design-sd1 0.3 --design-long-period 5 --drift-limit-pct 1.5 --design-system rc-intermediate-moment-frame --seismic-class i --live-load 2.5 --roof-live-load 1` to reproduce the bundled suite. Add `--format history-csv` for floor displacement and drift histories, `--format members-csv` for the largest force of every column and beam during one record, or `--require-within-limit` to exit with status 2 when a story exceeds the drift limit. All of them need the structural extra: `python -m pip install 'windforma[structural]'`.
 
 The building model for `analyze-ground-motion` is version 1 JSON:
 

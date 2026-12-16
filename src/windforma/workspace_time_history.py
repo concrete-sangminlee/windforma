@@ -24,6 +24,7 @@ from .site_spectrum import STIFF_DEEP, UNCLEAR_DEPTH, ZONE_FACTORS_G, site_spect
 from .time_history import GRAVITY_KEY, GRAVITY_M_S2, KIND, MAX_BYTES, MAX_LEVELS
 from .workspace_example import GUST_RECORD, SEISMIC_RECORDS, SUITE_RECORDS
 from .workspace_frame import TRANSFER_CHECKS, bar, drift_banner, engines, frame_stage, mode_table, peak, read_saved_file
+from .workspace_members import KEY as MEMBERS_KEY, MEMBER_FILE, history_section
 from .workspace_runs import analysis_sheet
 from .workspace_seismic_design import site_section
 from .workspace_shell import icon, report_actions, report_sheet
@@ -113,6 +114,12 @@ CHECKS = (
      "OpenSees under gravity gives the sway and column shear of an independent geometric stiffness of the story weights."),
     ("newmark_solution", "Solver agreement", "OpenSees matches an independent Newmark solution at every step."),
     ("time_step_accuracy", "Time step accuracy", "Peak displacements and drifts match the exact solution for this record."),
+    ("member_equilibrium", "Member forces",
+     "For every vibration shape of the floors, the columns of each story balance the floor forces above, in shear, torsion "
+     "and overturning."),
+    ("member_envelope", "Member force peaks",
+     "The largest force of every column and beam end, rebuilt from the floor motion, equals the envelope OpenSees records "
+     "in that member during the run."),
 )
 SCALING_CHECK = ("spectrum_scaling", "Spectrum scaling",
                  "An independent Newmark oscillator confirms the scaled record reaches the required level at the controlling period.")
@@ -251,22 +258,22 @@ def setup_form(token, values=None, error=""):
         class.</p>
         <p class="path">Choose the system and the class of your building and Windforma states these design values
         beside the elastic response. They need the design spectrum above and either a suite of at least three records
-        or a response spectrum analysis. The
+        or a response spectrum analysis. Both then state the design force of every column and beam as well. The
         seismic class follows the importance of the building in KDS 41 10 05: importance (special) gives class
         Special, importance (1) class I, and importance (2) or (3) class II.</p>
         <div class="setup-fields"><div class="setup-field"><label for="design-system">Structural system</label>
             <select id="design-system" name="design_system">{systems}</select></div>
           <div class="setup-field"><label for="seismic-class">Seismic class</label>
             <select id="seismic-class" name="seismic_class">{grades}</select></div></div>
-        <div data-for-spectrum><p class="path">A column or a beam is designed for the earthquake together with the weight it
-          carries. Enter the live load of the floors, and Windforma puts it with the floor weight and the roof live load on
-          the beams, solves the frame and combines the member forces with the earthquake by the strength design
-          combinations of KDS 41 12 00, 1.7.1. Take the live load of your use from the design load code. Leave it empty to
-          skip.</p>
-          <div class="setup-fields">{field(values, "live_load", "Live load of the floors (kN/m², optional)", "", "optional")}
-            {field(values, "roof_live_load", "Roof live load (kN/m²)", "", "optional")}
-            <label class="check-row"><input type="checkbox" name="parking_or_assembly" value="yes"{parking}>Parking or
-              public assembly</label></div></div></details></fieldset>
+        <p class="path">A column or a beam is designed for the earthquake together with the weight it
+        carries. Enter the live load of the floors, and Windforma puts it with the floor weight and the roof live load on
+        the beams, solves the frame and combines the member forces with the earthquake by the strength design
+        combinations of KDS 41 12 00, 1.7.1. Take the live load of your use from the design load code. Leave it empty to
+        skip.</p>
+        <div class="setup-fields">{field(values, "live_load", "Live load of the floors (kN/m², optional)", "", "optional")}
+          {field(values, "roof_live_load", "Roof live load (kN/m²)", "", "optional")}
+          <label class="check-row"><input type="checkbox" name="parking_or_assembly" value="yes"{parking}>Parking or
+            public assembly</label></div></details></fieldset>
     <fieldset><legend>4 · Damping, gravity and check</legend>
       <p class="path"><span data-for-records>Damping is the energy the building loses as it sways; 5 % is the usual
       assumption for concrete frames in earthquakes and 2 % for steel.</span><span data-for-spectrum>Damping is the
@@ -504,6 +511,32 @@ def design_choice(values):
     return ["--design-system", system.replace("_", "-"), "--seismic-class", grade]
 
 
+def gravity_choice(values, design):
+    live, roof = values.get("live_load", "").strip(), values.get("roof_live_load", "").strip()
+    if not live:
+        if roof or values.get("parking_or_assembly"):
+            raise ValueError("Enter the live load of the floors to combine the member forces with gravity, or clear the roof "
+                             "live load and the parking box.")
+        return []
+    if not design:
+        raise ValueError("Load combinations need the design member forces: choose the structural system and the seismic "
+                         "class, or clear the live load.")
+    options = ["--live-load", str(loads_number(values, "live_load", "live load"))]
+    if roof:
+        options += ["--roof-live-load", str(loads_number(values, "roof_live_load", "roof live load"))]
+    return options + (["--parking-or-assembly"] if values.get("parking_or_assembly") == "yes" else [])
+
+
+def loads_number(values, key, label):
+    try:
+        value = float(values[key])
+    except ValueError as error:
+        raise ValueError(f"The {label} must be a number, in kN/m².") from error
+    if not isfinite(value) or value < 0:
+        raise ValueError(f"The {label} must be zero or more, in kN/m².")
+    return value
+
+
 def code_design(values, suite, scaled):
     options = design_choice(values)
     if options and len(suite) < FEWEST_RECORDS:
@@ -663,11 +696,12 @@ def run_ground_motion(workspace, values, uploads, progress=""):
     limit = drift_limit(values)
     design = design_options(values)
     code = code_design(values, suite, design)
+    loads = gravity_choice(values, code)
     stages = ground_stages(bool(design), GRAVITY_KEY in json.loads(model))
     exchange = exchange_choice(values, suite, scales)
     if len(suite) > 1:
-        return suite_url(run_suite(workspace, model, suite, limit, design + code, suite_scaling(values), exchange, stages,
-                                   progress))
+        return suite_url(run_suite(workspace, model, suite, limit, design + code + loads, suite_scaling(values), exchange,
+                                   stages, progress, bool(loads)))
     records = suite[0][1]
     inputs = {MODEL: model, **{GROUND[axis]: raw for axis, raw in records.items()}}
 
@@ -682,7 +716,7 @@ def run_ground_motion(workspace, values, uploads, progress=""):
         store_root(workspace, STORE), inputs, command, hashes, "OpenSees could not complete the time history.", watch)))
 
 
-def run_suite(workspace, model, suite, limit, design, mode, exchange, parts, progress=""):
+def run_suite(workspace, model, suite, limit, design, mode, exchange, parts, progress="", loads=False):
     names = [name for name, _ in suite]
     runs = [label for name in names for label in ((name, f"{name} · X and Y exchanged") if exchange else (name,))]
     axes = list(suite[0][1])
@@ -696,7 +730,7 @@ def run_suite(workspace, model, suite, limit, design, mode, exchange, parts, pro
         return (options + (["--drift-limit-pct", limit] if limit else []) + design
                 + (["--exchange-components"] if exchange else []) + ["--names", *names])
 
-    return watched(progress, suite_stages(runs), lambda watch: run_analysis(
+    return watched(progress, suite_stages(runs, loads), lambda watch: run_analysis(
         store_root(workspace, SUITE_STORE), inputs, command, suite_hashes, "OpenSees could not complete the record suite.", watch,
         SUITE_RECORD, min(SUITE_TIME_LIMIT_S, TIME_LIMIT_S * len(runs))), parts)
 
@@ -906,11 +940,14 @@ def check_grid(report):
     }
     if "p_delta_relative" in errors:
         notes["p_delta_stiffness"] = f'Relative error {errors["p_delta_relative"]:.1e}.'
+    for key in ("member_equilibrium", "member_envelope"):
+        if f"{key}_relative" in errors:
+            notes[key] = f'Largest relative difference {errors[f"{key}_relative"]:.1e}.'
     scaling = report.get("spectrum_scaling")
     if scaling:
         notes["spectrum_scaling"] = (f'Ratio {scaling["independent_ratio"]:.4f} at {scaling["controlling_period_s"]:.3f} s '
                                      f'(tolerance {scaling["independent_tolerance"] * 100:g} %).')
-    shown = tuple(check for check in CHECKS if check[0] != "p_delta_stiffness" or "p_delta" in report)
+    shown = tuple(check for check in CHECKS if check[0] in report["checks"])
     groups = [(report["checks"], (*shown, SCALING_CHECK) if scaling else shown)]
     if "pressure_transfer_checks" in report:
         groups.append((report["pressure_transfer_checks"], TRANSFER_CHECKS))
@@ -1149,6 +1186,8 @@ def downloads(base, report):
     if gust:
         files.append((WIND, "Wind speed record"))
     else:
+        if MEMBERS_KEY in report:
+            files.append((MEMBER_FILE, "Largest force of every column and beam"))
         files.append((MODEL, "Building model"))
         files += [(GROUND[axis], f"Ground motion {axis.upper()}") for axis in report["excitation"]["components"]]
     joiner = "&" if "?" in base else "?"
@@ -1189,6 +1228,7 @@ def render_history(report, *, heading, context, back, base, digest, extra=""):
       <p>Largest magnitudes during the record; the analysis record keeps each sign and time. Displacements are at the floor mass centre{"" if gust else ", relative to the ground"};
       drift is the largest value at any plan edge, so floor rotation is included. Story shear is the force the columns
       of that story carry{", including the P-Δ shear of the weight above" if "p_delta" in report else ""}.</p>{story_table(report)}</section>
+    {history_section(report)}
     {gravity_section(report)}
     <section class="diagnostics" aria-labelledby="modes-heading"><h2 id="modes-heading">Vibration modes</h2>{mode_table(report)}</section>
     <section class="diagnostics" aria-labelledby="checks-heading"><h2 id="checks-heading">Verification</h2>

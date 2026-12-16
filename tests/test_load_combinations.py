@@ -6,7 +6,7 @@ import unittest
 
 from windforma.load_combinations import (
     COMBINATIONS, DEAD, DESIGN_KEY, KEY, LIVE, REDUCED_LIVE_FACTOR, ROOF_LIVE, SEISMIC, SEGMENTS, combination_csv,
-    depth_average, extremes, factors, live_factor, read_gravity,
+    depth_average, entry, envelopes, extremes, factors, live_factor, read_gravity,
 )
 from windforma.member_forces import BEAM_FORCES, COLUMN_FORCES, KEY as MEMBERS_KEY
 from windforma.seismic_design import KEY as SEISMIC_KEY
@@ -40,6 +40,25 @@ def simple_midspan(pieces, length):
     total = sum(pieces) * step
     left = sum(w * step * (length / 2 - (k + 0.5) * step) for k, w in enumerate(pieces[:len(pieces) // 2]))
     return total / 2 * length / 2 - left
+
+
+def check_rows(case, rows):
+    for row in rows:
+        dead, live, roof, seismic = (float(row[key]) for key in ("dead", "live", "roof_live", "seismic_design"))
+        case.assertGreaterEqual(seismic, 0.0)
+        expected = {
+            "1.7-1": (1.4 * dead, 1.4 * dead),
+            "1.7-2": (1.2 * dead + max(1.6 * live, 0) + max(0.5 * roof, 0), 1.2 * dead + min(1.6 * live, 0) + min(0.5 * roof, 0)),
+            "1.7-3": (1.2 * dead + max(1.6 * roof, 0) + max(0.5 * live, 0), 1.2 * dead + min(1.6 * roof, 0) + min(0.5 * live, 0)),
+            "1.7-5": (1.2 * dead + seismic + max(0.5 * live, 0), 1.2 * dead - seismic + min(0.5 * live, 0)),
+            "1.7-7": (0.9 * dead + seismic, 0.9 * dead - seismic),
+        }
+        size = max(abs(dead), abs(live), abs(roof), seismic, 1.0)
+        for name, (high, low) in expected.items():
+            case.assertAlmostEqual(float(row[f"{name}_largest"]), high, delta=1e-9 * size)
+            case.assertAlmostEqual(float(row[f"{name}_smallest"]), low, delta=1e-9 * size)
+        case.assertAlmostEqual(float(row["largest"]), max(high for high, _ in expected.values()), delta=1e-9 * size)
+        case.assertAlmostEqual(float(row["smallest"]), min(low for _, low in expected.values()), delta=1e-9 * size)
 
 
 class InputTests(unittest.TestCase):
@@ -85,6 +104,25 @@ class EnvelopeTests(unittest.TestCase):
         high, low = extremes(cases, seismic, {DEAD: 0.9, SEISMIC: 1.0})
         np.testing.assert_allclose(high, [[12.0, -6.0]])
         np.testing.assert_allclose(low, [[6.0, -12.0]])
+
+    def test_symmetric_members_and_equal_combinations_keep_the_first_whatever_the_rounding(self):
+        import numpy as np
+
+        for noise in (1e-12, -1e-12):
+            dead = [[-100.0, noise], [-100.0 * (1 + noise), -noise]]
+            block = {"cases": {DEAD: {"columns": dead, "beams": [[0.0]]},
+                               LIVE: {"columns": np.zeros((2, 2)).tolist(), "beams": [[0.0]]},
+                               ROOF_LIVE: {"columns": np.zeros((2, 2)).tolist(), "beams": [[0.0]]}}}
+            seismic = {"columns": np.array([[40.0, 5.0], [40.0, 5.0]]), "beams": np.array([[0.0]])}
+            table = envelopes(block, seismic, 0.5)["columns"]
+            names = ("axial_n", "shear_x_n")
+            pushed = entry(table, names, [0, 1], ("axial_n",), "low")
+            self.assertEqual((pushed["member"], pushed["combination"], pushed["sense"]), (0, "1.7-5", "smallest"))
+            self.assertAlmostEqual(pushed["value"], 160.0, delta=1e-9)
+            self.assertGreaterEqual(pushed["value"], 160.0)
+            sheared = entry(table, names, [0, 1], ("shear_x_n",), "both")
+            self.assertEqual((sheared["member"], sheared["combination"], sheared["sense"]), (0, "1.7-5", "largest"))
+            self.assertAlmostEqual(sheared["value"], 5.0, delta=1e-9)
 
     def test_slab_panels_reach_the_beams_in_full(self):
         import numpy as np
@@ -148,22 +186,7 @@ class GravityAnalysisTests(unittest.TestCase):
         rows = list(csv.DictReader(StringIO(combination_csv(report, report[SEISMIC_KEY]))))
         self.assertEqual(len(rows), len(report[MEMBERS_KEY]["columns"]) * len(COLUMN_FORCES)
                          + len(report[MEMBERS_KEY]["beams"]) * len(BEAM_FORCES))
-        for row in rows:
-            dead, live, roof, seismic = (float(row[key]) for key in ("dead", "live", "roof_live", "seismic_design"))
-            self.assertGreaterEqual(seismic, 0.0)
-            expected = {
-                "1.7-1": (1.4 * dead, 1.4 * dead),
-                "1.7-2": (1.2 * dead + max(1.6 * live, 0) + max(0.5 * roof, 0), 1.2 * dead + min(1.6 * live, 0) + min(0.5 * roof, 0)),
-                "1.7-3": (1.2 * dead + max(1.6 * roof, 0) + max(0.5 * live, 0), 1.2 * dead + min(1.6 * roof, 0) + min(0.5 * live, 0)),
-                "1.7-5": (1.2 * dead + seismic + max(0.5 * live, 0), 1.2 * dead - seismic + min(0.5 * live, 0)),
-                "1.7-7": (0.9 * dead + seismic, 0.9 * dead - seismic),
-            }
-            size = max(abs(dead), abs(live), abs(roof), seismic, 1.0)
-            for name, (high, low) in expected.items():
-                self.assertAlmostEqual(float(row[f"{name}_largest"]), high, delta=1e-9 * size)
-                self.assertAlmostEqual(float(row[f"{name}_smallest"]), low, delta=1e-9 * size)
-            self.assertAlmostEqual(float(row["largest"]), max(high for high, _ in expected.values()), delta=1e-9 * size)
-            self.assertAlmostEqual(float(row["smallest"]), min(low for _, low in expected.values()), delta=1e-9 * size)
+        check_rows(self, rows)
         for story in combos["stories"]:
             compression = story["columns"]["compression_n"]
             member = report[MEMBERS_KEY]["columns"][compression["member"]]

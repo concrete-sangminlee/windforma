@@ -3,9 +3,12 @@
 from html import escape
 
 from .accidental_torsion import KEY as TORSION_KEY
+from .member_forces import KEY as MEMBERS_KEY
 from .seismic_design import KEY as DESIGN_KEY
 from .time_history import GRAVITY_M_S2
+from .workspace_combinations import COMBINATION_FILE, check_item, combinations_section, facts_row, present
 from .workspace_frame import bar, engines
+from .workspace_members import MEMBER_FILE, suite_section
 from .workspace_seismic_design import DESIGN_FILE, design_banner, design_section, kilo, site_section
 from .workspace_shell import icon, report_actions, report_sheet
 from .workspace_static import static_url
@@ -280,6 +283,16 @@ def suite_checks(summary):
                       'OpenSees, loaded with the story forces of the suite and then with the torsional moments, gives the floor '
                       'displacements and rotations of the floor model, and its columns carry the same story shears and story '
                       f'torques. Largest relative difference {errors["accidental_torsion_relative"]:.1e}.'))
+    if "member_equilibrium" in checks:
+        items.append(("member_equilibrium", "Member forces",
+                      'In every record the largest force of every column and beam end, rebuilt from the floor motion, equals '
+                      'the envelope OpenSees records in that member during the run: largest relative difference '
+                      f'{errors["member_envelope_relative"]:.1e}. For every vibration shape and every torsion case the columns '
+                      'of each story balance the floor forces above, in shear, torsion and overturning: '
+                      f'{errors["member_equilibrium_relative"]:.1e}.'))
+    gravity = check_item(summary)
+    if gravity:
+        items.append(gravity)
     cells = []
     for key, label, text in items:
         passed = bool(checks.get(key))
@@ -312,6 +325,7 @@ def suite_facts(summary):
         ("Records", f'{len(rows)} · {" and ".join(axis.upper() for axis in shaken(summary))} · {span} each'
                     + (" · each run a second time with X and Y exchanged" if exchanged(summary) else "")),
         ("Analysis step", f"{step} · chosen and checked for every record"),
+        *((facts_row(summary),) if facts_row(summary) else ()),
         ("Solvers", f'OpenSees {escape(str(summary["opensees_version"]))}'),
     )
     return '<dl class="fact-grid">' + "".join(f"<div><dt>{label}</dt><dd>{value}</dd></div>" for label, value in facts) + "</dl>"
@@ -328,7 +342,8 @@ def suite_assumptions(summary, sample):
              "their average. " if exchanged(summary) else
              "KDS also asks for each pair to be analysed a second time with its two components exchanged; choose that under "
              "Directions of each record when you set up the run. ")
-    text += "The response has to be combined with gravity loads."
+    text += ("The design member forces are combined with gravity loads above; the special seismic load of KDS 41 17 00 "
+             "§8.1.2.3 is not included." if present(summary) else "The response has to be combined with gravity loads.")
     note = ("The built-in records are synthetic and only demonstrate the workflow; they are not design motions." if sample else "")
     return f'<p class="assumptions">{shared_assumptions(summary)}{text}</p>' + (f'<p class="assumptions">{note}</p>' if note else "")
 
@@ -337,6 +352,9 @@ def suite_downloads(base, summary):
     joiner = "&" if "?" in base else "?"
     files = ((SUITE_RECORD, "Suite record", "JSON"), (SUITE_STORIES, "Story response of every record", "CSV"),
              *(((DESIGN_FILE, "KDS design values of every story", "CSV"),) if DESIGN_KEY in summary else ()),
+             *(((MEMBER_FILE, "Design member forces with the peak of every record", "CSV"),)
+               if MEMBERS_KEY in summary.get(DESIGN_KEY, {}) else ()),
+             *(((COMBINATION_FILE, "Member forces with gravity load combinations", "CSV"),) if present(summary) else ()),
              (MODEL, "Building model", "JSON"))
     return "".join(f'<li><a href="{escape(base + joiner + "file=" + filename)}">{label} <span>{kind}</span></a></li>'
                    for filename, label, kind in files)
@@ -395,6 +413,8 @@ def render_suite(summary, *, heading, back, base, link, sample, digest, extra=""
       the largest value.{twist_note(summary)}</p>{story_table(summary)}</section>
     {torsion_section(summary)}
     {design_section(summary)}
+    {suite_section(summary)}
+    {combinations_section(summary)}
     {gravity_section(summary)}
     <section class="diagnostics" aria-labelledby="checks-heading"><h2 id="checks-heading">Verification</h2>
       <p>Every record is solved three ways: by OpenSees, by an independent Newmark solution of the floor model, and by the
