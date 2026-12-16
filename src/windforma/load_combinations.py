@@ -22,7 +22,7 @@ SLABS = "45_degree_tributary_areas_of_every_panel_applied_as_uniform_pieces"
 SEGMENTS = 16
 PATTERN = 7
 INPUTS = ("live_load_kn_m2", "roof_live_load_kn_m2", "parking_or_assembly")
-DEAD, LIVE, ROOF_LIVE, SEISMIC = "dead", "live", "roof_live", "seismic"
+DEAD, LIVE, ROOF_LIVE, SEISMIC, WIND = "dead", "live", "roof_live", "seismic", "wind"
 CASES = (DEAD, LIVE, ROOF_LIVE)
 REDUCED_LIVE_LIMIT_KN_M2 = 5.0
 REDUCED_LIVE_FACTOR = 0.5
@@ -34,7 +34,7 @@ COMBINATIONS = (
     ("1.7-5", {DEAD: 1.2, SEISMIC: 1.0, LIVE: 1.0}),
     ("1.7-7", {DEAD: 0.9, SEISMIC: 1.0}),
 )
-SYMBOLS = {DEAD: "D", LIVE: "L", ROOF_LIVE: "Lr", SEISMIC: "E"}
+SYMBOLS = {DEAD: "D", LIVE: "L", ROOF_LIVE: "Lr", SEISMIC: "E", WIND: "W"}
 
 
 def read_gravity(values) -> dict:
@@ -55,9 +55,9 @@ def live_factor(gravity: dict) -> float:
     return REDUCED_LIVE_FACTOR if reduced else 1.0
 
 
-def factors(live: float) -> list:
+def factors(live: float, combinations=COMBINATIONS) -> list:
     return [(name, {case: live if case == LIVE and name in REDUCIBLE else value for case, value in terms.items()})
-            for name, terms in COMBINATIONS]
+            for name, terms in combinations]
 
 
 def formula(terms: dict) -> str:
@@ -202,8 +202,8 @@ def seismic_forces(report: dict, design_factors: dict, amplified: bool, category
 def extremes(cases: dict, seismic, terms: dict):
     import numpy as np
 
-    high = np.zeros_like(seismic)
-    low = np.zeros_like(seismic)
+    high = np.zeros_like(cases[DEAD])
+    low = np.zeros_like(cases[DEAD])
     for case, factor in terms.items():
         if case == SEISMIC:
             high, low = high + factor * seismic, low - factor * seismic
@@ -215,13 +215,14 @@ def extremes(cases: dict, seismic, terms: dict):
     return high, low
 
 
-def envelopes(block: dict, seismic: dict, live: float) -> dict:
+def envelopes(block: dict, seismic: dict, live: float, combinations=COMBINATIONS, others=None) -> dict:
     import numpy as np
 
     table = {}
     for kind in ("columns", "beams"):
         cases = {case: np.array(block["cases"][case][kind]) for case in CASES}
-        rows = [(name, *extremes(cases, seismic[kind], terms)) for name, terms in factors(live)]
+        cases.update({case: values[kind] for case, values in (others or {}).items()})
+        rows = [(name, *extremes(cases, seismic[kind], terms)) for name, terms in factors(live, combinations)]
         highs, lows = np.array([row[1] for row in rows]), np.array([row[2] for row in rows])
         table[kind] = {"cases": cases, "seismic": seismic[kind], "combinations": rows,
                        "high": highs.max(axis=0), "high_by": first_largest_along(highs),
@@ -285,6 +286,25 @@ def design_block(report: dict, design_factors: dict, amplified: bool, category: 
     }
 
 
+def csv_text(members: dict, table: dict, names: list, lateral_name: str, lateral: dict) -> str:
+    buffer = StringIO(newline="")
+    writer = csv.writer(buffer, lineterminator="\n")
+    writer.writerow(("member", "story_id", "x_m", "y_m", "end_x_m", "end_y_m", "force", "dead", "live", "roof_live",
+                     lateral_name, *(f"{name}_{side}" for name in names for side in ("largest", "smallest")),
+                     "largest", "largest_by", "smallest", "smallest_by"))
+    for kind, forces in (("columns", COLUMN_FORCES), ("beams", BEAM_FORCES)):
+        rows = table[kind]
+        for index, member in enumerate(members[kind]):
+            place = member_forces.member_place(kind, member)
+            for component, name in enumerate(forces):
+                values = [value for _, high, low in rows["combinations"] for value in (high[index, component], low[index, component])]
+                writer.writerow((*place, name, *(rows["cases"][case][index, component] for case in CASES),
+                                 lateral[kind][index, component], *values,
+                                 rows["high"][index, component], names[rows["high_by"][index, component]],
+                                 rows["low"][index, component], names[rows["low_by"][index, component]]))
+    return buffer.getvalue()
+
+
 def combination_csv(report: dict, design: dict) -> str:
     combos = design[DESIGN_KEY]
     members_design = design[member_forces.KEY]
@@ -292,21 +312,5 @@ def combination_csv(report: dict, design: dict) -> str:
                                 members_design["torsion"] == member_forces.AMPLIFIED_PART,
                                 members_design["seismic_design_category"])
     table = envelopes(report[KEY], seismic, combos["live_load_factor"])
-    names = [row["equation"] for row in combos["combinations"]]
-    buffer = StringIO(newline="")
-    writer = csv.writer(buffer, lineterminator="\n")
-    writer.writerow(("member", "story_id", "x_m", "y_m", "end_x_m", "end_y_m", "force", "dead", "live", "roof_live",
-                     "seismic_design", *(f"{name}_{side}" for name in names for side in ("largest", "smallest")),
-                     "largest", "largest_by", "smallest", "smallest_by"))
-    block = report[member_forces.KEY]
-    for kind, forces in (("columns", COLUMN_FORCES), ("beams", BEAM_FORCES)):
-        rows = table[kind]
-        for index, member in enumerate(block[kind]):
-            place = member_forces.member_place(kind, member)
-            for component, name in enumerate(forces):
-                values = [value for _, high, low in rows["combinations"] for value in (high[index, component], low[index, component])]
-                writer.writerow((*place, name, *(rows["cases"][case][index, component] for case in CASES),
-                                 rows["seismic"][index, component], *values,
-                                 rows["high"][index, component], names[rows["high_by"][index, component]],
-                                 rows["low"][index, component], names[rows["low_by"][index, component]]))
-    return buffer.getvalue()
+    return csv_text(report[member_forces.KEY], table, [row["equation"] for row in combos["combinations"]], "seismic_design",
+                    seismic)

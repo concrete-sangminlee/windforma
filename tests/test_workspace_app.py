@@ -15,7 +15,8 @@ import unittest
 from unittest.mock import patch
 
 from windforma import (
-    desktop, foam_docker, system_check, workspace_frame, workspace_spectrum, workspace_suite, workspace_time_history,
+    desktop, foam_docker, system_check, wind_combinations, workspace_frame, workspace_spectrum, workspace_suite,
+    workspace_time_history,
 )
 from windforma.config import Job
 from windforma.frame_analysis import MAX_LINES
@@ -202,6 +203,14 @@ class ServerTests(unittest.TestCase):
             self.assertIn("frame-history.csv", headers["Content-Disposition"])
             self.assertEqual(len(body.decode().splitlines()), 1 + len(RECORD["time_s"]) * len(RECORD["levels"]))
             self.assertEqual(workspace.get("/example/frame-analysis?file=frame-model.json")[2], FRAME_MODEL.read_bytes())
+            status, headers, body = workspace.get("/example/frame-analysis?file=load-combinations.csv")
+            self.assertEqual((status, body.decode()), (200, wind_combinations.combination_csv(RECORD)))
+            self.assertIn("load-combinations.csv", headers["Content-Disposition"])
+            page = workspace.get("/example/frame-analysis")[2].decode()
+            for expected in ('aria-labelledby="combinations-heading"', "Member forces with gravity loads",
+                             'href="/example/frame-analysis?file=load-combinations.csv"',
+                             "Member forces under every load combination", "Gravity loads · passed"):
+                self.assertIn(expected, page)
             self.assertEqual(workspace.get("/example/frame-analysis?file=inputs.json")[0], 400)
             self.assertEqual(workspace.get("/frame-analysis?name=tower&result=" + "0" * 64)[0], 404)
 
@@ -1651,7 +1660,34 @@ class FrameFormTests(unittest.TestCase):
         for value in ("0", "-1", "101", "tight"):
             with self.subTest(limit=value), self.assertRaises(ValueError):
                 workspace_frame.drift_limit({"drift_limit": value})
+        self.assertEqual(workspace_frame.combination_options(VALUES), [])
+        self.assertEqual(workspace_frame.combination_options({**VALUES, "live_load": " 2.5 ", "wind_multiplier": "2"}),
+                         ["--live-load", "2.5", "--wind-load-multiplier", "2.0"])
+        self.assertEqual(workspace_frame.combination_options(
+            {"live_load": "6", "roof_live_load": "1", "wind_multiplier": "1.8", "parking_or_assembly": "yes"}),
+            ["--live-load", "6.0", "--roof-live-load", "1.0", "--wind-load-multiplier", "1.8", "--parking-or-assembly"])
+        for values, message in (({"roof_live_load": "1"}, "or clear the roof live load and the parking box"),
+                                ({"parking_or_assembly": "yes"}, "or clear the roof live load and the parking box"),
+                                ({"live_load": "2.5"}, "need both the live load of the floors and the multiplier"),
+                                ({"wind_multiplier": "2"}, "need both the live load of the floors and the multiplier"),
+                                ({"live_load": "plenty", "wind_multiplier": "2"}, "live load must be a number"),
+                                ({"live_load": "-1", "wind_multiplier": "2"}, "live load must be zero or more"),
+                                ({"live_load": "2.5", "roof_live_load": "nan", "wind_multiplier": "2"}, "roof live load must be"),
+                                ({"live_load": "2.5", "wind_multiplier": "strong"}, "multiplier of the wind loads must be a number"),
+                                ({"live_load": "2.5", "wind_multiplier": "0"}, "multiplier of the wind loads must be above zero"),
+                                ({"live_load": "2.5", "wind_multiplier": "inf"}, "multiplier of the wind loads must be above zero")):
+            with self.subTest(values=values), self.assertRaisesRegex(ValueError, message):
+                workspace_frame.combination_options(values)
         form = workspace_frame.setup_form("tower <a>", "k", "t", STORIES, {**VALUES, "lines_x": '"><b>'}, "Check <this>")
+        for expected in ("Load combinations with gravity (optional)", 'name="live_load" type="number" step="any" min="0" value=""',
+                         'name="roof_live_load"', 'name="wind_multiplier"', "Design wind load ÷ CFD load",
+                         '<input type="checkbox" name="parking_or_assembly" value="yes">'):
+            self.assertIn(expected, form)
+        kept = workspace_frame.setup_form("tower", "k", "t", STORIES, {**VALUES, "live_load": "2.5", "wind_multiplier": "2",
+                                                                      "parking_or_assembly": "yes"})
+        for expected in ('name="live_load" type="number" step="any" min="0" value="2.5"',
+                         'name="parking_or_assembly" value="yes" checked'):
+            self.assertIn(expected, kept)
         self.assertIn('value="tower &lt;a&gt;"', form)
         self.assertIn("Check &lt;this&gt;", form)
         self.assertNotIn('"><b>', form)
@@ -1666,8 +1702,37 @@ class FrameFormTests(unittest.TestCase):
         self.assertIn("All verification checks passed", page)
         self.assertIn("The pressure case has changed", page)
         self.assertEqual(page.count("data-show-mode="), len(RECORD["modes"]))
-        self.assertEqual(page.count('<th scope="row">L'), 2 * len(RECORD["levels"]))
+        self.assertEqual(page.count('<th scope="row">L'), 3 * len(RECORD["levels"]))
         self.assertNotIn(' style="', page)
+        for expected in (
+                'aria-labelledby="combinations-heading"', "The largest column compression is <strong>6,500 kN</strong>",
+                "in story L01 at the column at x -3 m, y 0 m, under 1.2D + 1.6L + 0.5Lr (KDS 41 12 00 Eq. 1.7-2)",
+                "The combinations with the wind govern somewhere for: column moment, column shear, beam end moment.",
+                "No column goes into tension, not even under the lightest gravity with the wind, 0.9D + 1.0W.",
+                "lets its factor in Eq. (1.7-3) and (1.7-4) drop to 0.5",
+                "wind from 45°, multiplied by <strong>2</strong>, the multiplier entered for this analysis",
+                "<li><span>Eq. 1.7-3</span> 1.2D + 1.6Lr + 0.5W</li>", "<li><span>Eq. 1.7-4</span> 1.2D + 1.0W + 0.5L + 0.5Lr</li>",
+                "<li><span>Eq. 1.7-6</span> 0.9D + 1.0W</li>", "the wind acts in its one direction or not at all",
+                "so the multiplier is yours to", "Only this wind direction is combined",
+                "Gravity loads · passed", "Gravity load enters only the load combinations above;",
+                "<dt>Gravity loads</dt><dd>D floor weight · L 2.5 kN/m² · L<sub>r</sub> 1 kN/m² · factor on L 0.5</dd>"):
+            self.assertIn(expected, page)
+        self.assertNotIn("Eq. 1.7-3W", page)
+        plain = {key: value for key, value in RECORD.items() if key not in ("gravity_member_forces", "load_combinations")}
+        plain["checks"] = {key: value for key, value in RECORD["checks"].items() if key != "gravity_equilibrium"}
+        without = workspace_frame.render_frame(plain, heading="h", context="c", back=("Back", "/"), data_url="/d", downloads=[],
+                                               digest="d" * 64)
+        self.assertEqual(without.count('<th scope="row">L'), 2 * len(RECORD["levels"]))
+        for missing in ("combinations-heading", "Gravity loads", "load combinations above"):
+            self.assertNotIn(missing, without)
+        self.assertIn("Gravity load,\n      second-order (P-Δ) effects", without)
+        lifted = json.loads(json.dumps(RECORD))
+        lifted["load_combinations"] = wind_combinations.design_block(RECORD["members"], RECORD["gravity_member_forces"], 60.0)
+        pulled = workspace_frame.render_frame(lifted, heading="h", context="c", back=("Back", "/"), data_url="/d", downloads=[],
+                                              digest="d" * 64)
+        for expected in ("Under 0.9D + 1.0W a column pulls up: <strong>", "so its foundation and splices have to hold it down",
+                         '<th scope="col">Column tension (kN)</th>', "multiplied by <strong>60</strong>"):
+            self.assertIn(expected, pulled)
         review = workspace_frame.render_frame(
             {**RECORD, "verified": False, "checks": {**RECORD["checks"], "modal_frequencies": False}}, heading="h", context="c",
             back=("Back", "/"), data_url="/d", downloads=[], digest="d" * 64)
@@ -1695,7 +1760,18 @@ class FrameFormTests(unittest.TestCase):
             for filename, raw in ((workspace_frame.MODEL, model), (workspace_frame.LOADS, loads), (workspace_frame.SCHEDULE, schedule)):
                 digest = record["sha256"][workspace_frame.INPUT_HASHES[filename]]
                 self.assertEqual(workspace_frame.read_saved_file(folder / filename, digest), raw)
-            self.assertEqual([saved for saved, _ in workspace_frame.saved_frames(case)], [key])
+            combined = workspace_frame.run_frame_analysis(
+                case, loads, schedule, model, source, None, workspace_frame.combination_options(
+                    {"live_load": "2.5", "roof_live_load": "1", "wind_multiplier": "2"}))
+            kept = json.loads(workspace_frame.read_saved_file(
+                workspace_frame.saved_folder(case, combined) / workspace_frame.RECORD, combined))
+            self.assertTrue(kept["verified"] and kept["checks"]["gravity_equilibrium"])
+            self.assertEqual(kept["gravity_member_forces"]["inputs"], RECORD["gravity_member_forces"]["inputs"])
+            self.assertEqual(kept["load_combinations"]["combinations"], RECORD["load_combinations"]["combinations"])
+            self.assertEqual(kept["load_combinations"]["wind_load_multiplier"], 2.0)
+            self.assertEqual(kept["members"], record["members"])
+            self.assertNotIn("load_combinations", record)
+            self.assertEqual({saved for saved, _ in workspace_frame.saved_frames(case)}, {key, combined})
             self.assertIn(key[:10], workspace_frame.saved_links(case, "project"))
             (folder / workspace_frame.MODEL).write_bytes(b"{}")
             with self.assertRaisesRegex(ValueError, "fingerprint"):

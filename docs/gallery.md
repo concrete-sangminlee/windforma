@@ -78,6 +78,10 @@ Ninety columns and 120 beams carry the 45° story loads. Switch between the load
 
 ![The tower moment frame under CFD story loads with its drift profile and roof displacement history](images/workspace-frame-analysis.jpg)
 
+With a live load and a wind load multiplier, the same page combines the wind forces of every column and beam with the weight they carry. [Member forces with gravity loads](frame-analysis.md#member-forces-with-gravity-loads)
+
+![Member forces with gravity loads of the bundled tower: the reading, the loads, the combinations and the largest combined forces of every story](images/workspace-wind-combinations.jpg)
+
 ## Inspect a pressure face
 
 Choose **Target building → Minimum Cp**. The roof marker identifies face 101. Its gauge pressure is −257.54 Pa, and its coordinates take you to data row 102 in the original pressure CSV. [Open the walkthrough](user-guide.md#your-first-result) · [Mobile view](images/workspace-pressure-face-mobile.jpg)

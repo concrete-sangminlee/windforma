@@ -205,6 +205,8 @@ def main() -> None:
                     capture("/example", "workspace-pressure-studio.jpg", 860)
                     capture("/example", "workspace-flow-domain.jpg", 860, prepare=flow_domain, clip="#case-geometry")
                     capture("/example/frame-analysis", "workspace-frame-analysis.jpg", 1130, step=400)
+                    capture("/example/frame-analysis", "workspace-wind-combinations.jpg", 2000,
+                            clip='section[aria-labelledby="combinations-heading"]', width=1440)
                     capture("/time-history", "workspace-time-history-setup.jpg", 1930)
                     capture("/example/time-history", "workspace-time-history.jpg", 1290, step=974)
                     capture("/time-history", "workspace-time-history-scaling.jpg", 1000, prepare=scaled_earthquake,

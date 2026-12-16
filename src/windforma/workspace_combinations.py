@@ -69,7 +69,7 @@ def reading(report, combos):
     return text + '</p>'
 
 
-def loads_note(report, combos):
+def gravity_loads(report, combos, equations):
     gravity = report[KEY]
     inputs, loads = gravity["inputs"], gravity["floor_load_n_m2"]
     dead = sorted({round(value / 1000, 2) for value in loads[DEAD]})
@@ -77,16 +77,23 @@ def loads_note(report, combos):
     if combos["live_load_factor"] == REDUCED_LIVE_FACTOR:
         factor = (f'The live load is {inputs["live_load_kn_m2"]:g} kN/m², no more than '
                   f'{combos["reduced_live_limit_kn_m2"]:g} kN/m², and the floors are not parking or public assembly, so '
-                  f'KDS 41 12 00 1.7.1 (2) lets its factor in Eq. (1.7-3) and (1.7-5) drop to {REDUCED_LIVE_FACTOR:g}.')
+                  f'KDS 41 12 00 1.7.1 (2) lets its factor in Eq. {equations} drop to {REDUCED_LIVE_FACTOR:g}.')
     else:
-        factor = 'The live load keeps its full factor of 1.0 in Eq. (1.7-3) and (1.7-5).'
-    return (f'<p>Dead load D is the floor weight of the model spread over the plan, {dead_text} kN/m². Live load L is '
+        factor = f'The live load keeps its full factor of 1.0 in Eq. {equations}.'
+    return (f'Dead load D is the floor weight of the model spread over the plan, {dead_text} kN/m². Live load L is '
             f'{inputs["live_load_kn_m2"]:g} kN/m² on every floor below the roof and roof live load L<sub>r</sub> '
-            f'{inputs["roof_live_load_kn_m2"]:g} kN/m² on the roof. {factor} E is the design member force of the earthquake '
-            f'above, with both directions and the accidental torsion. Combinations:</p>'
-            '<ul class="combination-list">' + "".join(
-                f'<li><span>Eq. {escape(row["equation"])}</span> {escape(row["formula"])}</li>' for row in combos["combinations"])
-            + '</ul>')
+            f'{inputs["roof_live_load_kn_m2"]:g} kN/m² on the roof. {factor}')
+
+
+def combination_list(combos):
+    return '<ul class="combination-list">' + "".join(
+        f'<li><span>Eq. {escape(row.get("clause_equation", row["equation"]))}</span> {escape(row["formula"])}</li>'
+        for row in combos["combinations"]) + '</ul>'
+
+
+def loads_note(report, combos):
+    return (f'<p>{gravity_loads(report, combos, "(1.7-3) and (1.7-5)")} E is the design member force of the earthquake '
+            f'above, with both directions and the accidental torsion. Combinations:</p>{combination_list(combos)}')
 
 
 def shown(combos):
@@ -127,14 +134,18 @@ def combinations_section(report):
       {story_table(combos)}
       <p class="assumptions">KDS 41 17 00:2022 §8.1.2.1 sends the strength design combinations with the earthquake to the
       design loads of KDS 41 10 15, §1.5; its §14.4.2 names the same combinations as KDS 41 12 00, §1.7, which is the text
-      Windforma follows. The slabs are not modelled: the load of every floor panel reaches its four edge beams by the
-      45° rule, as triangles and trapezoids applied in {report[KEY]["segments_per_beam"]} uniform pieces per beam. The
-      gravity analysis is linear and first-order and every live load covers a whole floor. The whole floor weight of
-      the model is spread over the plan, including the part that belongs to the beams and columns, so their self-weight
-      is not added a second time. Wind, snow, rain, earth pressure,
+      Windforma follows. {gravity_model(report)} Wind, snow, rain, earth pressure,
       temperature and construction loads are not combined, and nor are the allowable stress combinations of 1.7.2, the
       special seismic load of KDS 41 17 00 §8.1.2.3 or the vertical seismic force of §8.1.4. Pattern live loads that skip
       spans, which the concrete and steel design codes ask for, are not applied.</p></section>'''
+
+
+def gravity_model(report):
+    return (f'The slabs are not modelled: the load of every floor panel reaches its four edge beams by the 45° rule, as '
+            f'triangles and trapezoids applied in {report[KEY]["segments_per_beam"]} uniform pieces per beam. The gravity '
+            'analysis is linear and first-order and every live load covers a whole floor. The whole floor weight of the '
+            'model is spread over the plan, including the part that belongs to the beams and columns, so their self-weight '
+            'is not added a second time.')
 
 
 def tension_note(combos):

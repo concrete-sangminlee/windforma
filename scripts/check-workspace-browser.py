@@ -18,7 +18,8 @@ from windforma.stl_transform import ascii_surface
 from windforma.surface_preview import PREVIEW_FOLDER
 from windforma.workspace_design import calculate_worksheet
 from windforma.workspace_example import (
-    EXAMPLE_SCHEDULE, FRAME_RECORD, GUST_HISTORY, SEISMIC_RECORD, SPECTRUM_RECORD, SUITE_RECORD, SUITE_RECORDS, TOWER,
+    EXAMPLE_SCHEDULE, FRAME_COMBINATION, FRAME_RECORD, GUST_HISTORY, SEISMIC_RECORD, SPECTRUM_RECORD, SUITE_RECORD,
+    SUITE_RECORDS, TOWER,
 )
 from windforma.workspace_runs import STL_MESH_ATTEMPT, verify_workspace_stl_mesh
 
@@ -428,8 +429,8 @@ def check_member_values(report, path: Path) -> None:
     assert members["columns"][largest["member"]]["story"] == report["levels"][0]["id"]
 
 
-def check_combination_table(page, report) -> None:
-    combos = report["seismic_design"]["load_combinations"]
+def check_combination_table(page, report, combos=None) -> None:
+    combos = combos or report["seismic_design"]["load_combinations"]
     formulas = {row["equation"]: row["formula"] for row in combos["combinations"]}
     page.get_by_role("heading", name="Member forces with gravity loads").wait_for()
     table = page.get_by_role("region", name="Largest combined member forces of every story")
@@ -483,6 +484,46 @@ def check_combination_values(report, path: Path, members_path: Path, live: float
     ground = [row for row in rows if row["member"] == "column" and row["story_id"] == report["levels"][0]["id"]
               and row["force"] == "axial_n"]
     assert abs(sum(float(row["dead"]) for row in ground) + weight) <= 1e-9 * weight
+
+
+def check_wind_combination_values(report, raw: bytes, members: bytes, live: float, roof: float, multiplier: float) -> None:
+    gravity, combos = report["gravity_member_forces"], report["load_combinations"]
+    assert report["checks"]["gravity_equilibrium"] and report["errors"]["gravity_equilibrium_relative"] <= 1e-9
+    assert gravity["inputs"] == {"live_load_kn_m2": live, "roof_live_load_kn_m2": roof, "parking_or_assembly": False}
+    assert combos["wind_load_multiplier"] == multiplier and combos["code"] == "KDS 41 12 00"
+    factor = combos["live_load_factor"]
+    assert factor == (0.5 if live <= 5 else 1.0)
+    weight = 9.80665 * sum(level["mass_kg"] for level in report["levels"])
+    rows = list(csv.DictReader(StringIO(raw.decode())))
+    listed = {(row["x_m"], row["y_m"], row["story_or_level"]): row for row in csv.DictReader(StringIO(members.decode()))
+              if row["member"] == "column"}
+    names = [row["equation"] for row in combos["combinations"]]
+    assert names == ["1.7-1", "1.7-2", "1.7-3", "1.7-3W", "1.7-4", "1.7-6"]
+    for row in rows:
+        d, l, r, w = (float(row[key]) for key in ("dead", "live", "roof_live", "wind_design"))
+        if row["member"] == "column" and row["force"] in ("axial_n", "shear_x_n", "shear_y_n", "torsion_nm"):
+            source = float(listed[(row["x_m"], row["y_m"], row["story_id"])][row["force"]])
+            assert abs(w - multiplier * source) <= 1e-9 * max(abs(w), 1.0), row
+
+        def worst(base, *terms):
+            return base + sum(max(term, 0.0) for term in terms), base + sum(min(term, 0.0) for term in terms)
+
+        sums = {"1.7-1": (1.4 * d, 1.4 * d), "1.7-2": worst(1.2 * d, 1.6 * l, 0.5 * r),
+                "1.7-3": worst(1.2 * d, 1.6 * r, factor * l), "1.7-3W": worst(1.2 * d, 1.6 * r, 0.5 * w),
+                "1.7-4": worst(1.2 * d, w, factor * l, 0.5 * r), "1.7-6": worst(0.9 * d, w)}
+        size = max(abs(d), abs(l), abs(r), abs(w), 1.0)
+        for name, (high, low) in sums.items():
+            assert abs(float(row[f"{name}_largest"]) - high) <= 1e-9 * size, (row, name)
+            assert abs(float(row[f"{name}_smallest"]) - low) <= 1e-9 * size, (row, name)
+        assert abs(float(row["largest"]) - max(high for high, _ in sums.values())) <= 1e-9 * size
+        assert abs(float(row["smallest"]) - min(low for _, low in sums.values())) <= 1e-9 * size
+    ground = [row for row in rows if row["member"] == "column" and row["story_id"] == report["levels"][0]["id"]
+              and row["force"] == "axial_n"]
+    assert abs(sum(float(row["dead"]) for row in ground) + weight) <= 1e-9 * weight
+    for story in combos["stories"]:
+        own = [row for row in rows if row["member"] == "column" and row["story_id"] == story["id"] and row["force"] == "axial_n"]
+        pressed = -min(float(row["smallest"]) for row in own)
+        assert abs(story["columns"]["compression_n"]["value"] - pressed) <= 1e-9 * pressed, story["id"]
 
 
 def check_response_spectrum(page, url: str, output: Path, *, accessibility: bool) -> None:
@@ -936,6 +977,22 @@ def check_example_frame(page, url: str, output: Path, *, accessibility: bool) ->
     with page.expect_download() as receipt:
         page.get_by_role("link", name="Analysis record").click()
     assert receipt.value.path().read_bytes() == FRAME_RECORD.read_bytes()
+    check_combination_table(page, record, record["load_combinations"])
+    assert page.locator('[data-state="passed"]').filter(has_text="Gravity loads").count() == 1
+    tables = {}
+    for label, filename in (("Member forces under every load combination", "load-combinations.csv"),
+                            ("Member end forces", "frame-members.csv")):
+        with page.expect_download() as receipt:
+            page.get_by_role("region", name="Analysis files").get_by_role("link", name=label).click()
+        assert receipt.value.suggested_filename == filename
+        tables[filename] = receipt.value.path().read_bytes()
+    choice = FRAME_COMBINATION
+    options = ["--live-load", str(choice["live_load_kn_m2"]), "--roof-live-load", str(choice["roof_live_load_kn_m2"]),
+               "--wind-load-multiplier", str(choice["wind_load_multiplier"])]
+    check_close_table(tables["load-combinations.csv"], subprocess.check_output(
+        [sys.executable, "-m", "windforma", "analyze-frame", *options, "--format", "combinations-csv"]))
+    check_wind_combination_values(record, tables["load-combinations.csv"], tables["frame-members.csv"], choice["live_load_kn_m2"],
+                                  choice["roof_live_load_kn_m2"], choice["wind_load_multiplier"])
     assert page.evaluate("document.documentElement.scrollWidth === innerWidth")
     check_printed_report(page, output, "example-frame", FRAME_RECORD.read_bytes(), view=True)
     if accessibility:
@@ -1288,6 +1345,13 @@ def check_project_frame(page, url: str, case: Path, output: Path, *, accessibili
     assert invalid.value.status == 422 and form.locator('input[name="mass_0"]').input_value() == "180"
     assert "between 2 and" in page.get_by_role("alert").inner_text()
     form.get_by_label("Column lines along Y (m)").fill("-6, -1.5, 3")
+    form.get_by_label("Live load of the floors (kN/m², optional)").fill("3")
+    with page.expect_response(lambda r: r.request.method == "POST" and r.url.endswith("/frame-analysis")) as invalid:
+        form.get_by_role("button", name="Run frame analysis").click()
+    assert invalid.value.status == 422 and form.locator('input[name="live_load"]').input_value() == "3"
+    assert "need both the live load of the floors and the multiplier" in page.get_by_role("alert").inner_text()
+    form.get_by_label("Roof live load (kN/m²)").fill("1")
+    form.get_by_label("Design wind load ÷ CFD load").fill("2.2")
     start = perf_counter()
     form.get_by_role("button", name="Run frame analysis").click()
     page.get_by_text("All verification checks passed", exact=True).wait_for(timeout=120_000)
@@ -1296,7 +1360,9 @@ def check_project_frame(page, url: str, case: Path, output: Path, *, accessibili
     assert page.evaluate("document.documentElement.scrollWidth === innerWidth")
     files = {}
     for label, filename in (("Analysis record", "frame-response.json"), ("Floor time histories", "frame-history.csv"),
-                            ("Member end forces", "frame-members.csv"), ("Frame model inputs", "frame-model.json"),
+                            ("Member end forces", "frame-members.csv"),
+                            ("Member forces under every load combination", "load-combinations.csv"),
+                            ("Frame model inputs", "frame-model.json"),
                             ("Story loads", "story-loads.csv"), ("Floor node schedule", "node-schedule.csv")):
         with page.expect_download() as receipt:
             page.get_by_role("region", name="Analysis files").get_by_role("link", name=label).click()
@@ -1304,12 +1370,17 @@ def check_project_frame(page, url: str, case: Path, output: Path, *, accessibili
         files[filename] = output / ("frame-" + filename.removeprefix("frame-"))
         receipt.value.save_as(files[filename])
     args = [sys.executable, "-m", "windforma", "analyze-frame", "--case", case, "--loads", files["story-loads.csv"],
-            "--schedule", files["node-schedule.csv"], "--model", files["frame-model.json"], "--drift-limit-pct", "0.2"]
+            "--schedule", files["node-schedule.csv"], "--model", files["frame-model.json"], "--drift-limit-pct", "0.2",
+            "--live-load", "3", "--roof-live-load", "1", "--wind-load-multiplier", "2.2"]
     raw = files["frame-response.json"].read_bytes()
     assert subprocess.check_output(args) == raw
     assert subprocess.check_output([*args, "--format", "history-csv"]) == files["frame-history.csv"].read_bytes()
     assert subprocess.check_output([*args, "--format", "member-csv"]) == files["frame-members.csv"].read_bytes()
+    assert subprocess.check_output([*args, "--format", "combinations-csv"]) == files["load-combinations.csv"].read_bytes()
     record = json.loads(raw)
+    check_combination_table(page, record, record["load_combinations"])
+    check_wind_combination_values(record, files["load-combinations.csv"].read_bytes(), files["frame-members.csv"].read_bytes(),
+                                  3.0, 1.0, 2.2)
     assert record["kind"] == "opensees_frame_response" and all(record["checks"].values())
     assert record["load_case"] == case.name and record["drift_check"]["limit_pct"] == 0.2
     assert len(record["levels"]) == 4 and record["frame"]["column_count"] == 36
