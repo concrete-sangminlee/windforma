@@ -16,7 +16,7 @@ from windforma.cli import main
 from windforma.member_forces import (
     AMPLIFIED_PART, BEAM_FORCES, COLUMN_FORCES, EACH_DIRECTION, HUNDRED_THIRTY, KEY, ORTHOGONAL_SHARE, PEAK, SIMULTANEOUS, SRSS,
     TIME_HISTORY, TORSION_PART, combined, design_block, design_forces, envelope_error, history_member_csv, history_peaks, influence,
-    member_csv, orthogonal, simultaneous,
+    first_largest, first_largest_along, largest, member_csv, orthogonal, simultaneous,
 )
 from windforma.seismic_design import KEY as DESIGN_KEY, spectrum_design_values
 from windforma.time_history import GRAVITY_KEY, LIMITS, analyze_ground_motion
@@ -138,6 +138,17 @@ class CombinationTests(unittest.TestCase):
         np.testing.assert_allclose(raised["effects"]["columns"]["torsion"]["y"][0][:2], [1.0, 0.5])
         np.testing.assert_allclose(raised["effects"]["columns"]["records"][0][:2], [5.0, 2.0])
 
+    def test_members_that_tie_within_a_billionth_keep_the_first_place(self):
+        import numpy as np
+
+        values = np.array([[1.0, 3.0], [3.0 + 1e-12, 2.0], [3.0 + 1e-6, 1.0]])
+        self.assertEqual(tuple(map(int, first_largest(values[:2]))), (0, 1))
+        self.assertEqual(tuple(map(int, first_largest(values[1::-1]))), (0, 0))
+        self.assertEqual(tuple(map(int, first_largest(values))), (2, 0))
+        self.assertEqual(largest(values[:2], ("first", "second"), [0, 1]), (0, "second", 3.0 + 1e-12))
+        self.assertEqual(largest(values[1::-1], ("first", "second"), [0, 1]), (0, "first", 3.0 + 1e-12))
+        self.assertEqual(first_largest_along(np.array([[2.0, 5.0, -1.0], [2.0 + 1e-12, 5.1, -1.0 - 1e-12]])).tolist(), [0, 1, 0])
+
 
 @unittest.skipUnless(HAS_NUMPY, "requires numpy")
 class RecordedMemberForceTests(unittest.TestCase):
@@ -190,7 +201,7 @@ class RecordedMemberForceTests(unittest.TestCase):
         place = RECORD[KEY]["columns"][first["member"]]
         match = [row for row in rows if row["member"] == "column" and row["story_id"] == "L01" and row["force"] == "axial_n"
                  and float(row["x_m"]) == place["x_m"] and float(row["y_m"]) == place["y_m"]]
-        self.assertEqual(float(match[0]["combined_100_30"]), first["value"])
+        self.assertAlmostEqual(float(match[0]["combined_100_30"]), first["value"], delta=1e-9 * first["value"])
 
     def test_record_without_member_forces_still_gives_design_values(self):
         report = copy.deepcopy(RECORD)

@@ -446,11 +446,13 @@ The design values above are story values. A column or a beam has to be designed 
 
 The forces are those of the earthquake alone, without sign. Enter a live load to [combine them with gravity](#member-forces-with-gravity-loads); member design itself stays with you.
 
+The table of every story names the member that carries the largest force. Symmetric members carry the same force, and rounding differs between computers in the last digits. Where several members come within one billionth of the largest value, the table states that largest value and names the first of them in the order of `member-forces.csv`, so the same model names the same member everywhere. The tables of the load combinations and of the ground motion records follow the same rule, also between two combinations or two senses that give the same value.
+
 ![Seismic member forces of the bundled response spectrum analysis: the reading and the largest design forces of every story](images/workspace-member-forces.jpg)
 
 **Verification.** In every mode and every torsion case, the column forces of every story are summed and compared with the floor forces above that story. This covers both shears, the torque about the vertical axis and the overturning moment about X and about Y. The largest relative difference is in the analysis record as `member_equilibrium_relative` and has to stay below 10<sup>−6</sup>; in the bundled example it is 7 × 10<sup>−12</sup>. The tests also take a one-story, one-bay frame of square plan. There every column carries a quarter of the story shear, its two end moments add up to that shear times the story height, and its axial force closes the overturning moment.
 
-**The bundled example.** The corner column of the first story at x = 6 m, y = 6.5 m:
+**The bundled example.** The corner column of the first story at x = −6 m, y = −6.5 m:
 
 | | Along X | Along Y |
 | --- | --- | --- |
@@ -534,7 +536,7 @@ With a live load, the result is combined with gravity exactly as in [Member forc
 - *Member force peaks.* OpenSees keeps its own record of the largest force in every member during the transient run, through an envelope recorder that is independent of the floor motion Windforma uses. The two sets of peaks have to agree: `member_envelope_relative`, at most 10<sup>−6</sup>. In the bundled example the largest difference is 6 × 10<sup>−12</sup> of the largest force. The midspan moment of a beam is not part of that record; it follows from the two end moments.
 - The tests take a one-story, one-bay frame of square plan shaken along X. The peak shear of every column is a quarter of the peak base shear, its two end moments add up to that shear times the story height, the beam shear equals twice its end moment over the span and the column axial force, and doubling the record doubles every peak. A test that skews the rebuilt forces by 0.1 % makes the peak check fail.
 
-**The bundled example.** The corner column of the first story at x = 6 m, y = −6.5 m, in the seven records of the bundled suite:
+**The bundled example.** The corner column of the first story at x = −6 m, y = 6.5 m, in the seven records of the bundled suite:
 
 | Step | Axial force |
 | --- | --- |

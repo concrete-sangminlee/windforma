@@ -23,6 +23,7 @@ END_FORCES = 12
 COLUMN_ENDS = (8, 6, 7, 11, 3, 4, 9, 10)
 PEAK_ENTRIES = 2_000_000
 ENVELOPE_DIGITS = 16
+TIE_RELATIVE = 1e-9
 COMBINED_CATEGORIES = ("D",)
 TORSION_PART, AMPLIFIED_PART = "accidental_torsion", "amplified_accidental_torsion"
 
@@ -275,7 +276,7 @@ def simultaneous(block: dict, factor: float, amplified: bool) -> dict:
         shaken = factor * np.array(block["design"][kind])
         twisted = np.array([factor * np.abs(np.array(twists[axis][parts[axis]][kind])) for axis in axes])
         effects[kind] = {"records": shaken, "torsion": dict(zip(axes, twisted, strict=True))}
-        rules[kind] = {SIMULTANEOUS: (shaken + twisted.max(axis=0), np.array(axes)[twisted.argmax(axis=0)])}
+        rules[kind] = {SIMULTANEOUS: (shaken + twisted.max(axis=0), np.array(axes)[first_largest_along(twisted)])}
     return {"axes": axes, "torsion": AMPLIFIED_PART if AMPLIFIED_PART in parts.values() else TORSION_PART,
             "effects": effects, "rules": rules, "governing": SIMULTANEOUS}
 
@@ -286,11 +287,25 @@ def design_forces(block: dict, factors, amplified: bool, category: str) -> dict:
     return combined(block, factors, amplified, category)
 
 
-def largest(values, names, pick):
+def first_largest(values):
     import numpy as np
 
-    index = np.unravel_index(int(np.argmax(values[:, pick])), values[:, pick].shape)
-    return int(index[0]), names[pick[index[1]]], float(values[:, pick][index])
+    values = np.asarray(values)
+    peak = values.max()
+    return np.unravel_index(int(np.argmax(values >= peak - TIE_RELATIVE * abs(peak))), values.shape)
+
+
+def first_largest_along(values):
+    import numpy as np
+
+    values = np.asarray(values)
+    peak = values.max(axis=0)
+    return (values >= peak - TIE_RELATIVE * np.abs(peak)).argmax(axis=0)
+
+
+def largest(values, names, pick):
+    index = first_largest(values[:, pick])
+    return int(index[0]), names[pick[index[1]]], float(values[:, pick].max())
 
 
 def story_rows(frame_members: dict, result: dict) -> list:

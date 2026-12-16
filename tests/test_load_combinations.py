@@ -6,7 +6,7 @@ import unittest
 
 from windforma.load_combinations import (
     COMBINATIONS, DEAD, DESIGN_KEY, KEY, LIVE, REDUCED_LIVE_FACTOR, ROOF_LIVE, SEISMIC, SEGMENTS, combination_csv,
-    depth_average, extremes, factors, live_factor, read_gravity,
+    depth_average, entry, envelopes, extremes, factors, live_factor, read_gravity,
 )
 from windforma.member_forces import BEAM_FORCES, COLUMN_FORCES, KEY as MEMBERS_KEY
 from windforma.seismic_design import KEY as SEISMIC_KEY
@@ -104,6 +104,25 @@ class EnvelopeTests(unittest.TestCase):
         high, low = extremes(cases, seismic, {DEAD: 0.9, SEISMIC: 1.0})
         np.testing.assert_allclose(high, [[12.0, -6.0]])
         np.testing.assert_allclose(low, [[6.0, -12.0]])
+
+    def test_symmetric_members_and_equal_combinations_keep_the_first_whatever_the_rounding(self):
+        import numpy as np
+
+        for noise in (1e-12, -1e-12):
+            dead = [[-100.0, noise], [-100.0 * (1 + noise), -noise]]
+            block = {"cases": {DEAD: {"columns": dead, "beams": [[0.0]]},
+                               LIVE: {"columns": np.zeros((2, 2)).tolist(), "beams": [[0.0]]},
+                               ROOF_LIVE: {"columns": np.zeros((2, 2)).tolist(), "beams": [[0.0]]}}}
+            seismic = {"columns": np.array([[40.0, 5.0], [40.0, 5.0]]), "beams": np.array([[0.0]])}
+            table = envelopes(block, seismic, 0.5)["columns"]
+            names = ("axial_n", "shear_x_n")
+            pushed = entry(table, names, [0, 1], ("axial_n",), "low")
+            self.assertEqual((pushed["member"], pushed["combination"], pushed["sense"]), (0, "1.7-5", "smallest"))
+            self.assertAlmostEqual(pushed["value"], 160.0, delta=1e-9)
+            self.assertGreaterEqual(pushed["value"], 160.0)
+            sheared = entry(table, names, [0, 1], ("shear_x_n",), "both")
+            self.assertEqual((sheared["member"], sheared["combination"], sheared["sense"]), (0, "1.7-5", "largest"))
+            self.assertAlmostEqual(sheared["value"], 5.0, delta=1e-9)
 
     def test_slab_panels_reach_the_beams_in_full(self):
         import numpy as np

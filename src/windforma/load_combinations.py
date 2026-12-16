@@ -5,7 +5,10 @@ from io import StringIO
 from math import isfinite
 
 from . import member_forces
-from .member_forces import BEAM_FORCES, BEAM_MOMENTS, COLUMN_FORCES, COLUMN_MOMENTS, COLUMN_SHEARS, beam_length
+from .member_forces import (
+    BEAM_FORCES, BEAM_MOMENTS, COLUMN_FORCES, COLUMN_MOMENTS, COLUMN_SHEARS, TIE_RELATIVE, beam_length, first_largest,
+    first_largest_along,
+)
 from .time_history import GRAVITY_M_S2
 
 
@@ -221,8 +224,8 @@ def envelopes(block: dict, seismic: dict, live: float) -> dict:
         rows = [(name, *extremes(cases, seismic[kind], terms)) for name, terms in factors(live)]
         highs, lows = np.array([row[1] for row in rows]), np.array([row[2] for row in rows])
         table[kind] = {"cases": cases, "seismic": seismic[kind], "combinations": rows,
-                       "high": highs.max(axis=0), "high_by": highs.argmax(axis=0),
-                       "low": lows.min(axis=0), "low_by": lows.argmin(axis=0)}
+                       "high": highs.max(axis=0), "high_by": first_largest_along(highs),
+                       "low": lows.min(axis=0), "low_by": first_largest_along(-lows)}
     return table
 
 
@@ -236,12 +239,13 @@ def entry(table, names, places, components, sense):
         values = -table["low"][places][:, pick]
     else:
         values = np.maximum(table["high"][places][:, pick], -table["low"][places][:, pick])
-    local, column = np.unravel_index(int(np.argmax(values)), values.shape)
+    local, column = first_largest(values)
     member, component = places[local], pick[column]
     if sense == "both":
-        sense = "high" if table["high"][member, component] >= -table["low"][member, component] else "low"
+        high, low = table["high"][member, component], -table["low"][member, component]
+        sense = "high" if high >= low - TIE_RELATIVE * abs(low) else "low"
     by = table[f"{sense}_by"][member, component]
-    return {"value": float(values[local, column]), "member": int(member), "component": names[component],
+    return {"value": float(values.max()), "member": int(member), "component": names[component],
             "sense": "largest" if sense == "high" else "smallest", "combination": table["combinations"][by][0]}
 
 
