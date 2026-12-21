@@ -37,6 +37,7 @@ SPECTRUM_RECORD = SEISMIC / "response-spectrum.json"
 SPECTRUM = {key: SUITE_TARGET[key] for key in ("sds_g", "sd1_g", "long_period_s")}
 SPECTRUM_GRAVITY = {"live_load_kn_m2": 2.5, "roof_live_load_kn_m2": 1.0, "parking_or_assembly": False}
 SUITE_GRAVITY = SPECTRUM_GRAVITY
+SEISMIC_BEAMS = FRAME_BEAMS
 GUST = EXAMPLE_ROOT / "gust"
 GUST_RECORD = GUST / "wind-speed.csv"
 GUST_HISTORY = GUST / "time-history.json"

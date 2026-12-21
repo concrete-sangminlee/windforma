@@ -558,6 +558,97 @@ The response spectrum analysis of the same frame gives a corner column 795 kN by
 - The accidental torsion is the static one of §7.2.6.4, applied to the design story shears of the suite. The mass is not moved in the dynamic model.
 - The special seismic load of §8.1.2.3 and the vertical seismic force of §8.1.4 are not included.
 
+### Beam reinforcement
+
+For a reinforced concrete frame, a response spectrum analysis or a suite of records can go one step past the forces and size the steel of every beam for the combinations above. Under **Design values to KDS 41 17 00**, below the live loads, enter the concrete strength, the yield strengths of the main bars and of the stirrups, and the distance from the concrete face to the centre of the main bars. The four entries, the three values of every story, the rules for bending and shear and the worked steel are those of the [beam reinforcement of the frame analysis](frame-analysis.md#beam-reinforcement). This section states what the earthquake adds.
+
+The structural system you chose for the design values decides which rules apply:
+
+| Structural system | Beam design |
+| --- | --- |
+| Reinforced concrete ordinary moment frame | The rules of KDS 14 20 20 for bending and KDS 14 20 22 for shear. KDS 14 20 80 has no beam rules for this system: 4.1.1 (2) sends it to the general concrete standards, together with its own general clause 4.1 |
+| Reinforced concrete intermediate moment frame | Those rules, and the three beam rules of KDS 14 20 80, 4.3 below |
+| Reinforced concrete special moment frame | Refused. KDS 14 20 80, 4.4 designs these beams from the strength of the bars placed in them, and Windforma has no bars, only required areas |
+| Steel moment frames | Refused: there is no reinforcement to size |
+
+What KDS 14 20 80, 4.3 adds for the beams of an intermediate moment frame:
+
+| Rule | What Windforma does | Clause |
+| --- | --- | --- |
+| Shear | The design shear is the largest of the load combinations with the earthquake load doubled: 1.2D + 2.0E + 0.5L in place of 1.2D + 1.0E + 0.5L, and 0.9D + 2.0E. The combination under a stirrup value on the page shows 2.0E | 4.3.3 (3) |
+| Bottom steel at a column | The bottom steel at each column gives at least a third of the strength of the top steel there | 4.3.4 (1) |
+| Steel everywhere | At both columns and at midspan, the top and the bottom each give at least a fifth of the largest strength at either column | 4.3.4 (1) |
+| Hoops | Stated on the page, with the stirrup spacing closed to it at both ends: closed hoops over twice the beam depth from each column face, the first within 50 mm of the face, the rest no further apart than d / 4 and 300 mm. The code also limits the spacing to 8 diameters of the thinnest main bar and 24 hoop diameters, which depend on the bars you choose | 4.3.4 (2) |
+| Stirrups | Along the rest of the beam, no further apart than d / 2 | 4.3.4 (3) |
+
+Where one of the two strength rules sets a steel area, the page names it in place of a load combination, and `beam-design.csv` lists it as `one_third_of_top_strength` or `one_fifth_of_largest_end_strength`. The file also gains a column `earthquake_multiple` for the two shear rows of every beam: 2.0 where the governing combination contains the earthquake. The analysis record holds the rules and their lengths under `beam_design.frame_rules`.
+
+![Beam reinforcement of the bundled response spectrum analysis: the reading, the largest top steel, bottom steel and stirrups of every story with the combination behind each, and the rules of the intermediate moment frame](images/workspace-seismic-beam-design.jpg)
+
+**The bundled example.** Both bundled analyses use the intermediate moment frame with f<sub>ck</sub> = 40 MPa, f<sub>y</sub> = f<sub>yt</sub> = 400 MPa and 65 mm to the bar centre, which are example values. The beams are 400 × 700 mm, so d = 635 mm. In the response spectrum analysis the most top steel is in the third story, in the beam on x = 0 between the edge column at y = −6.5 m and the centre column, at the edge column:
+
+| Step | Value |
+| --- | --- |
+| Dead load moment | 232.4 kN·m in one step, 213.8 kN·m floor by floor |
+| Live load moment | 41.2 kN·m |
+| Earthquake moment E | 281.5 kN·m, in either sense |
+| Design moment at the top | (1.7-5): 1.2 × 232.4 + 281.5 + 0.5 × 41.2 = 581.0 kN·m |
+| Top steel | **2,883 mm²**, 1.14 % of b·d, with ε<sub>t</sub> = 0.0165 and φ = 0.85 |
+| Moment at the bottom from the analysis | (1.7-7): 281.5 − 0.9 × 213.8 = 89.1 kN·m. The earthquake reverses the moment, and the least steel of 1.2 M<sub>cr</sub> = 156.2 kN·m would cover it with 736 mm² |
+| A third of the top strength | The top steel gives M<sub>n</sub> = 581.0 / 0.85 = 683.5 kN·m, so the bottom has to reach 0.85 × 683.5 / 3 = 193.7 kN·m |
+| Bottom steel | **916 mm²** |
+| Top steel at midspan | The analysis asks for none. A fifth of the largest strength, 0.85 × 683.5 / 5 = 116.2 kN·m, asks for **545 mm²** |
+
+The shear at the same end:
+
+| Step | Value |
+| --- | --- |
+| Dead load shear | 158.6 kN in one step, 154.8 kN floor by floor |
+| Live load shear | 28.4 kN |
+| Earthquake shear E | 84.3 kN |
+| Design shear | 1.2 × 158.6 + 2 × 84.3 + 0.5 × 28.4 = 373.1 kN. With the earthquake taken once it would be 288.8 kN |
+| Shear for the stirrups | V<sub>c</sub> = (√40 / 6) × 400 × 635 = 267.74 kN, so V<sub>s</sub> = 373.11 / 0.75 − 267.74 = 229.7 kN |
+| Stirrups | 229,700 / (400 × 635) = 0.904 mm²/mm, or **904 mm²/m**. With the earthquake taken once: 462 mm²/m |
+| Hoop spacing | Over 2 × 700 = 1,400 mm from each column face, no more than 635 / 4 = 158.75 mm. A two-legged 10 mm hoop (2 × 71 = 142 mm²) every 150 mm gives 947 mm²/m |
+
+Of the 720 places checked for bending, 346 are sized by their moment, 206 by the least steel, 48 by a third of the top strength and 120 by a fifth of the largest strength: with these two rules every face of every beam holds steel. Of the 240 beam ends, 90 need stirrups for strength, 146 the minimum of 395 mm²/m and 4, in the roof story, none; the hoops of 4.3.4 (2) are placed there all the same. No beam is too small and none is deep.
+
+| Story | Top steel | Bottom steel | Stirrups |
+| --- | --- | --- | --- |
+| 10 | 1,518 mm² | 736 mm² | 395 mm²/m |
+| 9 | 2,234 mm² | 908 mm² | 409 mm²/m |
+| 8 | 2,406 mm² | 909 mm² | 535 mm²/m |
+| 7 | 2,590 mm² | 911 mm² | 652 mm²/m |
+| 6 | 2,716 mm² | 937 mm² | 741 mm²/m |
+| 5 | 2,807 mm² | 1,058 mm² | 812 mm²/m |
+| 4 | 2,866 mm² | 1,157 mm² | 868 mm²/m |
+| 3 | 2,883 mm² | 1,226 mm² | 904 mm²/m |
+| 2 | 2,821 mm² | 1,226 mm² | 896 mm²/m |
+| 1 | 2,432 mm² | 1,005 mm² | 710 mm²/m |
+
+The bundled suite of seven records asks for more on the same frame, because its member forces are raised by C<sub>m</sub>: 2,995 mm² of top steel in the third story, 1,533 mm² of bottom steel and 1,102 mm²/m of stirrups in the second. There the two strength rules set 160 of the 720 places, and 112 of the 240 beam ends need stirrups for strength.
+
+**Verification.** The check **Beam design strength** is that of the frame analysis: for every steel area, the design strength found again from the steel by force equilibrium has to equal the design moment within 10<sup>−9</sup>. It is 7 × 10<sup>−15</sup> in the bundled response spectrum analysis and 1 × 10<sup>−14</sup> in the bundled suite. The tests rebuild the design of both records from their stored forces, work the doubled-earthquake shear of every beam end out again from the gravity cases and the seismic design forces, and check both strength rules at every face against the nominal strengths of the beam.
+
+**Readings.** Where KDS 14 20 80 leaves room, Windforma states its reading:
+
+- 4.3.3 allows two design shears: (2) from the nominal moment strengths at both ends of the clear span with the gravity shear, or (3) with the earthquake load doubled. Windforma uses (3), because (2) needs the bars that are placed.
+- The strengths of 4.3.4 (1) are nominal strengths, M<sub>n</sub> = φM<sub>n</sub> / φ of the required steel. They are worked out from the required areas: where you place more top steel at a column than is required, take a third and a fifth of its strength again.
+- "Anywhere along the member" is checked at the three sections of the beam design: both column centre lines and midspan.
+- A face that only the two strength rules give steel is not raised to 1.2 M<sub>cr</sub>: KDS 14 20 20, 4.2.2 asks for that where the analysis requires tension steel.
+- 4.3.2 (1) sends a frame member with a factored axial force of no more than A<sub>g</sub> f<sub>ck</sub> / 10 to the beam rules of 4.3.4. The floors of the model are rigid in their plane, so its beams carry no axial force.
+
+**Not included.**
+
+- Everything the [beam design of the frame analysis](frame-analysis.md#beam-file-and-limits) leaves out: the slab, the column face, compression steel, the bars themselves, deflection, crack width and torsion.
+- Columns and joints. KDS 14 20 80, 4.3.5 has rules for the columns of an intermediate moment frame, and the forces above are there to design them, but Windforma does not.
+- The special moment frame and the shear of 4.3.3 (2).
+- The grade of the main bars that 4.1.5 asks for in intermediate and special frames.
+- Whether the system is allowed. KDS 14 20 80, 4.1.1 (3) and (4) tie the system to the seismic risk: an ordinary moment frame only where it is low, and a special moment frame where it is high. KDS 41 17 00 limits each system by seismic design category and height. Windforma checks neither, and the bundled example is an example of the workflow, not of a permitted system.
+- The vertical seismic force and the special seismic load, which the [design values](#readings-and-limits) leave out.
+
+The clauses of KDS 14 20 80 were read from an online copy kept by a third party, not from the official publisher; that copy gives 2021 as the year. Check the rules against the edition you design to. The result is a check of required steel areas. It is not a set of drawings, and a licensed engineer has to review it before anything is built from it.
+
 ### Conditions that are checked
 
 KDS attaches conditions to a linear time history and to a response spectrum analysis. The result page lists the ones Windforma can see in the run as **met** or **open**, and the analysis record holds them under `seismic_design.conditions`. An open condition does not stop the run: it tells you what separates the result from the procedure of the code.
@@ -596,7 +687,7 @@ What the design values do not include:
 - The vertical seismic force (§8.1.4) and the special seismic loads with the overstrength factor Ω<sub>0</sub> (§8.1.2.3). The code asks for both; Windforma does not compute them.
 - The plan and vertical irregularities of Tables 5.3-1 and 5.3-2 other than the torsional irregularity H-1.
 - Whether the structural system is permitted for the height and the seismic design category of the building.
-- Member design. A response spectrum analysis and a suite of records state the seismic member forces ([Member forces in two directions](#member-forces-in-two-directions), [Member forces from ground motion records](#member-forces-from-ground-motion-records)) and, with a live load, their strength design load combinations with gravity ([Member forces with gravity loads](#member-forces-with-gravity-loads)). Choosing sections and reinforcement for those forces stays with you.
+- Member design, other than the beams of a concrete frame. A response spectrum analysis and a suite of records state the seismic member forces ([Member forces in two directions](#member-forces-in-two-directions), [Member forces from ground motion records](#member-forces-from-ground-motion-records)) and, with a live load, their strength design load combinations with gravity ([Member forces with gravity loads](#member-forces-with-gravity-loads)). With the material strengths they also size the [reinforcement of concrete beams](#beam-reinforcement) of an ordinary or intermediate moment frame. Columns, joints, steel members and the bars themselves stay with you.
 - Systems other than the six moment frames above. Walls, braced frames and dual systems are not offered.
 - The alternatives for the approximate period: two thirds of the formula for moment frames whose infill walls stiffen them, and 0.1 N for moment frames of up to 12 stories (Eq. 7.2-7). The plain formula is always used.
 - The reduction factor τ that Eq. (7.2-12) applies to the overturning moment of the equivalent static method.
@@ -791,7 +882,7 @@ windforma analyze-ground-motion-suite \
   --design-system rc-special-moment-frame --seismic-class i > suite.json
 ```
 
-`--design-system` takes `rc-special-moment-frame`, `rc-intermediate-moment-frame`, `rc-ordinary-moment-frame`, `steel-special-moment-frame`, `steel-intermediate-moment-frame` or `steel-ordinary-moment-frame`, and `--seismic-class` takes `special`, `i` or `ii`. The suite record then holds a `seismic_design` object with every step, and `--format design-csv` prints the design values of every story. `--format members-csv` prints the [design force of every column and beam](#member-forces-from-ground-motion-records) with the peak of every record. `--live-load 2.5 --roof-live-load 1` adds the gravity loads in kN/m², `--parking-or-assembly` keeps the full live load in the combinations with the earthquake, and `--format combinations-csv` prints every load combination of every member. The drift limit of `--drift-limit-pct` and `--require-within-limit` still refer to the elastic design values.
+`--design-system` takes `rc-special-moment-frame`, `rc-intermediate-moment-frame`, `rc-ordinary-moment-frame`, `steel-special-moment-frame`, `steel-intermediate-moment-frame` or `steel-ordinary-moment-frame`, and `--seismic-class` takes `special`, `i` or `ii`. The suite record then holds a `seismic_design` object with every step, and `--format design-csv` prints the design values of every story. `--format members-csv` prints the [design force of every column and beam](#member-forces-from-ground-motion-records) with the peak of every record. `--live-load 2.5 --roof-live-load 1` adds the gravity loads in kN/m², `--parking-or-assembly` keeps the full live load in the combinations with the earthquake, and `--format combinations-csv` prints every load combination of every member. With a reinforced concrete ordinary or intermediate moment frame and the gravity loads, `--concrete-strength 40 --rebar-yield 400 --bar-centre 65` sizes the [reinforcement of every beam](#beam-reinforcement) and `--format beams-csv` prints it; `--stirrup-yield` defaults to the yield strength of the main bars. The drift limit of `--drift-limit-pct` and `--require-within-limit` still refer to the elastic design values.
 
 A response spectrum analysis takes the same building model and the three values of the design spectrum:
 
@@ -810,9 +901,9 @@ windforma analyze-response-spectrum \
 windforma design-spectrum --seismic-zone 1 --site-class s4
 ```
 
-The directions are the keys of `record_scale` in the model, and each factor multiplies the spectrum. `--combination srss` replaces CQC. `--format story-csv` prints the combined response of every story, `--format modes-csv` every mode with its period, spectral acceleration, mass share and base shear, and `--format design-csv` the design values of every story. With a design system, `--live-load 2.5 --roof-live-load 1` combines the member forces with gravity loads in kN/m², `--parking-or-assembly` keeps the full live load factor, and `--format combinations-csv` lists the combined forces of every member. Without arguments the command analyses the bundled ten-story frame under S<sub>DS</sub> = 0.5 g, S<sub>D1</sub> = 0.3 g and T<sub>L</sub> = 5 s; add `--drift-limit-pct 1.5 --design-system rc-intermediate-moment-frame --seismic-class i --live-load 2.5 --roof-live-load 1` to reproduce the bundled example. In `modes-csv` and in the record, `participation_factor` belongs to the mode shape scaled to 1 at the roof in the analysed direction, so the factors of all modes add up to 1.
+The directions are the keys of `record_scale` in the model, and each factor multiplies the spectrum. `--combination srss` replaces CQC. `--format story-csv` prints the combined response of every story, `--format modes-csv` every mode with its period, spectral acceleration, mass share and base shear, and `--format design-csv` the design values of every story. With a design system, `--live-load 2.5 --roof-live-load 1` combines the member forces with gravity loads in kN/m², `--parking-or-assembly` keeps the full live load factor, and `--format combinations-csv` lists the combined forces of every member. The beam options work as for a suite, and `--format beams-csv` lists the required reinforcement of every beam. Without arguments the command analyses the bundled ten-story frame under S<sub>DS</sub> = 0.5 g, S<sub>D1</sub> = 0.3 g and T<sub>L</sub> = 5 s; add `--drift-limit-pct 1.5 --design-system rc-intermediate-moment-frame --seismic-class i --live-load 2.5 --roof-live-load 1 --concrete-strength 40 --rebar-yield 400 --bar-centre 65` to reproduce the bundled example. In `modes-csv` and in the record, `participation_factor` belongs to the mode shape scaled to 1 at the roof in the analysed direction, so the factors of all modes add up to 1.
 
-Run `analyze-ground-motion` or `analyze-gust` without arguments to reproduce its bundled example. Without arguments, `analyze-ground-motion-suite` runs the seven bundled records as supplied; add `--design-sds 0.5 --design-sd1 0.3 --design-long-period 5 --drift-limit-pct 1.5 --design-system rc-intermediate-moment-frame --seismic-class i --live-load 2.5 --roof-live-load 1` to reproduce the bundled suite. Add `--format history-csv` for floor displacement and drift histories, `--format members-csv` for the largest force of every column and beam during one record, or `--require-within-limit` to exit with status 2 when a story exceeds the drift limit. All of them need the structural extra: `python -m pip install 'windforma[structural]'`.
+Run `analyze-ground-motion` or `analyze-gust` without arguments to reproduce its bundled example. Without arguments, `analyze-ground-motion-suite` runs the seven bundled records as supplied; add `--design-sds 0.5 --design-sd1 0.3 --design-long-period 5 --drift-limit-pct 1.5 --design-system rc-intermediate-moment-frame --seismic-class i --live-load 2.5 --roof-live-load 1 --concrete-strength 40 --rebar-yield 400 --bar-centre 65` to reproduce the bundled suite. Add `--format history-csv` for floor displacement and drift histories, `--format members-csv` for the largest force of every column and beam during one record, or `--require-within-limit` to exit with status 2 when a story exceeds the drift limit. All of them need the structural extra: `python -m pip install 'windforma[structural]'`.
 
 The building model for `analyze-ground-motion` is version 1 JSON:
 

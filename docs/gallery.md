@@ -54,6 +54,12 @@ A suite of records with design values states the design force of every column an
 
 ![Seismic member forces of the bundled suite of seven records: the reading and the largest design forces of every story](images/workspace-suite-member-forces.jpg)
 
+## Beam reinforcement for an earthquake
+
+With the strengths of the concrete and the bars, a response spectrum analysis or a suite of records sizes the steel of every concrete beam for the combinations with the earthquake. The bundled frame is an intermediate moment frame, so the shear takes the earthquake load doubled and every beam keeps the least strengths of KDS 14 20 80, 4.3: the third story needs 2,883 mm² of top steel and 904 mm²/m of stirrups. [Beam reinforcement](time-history.md#beam-reinforcement)
+
+![Beam reinforcement of the bundled response spectrum analysis: the reading, the largest top steel, bottom steel and stirrups of every story with the combination behind each, and the rules of the intermediate moment frame](images/workspace-seismic-beam-design.jpg)
+
 ## Design spectrum of a site in Korea
 
 On the time history form, choose the seismic zone and the site class in place of S<sub>DS</sub> and S<sub>D1</sub>. For seismic zone I on site class S4 the effective ground acceleration is 0.22 g, the site coefficients are 1.36 and 1.96, and the design accelerations 0.4987 g and 0.2875 g. The result page lists every step with its clause in KDS 41 17 00:2022 and KDS 17 10 00:2024. [Design spectrum of a site in Korea](time-history.md#design-spectrum-of-a-site-in-korea)
