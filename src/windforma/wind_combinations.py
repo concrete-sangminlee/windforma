@@ -72,7 +72,7 @@ def beam_design(members: dict, gravity: dict, multiplier: float, model: dict, ma
     from . import rc_beams
 
     _, beams = wind_forces(members)
-    cases = {case: np.array(gravity["cases"][case]["beams"]) for case in load_combinations.CASES}
+    cases = {case: np.array(gravity["cases"][case]["beams"]) for case in load_combinations.STORED if case in gravity["cases"]}
     cases[WIND] = multiplier * beams
     combos = load_combinations.factors(gravity["live_load_factor"], COMBINATIONS)
     return rc_beams.design(members["beams"], model, materials, cases, totals, combos)

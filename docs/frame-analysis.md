@@ -94,19 +94,43 @@ Equation (1.7-3) takes either the live load or half the wind as its third load, 
 
 The wind keeps its sign. An earthquake shakes both ways, so its force is added in whichever sense is worse; the wind of one CFD case blows from one direction, so its member force acts with the sign the frame gives it, or not at all. The table on the page lists, for every story, the largest column compression, the column tension where a column pulls up, and the largest column moment, column shear, beam end moment, beam midspan moment and beam shear, each with the combination that gives it.
 
+### The dead load, placed twice
+
+A frame analysis can put the dead load on a building in two ways, and the two do not give the same member forces.
+
+**In one step, on the finished frame.** A column that carries more load for its size shortens more than its neighbours. The beams that join it to them are bent by the difference, and every story adds to that difference up the building. Load moves from the heavily loaded column to its neighbours, and the hogging moment of the beams moves the same way.
+
+**Floor by floor, on the frame built so far.** A real building is levelled as each floor is cast, so the shortening that the floors below have already caused never reaches the new floor. Windforma follows that by placing the dead load of each floor on a frame that ends at that floor, and adding the results of all floors.
+
+Neither is the whole truth. The weight of the structure arrives floor by floor, but finishes, partitions and cladding arrive when the frame already stands. The model holds one dead load per floor, the floor weight, and cannot tell the two shares apart. Both analyses are linear, so whatever the shares are, the elastic force lies between the two results. Windforma therefore takes **the worse of the two for every force in every combination**: the larger dead load force where it adds to the result, the smaller where it relieves it. The live loads and the wind act on the finished frame only.
+
+In the frame along x = −3 m of the bundled tower, the dead load gives these hogging moments at the two ends of the beam between the edge column and the inner column:
+
+| Story | At the edge column, in one step | floor by floor | At the inner column, in one step | floor by floor |
+| --- | --- | --- | --- | --- |
+| L01 | 193 kN·m | 183 kN·m | 185 kN·m | 187 kN·m |
+| L05 | 258 kN·m | 225 kN·m | 119 kN·m | 139 kN·m |
+| L09 | 289 kN·m | 189 kN·m | 90 kN·m | 177 kN·m |
+
+The inner column of the first story carries 4,421 kN in one step and 4,944 kN floor by floor; a corner column 1,584 kN and 1,423 kN. In the ninth story the one-step analysis leaves the inner end of the beam with half the moment of the other analysis, and gives the edge end half as much again. The combinations use 289 kN·m at the edge column, 177 kN·m at the inner column, 4,944 kN for the inner column and 1,584 kN for the corner column, and the smaller value of each pair where the dead load helps, as it does against uplift.
+
+Both analyses are in the record and in `load-combinations.csv`, as `dead` and `dead_staged`. The tests build the floor-by-floor result a second way, from separate building models that each end one floor higher, added member by member, and both analyses have to balance the weight above every story.
+
+Creep and shrinkage of concrete columns go on for years and move force between the members again; so do the shores that hold a fresh floor on the floors below. Neither analysis holds them. For a tall concrete building where they matter, a construction stage analysis with time-dependent material properties stays with you.
+
 ![Member forces with gravity loads of the bundled tower: the reading, the loads, the combinations and the largest combined forces of every story](images/workspace-wind-combinations.jpg)
 
 ### The bundled example
 
 The bundled tower uses a live load of 2.5 kN/m², a roof live load of 1.0 kN/m² and a multiplier of 2.0. All three are example values that show the calculation; the multiplier is not a recommendation. The floors weigh 13.83 kN/m² (11.32 kN/m² on the roof) and the live load factor drops to 0.5. The wind blows from 45°, and the axial forces of three first-story columns are, compression negative:
 
-| Column | D | L | L<sub>r</sub> | W | Governing compression |
-| --- | --- | --- | --- | --- | --- |
-| Corner pushed down, x = −9 m, y = −6.5 m | −1,584 kN | −261 kN | −12 kN | −379 kN | (1.7-4): 1.2 × 1,584 + 379 + 0.5 × 261 + 0.5 × 12 = 2,416 kN |
-| Corner lifted, x = 3 m, y = 6.5 m | −1,584 kN | −261 kN | −12 kN | +371 kN | (1.7-2): 1.2 × 1,584 + 1.6 × 261 + 0.5 × 12 = 2,324 kN |
-| Centre, x = −3 m, y = 0 | −4,421 kN | −737 kN | −30 kN | +9 kN | (1.7-2): 1.2 × 4,421 + 1.6 × 737 + 0.5 × 30 = 6,500 kN |
+| Column | D in one step | D floor by floor | L | L<sub>r</sub> | W | Governing compression |
+| --- | --- | --- | --- | --- | --- | --- |
+| Corner pushed down, x = −9 m, y = −6.5 m | −1,584 kN | −1,423 kN | −261 kN | −12 kN | −379 kN | (1.7-4): 1.2 × 1,584 + 379 + 0.5 × 261 + 0.5 × 12 = 2,416 kN |
+| Corner lifted, x = 3 m, y = 6.5 m | −1,584 kN | −1,423 kN | −261 kN | −12 kN | +371 kN | (1.7-2): 1.2 × 1,584 + 1.6 × 261 + 0.5 × 12 = 2,324 kN |
+| Centre, x = −3 m, y = 0 | −4,421 kN | −4,944 kN | −737 kN | −30 kN | +9 kN | (1.7-2): 1.2 × 4,944 + 1.6 × 737 + 0.5 × 30 = 7,127 kN |
 
-The wind pushes one corner column down, and there (1.7-4) passes the gravity combination by 4 %. Under 0.9D + 1.0W the lifted corner keeps 1,425 − 371 = 1,054 kN of compression, so no column of the example goes into tension. The frame feels the wind mostly in bending. In the first seven stories (1.7-4) gives the largest column moment, and in the first six the largest column shear and beam end moment; the gravity combinations set every largest value above that, and the column compression and the beam midspan moment and shear in every story. One beam end shows why the light combination matters. At the inner end of the edge beam along x = 3 m, the dead load gives −90.9 kN·m and the wind +113.4 kN·m: (1.7-2) gives −136 kN·m and (1.7-6) gives 0.9 × −90.9 + 113.4 = +32 kN·m. The moment at that end changes sign, so the beam needs reinforcement for both.
+The wind pushes one corner column down, and there (1.7-4) passes the gravity combination by 4 %. Under 0.9D + 1.0W the lifted corner keeps 0.9 × 1,423 − 371 = 910 kN of compression, with the lighter of its two dead loads, so no column of the example goes into tension. The frame feels the wind mostly in bending. In the first seven stories (1.7-4) gives the largest column moment, and in the first six the largest column shear and beam end moment; the gravity combinations set every largest value above that, and the column compression and the beam midspan moment and shear in every story. One beam end shows why the light combination matters. At the inner end of the edge beam along x = 3 m in the first story, the dead load gives −90.9 kN·m in one step and −92.8 kN·m floor by floor, and the wind +113.4 kN·m: (1.7-2) takes the larger dead load moment and gives −138 kN·m, and (1.7-6) takes the smaller and gives 0.9 × −90.9 + 113.4 = +32 kN·m. The moment at that end changes sign, so the beam needs reinforcement for both.
 
 ### Files and limits
 
@@ -119,7 +143,7 @@ What the combinations do not include:
 - **Across-wind and torsional wind loads** from vortex shedding, which a mean field does not hold, and the minimum design wind loads of the wind load code.
 - Earthquake, snow, rain, earth pressure, temperature and construction loads, and the allowable stress combinations of 1.7.2. The earthquake combinations are part of the [seismic design values](time-history.md#member-forces-with-gravity-loads).
 - Pattern live loads that skip spans, which the concrete and steel design codes ask for; member P-δ and the P-Δ effect of the gravity loads, which are solved first-order.
-- **The order of construction.** The gravity loads are placed on the finished frame in one step. Columns that carry more load for their size shorten more, and the beams between them bend with that difference, more in every story up the building. A real building is levelled floor by floor as it is built, so it shows less of this. [What that does to the beams of the example](#column-shortening)
+- **Creep, shrinkage and shoring.** The dead load is the worse of [two elastic analyses](#the-dead-load-placed-twice), in one step and floor by floor. The slow shortening of concrete columns over the years and the shores that load the floors below a fresh one are not modelled.
 - Member design, apart from the [reinforcement of concrete beams](#beam-reinforcement). Columns, steel members, connections and foundations stay with you.
 
 The edition of KDS 41 12 00 was read from a copy of clause 1.7 that names no date: check the combinations against the edition you design to.
@@ -190,21 +214,11 @@ The most top steel of the building is in the ninth story, on the frame along x =
 
 At the same end the shear is V<sub>u</sub> = 259.9 kN. The concrete carries V<sub>c</sub> = (√40 / 6) × 400 × 635 = 267.7 kN, so φV<sub>c</sub> = 200.8 kN and the stirrups must carry V<sub>s</sub> = 259.9 / 0.75 − 267.7 = 78.8 kN. That needs 78,800 / (400 × 635) = 0.310 mm²/mm, or 310 mm²/m. The least stirrups are 0.0625 × √40 × 400 / 400 = 0.395 mm²/mm, or **395 mm²/m**, so the minimum governs, here and at every other beam end of the example.
 
-Of the 720 places checked for bending, 320 need no steel from the analysis, 157 are sized by their moment and 243 by the least steel: M<sub>cr</sub> = 0.63 × √40 × 400 × 700² / 6 = 130.2 kN·m, so 1.2 M<sub>cr</sub> = 156.2 kN·m and 736 mm². Forty beam ends get bottom steel at a column, where the moment is usually hogging, because the wind reverses it under 0.9D + 1.0W. The largest such moment is 85.8 kN·m, so the least steel covers all forty. Of the 240 beam ends, 70 need no stirrups and 170 the minimum. No beam is too small and none is deep.
+Of the 720 places checked for bending, 318 need no steel from the analysis, 172 are sized by their moment and 230 by the least steel: M<sub>cr</sub> = 0.63 × √40 × 400 × 700² / 6 = 130.2 kN·m, so 1.2 M<sub>cr</sub> = 156.2 kN·m and 736 mm². Forty-two beam ends get bottom steel at a column, where the moment is usually hogging, because the wind reverses it under 0.9D + 1.0W. The largest such moment is 85.8 kN·m, so the least steel covers all forty-two. Of the 240 beam ends, 64 need no stirrups and 176 the minimum. No beam is too small and none is deep.
 
-### Column shortening
+### The dead load in the beams
 
-One result of the example needs a warning. In the frame along x = −3 m, the dead load alone gives these hogging moments at the two ends of the beam between the edge column and the inner column:
-
-| Story | At the edge column | At the inner column |
-| --- | --- | --- |
-| L01 | 193 kN·m | 185 kN·m |
-| L05 | 258 kN·m | 119 kN·m |
-| L09 | 288 kN·m | 90 kN·m |
-
-Under the dead load the inner column carries 4,421 kN and the edge column 2,560 kN, on the same 700 × 700 mm section. The inner column therefore shortens more, and the beam that joins the two is dragged down at its inner end. Each story adds to the difference, which is why the moment moves from the inner column to the edge column up the building. The analysis places all gravity load on the finished frame in one step, and this is what such an analysis gives.
-
-A real building is levelled as each floor is cast, so most of the shortening that happened before a floor was built never reaches its beams. The moments at the inner columns of the upper stories are then larger than the table shows, and those at the edge columns smaller. **The top steel that Windforma reports at inner columns in the upper stories can therefore be too little.** Until Windforma follows the order of construction, check those sections against an analysis that does, or against the first-story values, where the effect is small.
+The combinations take the dead load as the worse of [two analyses](#the-dead-load-placed-twice), in one step on the finished frame and floor by floor as the building goes up. That matters most for the top steel at the columns of the upper stories. In the ninth story of the frame along x = −3 m, the dead load moment at the edge column is 289 kN·m in one step and 189 kN·m floor by floor, and at the inner column 90 kN·m and 177 kN·m. The steel at the edge column is sized for the first analysis and the steel at the inner column for the second, so the two ends together hold more steel than either analysis alone would ask for.
 
 ### Beam file and limits
 
@@ -220,7 +234,7 @@ What the beam design does not include:
 - **Torsion**, and the largest sagging moment where it lies to one side of midspan.
 - **Seismic detailing.** KDS 14 20 80 asks for more in intermediate and special moment frames: closer stirrups near the columns, and a design shear from the moment strengths of the beam ends. This analysis has wind and gravity only.
 - **Columns, joints, slabs and foundations.**
-- Everything the [load combinations](#files-and-limits) leave out: other wind directions, pattern live loads, and the [order of construction](#column-shortening).
+- Everything the [load combinations](#files-and-limits) leave out: other wind directions, pattern live loads, and the creep and shrinkage of the columns.
 
 The clauses were read from an online copy of the design standards kept by a third party, not from the official publisher: KDS 14 20 01 (2022), KDS 14 20 10 (2021), KDS 14 20 20 (2022), KDS 14 20 22 (2022) and KDS 14 20 30 (2021), by the years that copy gives. Check the rules against the edition you design to. The result is a check of required steel areas for one wind direction. It is not a set of drawings, and a licensed engineer has to review it before anything is built from it.
 

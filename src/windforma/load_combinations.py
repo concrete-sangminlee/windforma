@@ -24,6 +24,9 @@ PATTERN = 7
 INPUTS = ("live_load_kn_m2", "roof_live_load_kn_m2", "parking_or_assembly")
 DEAD, LIVE, ROOF_LIVE, SEISMIC, WIND = "dead", "live", "roof_live", "seismic", "wind"
 CASES = (DEAD, LIVE, ROOF_LIVE)
+DEAD_STAGED = "dead_staged"
+STORED = (DEAD, DEAD_STAGED, LIVE, ROOF_LIVE)
+STAGES = "dead_load_also_placed_floor_by_floor_on_the_frame_built_so_far"
 REDUCED_LIVE_LIMIT_KN_M2 = 5.0
 REDUCED_LIVE_FACTOR = 0.5
 REDUCIBLE = ("1.7-3", "1.7-4", "1.7-5")
@@ -120,7 +123,8 @@ def beam_totals(frame, loads: dict) -> dict:
 
     depths = tributary(frame)
     step = np.array([beam_length(frame, i, j, direction) / SEGMENTS for _, _, i, j, direction in frame.beams])
-    return {case: intensities(frame, depths, loads[case]).sum(axis=1) * step for case in CASES}
+    totals = {case: intensities(frame, depths, loads[case]).sum(axis=1) * step for case in CASES}
+    return {**totals, DEAD_STAGED: totals[DEAD]}
 
 
 def expected_story(frame, intensity):
@@ -158,7 +162,7 @@ def equilibrium_error(frame, intensity, columns, beam_ends):
     return float(max(float(np.max(error)) for error in errors))
 
 
-def gravity_case(ops, frame, intensity):
+def solve_case(ops, frame, intensity):
     import numpy as np
 
     frame.build(ops)
@@ -175,6 +179,32 @@ def gravity_case(ops, frame, intensity):
     columns, beams = member_forces.read(ops, frame, intensity)
     beam_ends = np.array([ops.eleForce(tag)[2] + ops.eleForce(tag)[8] for tag, *_ in frame.beams])
     ops.wipe()
+    return columns, beams, beam_ends
+
+
+def gravity_case(ops, frame, intensity):
+    columns, beams, beam_ends = solve_case(ops, frame, intensity)
+    return columns, beams, equilibrium_error(frame, intensity, columns, beam_ends)
+
+
+def staged_case(ops, frame, intensity):
+    import numpy as np
+
+    columns = np.zeros((len(frame.columns), len(COLUMN_FORCES)))
+    beams = np.zeros((len(frame.beams), len(BEAM_FORCES)))
+    beam_ends = np.zeros(len(frame.beams))
+    stories = [{"id": name, "node_xyz_m": (0.0, 0.0, height)} for name, height in zip(frame.ids, frame.zs, strict=True)]
+    for level in range(1, len(stories) + 1):
+        built = type(frame)(frame.model, stories[:level])
+        placed = np.zeros((len(built.beams), SEGMENTS))
+        rows = [row for row, beam in enumerate(built.beams) if beam[1] == level]
+        placed[rows] = intensity[rows]
+        if not placed.any():
+            continue
+        part_columns, part_beams, part_ends = solve_case(ops, built, placed)
+        columns[:len(part_columns)] += part_columns
+        beams[:len(part_beams)] += part_beams
+        beam_ends[:len(part_ends)] += part_ends
     return columns, beams, equilibrium_error(frame, intensity, columns, beam_ends)
 
 
@@ -194,8 +224,12 @@ def gravity_forces(ops, frame, gravity: dict) -> dict:
             columns, beams, error = np.zeros((len(frame.columns), len(COLUMN_FORCES))), np.zeros((len(frame.beams), len(BEAM_FORCES))), 0.0
         worst = max(worst, error)
         cases[case] = {"columns": member_forces.listed(columns), "beams": member_forces.listed(beams)}
+    columns, beams, error = staged_case(ops, frame, intensities(frame, depths, loads[DEAD]))
+    worst = max(worst, error)
+    cases[DEAD_STAGED] = {"columns": member_forces.listed(columns), "beams": member_forces.listed(beams)}
     return {
-        "code": CODE, "clause": CLAUSE, "method": METHOD, "slab_distribution": SLABS, "segments_per_beam": SEGMENTS,
+        "code": CODE, "clause": CLAUSE, "method": METHOD, "construction": STAGES, "slab_distribution": SLABS,
+        "segments_per_beam": SEGMENTS,
         "inputs": gravity, "live_load_factor": live_factor(gravity),
         "floor_load_n_m2": {case: [float(value) for value in loads[case]] for case in CASES},
         "total_load_n": totals, "cases": cases, "equilibrium_relative": worst,
@@ -207,6 +241,14 @@ def seismic_forces(report: dict, design_factors: dict, amplified: bool, category
     return {kind: result["rules"][kind][result["governing"]][0] for kind in ("columns", "beams")}, result["governing"]
 
 
+def dead_range(cases: dict):
+    import numpy as np
+
+    if DEAD_STAGED not in cases:
+        return cases[DEAD], cases[DEAD]
+    return np.maximum(cases[DEAD], cases[DEAD_STAGED]), np.minimum(cases[DEAD], cases[DEAD_STAGED])
+
+
 def extremes(cases: dict, seismic, terms: dict):
     import numpy as np
 
@@ -216,7 +258,8 @@ def extremes(cases: dict, seismic, terms: dict):
         if case == SEISMIC:
             high, low = high + factor * seismic, low - factor * seismic
         elif case == DEAD:
-            high, low = high + factor * cases[DEAD], low + factor * cases[DEAD]
+            most, least = dead_range(cases)
+            high, low = high + factor * most, low + factor * least
         else:
             value = factor * cases[case]
             high, low = high + np.maximum(value, 0.0), low + np.minimum(value, 0.0)
@@ -228,7 +271,7 @@ def envelopes(block: dict, seismic: dict, live: float, combinations=COMBINATIONS
 
     table = {}
     for kind in ("columns", "beams"):
-        cases = {case: np.array(block["cases"][case][kind]) for case in CASES}
+        cases = {case: np.array(block["cases"][case][kind]) for case in STORED if case in block["cases"]}
         cases.update({case: values[kind] for case, values in (others or {}).items()})
         rows = [(name, *extremes(cases, seismic[kind], terms)) for name, terms in factors(live, combinations)]
         highs, lows = np.array([row[1] for row in rows]), np.array([row[2] for row in rows])
@@ -297,7 +340,8 @@ def design_block(report: dict, design_factors: dict, amplified: bool, category: 
 def csv_text(members: dict, table: dict, names: list, lateral_name: str, lateral: dict) -> str:
     buffer = StringIO(newline="")
     writer = csv.writer(buffer, lineterminator="\n")
-    writer.writerow(("member", "story_id", "x_m", "y_m", "end_x_m", "end_y_m", "force", "dead", "live", "roof_live",
+    listed = [case for case in STORED if case in table["columns"]["cases"]]
+    writer.writerow(("member", "story_id", "x_m", "y_m", "end_x_m", "end_y_m", "force", *listed,
                      lateral_name, *(f"{name}_{side}" for name in names for side in ("largest", "smallest")),
                      "largest", "largest_by", "smallest", "smallest_by"))
     for kind, forces in (("columns", COLUMN_FORCES), ("beams", BEAM_FORCES)):
@@ -306,7 +350,7 @@ def csv_text(members: dict, table: dict, names: list, lateral_name: str, lateral
             place = member_forces.member_place(kind, member)
             for component, name in enumerate(forces):
                 values = [value for _, high, low in rows["combinations"] for value in (high[index, component], low[index, component])]
-                writer.writerow((*place, name, *(rows["cases"][case][index, component] for case in CASES),
+                writer.writerow((*place, name, *(rows["cases"][case][index, component] for case in listed),
                                  lateral[kind][index, component], *values,
                                  rows["high"][index, component], names[rows["high_by"][index, component]],
                                  rows["low"][index, component], names[rows["low_by"][index, component]]))

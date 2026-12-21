@@ -140,12 +140,28 @@ def combinations_section(report):
       spans, which the concrete and steel design codes ask for, are not applied.</p></section>'''
 
 
+def staged(report):
+    return "construction" in report[KEY]
+
+
+def construction(report):
+    if staged(report):
+        return ('The dead load is analysed twice: placed on the finished frame in one step, and placed floor by floor on '
+                'the frame built up to that floor, so that the shortening of the columns under the floors already built '
+                'does not bend the floors above. Every combination takes, for each force, the worse of the two. Creep and '
+                'shrinkage of the columns, which keep moving force between the members over the years, are not modelled.')
+    return ('The dead load is placed on the finished frame in one step. Columns that carry more load for their size shorten '
+            'more and drag the beams down with them, more in every story up the building, which a building levelled floor '
+            'by floor as it is built shows less of. This result was saved before Windforma also placed the dead load floor '
+            'by floor: analyse again to allow for it.')
+
+
 def gravity_model(report):
     return (f'The slabs are not modelled: the load of every floor panel reaches its four edge beams by the 45° rule, as '
             f'triangles and trapezoids applied in {report[KEY]["segments_per_beam"]} uniform pieces per beam. The gravity '
-            'analysis is linear and first-order and every live load covers a whole floor. The whole floor weight of the '
-            'model is spread over the plan, including the part that belongs to the beams and columns, so their self-weight '
-            'is not added a second time.')
+            f'analysis is linear and first-order and every live load covers a whole floor. {construction(report)} The whole '
+            'floor weight of the model is spread over the plan, including the part that belongs to the beams and columns, '
+            'so their self-weight is not added a second time.')
 
 
 def tension_note(combos):
@@ -168,7 +184,9 @@ def check_item(report):
         return None
     totals = report[KEY]["total_load_n"]
     loads = " · ".join(f'{CASE_NAMES[case]} {totals[case] / 1000:,.0f} kN' for case in CASES)
+    twice = ", and under the dead load placed floor by floor" if staged(report) else ""
     return ("gravity_equilibrium", "Gravity loads",
-            f'Under each gravity load ({loads}), the columns of every story carry the floor loads above them, in force and in '
-            'moment about both axes, and the two ends of every beam carry the load on it. Largest relative difference '
+            f'Under each gravity load ({loads}){twice}, the columns of every story carry the floor loads above them, in '
+            'force and in moment about both axes, and the two ends of every beam carry the load on it. Largest relative '
+            'difference '
             f'{report["errors"]["gravity_equilibrium_relative"]:.1e}.')

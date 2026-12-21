@@ -370,14 +370,16 @@ class RecordedDesignTests(unittest.TestCase):
                     self.assertEqual(faces["top"]["combination"], own[force]["smallest_by" if sign > 0 else "largest_by"])
             end = max(float(own["shear_n"]["largest"]), -float(own["shear_n"]["smallest"]))
             self.assertAlmostEqual(row["shear"]["end"]["shear_n"], end, delta=1e-6 * end)
-            ends = [float(own["shear_n"][key]) for key in ("dead", "live", "roof_live")]
-            dead, live, roof = (float(totals[case][index]) - value for case, value in zip(load_combinations.CASES, ends))
+            stored = ("dead", "dead_staged", "live", "roof_live")
+            self.assertEqual(float(totals["dead_staged"][index]), float(totals["dead"][index]))
+            once, staged, live, roof = (float(totals[case][index]) - float(own["shear_n"][case]) for case in stored)
+            most, least = max(once, staged), min(once, staged)
             wind = -float(own["shear_n"]["wind_design"])
             reduced = RECORD[load_combinations.DESIGN_KEY]["live_load_factor"]
             sets = [(1.2, (1.6 * live, 0.5 * roof)), (1.2, (1.6 * roof, reduced * live)), (1.2, (1.6 * roof, 0.5 * wind)),
                     (1.2, (wind, reduced * live, 0.5 * roof)), (0.9, (wind,)), (1.4, ())]
-            start = max(max(factor * dead + sum(max(term, 0.0) for term in terms) for factor, terms in sets),
-                        -min(factor * dead + sum(min(term, 0.0) for term in terms) for factor, terms in sets))
+            start = max(max(factor * most + sum(max(term, 0.0) for term in terms) for factor, terms in sets),
+                        -min(factor * least + sum(min(term, 0.0) for term in terms) for factor, terms in sets))
             self.assertAlmostEqual(row["shear"]["start"]["shear_n"], start, delta=1e-6 * start)
 
     def test_recorded_steel_follows_the_formulas_by_hand(self):

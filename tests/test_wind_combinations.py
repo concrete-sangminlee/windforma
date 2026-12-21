@@ -44,17 +44,19 @@ def gravity(dead, live, roof, live_factor=0.5):
 
 def check_rows(case, rows, live_factor):
     for row in rows:
-        dead, live, roof, wind = (float(row[key]) for key in ("dead", "live", "roof_live", "wind_design"))
+        live, roof, wind = (float(row[key]) for key in ("live", "roof_live", "wind_design"))
+        dead = [float(row[key]) for key in ("dead", "dead_staged") if key in row]
+        most, least = max(dead), min(dead)
 
         def worst(*terms):
-            return (1.2 * dead + sum(max(term, 0.0) for term in terms), 1.2 * dead + sum(min(term, 0.0) for term in terms))
+            return (1.2 * most + sum(max(term, 0.0) for term in terms), 1.2 * least + sum(min(term, 0.0) for term in terms))
 
         expected = {
-            "1.7-1": (1.4 * dead, 1.4 * dead), "1.7-2": worst(1.6 * live, 0.5 * roof),
+            "1.7-1": (1.4 * most, 1.4 * least), "1.7-2": worst(1.6 * live, 0.5 * roof),
             "1.7-3": worst(1.6 * roof, live_factor * live), "1.7-3W": worst(1.6 * roof, 0.5 * wind),
-            "1.7-4": worst(wind, live_factor * live, 0.5 * roof), "1.7-6": (0.9 * dead + max(wind, 0.0), 0.9 * dead + min(wind, 0.0)),
+            "1.7-4": worst(wind, live_factor * live, 0.5 * roof), "1.7-6": (0.9 * most + max(wind, 0.0), 0.9 * least + min(wind, 0.0)),
         }
-        size = max(abs(dead), abs(live), abs(roof), abs(wind), 1.0)
+        size = max(abs(most), abs(least), abs(live), abs(roof), abs(wind), 1.0)
         for name, (high, low) in expected.items():
             case.assertAlmostEqual(float(row[f"{name}_largest"]), high, delta=1e-9 * size)
             case.assertAlmostEqual(float(row[f"{name}_smallest"]), low, delta=1e-9 * size)
@@ -151,6 +153,34 @@ class RecordedCombinationTests(unittest.TestCase):
             own = [row for row in rows if row["member"] == "column" and row["story_id"] == story["id"] and row["force"] == "axial_n"]
             self.assertAlmostEqual(story["columns"]["compression_n"]["value"], -min(float(row["smallest"]) for row in own),
                                    delta=1e-6)
+
+    def test_bundled_tower_shows_what_placing_the_dead_load_floor_by_floor_changes(self):
+        cases, members = RECORD[KEY]["cases"], RECORD["members"]
+        self.assertEqual(RECORD[KEY]["construction"], "dead_load_also_placed_floor_by_floor_on_the_frame_built_so_far")
+
+        def column(story, x, y):
+            index = next(place for place, member in enumerate(members["columns"])
+                         if (member["story"], member["x_m"], member["y_m"]) == (story, x, y))
+            return [-cases[case]["columns"][index][0] / 1000.0 for case in ("dead", "dead_staged")]
+
+        def hogging(level):
+            index = next(place for place, member in enumerate(members["beams"])
+                         if (member["level"], member["start_xy_m"], member["end_xy_m"]) == (level, [-3.0, -6.5], [-3.0, 0.0]))
+            once, staged = (cases[case]["beams"][index] for case in ("dead", "dead_staged"))
+            return [value / 1000.0 for value in (once[1], staged[1], -once[2], -staged[2])]
+
+        for found, expected in ((column("L01", -3.0, 0.0), (4421, 4944)), (column("L01", -9.0, -6.5), (1584, 1423)),
+                                (hogging("L01"), (193, 183, 185, 187)), (hogging("L05"), (258, 225, 119, 139)),
+                                (hogging("L09"), (289, 189, 90, 177))):
+            for value, listed in zip(found, expected, strict=True):
+                self.assertAlmostEqual(value, listed, delta=0.5)
+        for story in {member["story"] for member in members["columns"]}:
+            rows = [place for place, member in enumerate(members["columns"]) if member["story"] == story]
+            once, staged = (sum(cases[case]["columns"][place][0] for place in rows) for case in ("dead", "dead_staged"))
+            self.assertAlmostEqual(staged, once, delta=1e-9 * abs(once))
+        pressed = RECORD[DESIGN_KEY]["stories"][0]["columns"]["compression_n"]
+        self.assertAlmostEqual(pressed["value"], 1.2 * 4943.5e3 + 1.6 * 737.4e3 + 0.5 * 30.1e3, delta=500.0)
+        self.assertEqual((pressed["combination"], members["columns"][pressed["member"]]["x_m"]), ("1.7-2", -3.0))
 
 
 @unittest.skipUnless(HAS_OPENSEES, "requires the structural extra")
