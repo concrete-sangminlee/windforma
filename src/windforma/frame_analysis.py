@@ -355,11 +355,13 @@ def drift_assessment(levels, limit_pct):
 
 
 def analyze_frame(case: Path, loads_raw: bytes, schedule_raw: bytes, model_raw: bytes, selection=None, drift_limit_pct=None,
-                  combination=None):
-    from . import load_combinations, wind_combinations
+                  combination=None, beam_materials=None):
+    from . import load_combinations, rc_beams, wind_combinations
 
     if combination is not None:
         combination = wind_combinations.read_inputs(combination)
+    elif beam_materials is not None:
+        raise ValueError("A beam design needs the load combinations: give the live load and the multiplier of the wind loads")
     transfer = verify_story_import(case, loads_raw, schedule_raw, selection)
     if not transfer["verified"] or transfer["numerical_screening"] != "screening_checks_passed":
         raise ValueError("Frame analysis requires a verified pressure transfer and a screened source case")
@@ -368,6 +370,10 @@ def analyze_frame(case: Path, loads_raw: bytes, schedule_raw: bytes, model_raw: 
 
     stories = transfer["stories"]
     model = read_frame_model(model_raw, [s["id"] for s in stories])
+    if beam_materials is not None:
+        from .rc_sections import read_materials
+
+        beam_materials = read_materials(beam_materials, model["beam_depth_m"] * 1000.0)
     frame = Frame(model, stories)
     loads, load_rows = transfer_loads(frame, stories)
     if ops.getNodeTags() or ops.getEleTags():
@@ -462,6 +468,14 @@ def analyze_frame(case: Path, loads_raw: bytes, schedule_raw: bytes, model_raw: 
         report[load_combinations.KEY] = gravity
         report[load_combinations.DESIGN_KEY] = wind_combinations.design_block(
             report["members"], gravity, combination[wind_combinations.MULTIPLIER])
+    if beam_materials is not None:
+        design = wind_combinations.beam_design(report["members"], gravity, combination[wind_combinations.MULTIPLIER], model,
+                                               beam_materials, load_combinations.beam_totals(frame, gravity["floor_load_n_m2"]))
+        report["errors"][rc_beams.ERROR] = design["strength_relative"]
+        checks[rc_beams.CHECK] = design["strength_relative"] <= rc_beams.ROUND_TRIP_LIMIT
+        report["verified"] = all(checks.values())
+        report["tolerances"] = {**report["tolerances"], rc_beams.ERROR: rc_beams.ROUND_TRIP_LIMIT}
+        report[rc_beams.KEY] = design
     if drift_limit_pct is not None:
         report["drift_check"] = drift_assessment(levels, drift_limit_pct)
     return report

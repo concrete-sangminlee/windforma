@@ -16,7 +16,10 @@ from secrets import compare_digest, token_urlsafe
 from urllib.parse import parse_qs, quote, urlencode, urlsplit
 from xml.etree.ElementTree import ParseError
 
-from . import pressure_benchmark, workspace_frame, workspace_project_response as project_response, workspace_time_history
+from . import (
+    pressure_benchmark, workspace_beam_design, workspace_frame, workspace_project_response as project_response,
+    workspace_time_history,
+)
 from .analysis_progress import PROGRESS
 from .workspace_benchmark import benchmark_view
 from .abl_profile import inlet_profile
@@ -1249,7 +1252,7 @@ class WorkspaceHandler(BaseHTTPRequestHandler):
             body = self.read_post_body(limit)
             if body is None:
                 return
-            fields = {"/building-response": project_response.MAX_NODES + 10, "/frame-analysis": project_response.MAX_NODES + 24, "/new": 24, "/new-tower": len(STL_SETUP_FIELDS) + 2, CLADDING_SETUP_PATH: FIELD_LIMIT, ROOF_SETUP_PATH: FIELD_LIMIT}.get(self.path, 16)
+            fields = {"/building-response": project_response.MAX_NODES + 10, "/frame-analysis": project_response.MAX_NODES + 28, "/new": 24, "/new-tower": len(STL_SETUP_FIELDS) + 2, CLADDING_SETUP_PATH: FIELD_LIMIT, ROOF_SETUP_PATH: FIELD_LIMIT}.get(self.path, 16)
             query = parse_qs(body.decode("utf-8"), errors="strict", max_num_fields=fields,
                              keep_blank_values=True)
             if any(len(items) != 1 for items in query.values()):
@@ -1912,6 +1915,10 @@ class WorkspaceHandler(BaseHTTPRequestHandler):
             from .wind_combinations import combination_csv
 
             data = combination_csv(report).encode()
+        elif filename == workspace_beam_design.FILE and workspace_beam_design.present(report):
+            from .rc_beams import design_csv
+
+            data = design_csv(report["members"]["beams"], report[workspace_beam_design.KEY]).encode()
         elif filename in workspace_frame.INPUT_HASHES:
             data = inputs(filename)
         else:
@@ -1922,6 +1929,8 @@ class WorkspaceHandler(BaseHTTPRequestHandler):
     @staticmethod
     def frame_downloads(base: str, report: dict) -> list[tuple[str, str, str]]:
         combined = ((workspace_frame.COMBINATION_FILE, workspace_frame.FILE_LABEL),) if workspace_frame.present(report) else ()
+        if workspace_beam_design.present(report):
+            combined += ((workspace_beam_design.FILE, workspace_beam_design.FILE_LABEL),)
         files = ((workspace_frame.RECORD, "Analysis record"), (workspace_frame.HISTORY, "Floor time histories"),
                  (workspace_frame.MEMBERS, "Member end forces"), *combined, (workspace_frame.MODEL, "Frame model inputs"),
                  (workspace_frame.LOADS, "Story loads"), (workspace_frame.SCHEDULE, "Floor node schedule"))
@@ -2366,7 +2375,7 @@ class WorkspaceHandler(BaseHTTPRequestHandler):
             model = workspace_frame.model_bytes(values, stories)
             limit = workspace_frame.drift_limit(values)
             result = workspace_frame.run_frame_analysis(folder, loads, schedule, model, source["source_summary_sha256"], limit,
-                                                        workspace_frame.combination_options(values))
+                                                        workspace_frame.analysis_options(values))
         except (OSError, ValueError) as error:
             form = workspace_frame.setup_form(name, key, self.token, stories, values, str(error))
             back = escape(case_url(name))
