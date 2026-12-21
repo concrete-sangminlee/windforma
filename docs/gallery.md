@@ -44,7 +44,7 @@ With design values, a response spectrum analysis also states the seismic force o
 
 ## Member forces with gravity loads
 
-Enter a live load, and the same analysis puts the floor weight, the live load and the roof live load on the beams by the 45° rule, solves the frame in OpenSees and combines the member forces with the earthquake by the strength design combinations of KDS 41 12 00 1.7.1. In the bundled frame 1.2D + 1.6L + 0.5L<sub>r</sub> sets the largest column compression, 6,500 kN at the centre of the first story, while the combinations with the earthquake set the column moments and the beam end moments. `load-combinations.csv` lists every member. [Member forces with gravity loads](time-history.md#member-forces-with-gravity-loads)
+Enter a live load, and the same analysis puts the floor weight, the live load and the roof live load on the beams by the 45° rule, solves the frame in OpenSees and combines the member forces with the earthquake by the strength design combinations of KDS 41 12 00 1.7.1. In the bundled frame 1.2D + 1.6L + 0.5L<sub>r</sub> sets the largest column compression, 7,127 kN at the centre of the first story, while the combinations with the earthquake set the column moments and the beam end moments. `load-combinations.csv` lists every member. [Member forces with gravity loads](time-history.md#member-forces-with-gravity-loads)
 
 ![Member forces with gravity loads of the bundled response spectrum analysis: the reading, the combinations and the largest combined forces of every story](images/workspace-load-combinations.jpg)
 

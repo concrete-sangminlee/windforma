@@ -449,8 +449,14 @@ def check_combination_table(page, report, combos=None) -> None:
         assert cells == expected, (story["id"], cells, expected)
 
 
+def dead_range(row) -> tuple:
+    once, staged = float(row["dead"]), float(row["dead_staged"])
+    return max(once, staged), min(once, staged)
+
+
 def check_combination_values(report, path: Path, members_path: Path, live: float, roof: float) -> None:
     gravity, combos = report["gravity_member_forces"], report["seismic_design"]["load_combinations"]
+    assert gravity["construction"] == "dead_load_also_placed_floor_by_floor_on_the_frame_built_so_far"
     assert report["checks"]["gravity_equilibrium"] and report["errors"]["gravity_equilibrium_relative"] <= 1e-9
     assert gravity["inputs"] == {"live_load_kn_m2": live, "roof_live_load_kn_m2": roof, "parking_or_assembly": False}
     assert combos["live_load_factor"] == (0.5 if live <= 5 else 1.0) and combos["code"] == "KDS 41 12 00"
@@ -468,14 +474,15 @@ def check_combination_values(report, path: Path, members_path: Path, live: float
     for row, earthquake in zip(rows, seismic, strict=True):
         assert [row[key] for key in ("member", "story_id", "x_m", "y_m", "force")] == [
             earthquake[key] for key in ("member", "story_id", "x_m", "y_m", "force")]
-        d, l, r, e = (float(row[key]) for key in ("dead", "live", "roof_live", "seismic_design"))
+        l, r, e = (float(row[key]) for key in ("live", "roof_live", "seismic_design"))
+        d, s = dead_range(row)
         assert abs(e - float(earthquake.get("governing_value") or earthquake["design_value"])) <= 1e-9 * max(e, 1)
-        sums = {"1.7-1": (1.4 * d, 1.4 * d),
-                "1.7-2": (1.2 * d + max(1.6 * l, 0) + max(0.5 * r, 0), 1.2 * d + min(1.6 * l, 0) + min(0.5 * r, 0)),
-                "1.7-3": (1.2 * d + max(1.6 * r, 0) + max(factor * l, 0), 1.2 * d + min(1.6 * r, 0) + min(factor * l, 0)),
-                "1.7-5": (1.2 * d + e + max(factor * l, 0), 1.2 * d - e + min(factor * l, 0)),
-                "1.7-7": (0.9 * d + e, 0.9 * d - e)}
-        size = max(abs(d), abs(l), abs(r), e, 1.0)
+        sums = {"1.7-1": (1.4 * d, 1.4 * s),
+                "1.7-2": (1.2 * d + max(1.6 * l, 0) + max(0.5 * r, 0), 1.2 * s + min(1.6 * l, 0) + min(0.5 * r, 0)),
+                "1.7-3": (1.2 * d + max(1.6 * r, 0) + max(factor * l, 0), 1.2 * s + min(1.6 * r, 0) + min(factor * l, 0)),
+                "1.7-5": (1.2 * d + e + max(factor * l, 0), 1.2 * s - e + min(factor * l, 0)),
+                "1.7-7": (0.9 * d + e, 0.9 * s - e)}
+        size = max(abs(d), abs(s), abs(l), abs(r), e, 1.0)
         for name, (high, low) in sums.items():
             assert abs(float(row[f"{name}_largest"]) - high) <= 1e-9 * size, (row, name)
             assert abs(float(row[f"{name}_smallest"]) - low) <= 1e-9 * size, (row, name)
@@ -483,7 +490,8 @@ def check_combination_values(report, path: Path, members_path: Path, live: float
         assert abs(float(row["smallest"]) - min(low for _, low in sums.values())) <= 1e-9 * size
     ground = [row for row in rows if row["member"] == "column" and row["story_id"] == report["levels"][0]["id"]
               and row["force"] == "axial_n"]
-    assert abs(sum(float(row["dead"]) for row in ground) + weight) <= 1e-9 * weight
+    for case in ("dead", "dead_staged"):
+        assert abs(sum(float(row[case]) for row in ground) + weight) <= 1e-9 * weight, case
 
 
 def check_wind_combination_values(report, raw: bytes, members: bytes, live: float, roof: float, multiplier: float) -> None:
@@ -500,18 +508,19 @@ def check_wind_combination_values(report, raw: bytes, members: bytes, live: floa
     names = [row["equation"] for row in combos["combinations"]]
     assert names == ["1.7-1", "1.7-2", "1.7-3", "1.7-3W", "1.7-4", "1.7-6"]
     for row in rows:
-        d, l, r, w = (float(row[key]) for key in ("dead", "live", "roof_live", "wind_design"))
+        l, r, w = (float(row[key]) for key in ("live", "roof_live", "wind_design"))
+        d, s = dead_range(row)
         if row["member"] == "column" and row["force"] in ("axial_n", "shear_x_n", "shear_y_n", "torsion_nm"):
             source = float(listed[(row["x_m"], row["y_m"], row["story_id"])][row["force"]])
             assert abs(w - multiplier * source) <= 1e-9 * max(abs(w), 1.0), row
 
-        def worst(base, *terms):
-            return base + sum(max(term, 0.0) for term in terms), base + sum(min(term, 0.0) for term in terms)
+        def worst(share, *terms):
+            return share * d + sum(max(term, 0.0) for term in terms), share * s + sum(min(term, 0.0) for term in terms)
 
-        sums = {"1.7-1": (1.4 * d, 1.4 * d), "1.7-2": worst(1.2 * d, 1.6 * l, 0.5 * r),
-                "1.7-3": worst(1.2 * d, 1.6 * r, factor * l), "1.7-3W": worst(1.2 * d, 1.6 * r, 0.5 * w),
-                "1.7-4": worst(1.2 * d, w, factor * l, 0.5 * r), "1.7-6": worst(0.9 * d, w)}
-        size = max(abs(d), abs(l), abs(r), abs(w), 1.0)
+        sums = {"1.7-1": worst(1.4), "1.7-2": worst(1.2, 1.6 * l, 0.5 * r),
+                "1.7-3": worst(1.2, 1.6 * r, factor * l), "1.7-3W": worst(1.2, 1.6 * r, 0.5 * w),
+                "1.7-4": worst(1.2, w, factor * l, 0.5 * r), "1.7-6": worst(0.9, w)}
+        size = max(abs(d), abs(s), abs(l), abs(r), abs(w), 1.0)
         for name, (high, low) in sums.items():
             assert abs(float(row[f"{name}_largest"]) - high) <= 1e-9 * size, (row, name)
             assert abs(float(row[f"{name}_smallest"]) - low) <= 1e-9 * size, (row, name)
@@ -519,7 +528,8 @@ def check_wind_combination_values(report, raw: bytes, members: bytes, live: floa
         assert abs(float(row["smallest"]) - min(low for _, low in sums.values())) <= 1e-9 * size
     ground = [row for row in rows if row["member"] == "column" and row["story_id"] == report["levels"][0]["id"]
               and row["force"] == "axial_n"]
-    assert abs(sum(float(row["dead"]) for row in ground) + weight) <= 1e-9 * weight
+    for case in ("dead", "dead_staged"):
+        assert abs(sum(float(row[case]) for row in ground) + weight) <= 1e-9 * weight, case
     for story in combos["stories"]:
         own = [row for row in rows if row["member"] == "column" and row["story_id"] == story["id"] and row["force"] == "axial_n"]
         pressed = -min(float(row["smallest"]) for row in own)

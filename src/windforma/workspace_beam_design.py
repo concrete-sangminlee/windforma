@@ -5,6 +5,7 @@ from html import escape
 from .load_combinations import DESIGN_KEY
 from .rc_beams import CHECK, ERROR, FILE, KEY
 from .rc_sections import CRACKING_MULTIPLE, PHI_SHEAR, PHI_TENSION, ROOT_LIMIT_MPA
+from .workspace_combinations import staged
 
 
 FILE_LABEL = "Required reinforcement of every beam"
@@ -206,11 +207,15 @@ def design_section(report):
       4.3.4 (9) on what stirrups may carry. Not included: torsion, deflection and crack width, the number, spacing,
       anchorage and splices of the bars, skin steel of beams deeper than 900 mm, the largest sagging moment where it
       lies to one side of midspan, and the seismic detailing of KDS 14 20 80. The limits of the load combinations above
-      apply here too: one wind direction, no pattern live loads, and gravity loads placed on the finished frame in one
-      step. In that step the columns that carry more load for their size shorten more and drag the beams down with
-      them, which moves hogging moment away from those columns, more in every story up the building. A building
-      levelled floor by floor as it is built shows less of this, so the top steel at the inner columns of the upper
-      stories can be too little here: check it against an analysis that follows the construction.</p></section>'''
+      apply here too: one wind direction, no pattern live loads, and {dead_load(report)}</p></section>'''
+
+
+def dead_load(report):
+    if staged(report):
+        return 'a dead load that is the worse of two elastic analyses, with no creep or shrinkage of the columns.'
+    return ('a dead load placed on the finished frame in one step, which can leave too little top steel at the inner columns '
+            'of the upper stories. This result was saved before Windforma also placed the dead load floor by floor: analyse '
+            'again to allow for it.')
 
 
 def facts_row(report):

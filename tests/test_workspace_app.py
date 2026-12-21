@@ -1741,7 +1741,11 @@ class FrameFormTests(unittest.TestCase):
         self.assertEqual(page.count('<th scope="row">L'), 4 * len(RECORD["levels"]))
         self.assertNotIn(' style="', page)
         for expected in (
-                'aria-labelledby="combinations-heading"', "The largest column compression is <strong>6,500 kN</strong>",
+                'aria-labelledby="combinations-heading"', "The largest column compression is <strong>7,127 kN</strong>",
+                "The dead load is analysed twice: placed on the finished frame in one step, and placed floor by floor",
+                "Every combination takes, for each force, the worse of the two.",
+                "Under each gravity load (Dead load D 21,182 kN · Live load L 3,510 kN · Roof live load Lr 156 kN), and under "
+                "the dead load placed floor by floor, the columns of every story",
                 "in story L01 at the column at x -3 m, y 0 m, under 1.2D + 1.6L + 0.5Lr (KDS 41 12 00 Eq. 1.7-2)",
                 "The combinations with the wind govern somewhere for: column moment, column shear, beam end moment.",
                 "No column goes into tension, not even under the lightest gravity with the wind, 0.9D + 1.0W.",
@@ -1796,7 +1800,8 @@ class FrameFormTests(unittest.TestCase):
                 f'Every one of the {len(block["beams"])} beams carries its bending and its shear with tension steel and stirrups alone.',
                 f'The most top steel is <strong>{top["top_steel_mm2"]["value"]:,.0f} mm²</strong> (0.81 % of b·d), in story '
                 f'{top["id"]} at the Y beam from (-3, -6.5) to (-3, 0) m, at its start, under 1.2D + 1.6L + 0.5Lr.',
-                "The most bottom steel is <strong>881 mm²</strong> (0.35 % of b·d), in story L08",
+                "The most bottom steel is <strong>912 mm²</strong> (0.36 % of b·d), in story L06",
+                "a dead load that is the worse of two elastic analyses, with no creep or shrinkage of the columns.",
                 "at midspan, under 1.2D + 1.6L + 0.5Lr.",
                 "No beam needs more stirrups than the minimum of <strong>395 mm²/m</strong>",
                 'aria-label="Largest required beam reinforcement of every story"',
@@ -1824,6 +1829,17 @@ class FrameFormTests(unittest.TestCase):
         for missing in ("beams-heading", "Beam design"):
             self.assertNotIn(missing, without)
         self.assertIn('aria-labelledby="combinations-heading"', without)
+        earlier = json.loads(json.dumps(RECORD))
+        del earlier["gravity_member_forces"]["construction"]
+        del earlier["gravity_member_forces"]["cases"]["dead_staged"]
+        saved = render(earlier)
+        self.assertEqual(saved.count("This result was saved before Windforma also placed the dead load floor by floor: analyse "
+                                     "again to allow for it."), 2)
+        self.assertIn("a dead load placed on the finished frame in one step, which can leave too little top steel at the inner "
+                      "columns of the upper stories.", section(saved))
+        self.assertIn("Roof live load Lr 156 kN), the columns of every story", saved)
+        for missing in ("analysed twice", "the worse of two elastic analyses", "under the dead load placed floor by floor"):
+            self.assertNotIn(missing, saved)
 
         weak = json.loads(json.dumps(RECORD))
         rows = weak[rc_beams.KEY]["beams"]

@@ -5,8 +5,8 @@ import json
 import unittest
 
 from windforma.load_combinations import (
-    COMBINATIONS, DEAD, DESIGN_KEY, KEY, LIVE, REDUCED_LIVE_FACTOR, ROOF_LIVE, SEISMIC, SEGMENTS, combination_csv,
-    depth_average, entry, envelopes, extremes, factors, live_factor, read_gravity,
+    COMBINATIONS, DEAD, DEAD_STAGED, DESIGN_KEY, KEY, LIVE, REDUCED_LIVE_FACTOR, ROOF_LIVE, SEISMIC, SEGMENTS, STAGES,
+    combination_csv, depth_average, entry, envelopes, extremes, factors, live_factor, read_gravity,
 )
 from windforma.member_forces import BEAM_FORCES, COLUMN_FORCES, KEY as MEMBERS_KEY
 from windforma.seismic_design import KEY as SEISMIC_KEY
@@ -42,18 +42,24 @@ def simple_midspan(pieces, length):
     return total / 2 * length / 2 - left
 
 
+def dead_range(row):
+    values = [float(row[key]) for key in ("dead", "dead_staged") if key in row]
+    return max(values), min(values)
+
+
 def check_rows(case, rows):
     for row in rows:
-        dead, live, roof, seismic = (float(row[key]) for key in ("dead", "live", "roof_live", "seismic_design"))
+        live, roof, seismic = (float(row[key]) for key in ("live", "roof_live", "seismic_design"))
+        most, least = dead_range(row)
         case.assertGreaterEqual(seismic, 0.0)
         expected = {
-            "1.7-1": (1.4 * dead, 1.4 * dead),
-            "1.7-2": (1.2 * dead + max(1.6 * live, 0) + max(0.5 * roof, 0), 1.2 * dead + min(1.6 * live, 0) + min(0.5 * roof, 0)),
-            "1.7-3": (1.2 * dead + max(1.6 * roof, 0) + max(0.5 * live, 0), 1.2 * dead + min(1.6 * roof, 0) + min(0.5 * live, 0)),
-            "1.7-5": (1.2 * dead + seismic + max(0.5 * live, 0), 1.2 * dead - seismic + min(0.5 * live, 0)),
-            "1.7-7": (0.9 * dead + seismic, 0.9 * dead - seismic),
+            "1.7-1": (1.4 * most, 1.4 * least),
+            "1.7-2": (1.2 * most + max(1.6 * live, 0) + max(0.5 * roof, 0), 1.2 * least + min(1.6 * live, 0) + min(0.5 * roof, 0)),
+            "1.7-3": (1.2 * most + max(1.6 * roof, 0) + max(0.5 * live, 0), 1.2 * least + min(1.6 * roof, 0) + min(0.5 * live, 0)),
+            "1.7-5": (1.2 * most + seismic + max(0.5 * live, 0), 1.2 * least - seismic + min(0.5 * live, 0)),
+            "1.7-7": (0.9 * most + seismic, 0.9 * least - seismic),
         }
-        size = max(abs(dead), abs(live), abs(roof), seismic, 1.0)
+        size = max(abs(most), abs(least), abs(live), abs(roof), seismic, 1.0)
         for name, (high, low) in expected.items():
             case.assertAlmostEqual(float(row[f"{name}_largest"]), high, delta=1e-9 * size)
             case.assertAlmostEqual(float(row[f"{name}_smallest"]), low, delta=1e-9 * size)
@@ -104,6 +110,43 @@ class EnvelopeTests(unittest.TestCase):
         high, low = extremes(cases, seismic, {DEAD: 0.9, SEISMIC: 1.0})
         np.testing.assert_allclose(high, [[12.0, -6.0]])
         np.testing.assert_allclose(low, [[6.0, -12.0]])
+
+    def test_dead_load_takes_the_worse_of_its_two_analyses_for_every_force(self):
+        import numpy as np
+
+        cases = {DEAD: np.array([[10.0, -10.0, 5.0]]), DEAD_STAGED: np.array([[14.0, -6.0, 5.0]]),
+                 LIVE: np.array([[-4.0, 4.0, 0.0]]), ROOF_LIVE: np.zeros((1, 3))}
+        seismic = np.array([[3.0, 3.0, 1.0]])
+        high, low = extremes(cases, seismic, {DEAD: 1.4})
+        np.testing.assert_allclose(high, [[19.6, -8.4, 7.0]])
+        np.testing.assert_allclose(low, [[14.0, -14.0, 7.0]])
+        high, low = extremes(cases, seismic, {DEAD: 0.9, SEISMIC: 1.0})
+        np.testing.assert_allclose(high, [[12.6 + 3.0, -5.4 + 3.0, 5.5]])
+        np.testing.assert_allclose(low, [[9.0 - 3.0, -9.0 - 3.0, 3.5]])
+        high, low = extremes(cases, seismic, {DEAD: 1.2, SEISMIC: 1.0, LIVE: 0.5})
+        np.testing.assert_allclose(high, [[16.8 + 3.0, -7.2 + 2.0 + 3.0, 7.0]])
+        np.testing.assert_allclose(low, [[12.0 - 2.0 - 3.0, -12.0 - 3.0, 5.0]])
+        for share in (0.0, 0.3, 1.0):
+            mixed = {**cases, DEAD: share * cases[DEAD] + (1 - share) * cases[DEAD_STAGED]}
+            del mixed[DEAD_STAGED]
+            for terms in ({DEAD: 1.4}, {DEAD: 0.9, SEISMIC: 1.0}, {DEAD: 1.2, SEISMIC: 1.0, LIVE: 0.5}):
+                inner_high, inner_low = extremes(mixed, seismic, terms)
+                outer_high, outer_low = extremes(cases, seismic, terms)
+                self.assertTrue(np.all(inner_high <= outer_high + 1e-12) and np.all(inner_low >= outer_low - 1e-12))
+
+    def test_a_record_without_the_floor_by_floor_dead_load_combines_as_before(self):
+        import numpy as np
+
+        dead = {"columns": [[-100.0, 2.0]], "beams": [[30.0]]}
+        nothing = {"columns": [[0.0, 0.0]], "beams": [[0.0]]}
+        seismic = {"columns": np.array([[40.0, 5.0]]), "beams": np.array([[10.0]])}
+        old = envelopes({"cases": {DEAD: dead, LIVE: nothing, ROOF_LIVE: nothing}}, seismic, 0.5)
+        same = envelopes({"cases": {DEAD: dead, DEAD_STAGED: dead, LIVE: nothing, ROOF_LIVE: nothing}}, seismic, 0.5)
+        for kind in ("columns", "beams"):
+            self.assertNotIn(DEAD_STAGED, old[kind]["cases"])
+            np.testing.assert_array_equal(old[kind]["high"], same[kind]["high"])
+            np.testing.assert_array_equal(old[kind]["low"], same[kind]["low"])
+        np.testing.assert_allclose(old["columns"]["low"], [[1.2 * -100.0 - 40.0, 0.9 * 2.0 - 5.0]])
 
     def test_symmetric_members_and_equal_combinations_keep_the_first_whatever_the_rounding(self):
         import numpy as np
@@ -166,6 +209,47 @@ class GravityAnalysisTests(unittest.TestCase):
         columns = np.array(gravity["cases"][DEAD]["columns"])
         np.testing.assert_allclose(columns[:, 0], -360000.0 * GRAVITY_M_S2 / 4, rtol=1e-9)
         self.assertEqual(gravity["cases"][LIVE]["beams"], [[0.0] * len(BEAM_FORCES)] * 4)
+        self.assertEqual(gravity["construction"], STAGES)
+        self.assertEqual(gravity["cases"][DEAD_STAGED], gravity["cases"][DEAD])
+
+    def test_floor_by_floor_dead_load_is_each_floor_placed_on_the_building_as_tall_as_that_floor(self):
+        import numpy as np
+        import openseespy.opensees as ops
+        from windforma.load_combinations import floor_loads, gravity_case, gravity_forces, intensities, tributary
+        from windforma.time_history import building_frame, read_building
+
+        frame, _ = building_frame(read_building(model(**UNEVEN)))
+        ops.wipe()
+        gravity = gravity_forces(ops, frame, OFFICE)
+        self.assertLessEqual(gravity["equilibrium_relative"], LIMITS["solver_relative"])
+        columns = {member[1:]: np.zeros(len(COLUMN_FORCES)) for member in frame.columns}
+        beams = {member[1:]: np.zeros(len(BEAM_FORCES)) for member in frame.beams}
+        for count in range(1, len(frame.zs) + 1):
+            lower, _ = building_frame(read_building(model(**{
+                **UNEVEN, "story_heights_m": UNEVEN["story_heights_m"][:count],
+                "story_mass_kg": UNEVEN["story_mass_kg"][:count], "modes": 3})))
+            load = floor_loads(lower, OFFICE)[DEAD]
+            placed = intensities(lower, tributary(lower), [0.0] * (count - 1) + [load[-1]])
+            part_columns, part_beams, error = gravity_case(ops, lower, placed)
+            self.assertLessEqual(error, LIMITS["solver_relative"])
+            for member, values in zip(lower.columns, part_columns, strict=True):
+                columns[member[1:]] += values
+            for member, values in zip(lower.beams, part_beams, strict=True):
+                beams[member[1:]] += values
+        staged = gravity["cases"][DEAD_STAGED]
+        scale = gravity["total_load_n"][DEAD]
+        np.testing.assert_allclose(staged["columns"], [columns[member[1:]] for member in frame.columns], atol=1e-10 * scale)
+        np.testing.assert_allclose(staged["beams"], [beams[member[1:]] for member in frame.beams], atol=1e-10 * scale)
+        one_step = np.array(gravity["cases"][DEAD]["columns"])
+        staged_columns = np.array(staged["columns"])
+        levels = np.array([level for _, level, _, _ in frame.columns])
+        weights = np.array(UNEVEN["story_mass_kg"]) * GRAVITY_M_S2
+        for level in range(1, len(frame.zs) + 1):
+            above = weights[level - 1:].sum()
+            for case in (one_step, staged_columns):
+                self.assertAlmostEqual(case[levels == level, 0].sum(), -above, delta=1e-9 * above)
+        top = levels == len(frame.zs)
+        self.assertGreater(np.abs(one_step[top] - staged_columns[top]).max(), 1e-4 * weights[-1])
 
     def test_uneven_frame_balances_every_story_and_combines_in_the_design_values(self):
         import numpy as np
@@ -212,6 +296,8 @@ class BundledRecordTests(unittest.TestCase):
         self.assertEqual([row["equation"] for row in combos["combinations"]], [name for name, _ in COMBINATIONS])
         self.assertEqual(len(combos["stories"]), len(RECORD["levels"]))
         self.assertEqual(RECORD[KEY]["segments_per_beam"], SEGMENTS)
+        self.assertEqual(RECORD[KEY]["construction"], STAGES)
+        self.assertEqual(sorted(RECORD[KEY]["cases"]), sorted((DEAD, DEAD_STAGED, LIVE, ROOF_LIVE)))
 
 
 if __name__ == "__main__":
