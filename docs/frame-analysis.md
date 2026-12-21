@@ -4,7 +4,7 @@ title: Frame analysis
 
 # OpenSees frame analysis under CFD story loads
 
-The frame analysis turns the story loads of a solved wind case into structural response. It builds a three-dimensional moment frame in OpenSees, applies the simultaneous story loads, and reports displacement, story drift, vibration modes and member forces. With a live load and a wind load multiplier it also combines the member forces with gravity loads by KDS 41 12 00. Every analysis repeats seven independent checks before its results are shown, and an eighth when gravity loads are combined.
+The frame analysis turns the story loads of a solved wind case into structural response. It builds a three-dimensional moment frame in OpenSees, applies the simultaneous story loads, and reports displacement, story drift, vibration modes and member forces. With a live load and a wind load multiplier it also combines the member forces with gravity loads by KDS 41 12 00, and with the strengths of the concrete and the bars it sizes the reinforcement of every beam by KDS 14 20. Every analysis repeats seven independent checks before its results are shown, an eighth when gravity loads are combined and a ninth when beams are sized.
 
 **Scope.** The frame is linear elastic with rigid floors. The CFD loads are mean loads from one steady field, raised in one ramp and held. For gusting wind or earthquakes, continue to the [time history analysis](time-history.md).
 
@@ -32,7 +32,7 @@ A vibration mode has no physical sign: the building swings both ways. So that tw
 
 1. Solve an STL case and open its results. Choose **Story loads**, upload a floor schedule and choose **Calculate story loads**.
 2. In **OpenSees frame analysis**, enter the column lines in case coordinates, the material and section sizes, the damping and the mass of each floor.
-3. Optionally enter a story drift limit in percent, and the live loads and wind load multiplier of the [load combinations](#member-forces-with-gravity-loads), then choose **Run frame analysis**.
+3. Optionally enter a story drift limit in percent, the live loads and wind load multiplier of the [load combinations](#member-forces-with-gravity-loads), and the material strengths of the [beam reinforcement](#beam-reinforcement), then choose **Run frame analysis**.
 
 Each floor node in the schedule becomes a rigid floor. Columns stand at every crossing of the column lines and beams join neighbouring columns at each floor. The workspace runs up to 1,500 members and 4,000 time steps; the command line accepts up to 6,000 members.
 
@@ -51,6 +51,8 @@ Results and their inputs are saved in the case folder under `frame-analyses/`, n
 | Drift history | Edge drifts match the same independent solution |
 
 An analysis with load combinations adds an eighth check, **Gravity loads**: under the dead, live and roof live load, the columns of every story carry the floor loads above them, and both ends of every beam carry the load on that beam.
+
+An analysis that sizes the beams adds a ninth, **Beam design strength**: for every steel area it reports, Windforma works the design strength out again from the steel, by balancing the forces in the section, and that strength must equal the design moment to within 10⁻⁹.
 
 The page also repeats the four pressure-transfer checks that tie the story loads to the OpenFOAM pressure field. [Pressure load transfer](structural-import.md)
 
@@ -117,9 +119,110 @@ What the combinations do not include:
 - **Across-wind and torsional wind loads** from vortex shedding, which a mean field does not hold, and the minimum design wind loads of the wind load code.
 - Earthquake, snow, rain, earth pressure, temperature and construction loads, and the allowable stress combinations of 1.7.2. The earthquake combinations are part of the [seismic design values](time-history.md#member-forces-with-gravity-loads).
 - Pattern live loads that skip spans, which the concrete and steel design codes ask for; member P-δ and the P-Δ effect of the gravity loads, which are solved first-order.
-- Member design. Choosing sections and reinforcement for these forces stays with you.
+- **The order of construction.** The gravity loads are placed on the finished frame in one step. Columns that carry more load for their size shorten more, and the beams between them bend with that difference, more in every story up the building. A real building is levelled floor by floor as it is built, so it shows less of this. [What that does to the beams of the example](#column-shortening)
+- Member design, apart from the [reinforcement of concrete beams](#beam-reinforcement). Columns, steel members, connections and foundations stay with you.
 
 The edition of KDS 41 12 00 was read from a copy of clause 1.7 that names no date: check the combinations against the edition you design to.
+
+## Beam reinforcement
+
+For a reinforced concrete frame, Windforma can go one step past the forces and size the steel of every beam for the load combinations above. Under **Beam reinforcement (optional)**, enter four values from your drawings or your specification:
+
+| Entry | Meaning | Allowed |
+| --- | --- | --- |
+| Concrete strength f<sub>ck</sub> | Design compressive strength of the concrete | 18 to 90 MPa |
+| Yield strength of the main bars f<sub>y</sub> | The bars along the beam that resist bending | up to 600 MPa |
+| Yield strength of the stirrups f<sub>yt</sub> | The closed bars around the main bars that resist shear | up to 500 MPa |
+| Concrete face to centre of the main bars | Cover + stirrup diameter + half a main bar. With 40 mm of cover, 10 mm stirrups and 25 mm bars it is about 63 mm | above 0, below half the beam depth |
+
+All four go together, and they need the load combinations: without a live load and a wind load multiplier there is nothing to design for. The beam width and depth are those of the frame model.
+
+The page then shows three values for every story, each the largest of that story with the combination that gives it:
+
+- **Top steel**: the area of main bars that resists the moment stretching the top of the beam. It is largest at the columns.
+- **Bottom steel**: the same for the moment stretching the bottom, largest near midspan.
+- **Stirrups**: the area of all stirrup legs that cross the beam, per metre of beam.
+
+A value is a required **area**. Turning it into bars is one more step, which stays with you: 2,057 mm² is five 25 mm bars (5 × 507 = 2,535 mm²), and 395 mm²/m is a two-legged 10 mm stirrup (2 × 71 = 142 mm²) every 300 mm, which gives 473 mm²/m.
+
+![Beam reinforcement of the bundled tower: the reading, the largest top steel, bottom steel and stirrups of every story, and the values behind them](images/workspace-beam-design.jpg)
+
+### What is checked
+
+Every beam is checked at six places for bending, the top and the bottom at both column centre lines and at midspan, and at both ends for shear. The section is the rectangle of the model with one layer of tension steel at the effective depth d = depth − distance to the bar centre.
+
+| Step | Rule | Clause |
+| --- | --- | --- |
+| Design forces | Largest sagging and hogging moment and largest shear of every load combination of the section above | KDS 41 12 00, 1.7.1 |
+| Concrete in compression | Rectangular stress block: stress η · 0.85 f<sub>ck</sub> over a depth β<sub>1</sub> c, crushing strain ε<sub>cu</sub>. Up to 40 MPa: η = 1.0, β<sub>1</sub> = 0.80, ε<sub>cu</sub> = 0.0033 | KDS 14 20 20, 4.1.1 (8), Table 4.1-2 |
+| Strength in bending | φM<sub>n</sub> = φ A<sub>s</sub> f<sub>y</sub> (d − β<sub>1</sub> c / 2) ≥ M<sub>u</sub>, with φ = 0.85 while the net tensile strain ε<sub>t</sub> of the steel is at least 0.005 (2.5 ε<sub>y</sub> for f<sub>y</sub> above 400 MPa) | KDS 14 20 10, 4.2.3; KDS 14 20 20, 4.1.2 (4) |
+| Most steel | ε<sub>t</sub> may not fall below 0.004 (2 ε<sub>y</sub> for f<sub>y</sub> above 400 MPa). Between that and the limit above, φ falls towards 0.65 | KDS 14 20 20, 4.1.2 (5) |
+| Least steel | Wherever a section needs tension steel, φM<sub>n</sub> ≥ 1.2 M<sub>cr</sub>, with M<sub>cr</sub> = 0.63 √f<sub>ck</sub> · b h² / 6. Waived where the steel is a third more than the analysis asks for | KDS 14 20 20, 4.2.2; KDS 14 20 30, Eq. (4.2-2), (4.2-3) |
+| Shear carried by concrete | V<sub>c</sub> = (1/6) √f<sub>ck</sub> b d, with √f<sub>ck</sub> no more than 8.4 MPa | KDS 14 20 22, 4.1.1 (4), Eq. (4.2-1) |
+| Stirrups | V<sub>s</sub> = V<sub>u</sub> / φ − V<sub>c</sub> with φ = 0.75, and A<sub>v</sub> / s = V<sub>s</sub> / (f<sub>yt</sub> d) | KDS 14 20 10, 4.2.3; KDS 14 20 22, Eq. (4.3-3) |
+| Least stirrups | Where V<sub>u</sub> > ½ φV<sub>c</sub>: A<sub>v</sub> / s ≥ 0.0625 √f<sub>ck</sub> b / f<sub>yt</sub>, and at least 0.35 b / f<sub>yt</sub> | KDS 14 20 22, 4.3.3, Eq. (4.3-1) |
+| Most stirrups | V<sub>s</sub> ≤ 0.2 (1 − f<sub>ck</sub> / 250) f<sub>ck</sub> b d | KDS 14 20 22, 4.3.4 (9) |
+| Stirrup spacing | No more than d / 2 and 600 mm; half of that where V<sub>s</sub> > (√f<sub>ck</sub> / 3) b d | KDS 14 20 22, 4.3.2 |
+
+A beam is reported as **too small** when tension steel alone cannot reach its moment without ε<sub>t</sub> falling below the limit, or when the stirrups would have to carry more than the code allows. Windforma does not add compression steel to rescue such a beam: make it deeper or wider, or raise the concrete strength, and run again. A beam with a clear span of no more than four times its depth is a **deep beam** by KDS 14 20 20, 4.2.4. It is flagged, because the code designs it another way and its values here are not a design.
+
+Three choices in this table are Windforma's, not the code's:
+
+- **Between the rows of Table 4.1-2.** The table gives η, β<sub>1</sub> and ε<sub>cu</sub> at 40, 50, 60, 70, 80 and 90 MPa. For a strength between two rows Windforma interpolates on a straight line.
+- **Between the two strain limits.** The code says that φ rises from 0.65 to 0.85 between the compression-controlled and the tension-controlled limit. Windforma takes that rise as a straight line in ε<sub>t</sub>.
+- **The waiver of the least steel.** Windforma uses the "third more" rule for a beam only where that needs less steel than 1.2 M<sub>cr</sub> at every one of its six checked places. Elsewhere every place that needs steel gets at least 1.2 M<sub>cr</sub>.
+
+### The beams of the bundled example
+
+The bundled tower uses f<sub>ck</sub> = 40 MPa, f<sub>y</sub> = f<sub>yt</sub> = 400 MPa and 65 mm to the bar centre: example values, chosen so that the modulus of elasticity of that concrete by KDS 14 20 10 Eq. (4.3-2), 8,500 × (40 + 4)<sup>1/3</sup> = 30.0 GPa, is the 30 GPa of the frame model. The beams are 400 × 700 mm, so d = 635 mm.
+
+The most top steel of the building is in the ninth story, on the frame along x = −3 m at the edge column, under (1.7-2):
+
+| Step | Value |
+| --- | --- |
+| Design moment | M<sub>u</sub> = 423.0 kN·m |
+| M<sub>u</sub> / (φ b d²) | 423.0 × 10⁶ / (0.85 × 400 × 635²) = 3.086 MPa |
+| Steel ratio | ρ = (34 / 400) × (1 − √(1 − 2 × 3.086 / 34)) = 0.00810, with 0.85 f<sub>ck</sub> = 34 MPa |
+| Top steel | A<sub>s</sub> = 0.00810 × 400 × 635 = **2,057 mm²** |
+| Depth of the stress block | a = 2,057 × 400 / (34 × 400) = 60.5 mm, so c = a / 0.8 = 75.6 mm |
+| Net tensile strain | ε<sub>t</sub> = 0.0033 × (635 − 75.6) / 75.6 = 0.0244, above 0.005, so φ = 0.85 holds |
+| Check | φM<sub>n</sub> = 0.85 × 2,057 × 400 × (635 − 60.5 / 2) = 423.0 kN·m |
+
+At the same end the shear is V<sub>u</sub> = 259.9 kN. The concrete carries V<sub>c</sub> = (√40 / 6) × 400 × 635 = 267.7 kN, so φV<sub>c</sub> = 200.8 kN and the stirrups must carry V<sub>s</sub> = 259.9 / 0.75 − 267.7 = 78.8 kN. That needs 78,800 / (400 × 635) = 0.310 mm²/mm, or 310 mm²/m. The least stirrups are 0.0625 × √40 × 400 / 400 = 0.395 mm²/mm, or **395 mm²/m**, so the minimum governs, here and at every other beam end of the example.
+
+Of the 720 places checked for bending, 320 need no steel from the analysis, 157 are sized by their moment and 243 by the least steel: M<sub>cr</sub> = 0.63 × √40 × 400 × 700² / 6 = 130.2 kN·m, so 1.2 M<sub>cr</sub> = 156.2 kN·m and 736 mm². Forty beam ends get bottom steel at a column, where the moment is usually hogging, because the wind reverses it under 0.9D + 1.0W. The largest such moment is 85.8 kN·m, so the least steel covers all forty. Of the 240 beam ends, 70 need no stirrups and 170 the minimum. No beam is too small and none is deep.
+
+### Column shortening
+
+One result of the example needs a warning. In the frame along x = −3 m, the dead load alone gives these hogging moments at the two ends of the beam between the edge column and the inner column:
+
+| Story | At the edge column | At the inner column |
+| --- | --- | --- |
+| L01 | 193 kN·m | 185 kN·m |
+| L05 | 258 kN·m | 119 kN·m |
+| L09 | 288 kN·m | 90 kN·m |
+
+Under the dead load the inner column carries 4,421 kN and the edge column 2,560 kN, on the same 700 × 700 mm section. The inner column therefore shortens more, and the beam that joins the two is dragged down at its inner end. Each story adds to the difference, which is why the moment moves from the inner column to the edge column up the building. The analysis places all gravity load on the finished frame in one step, and this is what such an analysis gives.
+
+A real building is levelled as each floor is cast, so most of the shortening that happened before a floor was built never reaches its beams. The moments at the inner columns of the upper stories are then larger than the table shows, and those at the edge columns smaller. **The top steel that Windforma reports at inner columns in the upper stories can therefore be too little.** Until Windforma follows the order of construction, check those sections against an analysis that does, or against the first-story values, where the effect is small.
+
+### Beam file and limits
+
+`beam-design.csv` on the result page, and `--format beams-csv` from the command line, list eight rows for every beam: the top and the bottom at the start, the end and midspan, and the shear at both ends. Each row gives the demand with its combination, the design value and the rule that set it (`strength`, `cracking_moment`, `one_third_more`, `minimum` or `none`), the required steel in mm² or mm²/m, the steel ratio, the net tensile strain, the strength reduction factor, the largest stirrup spacing, and whether the section is adequate and the beam is deep.
+
+What the beam design does not include:
+
+- **The slab.** The section is the bare rectangle. That is the safe side for the bottom steel, where a slab would help in compression. It is not for the least steel at the columns: a slab cast with the beam raises M<sub>cr</sub> where the slab is stretched, so check the minimum there against the real section.
+- **The column face.** Moments are taken at the column centre lines and shears at the ends of the span. The code allows the moment at the face (KDS 14 20 10, 4.3.7) and the shear a distance d from it (KDS 14 20 22, 4.1.1 (5)); both are smaller.
+- **Compression steel**, more than one layer of bars, and sections that are not rectangles.
+- **Bars.** The number, size, spacing, cut-off, anchorage and splices of the bars, and the skin steel of beams deeper than 900 mm.
+- **Serviceability.** Deflection and crack width.
+- **Torsion**, and the largest sagging moment where it lies to one side of midspan.
+- **Seismic detailing.** KDS 14 20 80 asks for more in intermediate and special moment frames: closer stirrups near the columns, and a design shear from the moment strengths of the beam ends. This analysis has wind and gravity only.
+- **Columns, joints, slabs and foundations.**
+- Everything the [load combinations](#files-and-limits) leave out: other wind directions, pattern live loads, and the [order of construction](#column-shortening).
+
+The clauses were read from an online copy of the design standards kept by a third party, not from the official publisher: KDS 14 20 01 (2022), KDS 14 20 10 (2021), KDS 14 20 20 (2022), KDS 14 20 22 (2022) and KDS 14 20 30 (2021), by the years that copy gives. Check the rules against the edition you design to. The result is a check of required steel areas for one wind direction. It is not a set of drawings, and a licensed engineer has to review it before anything is built from it.
 
 ## Command line
 
@@ -130,7 +233,7 @@ windforma analyze-frame \
   --drift-limit-pct 0.25 > frame-response.json
 ```
 
-Run `windforma analyze-frame --live-load 2.5 --roof-live-load 1 --wind-load-multiplier 2` to reproduce the bundled tower; without the three options it runs the same frame without load combinations. `--live-load` and `--wind-load-multiplier` go together, `--roof-live-load` defaults to zero and `--parking-or-assembly` keeps the factor of L at 1.0. `--format history-csv` writes floor histories, `--format member-csv` writes the end forces of every column and beam and `--format combinations-csv` writes their load combinations. `--require-within-limit` exits with status 2 when a story exceeds the drift limit. The workspace stores the command output unchanged, so both routes give byte-identical records for the same inputs on the same computer. Between computers the last digits can differ, and each analysis repeats its checks wherever it runs.
+Run `windforma analyze-frame --live-load 2.5 --roof-live-load 1 --wind-load-multiplier 2 --concrete-strength 40 --rebar-yield 400 --bar-centre 65` to reproduce the bundled tower; without the last three options it runs the same frame without the beam design, and without all six without load combinations. `--live-load` and `--wind-load-multiplier` go together, `--roof-live-load` defaults to zero and `--parking-or-assembly` keeps the factor of L at 1.0. `--concrete-strength`, `--rebar-yield` and `--bar-centre` go together and need the load combinations; `--stirrup-yield` defaults to the yield strength of the main bars, and has to be given when that is above 500 MPa. `--format history-csv` writes floor histories, `--format member-csv` writes the end forces of every column and beam, `--format combinations-csv` writes their load combinations and `--format beams-csv` the required reinforcement of every beam. `--require-within-limit` exits with status 2 when a story exceeds the drift limit. The workspace stores the command output unchanged, so both routes give byte-identical records for the same inputs on the same computer. Between computers the last digits can differ, and each analysis repeats its checks wherever it runs.
 
 ## Assumptions and limits
 

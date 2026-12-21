@@ -194,6 +194,25 @@ def wind_combination_choice(args):
             "parking_or_assembly": args.parking_or_assembly, "wind_load_multiplier": args.wind_load_multiplier}
 
 
+def beam_material_choice(args):
+    from .rc_sections import STIRRUP_LIMIT_MPA
+
+    main = (args.concrete_strength, args.rebar_yield, args.bar_centre)
+    if None in main:
+        if main != (None, None, None) or args.stirrup_yield is not None:
+            raise ValueError("A beam design needs --concrete-strength, --rebar-yield and --bar-centre together")
+        if args.format == "beams-csv":
+            raise ValueError("--format beams-csv requires --concrete-strength, --rebar-yield and --bar-centre")
+        return None
+    if args.live_load is None or args.wind_load_multiplier is None:
+        raise ValueError("A beam design needs the load combinations: give --live-load and --wind-load-multiplier")
+    if args.stirrup_yield is None and args.rebar_yield > STIRRUP_LIMIT_MPA:
+        raise ValueError(f"Give --stirrup-yield: stirrups may not be stronger than {STIRRUP_LIMIT_MPA:g} MPa (KDS 14 20 22, 4.3.1)")
+    return {"concrete_strength_mpa": args.concrete_strength, "rebar_yield_mpa": args.rebar_yield,
+            "stirrup_yield_mpa": args.rebar_yield if args.stirrup_yield is None else args.stirrup_yield,
+            "bar_centre_mm": args.bar_centre}
+
+
 def design_choice(args):
     chosen = (args.design_system, args.seismic_class)
     if chosen == (None, None):
@@ -621,8 +640,16 @@ def main(argv=None) -> int:
     frame.add_argument("--wind-load-multiplier", type=float,
                        help="design wind load W divided by the CFD story loads: the gust effect factor of your wind load "
                             "calculation, times the square of design speed over CFD reference speed where they differ")
-    frame.add_argument("--format", choices=("json", "history-csv", "member-csv", "combinations-csv"), default="json",
-                       help="combinations-csv lists every member force under each load combination with wind and gravity")
+    frame.add_argument("--concrete-strength", type=float,
+                       help="design compressive strength of the concrete in MPa; with --rebar-yield and --bar-centre, size the "
+                            "reinforcement of every beam for the load combinations by KDS 14 20 20 and KDS 14 20 22")
+    frame.add_argument("--rebar-yield", type=float, help="yield strength of the main bars of the beams in MPa")
+    frame.add_argument("--stirrup-yield", type=float, help="yield strength of the stirrups in MPa (default: that of the main bars)")
+    frame.add_argument("--bar-centre", type=float,
+                       help="distance from the concrete face to the centre of the main bars of the beams in mm")
+    frame.add_argument("--format", choices=("json", "history-csv", "member-csv", "combinations-csv", "beams-csv"), default="json",
+                       help="combinations-csv lists every member force under each load combination with wind and gravity; "
+                            "beams-csv the required reinforcement of every beam")
     ground = commands.add_parser("analyze-ground-motion",
                                  help="run a linear earthquake time history of a rigid-diaphragm OpenSees moment frame")
     ground.add_argument("--model", type=Path, help="story heights, masses, column lines, sections, damping and optional P-Δ gravity factor JSON "
@@ -1191,7 +1218,7 @@ def main(argv=None) -> int:
                 report = analyze_frame(
                     args.case or TOWER, (args.loads or FRAME_LOADS).read_bytes(), (args.schedule or FRAME_SCHEDULE).read_bytes(),
                     (args.model or FRAME_MODEL).read_bytes(), args.load_case, args.drift_limit_pct,
-                    wind_combination_choice(args),
+                    wind_combination_choice(args), beam_material_choice(args),
                 )
             except (KeyError, TypeError, IndexError) as error:
                 raise ValueError(f"incomplete frame analysis input ({error})") from error
@@ -1199,6 +1226,10 @@ def main(argv=None) -> int:
                 print(json.dumps(report, allow_nan=False, separators=(",", ":")))
             elif args.format == "combinations-csv":
                 sys.stdout.write(combination_csv(report))
+            elif args.format == "beams-csv":
+                from .rc_beams import KEY as BEAMS_KEY, design_csv as beam_design_csv
+
+                sys.stdout.write(beam_design_csv(report["members"]["beams"], report[BEAMS_KEY]))
             else:
                 sys.stdout.write(frame_history_csv(report) if args.format == "history-csv" else member_csv(report))
             if args.require_within_limit and report["drift_check"]["exceeded_count"]:

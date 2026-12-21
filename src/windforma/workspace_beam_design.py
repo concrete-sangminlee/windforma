@@ -1,0 +1,231 @@
+"""Present the required reinforcement of the concrete beams of a frame analysis."""
+
+from html import escape
+
+from .load_combinations import DESIGN_KEY
+from .rc_beams import CHECK, ERROR, FILE, KEY
+from .rc_sections import CRACKING_MULTIPLE, PHI_SHEAR, PHI_TENSION, ROOT_LIMIT_MPA
+
+
+FILE_LABEL = "Required reinforcement of every beam"
+PLACES = {"start": "at its start", "end": "at its end", "midspan": "at midspan"}
+FIELDS = (
+    ("concrete_strength", "Concrete strength f_ck (MPa, optional)", "", "number"),
+    ("rebar_yield", "Yield strength of the main bars f_y (MPa)", "", "number"),
+    ("stirrup_yield", "Yield strength of the stirrups f_yt (MPa)", "", "number"),
+    ("bar_centre", "Concrete face to centre of the main bars (mm)", "", "number"),
+)
+NAMES = tuple(row[0] for row in FIELDS)
+OPTIONS = ("--concrete-strength", "--rebar-yield", "--stirrup-yield", "--bar-centre")
+
+
+def present(report):
+    return KEY in report
+
+
+def options(values, combined: bool) -> list:
+    entered = [values.get(name, "").strip() for name in NAMES]
+    if not any(entered):
+        return []
+    if not all(entered):
+        raise ValueError("A beam design needs all four entries: the concrete strength, the two yield strengths and the "
+                         "distance to the bar centre. Enter all four, or clear all four.")
+    if not combined:
+        raise ValueError("A beam design sizes the beams for the load combinations. Enter the live load of the floors and "
+                         "the multiplier of the wind loads as well.")
+    result = []
+    for option, (_, label, _, _), text in zip(OPTIONS, FIELDS, entered, strict=True):
+        try:
+            value = float(text)
+        except ValueError as error:
+            raise ValueError(f"Enter a number for: {label.split(' (')[0].lower()}.") from error
+        result += [option, str(value)]
+    return result
+
+
+def formulas(report):
+    return {row["equation"]: row["formula"] for row in report[DESIGN_KEY]["combinations"]}
+
+
+def place(report, index):
+    member = report["members"]["beams"][index]
+    (x0, y0), (x1, y1) = member["start_xy_m"], member["end_xy_m"]
+    return f'the {member["direction"].upper()} beam from ({x0:g}, {y0:g}) to ({x1:g}, {y1:g}) m'
+
+
+def largest(block, quantity):
+    rows = [(row[quantity]["value"], row["id"], row[quantity]) for row in block["stories"] if row[quantity]]
+    return max(rows, key=lambda item: item[0]) if rows else None
+
+
+def steel_sentence(report, block, quantity, label):
+    found = largest(block, quantity)
+    if not found or found[0] <= 0:
+        return f' No beam needs {label} steel.'
+    value, story, entry = found
+    section = block["section"]
+    share = value / (section["width_mm"] * section["effective_depth_mm"]) * 100
+    return (f' The most {label} steel is <strong>{value:,.0f} mm²</strong> ({share:.2f} % of b·d), in story {escape(story)} at '
+            f'{place(report, entry["member"])}, {PLACES[entry["location"]]}, under '
+            f'{escape(formulas(report)[entry["combination"]])}.')
+
+
+def stirrup_sentence(report, block):
+    found = largest(block, "stirrups_mm2_per_m")
+    minimum = block["values"]["minimum_stirrups_mm2_per_m"]
+    if not found or found[0] <= 0:
+        return ' No beam needs stirrups for strength or as a minimum.'
+    value, story, entry = found
+    if value <= minimum * (1 + 1e-9):
+        return (f' No beam needs more stirrups than the minimum of <strong>{minimum:,.0f} mm²/m</strong>, which the code '
+                'asks for wherever the shear passes half of what the concrete carries.')
+    return (f' The most stirrup steel is <strong>{value:,.0f} mm²/m</strong>, in story {escape(story)} at '
+            f'{place(report, entry["member"])}, {PLACES[entry["location"]]}, under '
+            f'{escape(formulas(report)[entry["combination"]])}; the minimum is {minimum:,.0f} mm²/m.')
+
+
+def verdict(block):
+    counts, section = block["counts"], block["section"]
+    size = f'{section["width_mm"]:g} × {section["depth_mm"]:g} mm'
+    weak = sum(1 for row in block["beams"] if not row["adequate"])
+    notes = []
+    if weak:
+        notes.append(f'<span class="status exceeded">{weak} of {counts["beams"]} beams need a larger section</span>')
+    else:
+        notes.append(f'<span class="status within">Every beam works as a {size} section</span>')
+    if counts["deep"]:
+        notes.append(f'<span class="status review">{counts["deep"]} deep beam{"s" if counts["deep"] != 1 else ""} outside '
+                     'this check</span>')
+    return f'<p class="drift-summary">{"".join(notes)}</p>'
+
+
+def reading(report, block):
+    counts = block["counts"]
+    weak = sum(1 for row in block["beams"] if not row["adequate"])
+    if weak:
+        parts = []
+        if counts["flexure_inadequate"]:
+            parts.append(f'{counts["flexure_inadequate"]} in bending, where tension steel alone cannot reach the moment '
+                         f'within the strain limit of KDS 14 20 20, 4.1.2 (5)')
+        if counts["shear_inadequate"]:
+            parts.append(f'{counts["shear_inadequate"]} in shear, where the stirrups would have to carry more than '
+                         'KDS 14 20 22, 4.3.4 (9) allows')
+        text = (f'<p><strong>{weak} of {counts["beams"]} beams cannot carry their forces with this section</strong>: '
+                + "; ".join(parts) + '. Make the beams deeper or wider, or raise the concrete strength, and run again.')
+    else:
+        text = (f'<p>Every one of the {counts["beams"]} beams carries its bending and its shear with tension steel and '
+                'stirrups alone.')
+    text += steel_sentence(report, block, "top_steel_mm2", "top")
+    text += steel_sentence(report, block, "bottom_steel_mm2", "bottom")
+    text += stirrup_sentence(report, block)
+    if counts["deep"]:
+        text += (f' {counts["deep"]} beam{"s have" if counts["deep"] != 1 else " has"} a clear span of no more than four '
+                 'times the depth. KDS 14 20 20, 4.2.4 calls that a deep beam and designs it another way, so the values '
+                 'of those beams are not a design.')
+    return text + '</p>'
+
+
+def cell(entry, names):
+    if entry is None or not entry["value"]:
+        return '<td>None</td>'
+    return f'<td>{entry["value"]:,.0f}<small>{escape(names[entry["combination"]])}</small></td>'
+
+
+def story_table(report, block):
+    names = formulas(report)
+    flagged = any(row["inadequate"] or row["deep"] for row in block["stories"])
+    rows = []
+    for row in reversed(block["stories"]):
+        extra = ""
+        if flagged:
+            notes = ([f'{row["inadequate"]} too small'] if row["inadequate"] else []) + (
+                [f'{row["deep"]} deep'] if row["deep"] else [])
+            extra = f'<td>{", ".join(notes) or "None"}</td>'
+        rows.append(f'<tr><th scope="row">{escape(row["id"])}</th>{cell(row["top_steel_mm2"], names)}'
+                    f'{cell(row["bottom_steel_mm2"], names)}{cell(row["stirrups_mm2_per_m"], names)}{extra}</tr>')
+    head = '<th scope="col">Beams to review</th>' if flagged else ""
+    return f'''<div class="panel table-scroll" role="region" aria-label="Largest required beam reinforcement of every story"
+      tabindex="0"><table><thead><tr><th scope="col">Story</th><th scope="col">Top steel (mm²)</th>
+      <th scope="col">Bottom steel (mm²)</th><th scope="col">Stirrups (mm²/m)</th>{head}</tr></thead>
+      <tbody>{"".join(rows)}</tbody></table></div>'''
+
+
+def basis(block):
+    inputs, section, values = block["inputs"], block["section"], block["values"]
+    facts = (
+        ("Section", f'{section["width_mm"]:g} × {section["depth_mm"]:g} mm · effective depth d {section["effective_depth_mm"]:g} mm'),
+        ("Concrete", f'f<sub>ck</sub> {inputs["concrete_strength_mpa"]:g} MPa · ε<sub>cu</sub> {values["ultimate_strain"]:.4f} · '
+                     f'η {values["eta"]:.3g} · β<sub>1</sub> {values["beta_1"]:.3g}'),
+        ("Main bars", f'f<sub>y</sub> {inputs["rebar_yield_mpa"]:g} MPa · ε<sub>y</sub> {values["yield_strain"]:.4f} · '
+                      f'tension-controlled from ε<sub>t</sub> {values["tension_controlled_strain"]:.4f}'),
+        ("Stirrups", f'f<sub>yt</sub> {inputs["stirrup_yield_mpa"]:g} MPa · minimum {values["minimum_stirrups_mm2_per_m"]:,.0f} '
+                     f'mm²/m · spacing up to {values["stirrup_spacing_limit_mm"]:g} mm'),
+        ("Cracking moment", f'M<sub>cr</sub> {values["cracking_moment_nm"] / 1000:,.1f} kN·m · minimum design moment '
+                            f'{CRACKING_MULTIPLE:g} M<sub>cr</sub> = {CRACKING_MULTIPLE * values["cracking_moment_nm"] / 1000:,.1f} kN·m'),
+        ("Most moment with tension steel only", f'{values["flexural_capacity_nm"] / 1000:,.0f} kN·m · with '
+                                                f'{values["largest_steel_mm2"]:,.0f} mm² at ε<sub>t</sub> '
+                                                f'{values["flexural_minimum_strain"]:.4f}'),
+        ("Shear carried by the concrete", f'V<sub>c</sub> {values["concrete_shear_n"] / 1000:,.1f} kN · φV<sub>c</sub> '
+                                          f'{PHI_SHEAR * values["concrete_shear_n"] / 1000:,.1f} kN'),
+        ("Most shear the stirrups may carry", f'V<sub>s</sub> {values["shear_steel_limit_n"] / 1000:,.0f} kN'),
+        ("Strength reduction", f'φ {PHI_TENSION:g} in bending while tension-controlled · φ {PHI_SHEAR:g} in shear'),
+    )
+    return '<dl class="fact-grid">' + "".join(f"<div><dt>{label}</dt><dd>{value}</dd></div>" for label, value in facts) + "</dl>"
+
+
+def design_section(report):
+    if not present(report):
+        return ""
+    block = report[KEY]
+    return f'''<section class="diagnostics load-combinations beam-design" aria-labelledby="beams-heading">
+      <h2 id="beams-heading">Beam reinforcement</h2>
+      {verdict(block)}
+      <div class="panel padded reading-panel">{reading(report, block)}</div>
+      <p>Windforma sizes the steel of every beam for the load combinations above, by the strength design of
+      KDS 14 20 20 for bending and KDS 14 20 22 for shear. <strong>Top steel</strong> resists the moment that stretches
+      the top of the beam, which is largest at the columns; <strong>bottom steel</strong> the moment that stretches the
+      bottom, largest near midspan. Both are areas of main bars. <strong>Stirrups</strong> are the closed bars around
+      the main bars that carry shear: their value is the area of all legs crossing the beam, per metre of its length.
+      Each value below is the largest of its story, with the combination that gives it underneath.</p>
+      {story_table(report, block)}
+      <div class="panel padded">{basis(block)}</div>
+      <p class="assumptions">Each beam is checked at both column centre lines and at midspan, as a rectangle with one
+      layer of tension steel. That is the safe side for strength: the slab that works with a real beam in compression,
+      the smaller moment at the column face and the smaller shear a beam depth away from it are all left out. Bending
+      uses the rectangular stress block of KDS 14 20 20, 4.1.1 (8) and the strength reduction factors of KDS 14 20 10,
+      4.2.3; between the concrete strengths of Table 4.1-2, and between the two strain limits of φ, Windforma
+      interpolates on a straight line. Wherever the analysis asks for tension steel, the design strength is at least
+      {CRACKING_MULTIPLE:g} M<sub>cr</sub> (4.2.2 (1)); the waiver of 4.2.2 (2), a third more steel than the analysis
+      asks for, is used only for a beam where that is less at every checked section. M<sub>cr</sub> is that of the
+      rectangle alone: a slab cast with the beam raises it, most at the columns where the slab is stretched, so check
+      the minimum steel there against the real section. A beam fails here when tension
+      steel alone cannot reach its moment with a net tensile strain of at least the limit of 4.1.2 (5): compression
+      steel, which could help, is not designed. Shear uses V<sub>c</sub> of KDS 14 20 22 Eq. (4.2-1) for
+      normal-weight concrete with √f<sub>ck</sub> held to {ROOT_LIMIT_MPA:g} MPa, stirrups at right angles to the
+      beam by Eq. (4.3-3), the minimum of 4.3.3 wherever the shear passes half of φV<sub>c</sub>, and the limit of
+      4.3.4 (9) on what stirrups may carry. Not included: torsion, deflection and crack width, the number, spacing,
+      anchorage and splices of the bars, skin steel of beams deeper than 900 mm, the largest sagging moment where it
+      lies to one side of midspan, and the seismic detailing of KDS 14 20 80. The limits of the load combinations above
+      apply here too: one wind direction, no pattern live loads, and gravity loads placed on the finished frame in one
+      step. In that step the columns that carry more load for their size shorten more and drag the beams down with
+      them, which moves hogging moment away from those columns, more in every story up the building. A building
+      levelled floor by floor as it is built shows less of this, so the top steel at the inner columns of the upper
+      stories can be too little here: check it against an analysis that follows the construction.</p></section>'''
+
+
+def facts_row(report):
+    if not present(report):
+        return None
+    inputs, values = report[KEY]["inputs"], report[KEY]["values"]
+    return ("Beam design", f'f<sub>ck</sub> {inputs["concrete_strength_mpa"]:g} MPa · f<sub>y</sub> '
+                           f'{inputs["rebar_yield_mpa"]:g} MPa · f<sub>yt</sub> {inputs["stirrup_yield_mpa"]:g} MPa · bar centre '
+                           f'{inputs["bar_centre_mm"]:g} mm · E<sub>c</sub> of KDS 14 20 10 Eq. (4.3-2) for this concrete '
+                           f'{values["elastic_modulus_mpa"] / 1000:.1f} GPa')
+
+
+def check_item(report):
+    if CHECK not in report["checks"]:
+        return None
+    return (CHECK, "Beam design strength",
+            'For every required steel area, the design strength found again from the steel by force equilibrium equals the '
+            f'design moment. Largest relative difference {report["errors"][ERROR]:.1e}.')

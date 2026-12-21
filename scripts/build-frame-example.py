@@ -8,7 +8,9 @@ from windforma.frame_analysis import analyze_frame
 from windforma.stl_story_loads import read_story_schedule, story_load_csv
 from windforma.stl_summary import read_stl_summary
 from windforma.structural_pressure import integrate_story_pressures
-from windforma.workspace_example import FRAME_COMBINATION, FRAME_LOADS, FRAME_MODEL, FRAME_RECORD, FRAME_SCHEDULE, TOWER
+from windforma.workspace_example import (
+    FRAME_BEAMS, FRAME_COMBINATION, FRAME_LOADS, FRAME_MODEL, FRAME_RECORD, FRAME_SCHEDULE, TOWER,
+)
 
 
 FLOORS = 10
@@ -66,7 +68,7 @@ def main():
     schedule = schedule_csv()
     loads = story_loads(schedule)
     model = (json.dumps(MODEL, indent=2) + "\n").encode()
-    report = analyze_frame(TOWER, loads, schedule, model, combination=FRAME_COMBINATION)
+    report = analyze_frame(TOWER, loads, schedule, model, combination=FRAME_COMBINATION, beam_materials=FRAME_BEAMS)
     if not report["verified"]:
         failed = [name for name, passed in report["checks"].items() if not passed]
         raise SystemExit(f"The tower frame did not pass verification: {', '.join(failed)}")

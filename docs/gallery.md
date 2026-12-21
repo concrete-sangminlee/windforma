@@ -82,6 +82,10 @@ With a live load and a wind load multiplier, the same page combines the wind for
 
 ![Member forces with gravity loads of the bundled tower: the reading, the loads, the combinations and the largest combined forces of every story](images/workspace-wind-combinations.jpg)
 
+With the strengths of the concrete and the bars, it also sizes the top steel, the bottom steel and the stirrups of every concrete beam for those combinations. [Beam reinforcement](frame-analysis.md#beam-reinforcement)
+
+![Beam reinforcement of the bundled tower: the reading, the largest top steel, bottom steel and stirrups of every story, and the values behind them](images/workspace-beam-design.jpg)
+
 ## Inspect a pressure face
 
 Choose **Target building → Minimum Cp**. The roof marker identifies face 101. Its gauge pressure is −257.54 Pa, and its coordinates take you to data row 102 in the original pressure CSV. [Open the walkthrough](user-guide.md#your-first-result) · [Mobile view](images/workspace-pressure-face-mobile.jpg)

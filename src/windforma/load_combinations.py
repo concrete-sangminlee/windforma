@@ -115,6 +115,14 @@ def intensities(frame, depths, loads):
     return depths * level[:, None]
 
 
+def beam_totals(frame, loads: dict) -> dict:
+    import numpy as np
+
+    depths = tributary(frame)
+    step = np.array([beam_length(frame, i, j, direction) / SEGMENTS for _, _, i, j, direction in frame.beams])
+    return {case: intensities(frame, depths, loads[case]).sum(axis=1) * step for case in CASES}
+
+
 def expected_story(frame, intensity):
     import numpy as np
 
