@@ -355,8 +355,8 @@ def drift_assessment(levels, limit_pct):
 
 
 def analyze_frame(case: Path, loads_raw: bytes, schedule_raw: bytes, model_raw: bytes, selection=None, drift_limit_pct=None,
-                  combination=None, beam_materials=None):
-    from . import load_combinations, rc_beams, wind_combinations
+                  combination=None, beam_materials=None, column_bars=None):
+    from . import load_combinations, rc_beams, rc_columns, wind_combinations
 
     if combination is not None:
         combination = wind_combinations.read_inputs(combination)
@@ -374,6 +374,8 @@ def analyze_frame(case: Path, loads_raw: bytes, schedule_raw: bytes, model_raw: 
         from .rc_sections import read_materials
 
         beam_materials = read_materials(beam_materials, model["beam_depth_m"] * 1000.0)
+    if column_bars is not None:
+        column_bars = rc_columns.read_inputs(model, beam_materials, column_bars)
     frame = Frame(model, stories)
     loads, load_rows = transfer_loads(frame, stories)
     if ops.getNodeTags() or ops.getEleTags():
@@ -389,6 +391,10 @@ def analyze_frame(case: Path, loads_raw: bytes, schedule_raw: bytes, model_raw: 
         if combination is not None:
             ops.wipe()
             gravity = load_combinations.gravity_forces(ops, frame, {key: combination[key] for key in load_combinations.INPUTS})
+        frame_state = None
+        if column_bars is not None:
+            ops.wipe()
+            frame_state = rc_columns.stability(ops, frame, beam_materials["concrete_strength_mpa"])
     finally:
         ops.wipe()
     target = applied_resultant(stories)
@@ -476,6 +482,9 @@ def analyze_frame(case: Path, loads_raw: bytes, schedule_raw: bytes, model_raw: 
         report["verified"] = all(checks.values())
         report["tolerances"] = {**report["tolerances"], rc_beams.ERROR: rc_beams.ROUND_TRIP_LIMIT}
         report[rc_beams.KEY] = design
+    if column_bars is not None:
+        rc_columns.add_to(report, wind_combinations.column_design(
+            report["members"], gravity, combination[wind_combinations.MULTIPLIER], model, beam_materials, column_bars, frame_state))
     if drift_limit_pct is not None:
         report["drift_check"] = drift_assessment(levels, drift_limit_pct)
     return report

@@ -4,7 +4,7 @@ import csv
 from io import StringIO
 from math import fsum
 
-from . import load_combinations, rc_beams, rc_sections
+from . import load_combinations, member_forces, rc_beams, rc_columns, rc_sections
 from .accidental_torsion import KEY as TORSION_KEY, SUITE_DRIFT_KEY
 from .member_forces import AMPLIFIED_PART, KEY as MEMBERS_KEY, design_block, suite_design_block
 from .time_history import AXES, GRAVITY_M_S2
@@ -105,6 +105,27 @@ def add_beam_design(report: dict, model: dict, materials: dict, totals: dict) ->
     report["verified"] = all(report["checks"].values())
     report["tolerances"] = {**report["tolerances"], rc_beams.ERROR: rc_beams.ROUND_TRIP_LIMIT}
     report[rc_beams.KEY] = block
+
+
+def column_design(report: dict, model: dict, materials: dict, bars: int, frame_state: dict) -> dict:
+    import numpy as np
+
+    design, gravity = report[KEY], report[load_combinations.KEY]
+    members = design[MEMBERS_KEY]
+    result = member_forces.design_forces(report[MEMBERS_KEY], members["force_factor"], members["torsion"] == AMPLIFIED_PART,
+                                         members[CATEGORY_KEY])
+    cases = {case: np.array(gravity["cases"][case]["columns"]) for case in load_combinations.STORED if case in gravity["cases"]}
+    combos = load_combinations.factors(design[load_combinations.DESIGN_KEY]["live_load_factor"])
+    return rc_columns.design(report[MEMBERS_KEY]["columns"], model, materials, bars, cases, combos, frame_state,
+                             member_forces.lateral_sets(result, "columns"), beam_rules(design["system"]["key"]))
+
+
+def add_column_design(report: dict, model: dict, materials: dict, bars: int, frame_state: dict) -> None:
+    rc_columns.add_to(report, column_design(report, model, materials, bars, frame_state))
+
+
+def column_csv(report: dict) -> str:
+    return rc_columns.design_csv(report[MEMBERS_KEY]["columns"], report[rc_columns.KEY])
 
 
 def beam_csv(report: dict) -> str:

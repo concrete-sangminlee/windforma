@@ -8,7 +8,7 @@ import subprocess
 import sys
 
 from windforma.time_history import GRAVITY_M_S2
-from windforma.workspace_example import (GUST_HISTORY, GUST_RECORD, SEISMIC_BEAMS, SEISMIC_MODEL, SEISMIC_RECORD,
+from windforma.workspace_example import (COLUMN_BARS, GUST_HISTORY, GUST_RECORD, SEISMIC_BEAMS, SEISMIC_MODEL, SEISMIC_RECORD,
                                          SEISMIC_RECORDS, SPECTRUM_GRAVITY, SPECTRUM_RECORD, SUITE_DESIGN,
                                          SUITE_DRIFT_LIMIT_PCT, SUITE_GRAVITY, SUITE_RECORD, SUITE_RECORDS, SUITE_TARGET)
 
@@ -124,7 +124,7 @@ def live_loads(choice):
 
 def beam_materials(choice):
     return ("--concrete-strength", repr(choice["concrete_strength_mpa"]), "--rebar-yield", repr(choice["rebar_yield_mpa"]),
-            "--stirrup-yield", repr(choice["stirrup_yield_mpa"]), "--bar-centre", repr(choice["bar_centre_mm"]))
+            "--stirrup-yield", repr(choice["stirrup_yield_mpa"]), "--bar-centre", repr(choice["bar_centre_mm"]), "--column-bars", str(COLUMN_BARS))
 
 
 def build_suite():

@@ -775,6 +775,7 @@ thead th .symbol { text-transform: none; letter-spacing: 0; font-size: 1.1em; }
 .reading { display: grid; gap: .45rem; margin: .6rem 0 0; padding-left: 1.1rem; color: var(--text-2); max-width: 62rem; }
 .reading strong { color: var(--text); }
 .reading-panel { margin-bottom: 1rem; }
+.load-combinations > .panel + p:not(.assumptions) { margin-top: 1rem; }
 .load-combinations td small { display: block; margin-top: .1rem; color: var(--text-2); font-size: .74rem; }
 .load-combinations thead th { white-space: normal; overflow-wrap: normal; vertical-align: bottom; }
 .load-combinations td { padding-inline: .7rem; }
