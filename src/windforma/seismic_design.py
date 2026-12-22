@@ -4,9 +4,9 @@ import csv
 from io import StringIO
 from math import fsum
 
-from . import load_combinations
+from . import load_combinations, rc_beams, rc_sections
 from .accidental_torsion import KEY as TORSION_KEY, SUITE_DRIFT_KEY
-from .member_forces import KEY as MEMBERS_KEY, design_block, suite_design_block
+from .member_forces import AMPLIFIED_PART, KEY as MEMBERS_KEY, design_block, suite_design_block
 from .time_history import AXES, GRAVITY_M_S2
 
 
@@ -51,6 +51,8 @@ PERIOD_LIMITS = ((0.1, 1.7), (0.15, 1.6), (0.2, 1.5), (0.3, 1.4), (0.4, 1.4))
 CATEGORY_KEY = "seismic_design_category"
 CATEGORY_LIMITS_G = {"short_period": (0.17, 0.33, 0.50), "one_second": (0.07, 0.14, 0.20)}
 CATEGORIES = {"special": "ACDD", "i": "ABCD", "ii": "ABCD"}
+BEAM_RULES = {"rc_ordinary_moment_frame": None, "rc_intermediate_moment_frame": rc_beams.INTERMEDIATE}
+SPECIAL_FRAME = "rc_special_moment_frame"
 AMPLIFIED_CATEGORIES = ("C", "D")
 
 
@@ -62,6 +64,51 @@ def read_design(values) -> dict:
     if values["seismic_class"] not in CLASSES:
         raise ValueError(f"Choose the seismic class from: {', '.join(CLASSES)}")
     return {"system": values["system"], "seismic_class": values["seismic_class"]}
+
+
+def beam_rules(system: str):
+    if system == SPECIAL_FRAME:
+        raise ValueError("The beams of a special moment frame are designed for the strength of the bars placed in them "
+                         "(KDS 14 20 80, 4.4), which this beam design does not do. Choose the intermediate or the ordinary "
+                         "reinforced concrete moment frame, or leave the beam design out")
+    if system not in BEAM_RULES:
+        raise ValueError("The beam design sizes reinforcement, so it needs a reinforced concrete moment frame. Choose one, "
+                         "or leave the beam design out")
+    return BEAM_RULES[system]
+
+
+def beam_design(report: dict, model: dict, materials, totals: dict) -> dict:
+    import numpy as np
+
+    design, gravity = report[KEY], report[load_combinations.KEY]
+    members = design[MEMBERS_KEY]
+    seismic, _ = load_combinations.seismic_forces(report, members["force_factor"], members["torsion"] == AMPLIFIED_PART,
+                                                  members[CATEGORY_KEY])
+    cases = {case: np.array(gravity["cases"][case]["beams"]) for case in load_combinations.STORED if case in gravity["cases"]}
+    combos = load_combinations.factors(design[load_combinations.DESIGN_KEY]["live_load_factor"])
+    return rc_beams.design(report[MEMBERS_KEY]["beams"], model, materials, cases, totals, combos, seismic["beams"],
+                           beam_rules(design["system"]["key"]))
+
+
+def read_beam_materials(model: dict, design, gravity_loads, materials) -> dict:
+    if design is None or gravity_loads is None:
+        raise ValueError("A beam design needs the load combinations: choose the structural system and the seismic class, "
+                         "and give the live load")
+    beam_rules(design["system"])
+    return rc_sections.read_materials(materials, model["beam_depth_m"] * 1000.0)
+
+
+def add_beam_design(report: dict, model: dict, materials: dict, totals: dict) -> None:
+    block = beam_design(report, model, materials, totals)
+    report["errors"][rc_beams.ERROR] = block["strength_relative"]
+    report["checks"][rc_beams.CHECK] = block["strength_relative"] <= rc_beams.ROUND_TRIP_LIMIT
+    report["verified"] = all(report["checks"].values())
+    report["tolerances"] = {**report["tolerances"], rc_beams.ERROR: rc_beams.ROUND_TRIP_LIMIT}
+    report[rc_beams.KEY] = block
+
+
+def beam_csv(report: dict) -> str:
+    return rc_beams.design_csv(report[MEMBERS_KEY]["beams"], report[rc_beams.KEY])
 
 
 def require_suite(target, count: int) -> None:

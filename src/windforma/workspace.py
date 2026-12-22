@@ -1984,7 +1984,7 @@ class WorkspaceHandler(BaseHTTPRequestHandler):
         from .load_combinations import combination_csv
         from .member_forces import KEY as MEMBERS_KEY, suite_member_csv
         from .record_suite import KIND, story_csv
-        from .seismic_design import KEY as DESIGN_KEY, design_csv
+        from .seismic_design import KEY as DESIGN_KEY, beam_csv, design_csv
         from . import workspace_suite
 
         history = workspace_time_history
@@ -2023,6 +2023,8 @@ class WorkspaceHandler(BaseHTTPRequestHandler):
                 data = suite_member_csv(summary, summary[DESIGN_KEY]).encode()
             elif filename == workspace_suite.COMBINATION_FILE and workspace_suite.present(summary):
                 data = combination_csv(summary, summary[DESIGN_KEY]).encode()
+            elif filename == workspace_beam_design.FILE and workspace_beam_design.present(summary):
+                data = beam_csv(summary).encode()
             else:
                 data = sources[filename].read_bytes()
                 if sha256(data).hexdigest() != summary["sha256"]["model"]:
@@ -2167,7 +2169,7 @@ class WorkspaceHandler(BaseHTTPRequestHandler):
     def show_response_spectrum(self, path: str, query_string: str) -> None:
         from .load_combinations import combination_csv
         from .member_forces import KEY as MEMBERS_KEY, member_csv
-        from .seismic_design import KEY as DESIGN_KEY, design_csv
+        from .seismic_design import KEY as DESIGN_KEY, beam_csv, design_csv
         from .spectrum_analysis import KIND, modes_csv, story_csv
         from . import workspace_spectrum as spectrum
 
@@ -2212,6 +2214,8 @@ class WorkspaceHandler(BaseHTTPRequestHandler):
                     data = member_csv(report, report[DESIGN_KEY]).encode()
                 elif filename == spectrum.COMBINATION_FILE and spectrum.present(report):
                     data = combination_csv(report, report[DESIGN_KEY]).encode()
+                elif filename == workspace_beam_design.FILE and workspace_beam_design.present(report):
+                    data = beam_csv(report).encode()
                 elif filename == spectrum.MODEL:
                     data = model.read_bytes()
                     if sha256(data).hexdigest() != report["sha256"]["model"]:

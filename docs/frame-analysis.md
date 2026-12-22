@@ -222,7 +222,7 @@ The combinations take the dead load as the worse of [two analyses](#the-dead-loa
 
 ### Beam file and limits
 
-`beam-design.csv` on the result page, and `--format beams-csv` from the command line, list eight rows for every beam: the top and the bottom at the start, the end and midspan, and the shear at both ends. Each row gives the demand with its combination, the design value and the rule that set it (`strength`, `cracking_moment`, `one_third_more`, `minimum` or `none`), the required steel in mm² or mm²/m, the steel ratio, the net tensile strain, the strength reduction factor, the largest stirrup spacing, and whether the section is adequate and the beam is deep.
+`beam-design.csv` on the result page, and `--format beams-csv` from the command line, list eight rows for every beam: the top and the bottom at the start, the end and midspan, and the shear at both ends. Each row gives the demand with its combination, the design value and the rule that set it (`strength`, `cracking_moment`, `one_third_more`, `minimum` or `none`; a seismic analysis of an intermediate moment frame adds [two more](time-history.md#beam-reinforcement)), the required steel in mm² or mm²/m, the steel ratio, the net tensile strain, the strength reduction factor, the largest stirrup spacing, and whether the section is adequate and the beam is deep.
 
 What the beam design does not include:
 
@@ -232,7 +232,7 @@ What the beam design does not include:
 - **Bars.** The number, size, spacing, cut-off, anchorage and splices of the bars, and the skin steel of beams deeper than 900 mm.
 - **Serviceability.** Deflection and crack width.
 - **Torsion**, and the largest sagging moment where it lies to one side of midspan.
-- **Seismic detailing.** KDS 14 20 80 asks for more in intermediate and special moment frames: closer stirrups near the columns, and a design shear from the moment strengths of the beam ends. This analysis has wind and gravity only.
+- **Seismic detailing.** This analysis has wind and gravity only. A response spectrum analysis or a suite of records sizes the beams for the earthquake, with the [beam rules of KDS 14 20 80 for an intermediate moment frame](time-history.md#beam-reinforcement).
 - **Columns, joints, slabs and foundations.**
 - Everything the [load combinations](#files-and-limits) leave out: other wind directions, pattern live loads, and the creep and shrinkage of the columns.
 

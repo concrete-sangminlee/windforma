@@ -8,9 +8,9 @@ import subprocess
 import sys
 
 from windforma.time_history import GRAVITY_M_S2
-from windforma.workspace_example import (GUST_HISTORY, GUST_RECORD, SEISMIC_MODEL, SEISMIC_RECORD, SEISMIC_RECORDS,
-                                         SPECTRUM_GRAVITY, SPECTRUM_RECORD, SUITE_DESIGN, SUITE_DRIFT_LIMIT_PCT, SUITE_GRAVITY,
-                                         SUITE_RECORD, SUITE_RECORDS, SUITE_TARGET)
+from windforma.workspace_example import (GUST_HISTORY, GUST_RECORD, SEISMIC_BEAMS, SEISMIC_MODEL, SEISMIC_RECORD,
+                                         SEISMIC_RECORDS, SPECTRUM_GRAVITY, SPECTRUM_RECORD, SUITE_DESIGN,
+                                         SUITE_DRIFT_LIMIT_PCT, SUITE_GRAVITY, SUITE_RECORD, SUITE_RECORDS, SUITE_TARGET)
 
 
 STEP_S = 0.01
@@ -122,6 +122,11 @@ def live_loads(choice):
             *(("--parking-or-assembly",) if choice["parking_or_assembly"] else ()))
 
 
+def beam_materials(choice):
+    return ("--concrete-strength", repr(choice["concrete_strength_mpa"]), "--rebar-yield", repr(choice["rebar_yield_mpa"]),
+            "--stirrup-yield", repr(choice["stirrup_yield_mpa"]), "--bar-centre", repr(choice["bar_centre_mm"]))
+
+
 def build_suite():
     SUITE_RECORD.parent.mkdir(exist_ok=True)
     for (_, paths), (seed, peak_x, peak_y, ground_rad_s, strong_s) in zip(SUITE_RECORDS, SUITE, strict=True):
@@ -131,7 +136,7 @@ def build_suite():
                      "--design-sds", repr(SUITE_TARGET["sds_g"]), "--design-sd1", repr(SUITE_TARGET["sd1_g"]),
                      "--design-long-period", repr(SUITE_TARGET["long_period_s"]),
                      "--design-system", SUITE_DESIGN["system"].replace("_", "-"), "--seismic-class", SUITE_DESIGN["seismic_class"],
-                     *live_loads(SUITE_GRAVITY))
+                     *live_loads(SUITE_GRAVITY), *beam_materials(SEISMIC_BEAMS))
     scaling = summary["spectrum_scaling"]
     print(f"suite rule {summary['statistic']['rule']}, scale factors {min(scaling['factors']):.3f} to {max(scaling['factors']):.3f}, "
           f"controlling period {scaling['controlling_period_s']:.3f} s")
@@ -148,7 +153,7 @@ def main():
     build_suite()
     modal = solved(SPECTRUM_RECORD, "analyze-response-spectrum", "--drift-limit-pct", SUITE_DRIFT_LIMIT_PCT,
                    "--design-system", SUITE_DESIGN["system"].replace("_", "-"), "--seismic-class", SUITE_DESIGN["seismic_class"],
-                   *live_loads(SPECTRUM_GRAVITY))
+                   *live_loads(SPECTRUM_GRAVITY), *beam_materials(SEISMIC_BEAMS))
     print("response spectrum base shear " + ", ".join(f"{axis.upper()} {row['base_shear_n'] / 1000:.0f} kN"
                                                       for axis, row in modal["directions"].items()))
     GUST_RECORD.parent.mkdir(exist_ok=True)

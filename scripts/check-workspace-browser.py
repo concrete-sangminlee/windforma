@@ -18,7 +18,7 @@ from windforma.stl_transform import ascii_surface
 from windforma.surface_preview import PREVIEW_FOLDER
 from windforma.workspace_design import calculate_worksheet
 from windforma.workspace_example import (
-    EXAMPLE_SCHEDULE, FRAME_BEAMS, FRAME_COMBINATION, FRAME_RECORD, GUST_HISTORY, SEISMIC_RECORD, SPECTRUM_RECORD,
+    EXAMPLE_SCHEDULE, FRAME_BEAMS, FRAME_COMBINATION, FRAME_RECORD, GUST_HISTORY, SEISMIC_BEAMS, SEISMIC_RECORD, SPECTRUM_RECORD,
     SUITE_RECORD, SUITE_RECORDS, TOWER,
 )
 from windforma.workspace_runs import STL_MESH_ATTEMPT, verify_workspace_stl_mesh
@@ -94,7 +94,7 @@ def check_printed_report(page, output: Path, stage: str, record: bytes, *, view:
     assert all(share > 0.01 and abs(stretch - 1) < 0.02 for share, stretch in printed["drawn"]), printed["drawn"]
     assert not view or re.fullmatch(legend, printed["legend"]), printed["legend"]
     pages = len(re.findall(rb"/Type\s*/Page\b", target.read_bytes()))
-    assert target.read_bytes().startswith(b"%PDF") and 2 <= pages <= 12, pages
+    assert target.read_bytes().startswith(b"%PDF") and 2 <= pages <= 14, pages
     after = page.evaluate(PRINT_STATE)
     assert (after["printing"], after["theme"], after["charts"], after["sheet"]) == (False, "dark", before["charts"], 0), after
     page.get_by_role("button", name="Switch to light theme").click()
@@ -538,17 +538,34 @@ def check_wind_combination_values(report, raw: bytes, members: bytes, live: floa
 
 def check_beam_design(page, report, raw: bytes, materials: dict) -> None:
     block = report["beam_design"]
+    seismic = "seismic_design" in report
+    combinations = (report["seismic_design"] if seismic else report)["load_combinations"]["combinations"]
+    members = report["member_forces" if seismic else "members"]["beams"]
+    rules = block.get("frame_rules")
+    assert (rules is not None) == (seismic and report["seismic_design"]["system"]["key"] == "rc_intermediate_moment_frame")
     assert report["checks"]["beam_design_strength"] and report["errors"]["beam_design_strength_relative"] <= 1e-9
     assert block["inputs"] == materials and block["code"] == "KDS 14 20"
-    assert block["combinations"] == [row["equation"] for row in report["load_combinations"]["combinations"]]
-    formulas = {row["equation"]: row["formula"] for row in report["load_combinations"]["combinations"]}
+    assert block["combinations"] == [row["equation"] for row in combinations]
+    formulas = {row["equation"]: row["formula"] for row in combinations}
+    shaken = {row["equation"] for row in combinations if row["factors"].get("seismic")}
+    sheared = {key: text.replace("1.0E", "2.0E") for key, text in formulas.items()} if rules else formulas
+    floors = {"one_third_of_top_strength": "⅓ of the top strength here",
+              "one_fifth_of_largest_end_strength": "⅕ of the largest strength at a column"}
+    faces = {"top_steel_mm2": "top", "bottom_steel_mm2": "bottom"}
+
+    def cause(name, entry):
+        if name not in faces:
+            return sheared[entry["combination"]]
+        rule = block["beams"][entry["member"]]["flexure"][entry["location"]][faces[name]]["governed_by"]
+        return floors[rule] if rule in floors else formulas[entry["combination"]]
+
     page.get_by_role("heading", name="Beam reinforcement", exact=True).wait_for()
     assert page.locator('[data-state="passed"]').filter(has_text="Beam design strength").count() == 1
     rows = page.get_by_role("region", name="Largest required beam reinforcement of every story").locator("tbody tr")
     assert rows.count() == len(report["levels"])
     quantities = ("top_steel_mm2", "bottom_steel_mm2", "stirrups_mm2_per_m")
     for row, story in zip(range(rows.count()), reversed(block["stories"]), strict=True):
-        expected = [f'{story[name]["value"]:,.0f}\n{formulas[story[name]["combination"]]}'
+        expected = [f'{story[name]["value"]:,.0f}\n{cause(name, story[name])}'
                     if story[name] and story[name]["value"] else "None" for name in quantities]
         assert rows.nth(row).locator("th").inner_text() == story["id"]
         assert rows.nth(row).locator("td").all_inner_texts()[:3] == expected, (story["id"], expected)
@@ -558,34 +575,140 @@ def check_beam_design(page, report, raw: bytes, materials: dict) -> None:
     cracking = 0.63 * concrete ** 0.5 * width * depth ** 2 / 6 / 1000
     carried = concrete ** 0.5 / 6 * width * effective
     least = max(0.0625 * concrete ** 0.5, 0.35) * width / stirrup * 1000
+    hoops = min(effective / 4, 300.0)
     lines = list(csv.DictReader(StringIO(raw.decode())))
-    assert len(lines) == 8 * len(report["members"]["beams"])
-    sized = 0
-    for line in lines:
-        demand = float(line["demand"])
-        if line["check"] == "shear":
+    assert len(lines) == 8 * len(members)
+    assert ("earthquake_multiple" in lines[0]) == (rules is not None)
+    text = page.locator(".beam-design").inner_text()
+    if rules:
+        assert (rules["hoop_spacing_limit_mm"], rules["hoop_zone_length_mm"], rules["stirrup_spacing_limit_mm"]) == (
+            hoops, 2 * depth, min(effective / 2, 600.0)), rules
+        for phrase in (f"hoops no further apart than {hoops:g} mm over {2 * depth:,.0f} mm from each column face",
+                       "Intermediate moment frame. KDS 14 20 80, 4.3 asks three more things", "shows 2.0E",
+                       f"stirrups no further apart than {min(effective / 2, 600.0):g} mm, half of d"):
+            assert phrase in " ".join(text.split()), phrase
+    else:
+        assert "Intermediate moment frame" not in text and "2.0E" not in text
+    if seismic and not rules:
+        assert "KDS 14 20 80 has no beam rules for an ordinary moment frame" in " ".join(text.split())
+    sized = raised = doubled = 0
+    for first in range(0, len(lines), 8):
+        beam = lines[first:first + 8]
+        bending = {(line["location"], line["face"]): line for line in beam if line["check"] == "flexure"}
+        assert len(bending) == 6 and [line["location"] for line in beam[6:]] == ["start", "end"]
+        whole = all(line["adequate"] == "yes" for line in bending.values())
+        nominal = {key: float(line["design_demand"]) / float(line["reduction_factor"]) if float(line["design_demand"]) else 0.0
+                   for key, line in bending.items() if key[0] != "midspan"} if whole else {}
+        for (location, face), line in bending.items():
+            demand, target = float(line["demand"]), float(line["design_demand"])
+            if rules and whole:
+                fifth = 0.85 * max(nominal.values()) / 5
+                third = 0.85 * nominal[(location, "top")] / 3 if location != "midspan" and face == "bottom" else 0.0
+                assert target >= max(fifth, third) * (1 - 1e-9), line
+                if line["governed_by"] in floors:
+                    named = "one_third_of_top_strength" if third > fifth else "one_fifth_of_largest_end_strength"
+                    assert line["governed_by"] == named and abs(target - max(fifth, third)) <= 1e-9 * target, line
+                    assert target > demand and float(line["required"]) > 0, line
+                    raised += 1
+            if line["governed_by"] in floors:
+                assert rules, line
+            elif demand == 0:
+                assert (line["governed_by"], float(line["required"]), line["combination"]) == ("none", 0.0, ""), line
+                continue
+            else:
+                rule = {"strength": demand, "cracking_moment": 1.2 * cracking, "one_third_more": 4 / 3 * demand}[line["governed_by"]]
+                assert abs(target - rule) <= 1e-9 * rule and target >= demand, line
+            if line["adequate"] == "yes" and float(line["reduction_factor"]) == 0.85:
+                stress = 0.85 * concrete
+                steel = stress / rebar * (1 - (1 - 2 * target * 1000 / (0.85 * width * effective ** 2) / stress) ** 0.5) * width * effective
+                assert abs(float(line["required"]) - steel) <= 1e-6 * steel, line
+                sized += 1
+        for line in beam[6:]:
+            demand = float(line["demand"])
+            if rules:
+                multiple = 2.0 if line["combination"] in shaken else 1.0
+                assert float(line["earthquake_multiple"]) == multiple and float(line["stirrup_spacing_limit_mm"]) == hoops, line
+                doubled += multiple == 2.0
             if demand <= 0.5 * 0.75 * carried:
                 assert (line["governed_by"], float(line["required"])) == ("none", 0.0), line
                 continue
             needed = max(demand / 0.75 - carried, 0.0) / (stirrup * effective) * 1000
             assert abs(float(line["required"]) - max(needed, least)) <= 1e-6 * least, line
             assert line["governed_by"] == ("strength" if needed > least else "minimum"), line
-        elif demand == 0:
-            assert (line["governed_by"], float(line["required"]), line["combination"]) == ("none", 0.0, ""), line
-        else:
-            target = float(line["design_demand"])
-            rule = {"strength": demand, "cracking_moment": 1.2 * cracking, "one_third_more": 4 / 3 * demand}[line["governed_by"]]
-            assert abs(target - rule) <= 1e-9 * rule and target >= demand, line
-            if line["adequate"] == "yes" and float(line["reduction_factor"]) == 0.85:
-                stress = 0.85 * concrete
-                steel = stress / rebar * (1 - (1 - 2 * target * 1000 / (0.85 * width * effective ** 2) / stress) ** 0.5) * width * effective
-                assert abs(float(line["required"]) - steel) <= 1e-6 * steel, line
-                sized += 1
-    assert sized >= 3 * len(report["members"]["beams"])
+    assert sized >= 3 * len(members)
+    counted = sum(entry["governed_by"] in floors for row in block["beams"] for both in row["flexure"].values()
+                  for entry in both.values())
+    assert (raised > 0 and doubled > 0) if rules else raised == counted == 0, (raised, counted, doubled)
+    if rules and all(row["adequate"] for row in block["beams"]):
+        assert raised == counted, (raised, counted)
     weak = sum(1 for row in block["beams"] if not row["adequate"])
     assert weak == len({tuple(line[key] for key in ("member", "story_id", "x_m", "y_m")) for line in lines if line["adequate"] == "no"})
     verdict = page.locator(".beam-design .drift-summary").inner_text()
     assert (f"{weak} of {len(block['beams'])} beams need a larger section" if weak else "Every beam works as a") in verdict, verdict
+
+
+def check_bundled_beam_design(page, bundled: dict) -> None:
+    with page.expect_download() as receipt:
+        page.get_by_role("region", name="Analysis files").get_by_role("link", name="Required reinforcement of every beam").click()
+    assert receipt.value.suggested_filename == "beam-design.csv"
+    check_beam_design(page, bundled, receipt.value.path().read_bytes(), SEISMIC_BEAMS)
+    page.get_by_text("Beam design strength · passed", exact=True).wait_for()
+
+
+def refuse_beam_design(page, message: str) -> None:
+    labels = ("Concrete strength f_ck (MPa, optional)", "Yield strength of the main bars f_y (MPa)",
+              "Yield strength of the stirrups f_yt (MPa)", "Concrete face to centre of the main bars (mm)")
+    for label, value in zip(labels, ("30", "500", "400", "60"), strict=True):
+        page.get_by_label(label).fill(value)
+    with page.expect_response(lambda r: r.request.method == "POST" and r.url.endswith("/time-history")) as refused:
+        page.get_by_role("button", name="Run analysis").click()
+    assert refused.value.status == 422
+    alert = page.get_by_role("alert").inner_text()
+    assert message in alert and "or leave the beam design out: clear its four entries." in alert, alert
+    assert [page.get_by_label(label).input_value() for label in labels] == ["30", "500", "400", "60"]
+    for label in labels:
+        page.get_by_label(label).fill("")
+
+
+def check_seismic_beam_run(page, output: Path, *, accessibility: bool) -> None:
+    page.get_by_label("Record source").select_option("spectrum")
+    page.get_by_label("Short-period design acceleration SDS (g)").fill("0.5")
+    page.get_by_label("Design acceleration at 1 s, SD1 (g)").fill("0.3")
+    page.get_by_label("Long-period transition TL (s)").fill("5")
+    if not page.get_by_label("Structural system").is_visible():
+        page.get_by_text("Design values to KDS 41 17 00 (optional)", exact=True).click()
+    page.get_by_label("Structural system").select_option("rc_intermediate_moment_frame")
+    page.get_by_label("Seismic class").select_option("i")
+    page.get_by_label("Live load of the floors (kN/m², optional)").fill("2.5")
+    page.get_by_label("Roof live load (kN/m²)").fill("1")
+    materials = {"concrete_strength_mpa": 35.0, "rebar_yield_mpa": 500.0, "stirrup_yield_mpa": 400.0, "bar_centre_mm": 60.0}
+    for label, value in (("Concrete strength f_ck (MPa, optional)", "35"), ("Yield strength of the main bars f_y (MPa)", "500"),
+                         ("Yield strength of the stirrups f_yt (MPa)", "400"),
+                         ("Concrete face to centre of the main bars (mm)", "60")):
+        page.get_by_label(label).fill(value)
+    page.get_by_role("button", name="Run analysis").click(no_wait_after=True)
+    page.wait_for_url(re.compile(r"/response-spectrum\?result=[0-9a-f]{64}$"), timeout=180000)
+    page.get_by_text("All verification checks passed", exact=True).wait_for()
+    files = download_files(page, output, "seismic-beams", (
+        ("Analysis record", "response-spectrum.json"), ("Required reinforcement of every beam", "beam-design.csv"),
+        ("Building model", "building.json")))
+    args = [sys.executable, "-m", "windforma", "analyze-response-spectrum", "--model", files["building.json"], "--design-sds", "0.5",
+            "--design-sd1", "0.3", "--design-long-period", "5", "--drift-limit-pct", "1.5",
+            "--design-system", "rc-intermediate-moment-frame", "--seismic-class", "i", "--live-load", "2.5", "--roof-live-load", "1",
+            "--concrete-strength", "35", "--rebar-yield", "500", "--stirrup-yield", "400", "--bar-centre", "60"]
+    raw = files["response-spectrum.json"].read_bytes()
+    assert subprocess.check_output(args) == raw
+    assert subprocess.check_output([*args, "--format", "beams-csv"]) == files["beam-design.csv"].read_bytes()
+    report = json.loads(raw)
+    assert all(report["checks"].values()) and list(report["checks"])[-1] == "beam_design_strength"
+    check_beam_design(page, report, files["beam-design.csv"].read_bytes(), materials)
+    assert page.evaluate("document.documentElement.scrollWidth === innerWidth")
+    check_printed_report(page, output, "seismic-beams", raw, view=True, legend=MODE_SHAPE)
+    if accessibility:
+        audit_accessibility(page, output, "seismic-beam-results")
+    page.screenshot(path=output / "seismic-beams-mobile.png", full_page=True)
+    print(json.dumps({"seismic_beams": report["beam_design"]["counts"],
+                      "seismic_beam_strength_relative": report["errors"]["beam_design_strength_relative"]}))
 
 
 def check_response_spectrum(page, url: str, output: Path, *, accessibility: bool) -> None:
@@ -619,6 +742,7 @@ def check_response_spectrum(page, url: str, output: Path, *, accessibility: bool
         page.get_by_text(label, exact=True).wait_for()
     check_member_table(page, bundled)
     check_combination_table(page, bundled)
+    check_bundled_beam_design(page, bundled)
     assert page.evaluate("document.documentElement.scrollWidth === innerWidth")
     check_printed_report(page, output, "example-response-spectrum", SPECTRUM_RECORD.read_bytes(), view=True, legend=MODE_SHAPE)
     if accessibility:
@@ -646,6 +770,9 @@ def check_response_spectrum(page, url: str, output: Path, *, accessibility: bool
     page.get_by_label("Live load of the floors (kN/m², optional)").fill("3")
     page.get_by_label("Roof live load (kN/m²)").fill("1")
     assert not page.get_by_label("Parking or public assembly").is_checked()
+    refuse_beam_design(page, "The beam design sizes reinforcement, so it needs a reinforced concrete moment frame.")
+    assert page.get_by_label("Record source").input_value() == "spectrum" and page.get_by_label("Number of stories").input_value() == "5"
+    assert page.get_by_label("Structural system").input_value() == "steel_intermediate_moment_frame"
     if accessibility:
         audit_accessibility(page, output, "response-spectrum-setup")
     started = perf_counter()
@@ -709,6 +836,7 @@ def check_response_spectrum(page, url: str, output: Path, *, accessibility: bool
     page.get_by_role("link", name="← Earthquake time history").click()
     page.get_by_role("heading", name="Saved response spectrum analyses").wait_for()
     assert page.get_by_role("link", name=re.compile(r"^5 stories · SDS 0\.5 g · SD1 0\.3 g · P-Δ · KDS design values")).count() == 1
+    check_seismic_beam_run(page, output, accessibility=accessibility)
     print(json.dumps({"response_spectrum_seconds": seconds, "modal_static_relative": report["errors"]["modal_static_relative"],
                       "modal_completeness": report["errors"]["modal_completeness"]}))
 
@@ -1229,6 +1357,7 @@ def check_record_suite(page, url: str, output: Path, *, accessibility: bool) -> 
         page.get_by_text(label, exact=True).wait_for()
     check_member_table(page, bundled, "Seismic member forces")
     check_combination_table(page, bundled)
+    check_bundled_beam_design(page, bundled)
     page.get_by_role("heading", name="Accidental torsion", exact=True).wait_for()
     assert not bundled["accidental_torsion"]["irregular"] and torsion_rows(page) == expected_torsion_rows(bundled)
     assert page.locator("section.accidental-torsion").get_by_text("not torsionally irregular", exact=True).count() == 1
@@ -1254,6 +1383,11 @@ def check_record_suite(page, url: str, output: Path, *, accessibility: bool) -> 
     page.get_by_label("Seismic class").select_option("special")
     page.get_by_label("Live load of the floors (kN/m², optional)").fill("2.5")
     page.get_by_label("Roof live load (kN/m²)").fill("1")
+    refuse_beam_design(page, "The beams of a special moment frame are designed for the strength of the bars placed in them "
+                             "(KDS 14 20 80, 4.4), which this beam design does not do.")
+    assert page.get_by_label("Record source").input_value() == "suite" and page.get_by_label("Number of stories").input_value() == "3"
+    assert page.get_by_label("Directions of each record").input_value() == "both"
+    assert page.get_by_label("Required level (% of design spectrum)").input_value() == "117"
     started = perf_counter()
     page.get_by_role("button", name="Run analysis").click(no_wait_after=True)
     page.wait_for_url(re.compile(r"/time-history\?suite=[0-9a-f]{64}$"), timeout=600000)

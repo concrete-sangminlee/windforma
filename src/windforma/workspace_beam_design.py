@@ -2,9 +2,11 @@
 
 from html import escape
 
-from .load_combinations import DESIGN_KEY
-from .rc_beams import CHECK, ERROR, FILE, KEY
+from .load_combinations import DESIGN_KEY, KEY as GRAVITY_KEY, SEISMIC, formula
+from .member_forces import KEY as MEMBERS_KEY
+from .rc_beams import BOTTOM, CHECK, ERROR, FIFTH_OF_LARGEST, FILE, KEY, RULES_KEY, THIRD_OF_TOP, TOP
 from .rc_sections import CRACKING_MULTIPLE, PHI_SHEAR, PHI_TENSION, ROOT_LIMIT_MPA
+from .seismic_design import KEY as SEISMIC_KEY, beam_rules
 from .workspace_combinations import staged
 
 
@@ -18,13 +20,18 @@ FIELDS = (
 )
 NAMES = tuple(row[0] for row in FIELDS)
 OPTIONS = ("--concrete-strength", "--rebar-yield", "--stirrup-yield", "--bar-centre")
+FLOORS = {THIRD_OF_TOP: "⅓ of the top strength here", FIFTH_OF_LARGEST: "⅕ of the largest strength at a column"}
+FACE_OF = {"top_steel_mm2": TOP, "bottom_steel_mm2": BOTTOM}
 
 
 def present(report):
-    return KEY in report
+    if KEY not in report:
+        return False
+    return DESIGN_KEY in report or (DESIGN_KEY in report.get(SEISMIC_KEY, {}) and MEMBERS_KEY in report
+                                    and GRAVITY_KEY in report)
 
 
-def options(values, combined: bool) -> list:
+def options(values, combined: bool, system=None) -> list:
     entered = [values.get(name, "").strip() for name in NAMES]
     if not any(entered):
         return []
@@ -33,7 +40,14 @@ def options(values, combined: bool) -> list:
                          "distance to the bar centre. Enter all four, or clear all four.")
     if not combined:
         raise ValueError("A beam design sizes the beams for the load combinations. Enter the live load of the floors and "
-                         "the multiplier of the wind loads as well.")
+                         "the multiplier of the wind loads as well." if system is None else
+                         "A beam design sizes the beams for the load combinations. Choose the structural system and the "
+                         "seismic class and enter the live load of the floors as well.")
+    if system is not None:
+        try:
+            beam_rules(system)
+        except ValueError as error:
+            raise ValueError(f"{error}: clear its four entries.") from error
     result = []
     for option, (_, label, _, _), text in zip(OPTIONS, FIELDS, entered, strict=True):
         try:
@@ -44,12 +58,32 @@ def options(values, combined: bool) -> list:
     return result
 
 
+def combinations(report):
+    return (report if DESIGN_KEY in report else report[SEISMIC_KEY])[DESIGN_KEY]["combinations"]
+
+
 def formulas(report):
-    return {row["equation"]: row["formula"] for row in report[DESIGN_KEY]["combinations"]}
+    return {row["equation"]: row["formula"] for row in combinations(report)}
+
+
+def shear_formulas(report):
+    rules = report[KEY].get(RULES_KEY)
+    if not rules:
+        return formulas(report)
+    multiple = rules["seismic_shear_multiple"]
+    return {row["equation"]: formula({case: factor * multiple if case == SEISMIC else factor
+                                      for case, factor in row["factors"].items()}) for row in combinations(report)}
+
+
+def cause(report, block, quantity, entry):
+    if quantity not in FACE_OF:
+        return shear_formulas(report)[entry["combination"]]
+    rule = block["beams"][entry["member"]]["flexure"][entry["location"]][FACE_OF[quantity]]["governed_by"]
+    return FLOORS[rule] if rule in FLOORS else formulas(report)[entry["combination"]]
 
 
 def place(report, index):
-    member = report["members"]["beams"][index]
+    member = (report["members"] if "members" in report else report[MEMBERS_KEY])["beams"][index]
     (x0, y0), (x1, y1) = member["start_xy_m"], member["end_xy_m"]
     return f'the {member["direction"].upper()} beam from ({x0:g}, {y0:g}) to ({x1:g}, {y1:g}) m'
 
@@ -66,9 +100,10 @@ def steel_sentence(report, block, quantity, label):
     value, story, entry = found
     section = block["section"]
     share = value / (section["width_mm"] * section["effective_depth_mm"]) * 100
+    reason = cause(report, block, quantity, entry)
     return (f' The most {label} steel is <strong>{value:,.0f} mm²</strong> ({share:.2f} % of b·d), in story {escape(story)} at '
-            f'{place(report, entry["member"])}, {PLACES[entry["location"]]}, under '
-            f'{escape(formulas(report)[entry["combination"]])}.')
+            f'{place(report, entry["member"])}, {PLACES[entry["location"]]}, '
+            f'{"set by" if reason in FLOORS.values() else "under"} {escape(reason)}.')
 
 
 def stirrup_sentence(report, block):
@@ -82,7 +117,19 @@ def stirrup_sentence(report, block):
                 'asks for wherever the shear passes half of what the concrete carries.')
     return (f' The most stirrup steel is <strong>{value:,.0f} mm²/m</strong>, in story {escape(story)} at '
             f'{place(report, entry["member"])}, {PLACES[entry["location"]]}, under '
-            f'{escape(formulas(report)[entry["combination"]])}; the minimum is {minimum:,.0f} mm²/m.')
+            f'{escape(shear_formulas(report)[entry["combination"]])}; the minimum is {minimum:,.0f} mm²/m.')
+
+
+def floors_sentence(block):
+    if RULES_KEY not in block:
+        return ""
+    rules = [entry["governed_by"] for row in block["beams"] for faces in row["flexure"].values() for entry in faces.values()]
+    third, fifth = rules.count(THIRD_OF_TOP), rules.count(FIFTH_OF_LARGEST)
+    if not third + fifth:
+        return " The strength floors of the intermediate moment frame raise no steel area here."
+    return (f' The strength floors of the intermediate moment frame set the steel at {third + fifth} of the {len(rules)} '
+            f'checked faces: at {third} the bottom steel at a column is a third of the strength of the top steel there, and '
+            f'at {fifth} the steel is a fifth of the largest strength at either column.')
 
 
 def verdict(block):
@@ -119,6 +166,7 @@ def reading(report, block):
     text += steel_sentence(report, block, "top_steel_mm2", "top")
     text += steel_sentence(report, block, "bottom_steel_mm2", "bottom")
     text += stirrup_sentence(report, block)
+    text += floors_sentence(block)
     if counts["deep"]:
         text += (f' {counts["deep"]} beam{"s have" if counts["deep"] != 1 else " has"} a clear span of no more than four '
                  'times the depth. KDS 14 20 20, 4.2.4 calls that a deep beam and designs it another way, so the values '
@@ -126,14 +174,14 @@ def reading(report, block):
     return text + '</p>'
 
 
-def cell(entry, names):
+def cell(report, block, row, quantity):
+    entry = row[quantity]
     if entry is None or not entry["value"]:
         return '<td>None</td>'
-    return f'<td>{entry["value"]:,.0f}<small>{escape(names[entry["combination"]])}</small></td>'
+    return f'<td>{entry["value"]:,.0f}<small>{escape(cause(report, block, quantity, entry))}</small></td>'
 
 
 def story_table(report, block):
-    names = formulas(report)
     flagged = any(row["inadequate"] or row["deep"] for row in block["stories"])
     rows = []
     for row in reversed(block["stories"]):
@@ -142,8 +190,9 @@ def story_table(report, block):
             notes = ([f'{row["inadequate"]} too small'] if row["inadequate"] else []) + (
                 [f'{row["deep"]} deep'] if row["deep"] else [])
             extra = f'<td>{", ".join(notes) or "None"}</td>'
-        rows.append(f'<tr><th scope="row">{escape(row["id"])}</th>{cell(row["top_steel_mm2"], names)}'
-                    f'{cell(row["bottom_steel_mm2"], names)}{cell(row["stirrups_mm2_per_m"], names)}{extra}</tr>')
+        cells = "".join(cell(report, block, row, quantity)
+                        for quantity in ("top_steel_mm2", "bottom_steel_mm2", "stirrups_mm2_per_m"))
+        rows.append(f'<tr><th scope="row">{escape(row["id"])}</th>{cells}{extra}</tr>')
     head = '<th scope="col">Beams to review</th>' if flagged else ""
     return f'''<div class="panel table-scroll" role="region" aria-label="Largest required beam reinforcement of every story"
       tabindex="0"><table><thead><tr><th scope="col">Story</th><th scope="col">Top steel (mm²)</th>
@@ -170,8 +219,61 @@ def basis(block):
                                           f'{PHI_SHEAR * values["concrete_shear_n"] / 1000:,.1f} kN'),
         ("Most shear the stirrups may carry", f'V<sub>s</sub> {values["shear_steel_limit_n"] / 1000:,.0f} kN'),
         ("Strength reduction", f'φ {PHI_TENSION:g} in bending while tension-controlled · φ {PHI_SHEAR:g} in shear'),
+        *seismic_facts(block),
     )
     return '<dl class="fact-grid">' + "".join(f"<div><dt>{label}</dt><dd>{value}</dd></div>" for label, value in facts) + "</dl>"
+
+
+def seismic_facts(block):
+    rules = block.get(RULES_KEY)
+    if not rules:
+        return ()
+    return (("Intermediate moment frame", f'{rules["code"]}, 4.3 · shear with {rules["seismic_shear_multiple"]:.1f}E · hoops '
+                                          f'no further apart than {rules["hoop_spacing_limit_mm"]:g} mm over '
+                                          f'{rules["hoop_zone_length_mm"]:,.0f} mm from each column face'),)
+
+
+def frame_rules(block):
+    rules = block.get(RULES_KEY)
+    if not rules:
+        return ""
+    return f'''<p><strong>Intermediate moment frame.</strong> {rules["code"]}, 4.3 asks three more things of the beams of
+      this system, and Windforma applies them. <strong>Shear</strong> is the largest of the combinations with the
+      earthquake load doubled ({rules["shear_clause"]}), so the combination under a stirrup value shows
+      {rules["seismic_shear_multiple"]:.1f}E. <strong>Strength</strong>: at each column the bottom steel
+      gives at least a third of the strength of the top steel there, and at every checked section each face gives at
+      least a fifth of the largest strength at either column ({rules["strength_clause"]}). <strong>Hoops</strong>: closed
+      stirrups over the first {rules["hoop_zone_length_mm"]:,.0f} mm from each column face, twice the beam depth, the first
+      within {rules["first_hoop_within_mm"]:g} mm of the face and the rest no further apart than
+      {rules["hoop_spacing_limit_mm"]:g} mm (a quarter of d, at most 300 mm), {rules["hoop_spacing_bar_diameters"]:g}
+      diameters of the thinnest main bar or {rules["hoop_spacing_hoop_diameters"]:g} hoop diameters, whichever is least
+      ({rules["hoop_clause"]}); along the rest of the beam, stirrups no further apart than
+      {rules["stirrup_spacing_limit_mm"]:g} mm, half of d ({rules["stirrup_clause"]}). The two strength floors are worked
+      out from the required steel: where you place more top steel at a column than is required, take a third and a
+      fifth of its strength again.</p>'''
+
+
+def named(block):
+    return ", or the strength floor of the intermediate moment frame that sets it" if RULES_KEY in block else ""
+
+
+def scope(report, block):
+    if DESIGN_KEY in report:
+        return (', and the seismic detailing of KDS 14 20 80. The limits of the load combinations above apply here too: one '
+                f'wind direction, no pattern live loads, and {dead_load(report)}')
+    if RULES_KEY in block:
+        rest = (', and of KDS 14 20 80 the grade of the main bars (4.1.5), the columns and the joints (4.3.5), and the '
+                'shear from the flexural strength of the bars placed, which 4.3.3 (2) allows in place of the doubled '
+                'earthquake load. Whether an intermediate moment frame may be used for this building is not checked: '
+                'KDS 14 20 80, 4.1.1 (4) asks for a special moment frame where the seismic risk is high, and KDS 41 17 00 '
+                'limits each system by seismic design category and height.')
+    else:
+        rest = ('. KDS 14 20 80 has no beam rules for an ordinary moment frame: 4.1.1 (2) sends it to the general concrete '
+                'standards used above, with its own general clause 4.1. Whether an ordinary moment frame may be used for '
+                'this building is not checked: 4.1.1 (3) and (4) ask for an intermediate or a special moment frame where '
+                'the seismic risk is moderate or high, and KDS 41 17 00 limits each system by seismic design category and '
+                'height.')
+    return f'{rest} The limits of the load combinations above apply here too: no pattern live loads, and {dead_load(report)}'
 
 
 def design_section(report):
@@ -187,9 +289,10 @@ def design_section(report):
       the top of the beam, which is largest at the columns; <strong>bottom steel</strong> the moment that stretches the
       bottom, largest near midspan. Both are areas of main bars. <strong>Stirrups</strong> are the closed bars around
       the main bars that carry shear: their value is the area of all legs crossing the beam, per metre of its length.
-      Each value below is the largest of its story, with the combination that gives it underneath.</p>
+      Each value below is the largest of its story, with the combination that gives it underneath{named(block)}.</p>
       {story_table(report, block)}
       <div class="panel padded">{basis(block)}</div>
+      {frame_rules(block)}
       <p class="assumptions">Each beam is checked at both column centre lines and at midspan, as a rectangle with one
       layer of tension steel. That is the safe side for strength: the slab that works with a real beam in compression,
       the smaller moment at the column face and the smaller shear a beam depth away from it are all left out. Bending
@@ -206,8 +309,7 @@ def design_section(report):
       beam by Eq. (4.3-3), the minimum of 4.3.3 wherever the shear passes half of φV<sub>c</sub>, and the limit of
       4.3.4 (9) on what stirrups may carry. Not included: torsion, deflection and crack width, the number, spacing,
       anchorage and splices of the bars, skin steel of beams deeper than 900 mm, the largest sagging moment where it
-      lies to one side of midspan, and the seismic detailing of KDS 14 20 80. The limits of the load combinations above
-      apply here too: one wind direction, no pattern live loads, and {dead_load(report)}</p></section>'''
+      lies to one side of midspan{scope(report, block)}</p></section>'''
 
 
 def dead_load(report):
@@ -229,7 +331,7 @@ def facts_row(report):
 
 
 def check_item(report):
-    if CHECK not in report["checks"]:
+    if CHECK not in report["checks"] or not present(report):
         return None
     return (CHECK, "Beam design strength",
             'For every required steel area, the design strength found again from the steel by force equilibrium equals the '

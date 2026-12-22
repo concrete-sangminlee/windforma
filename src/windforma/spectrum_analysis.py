@@ -9,7 +9,8 @@ from . import accidental_torsion, load_combinations, member_forces, p_delta, pro
 from .design_spectrum import TARGET_DAMPING, design_spectrum, number
 from .drift_check import DriftLimitError
 from .frame_analysis import drift_fields, modal_rows
-from .seismic_design import CLOSE_PERIODS, KEY as DESIGN_KEY, MODAL_MASS_SHARE, read_design, spectrum_design_values
+from .seismic_design import (CLOSE_PERIODS, KEY as DESIGN_KEY, MODAL_MASS_SHARE, add_beam_design, read_beam_materials,
+                             read_design, spectrum_design_values)
 from .site_spectrum import SITE_KEY, SPECTRUM_KEYS, from_site
 from .time_history import AXES, GRAVITY_KEY, GRAVITY_M_S2, LIMITS, building_frame, linear_model, read_building, reference_pattern
 
@@ -160,7 +161,7 @@ def drift_check(levels, axes, limit):
 
 
 def analyze_response_spectrum(model_raw: bytes, spectrum, combination=CQC, drift_limit_pct=None, design=None,
-                              gravity_loads=None) -> dict:
+                              gravity_loads=None, beam_materials=None) -> dict:
     model = read_building(model_raw)
     spectrum = read_spectrum(spectrum)
     if combination not in COMBINATIONS:
@@ -173,6 +174,8 @@ def analyze_response_spectrum(model_raw: bytes, spectrum, combination=CQC, drift
         if design is None:
             raise ValueError("Load combinations need the design values: choose the structural system and the seismic class")
         gravity_loads = load_combinations.read_gravity(gravity_loads)
+    if beam_materials is not None:
+        beam_materials = read_beam_materials(model, design, gravity_loads, beam_materials)
     import numpy as np
     import openseespy.opensees as ops
 
@@ -298,6 +301,9 @@ def analyze_response_spectrum(model_raw: bytes, spectrum, combination=CQC, drift
         report["drift_check"] = drift_check(levels, axes, drift_limit_pct)
     if design is not None:
         report[DESIGN_KEY] = spectrum_design_values(report, design)
+    if beam_materials is not None:
+        add_beam_design(report, model, beam_materials,
+                        load_combinations.beam_totals(frame, gravity_block["floor_load_n_m2"]))
     progress.report("report")
     return report
 

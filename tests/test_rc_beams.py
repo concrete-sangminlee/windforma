@@ -10,7 +10,9 @@ from windforma import load_combinations, member_forces, rc_beams, wind_combinati
 from windforma.cli import main
 from windforma.frame_analysis import GRAVITY_LIMIT, LIMITS, Frame, analyze_frame
 from windforma.load_combinations import DEAD, SEISMIC, WIND
-from windforma.rc_beams import CHECK, ERROR, FACES, FILE, KEY, LOCATIONS, ROUND_TRIP_LIMIT, design, design_csv
+from windforma.rc_beams import (
+    CHECK, ERROR, FACES, FILE, INTERMEDIATE, KEY, LOCATIONS, ROUND_TRIP_LIMIT, RULES_KEY, design, design_csv,
+)
 from windforma.workspace_example import (
     FRAME_BEAMS, FRAME_COMBINATION, FRAME_LOADS, FRAME_MODEL, FRAME_RECORD, FRAME_SCHEDULE, TOWER,
 )
@@ -40,14 +42,14 @@ def forces(direction, shear, start, end, middle):
     return [shear, sign * start, -sign * end, -sign * middle]
 
 
-def one(direction, dead, total, combos=GRAVITY, wind=None, seismic=None, span=8.0, materials=MATERIALS):
+def one(direction, dead, total, combos=GRAVITY, wind=None, seismic=None, span=8.0, materials=MATERIALS, rules=None):
     import numpy as np
 
     cases = {DEAD: np.array([forces(direction, *dead)])}
     if wind is not None:
         cases[WIND] = np.array([forces(direction, *wind)])
     return design([member(direction, span)], MODEL, materials, cases, {DEAD: np.array([total])}, combos,
-                  None if seismic is None else np.array([seismic]))
+                  None if seismic is None else np.array([seismic]), rules)
 
 
 def moments(row):
@@ -322,6 +324,105 @@ class DesignTests(unittest.TestCase):
                           table[7]["governed_by"], float(table[7]["reduction_factor"]), float(table[7]["stirrup_spacing_limit_mm"])),
                          (end["shear_n"], "N", end["stirrups_mm2_per_m"], "mm²/m", "strength", 0.75, 317.5))
         self.assertEqual((table[6]["governed_by"], table[6]["required"], table[6]["stirrup_spacing_limit_mm"]), ("none", "0.0", ""))
+
+
+@unittest.skipUnless(HAS_NUMPY, "requires numpy")
+class FrameRuleTests(unittest.TestCase):
+    QUAKE = [("G", {DEAD: 1.4}), ("E", {DEAD: 1.2, SEISMIC: 1.0}), ("U", {DEAD: 0.9, SEISMIC: 1.0})]
+    DEAD_FORCES = (60e3, -150e3, -150e3, 90e3)
+
+    def test_intermediate_frame_takes_the_shear_with_the_earthquake_doubled(self):
+        seismic = [20e3, 260e3, 200e3, 30e3]
+        plain = one("y", self.DEAD_FORCES, 120e3, self.QUAKE, seismic=seismic)
+        ruled = one("y", self.DEAD_FORCES, 120e3, self.QUAKE, seismic=seismic, rules=INTERMEDIATE)
+        assert_demands(self, shears(plain["beams"][0]), {"start": (1.2 * 60e3 + 20e3, "E"), "end": (1.2 * 60e3 + 20e3, "E")})
+        assert_demands(self, shears(ruled["beams"][0]), {"start": (1.2 * 60e3 + 40e3, "E"), "end": (1.2 * 60e3 + 40e3, "E")})
+        assert_demands(self, moments(ruled["beams"][0]), moments(plain["beams"][0]))
+        self.assertEqual([ruled["beams"][0]["shear"][end]["seismic_multiple"] for end in ("start", "end")], [2.0, 2.0])
+        self.assertNotIn("seismic_multiple", plain["beams"][0]["shear"]["start"])
+        self.assertNotIn(RULES_KEY, plain)
+        calm = one("y", self.DEAD_FORCES, 120e3, self.QUAKE, seismic=[2e3, 260e3, 200e3, 30e3], rules=INTERMEDIATE)["beams"][0]
+        assert_demands(self, shears(calm), {"start": (1.4 * 60e3, "G"), "end": (1.4 * 60e3, "G")})
+        self.assertEqual(calm["shear"]["start"]["seismic_multiple"], 1.0)
+
+    def test_intermediate_frame_keeps_a_third_of_the_top_strength_below_and_a_fifth_of_the_largest_everywhere(self):
+        row = one("y", self.DEAD_FORCES, 120e3, self.QUAKE, seismic=[20e3, 260e3, 200e3, 30e3], rules=INTERMEDIATE)["beams"][0]
+        faces = row["flexure"]
+        assert_demands(self, moments(row), {
+            ("start", "top"): (440e3, "E"), ("start", "bottom"): (125e3, "U"), ("end", "top"): (380e3, "E"),
+            ("end", "bottom"): (65e3, "U"), ("midspan", "bottom"): (138e3, "E"), ("midspan", "top"): (0.0, None)})
+        self.assertEqual({(location, face): faces[location][face]["governed_by"] for location in LOCATIONS for face in FACES}, {
+            ("start", "top"): "strength", ("start", "bottom"): "one_third_of_top_strength", ("end", "top"): "strength",
+            ("end", "bottom"): "cracking_moment", ("midspan", "bottom"): "strength",
+            ("midspan", "top"): "one_fifth_of_largest_end_strength"})
+        self.assertGreater(440e3 / 3.0, 1.2 * CRACKING_NM)
+        self.assertLess(380e3 / 3.0, 1.2 * CRACKING_NM)
+        self.assertEqual({faces[end]["top"]["reduction_factor"] for end in ("start", "end")}, {0.85})
+        for location, face, target in (("start", "bottom", 440e3 / 3.0), ("midspan", "top", 440e3 / 5.0),
+                                       ("end", "bottom", 1.2 * CRACKING_NM)):
+            entry = faces[location][face]
+            self.assertAlmostEqual(entry["design_moment_nm"], target, delta=1e-9 * target)
+            self.assertAlmostEqual(entry["steel_mm2"], closed_form_steel(target, 400.0, 635.0, 27.0, 400.0), delta=1e-6)
+        self.assertEqual(row["minimum_rule"], "cracking_moment")
+        plain = one("y", self.DEAD_FORCES, 120e3, self.QUAKE, seismic=[20e3, 260e3, 200e3, 30e3])["beams"][0]["flexure"]
+        self.assertEqual((plain["start"]["bottom"]["governed_by"], plain["midspan"]["top"]["steel_mm2"]), ("cracking_moment", 0.0))
+
+    def test_strength_floors_compare_nominal_strengths_where_the_top_steel_is_past_the_tension_limit(self):
+        heavy = [0.0, 850e3, 850e3, 0.0]
+        row = one("x", (0.0, 0.0, 0.0, 0.0), 0.0, self.QUAKE, seismic=heavy, rules=INTERMEDIATE)["beams"][0]["flexure"]
+        top = row["start"]["top"]
+        self.assertTrue(0.65 < top["reduction_factor"] < 0.85, top)
+        self.assertEqual(row["start"]["bottom"]["governed_by"], "strength")
+        middle = row["midspan"]["top"]
+        self.assertEqual(middle["governed_by"], "one_fifth_of_largest_end_strength")
+        self.assertAlmostEqual(middle["design_moment_nm"], 0.85 * top["design_moment_nm"] / top["reduction_factor"] / 5.0,
+                               delta=1e-6)
+        self.assertGreater(middle["design_moment_nm"], top["design_moment_nm"] / 5.0)
+        lone = one("x", (0.0, -606e3, -606e3, 0.0), 0.0, self.QUAKE, seismic=[0.0, 1e3, 1e3, 0.0],
+                   rules=INTERMEDIATE)["beams"][0]["flexure"]
+        top = lone["end"]["top"]
+        self.assertEqual((top["moment_nm"], top["combination"]), (1.4 * 606e3, "G"))
+        self.assertTrue(0.65 < top["reduction_factor"] < 0.85, top)
+        bottom = lone["end"]["bottom"]
+        self.assertEqual(bottom["governed_by"], "one_third_of_top_strength")
+        self.assertAlmostEqual(bottom["design_moment_nm"], 0.85 * top["design_moment_nm"] / top["reduction_factor"] / 3.0,
+                               delta=1e-6)
+
+    def test_intermediate_frame_states_its_hoops_and_closes_the_spacing_at_both_ends(self):
+        block = one("y", self.DEAD_FORCES, 120e3, self.QUAKE, seismic=[20e3, 260e3, 200e3, 30e3], rules=INTERMEDIATE)
+        self.assertEqual(block[RULES_KEY], {
+            "code": "KDS 14 20 80", "system": "intermediate_moment_frame", "shear_clause": "4.3.3 (3)",
+            "seismic_shear_multiple": 2.0, "strength_clause": "4.3.4 (1)", "bottom_share_at_joint": 1.0 / 3.0,
+            "share_anywhere": 1.0 / 5.0, "hoop_clause": "4.3.4 (2)", "hoop_zone_length_mm": 1400.0,
+            "first_hoop_within_mm": 50.0, "hoop_spacing_limit_mm": 635.0 / 4.0, "hoop_spacing_bar_diameters": 8.0,
+            "hoop_spacing_hoop_diameters": 24.0, "stirrup_clause": "4.3.4 (3)", "stirrup_spacing_limit_mm": 317.5})
+        self.assertEqual(list(block)[-1], RULES_KEY)
+        ends = block["beams"][0]["shear"]
+        self.assertEqual({ends[end]["governed_by"] for end in ("start", "end")}, {"minimum"})
+        self.assertEqual({ends[end]["spacing_limit_mm"] for end in ("start", "end")}, {158.75})
+        light = one("y", (30e3, -150e3, -150e3, 90e3), 60e3, self.QUAKE, seismic=[5e3, 260e3, 200e3, 30e3], rules=INTERMEDIATE)
+        ends = light["beams"][0]["shear"]
+        self.assertLess(1.2 * 30e3 + 2.0 * 5e3, 0.5 * 0.75 * sqrt(27.0) / 6.0 * 400.0 * 635.0)
+        self.assertEqual({(ends[end]["governed_by"], ends[end]["stirrups_mm2_per_m"], ends[end]["spacing_limit_mm"])
+                          for end in ("start", "end")}, {("none", 0.0, 158.75)})
+        deep = {**MODEL, "beam_depth_m": 1.4}
+        import numpy as np
+
+        tall = design([member("x", 12.0)], deep, MATERIALS, {DEAD: np.array([forces("x", 600e3, -900e3, -900e3, 500e3)])},
+                      {DEAD: np.array([1200e3])}, self.QUAKE, np.array([[10e3, 100e3, 100e3, 0.0]]), INTERMEDIATE)
+        self.assertEqual((tall[RULES_KEY]["hoop_spacing_limit_mm"], tall[RULES_KEY]["hoop_zone_length_mm"],
+                          tall[RULES_KEY]["stirrup_spacing_limit_mm"]), (300.0, 2800.0, 600.0))
+        self.assertEqual(tall["beams"][0]["shear"]["end"]["spacing_limit_mm"], 300.0)
+        rows = list(csv.reader(StringIO(design_csv([member("y")], block))))
+        self.assertEqual(rows[0][-2:], ["deep_beam", "earthquake_multiple"])
+        self.assertEqual([row[-1] for row in rows[1:]], [""] * 6 + ["2.0", "2.0"])
+        self.assertEqual([float(row[rows[0].index("stirrup_spacing_limit_mm")]) for row in rows[7:]], [158.75, 158.75])
+
+    def test_frame_rules_need_the_earthquake_and_a_known_name(self):
+        with self.assertRaisesRegex(ValueError, "need the earthquake forces"):
+            one("y", self.DEAD_FORCES, 120e3, rules=INTERMEDIATE)
+        with self.assertRaisesRegex(ValueError, "intermediate moment frame, or none"):
+            one("y", self.DEAD_FORCES, 120e3, self.QUAKE, seismic=[20e3, 260e3, 200e3, 30e3], rules="special_moment_frame")
 
 
 @unittest.skipUnless(HAS_NUMPY, "requires numpy")
