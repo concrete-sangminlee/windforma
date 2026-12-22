@@ -4,7 +4,7 @@ import csv
 from io import StringIO
 from math import fsum
 
-from . import load_combinations, member_forces, rc_beams, rc_columns, rc_sections
+from . import joint_moments, load_combinations, member_forces, rc_beams, rc_columns, rc_sections
 from .accidental_torsion import KEY as TORSION_KEY, SUITE_DRIFT_KEY
 from .member_forces import AMPLIFIED_PART, KEY as MEMBERS_KEY, design_block, suite_design_block
 from .time_history import AXES, GRAVITY_M_S2
@@ -77,7 +77,7 @@ def beam_rules(system: str):
     return BEAM_RULES[system]
 
 
-def beam_design(report: dict, model: dict, materials, totals: dict) -> dict:
+def beam_design(report: dict, model: dict, materials, totals: dict, frame_state: dict) -> dict:
     import numpy as np
 
     design, gravity = report[KEY], report[load_combinations.KEY]
@@ -86,8 +86,11 @@ def beam_design(report: dict, model: dict, materials, totals: dict) -> dict:
                                                   members[CATEGORY_KEY])
     cases = {case: np.array(gravity["cases"][case]["beams"]) for case in load_combinations.STORED if case in gravity["cases"]}
     combos = load_combinations.factors(design[load_combinations.DESIGN_KEY]["live_load_factor"])
+    columns, lateral = column_forces(report)
+    raises = joint_moments.raises(report[MEMBERS_KEY]["columns"], report[MEMBERS_KEY]["beams"], columns, combos, frame_state, model,
+                                  lateral)
     return rc_beams.design(report[MEMBERS_KEY]["beams"], model, materials, cases, totals, combos, seismic["beams"],
-                           beam_rules(design["system"]["key"]))
+                           beam_rules(design["system"]["key"]), raises)
 
 
 def read_beam_materials(model: dict, design, gravity_loads, materials) -> dict:
@@ -98,8 +101,8 @@ def read_beam_materials(model: dict, design, gravity_loads, materials) -> dict:
     return rc_sections.read_materials(materials, model["beam_depth_m"] * 1000.0)
 
 
-def add_beam_design(report: dict, model: dict, materials: dict, totals: dict) -> None:
-    block = beam_design(report, model, materials, totals)
+def add_beam_design(report: dict, model: dict, materials: dict, totals: dict, frame_state: dict) -> None:
+    block = beam_design(report, model, materials, totals, frame_state)
     report["errors"][rc_beams.ERROR] = block["strength_relative"]
     report["checks"][rc_beams.CHECK] = block["strength_relative"] <= rc_beams.ROUND_TRIP_LIMIT
     report["verified"] = all(report["checks"].values())
@@ -107,17 +110,22 @@ def add_beam_design(report: dict, model: dict, materials: dict, totals: dict) ->
     report[rc_beams.KEY] = block
 
 
-def column_design(report: dict, model: dict, materials: dict, bars: int, frame_state: dict) -> dict:
+def column_forces(report: dict) -> tuple:
     import numpy as np
 
-    design, gravity = report[KEY], report[load_combinations.KEY]
-    members = design[MEMBERS_KEY]
+    members, gravity = report[KEY][MEMBERS_KEY], report[load_combinations.KEY]
     result = member_forces.design_forces(report[MEMBERS_KEY], members["force_factor"], members["torsion"] == AMPLIFIED_PART,
                                          members[CATEGORY_KEY])
     cases = {case: np.array(gravity["cases"][case]["columns"]) for case in load_combinations.STORED if case in gravity["cases"]}
+    return cases, member_forces.lateral_sets(result, "columns")
+
+
+def column_design(report: dict, model: dict, materials: dict, bars: int, frame_state: dict) -> dict:
+    design = report[KEY]
+    cases, lateral = column_forces(report)
     combos = load_combinations.factors(design[load_combinations.DESIGN_KEY]["live_load_factor"])
     return rc_columns.design(report[MEMBERS_KEY]["columns"], model, materials, bars, cases, combos, frame_state,
-                             member_forces.lateral_sets(result, "columns"), beam_rules(design["system"]["key"]))
+                             lateral, beam_rules(design["system"]["key"]))
 
 
 def add_column_design(report: dict, model: dict, materials: dict, bars: int, frame_state: dict) -> None:

@@ -304,11 +304,11 @@ def analyze_response_spectrum(model_raw: bytes, spectrum, combination=CQC, drift
     if design is not None:
         report[DESIGN_KEY] = spectrum_design_values(report, design)
     if beam_materials is not None:
+        frame_state = rc_columns.stability(ops, frame, beam_materials["concrete_strength_mpa"])
         add_beam_design(report, model, beam_materials,
-                        load_combinations.beam_totals(frame, gravity_block["floor_load_n_m2"]))
-    if column_bars is not None:
-        add_column_design(report, model, beam_materials, column_bars,
-                          rc_columns.stability(ops, frame, beam_materials["concrete_strength_mpa"]))
+                        load_combinations.beam_totals(frame, gravity_block["floor_load_n_m2"]), frame_state)
+        if column_bars is not None:
+            add_column_design(report, model, beam_materials, column_bars, frame_state)
     progress.report("report")
     return report
 

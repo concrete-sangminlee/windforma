@@ -56,7 +56,7 @@ A suite of records with design values states the design force of every column an
 
 ## Beam reinforcement for an earthquake
 
-With the strengths of the concrete and the bars, a response spectrum analysis or a suite of records sizes the steel of every concrete beam for the combinations with the earthquake. The bundled frame is an intermediate moment frame, so the shear takes the earthquake load doubled and every beam keeps the least strengths of KDS 14 20 80, 4.3: the third story needs 2,883 mm² of top steel and 904 mm²/m of stirrups. [Beam reinforcement](time-history.md#beam-reinforcement)
+With the strengths of the concrete and the bars, a response spectrum analysis or a suite of records sizes the steel of every concrete beam for the combinations with the earthquake. The bundled frame is an intermediate moment frame, so the shear takes the earthquake load doubled and every beam keeps the least strengths of KDS 14 20 80, 4.3: the third story needs 2,992 mm² of top steel and 968 mm²/m of stirrups. [Beam reinforcement](time-history.md#beam-reinforcement)
 
 ![Beam reinforcement of the bundled response spectrum analysis: the reading, the largest top steel, bottom steel and stirrups of every story with the combination behind each, and the rules of the intermediate moment frame](images/workspace-seismic-beam-design.jpg)
 

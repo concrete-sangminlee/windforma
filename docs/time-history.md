@@ -592,12 +592,13 @@ Where one of the two strength rules sets a steel area, the page names it in plac
 | Dead load moment | 232.4 kN·m in one step, 213.8 kN·m floor by floor |
 | Live load moment | 41.2 kN·m |
 | Earthquake moment E | 281.5 kN·m, in either sense |
-| Design moment at the top | (1.7-5): 1.2 × 232.4 + 281.5 + 0.5 × 41.2 = 581.0 kN·m |
-| Top steel | **2,883 mm²**, 1.14 % of b·d, with ε<sub>t</sub> = 0.0165 and φ = 0.85 |
-| Moment at the bottom from the analysis | (1.7-7): 281.5 − 0.9 × 213.8 = 89.1 kN·m. The earthquake reverses the moment, and the least steel of 1.2 M<sub>cr</sub> = 156.2 kN·m would cover it with 736 mm² |
-| A third of the top strength | The top steel gives M<sub>n</sub> = 581.0 / 0.85 = 683.5 kN·m, so the bottom has to reach 0.85 × 683.5 / 3 = 193.7 kN·m |
-| Bottom steel | **916 mm²** |
-| Top steel at midspan | The analysis asks for none. A fifth of the largest strength, 0.85 × 683.5 / 5 = 116.2 kN·m, asks for **545 mm²** |
+| [Raise for sway](frame-analysis.md#beams-at-columns-that-sway) under (1.7-5) | Q = 0.0686 in the third story and 0.0629 in the fourth, so δ<sub>s</sub> = 1.0737 and 1.0671. The earthquake bends the column below the joint with 155.0 kN·m and the one above with 132.8 kN·m: 0.0737 × 155.0 + 0.0671 × 132.8 = 20.3 kN·m, all for the one beam along Y at this edge column |
+| Design moment at the top | (1.7-5): 1.2 × 232.4 + 281.5 + 20.3 + 0.5 × 41.2 = 601.3 kN·m |
+| Top steel | **2,992 mm²**, 1.18 % of b·d, with ε<sub>t</sub> = 0.0157 and φ = 0.85 |
+| Moment at the bottom from the analysis | (1.7-7): 281.5 − 0.9 × 213.8 = 89.1 kN·m. With only 0.9D the third and the fourth story do not sway. The earthquake reverses the moment, and the least steel of 1.2 M<sub>cr</sub> = 156.2 kN·m would cover it with 736 mm² |
+| A third of the top strength | The top steel gives M<sub>n</sub> = 601.3 / 0.85 = 707.4 kN·m, so the bottom has to reach 0.85 × 707.4 / 3 = 200.4 kN·m |
+| Bottom steel | **949 mm²** |
+| Top steel at midspan | The analysis asks for none. A fifth of the largest strength, 0.85 × 707.4 / 5 = 120.3 kN·m, asks for **564 mm²** |
 
 The shear at the same end:
 
@@ -605,13 +606,13 @@ The shear at the same end:
 | --- | --- |
 | Dead load shear | 158.6 kN in one step, 154.8 kN floor by floor |
 | Live load shear | 28.4 kN |
-| Earthquake shear E | 84.3 kN |
-| Design shear | 1.2 × 158.6 + 2 × 84.3 + 0.5 × 28.4 = 373.1 kN. With the earthquake taken once it would be 288.8 kN |
-| Shear for the stirrups | V<sub>c</sub> = (√40 / 6) × 400 × 635 = 267.74 kN, so V<sub>s</sub> = 373.11 / 0.75 − 267.74 = 229.7 kN |
-| Stirrups | 229,700 / (400 × 635) = 0.904 mm²/mm, or **904 mm²/m**. With the earthquake taken once: 462 mm²/m |
-| Hoop spacing | Over 2 × 700 = 1,400 mm from each column face, no more than 635 / 4 = 158.75 mm. A two-legged 10 mm hoop (2 × 71 = 142 mm²) every 150 mm gives 947 mm²/m |
+| Earthquake shear E | 84.3 kN, and 6.05 kN from the raise for sway: 20.33 + 18.98 kN·m at the two ends over 6.5 m |
+| Design shear | 1.2 × 158.6 + 2 × (84.3 + 6.05) + 0.5 × 28.4 = 385.2 kN. With the earthquake taken once it would be 294.9 kN |
+| Shear for the stirrups | V<sub>c</sub> = (√40 / 6) × 400 × 635 = 267.74 kN, so V<sub>s</sub> = 385.2 / 0.75 − 267.74 = 245.9 kN |
+| Stirrups | 245,900 / (400 × 635) = 0.968 mm²/mm, or **968 mm²/m**. With the earthquake taken once: 494 mm²/m |
+| Hoop spacing | Over 2 × 700 = 1,400 mm from each column face, no more than 635 / 4 = 158.75 mm. A two-legged 10 mm hoop (2 × 71 = 142 mm²) every 140 mm gives 1,014 mm²/m |
 
-Of the 720 places checked for bending, 346 are sized by their moment, 206 by the least steel, 48 by a third of the top strength and 120 by a fifth of the largest strength: with these two rules every face of every beam holds steel. Of the 240 beam ends, 90 need stirrups for strength, 146 the minimum of 395 mm²/m and 4, in the roof story, none; the hoops of 4.3.4 (2) are placed there all the same. No beam is too small and none is deep.
+Of the 720 places checked for bending, 346 are sized by their moment, 202 by the least steel, 52 by a third of the top strength and 120 by a fifth of the largest strength: with these two rules every face of every beam holds steel. Of the 240 beam ends, 98 need stirrups for strength, 138 the minimum of 395 mm²/m and 4, in the roof story, none; the hoops of 4.3.4 (2) are placed there all the same. No beam is too small and none is deep.
 
 | Story | Top steel | Bottom steel | Stirrups |
 | --- | --- | --- | --- |
@@ -620,15 +621,17 @@ Of the 720 places checked for bending, 346 are sized by their moment, 206 by the
 | 8 | 2,406 mm² | 909 mm² | 535 mm²/m |
 | 7 | 2,590 mm² | 911 mm² | 652 mm²/m |
 | 6 | 2,716 mm² | 937 mm² | 741 mm²/m |
-| 5 | 2,807 mm² | 1,058 mm² | 812 mm²/m |
-| 4 | 2,866 mm² | 1,157 mm² | 868 mm²/m |
-| 3 | 2,883 mm² | 1,226 mm² | 904 mm²/m |
-| 2 | 2,821 mm² | 1,226 mm² | 896 mm²/m |
-| 1 | 2,432 mm² | 1,005 mm² | 710 mm²/m |
+| 5 | 2,850 mm² | 1,058 mm² | 836 mm²/m |
+| 4 | 2,956 mm² | 1,185 mm² | 920 mm²/m |
+| 3 | 2,992 mm² | 1,259 mm² | 968 mm²/m |
+| 2 | 2,935 mm² | 1,248 mm² | 962 mm²/m |
+| 1 | 2,501 mm² | 1,005 mm² | 749 mm²/m |
 
-The bundled suite of seven records asks for more on the same frame, because its member forces are raised by C<sub>m</sub>: 2,995 mm² of top steel in the third story, 1,533 mm² of bottom steel and 1,102 mm²/m of stirrups in the second. There the two strength rules set 160 of the 720 places, and 112 of the 240 beam ends need stirrups for strength.
+In the first five stories these values hold the [raised end moments of columns that sway](frame-analysis.md#beams-at-columns-that-sway): up to 23.0 kN·m, 5 % on top of the moment without them. The earthquake forces of a beam have no sign, so the raise is added in the unfavourable sense. Where the analysis itself includes [P-Δ](#gravity-and-the-p-δ-effect), as this example does, the effect is counted twice, on the safe side.
 
-**Verification.** The check **Beam design strength** is that of the frame analysis: for every steel area, the design strength found again from the steel by force equilibrium has to equal the design moment within 10<sup>−9</sup>. It is 7 × 10<sup>−15</sup> in the bundled response spectrum analysis and 1 × 10<sup>−14</sup> in the bundled suite. The tests rebuild the design of both records from their stored forces, work the doubled-earthquake shear of every beam end out again from the gravity cases and the seismic design forces, and check both strength rules at every face against the nominal strengths of the beam.
+The bundled suite of seven records asks for more on the same frame, because its member forces are raised by C<sub>m</sub>: 3,126 mm² of top steel in the third story, 1,577 mm² of bottom steel and 1,187 mm²/m of stirrups in the second. There the two strength rules set 162 of the 720 places, and 124 of the 240 beam ends need stirrups for strength.
+
+**Verification.** The check **Beam design strength** is that of the frame analysis: for every steel area, the design strength found again from the steel by force equilibrium has to equal the design moment within 10<sup>−9</sup>. It is 7 × 10<sup>−15</sup> in the bundled response spectrum analysis and 1 × 10<sup>−14</sup> in the bundled suite. The tests rebuild the design of both records from their stored forces, work the raise at every joint and the doubled-earthquake shear of every beam end out again from the gravity cases and the seismic design forces, and check both strength rules at every face against the nominal strengths of the beam.
 
 **Readings.** Where KDS 14 20 80 leaves room, Windforma states its reading:
 

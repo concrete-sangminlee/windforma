@@ -392,7 +392,7 @@ def analyze_frame(case: Path, loads_raw: bytes, schedule_raw: bytes, model_raw: 
             ops.wipe()
             gravity = load_combinations.gravity_forces(ops, frame, {key: combination[key] for key in load_combinations.INPUTS})
         frame_state = None
-        if column_bars is not None:
+        if beam_materials is not None:
             ops.wipe()
             frame_state = rc_columns.stability(ops, frame, beam_materials["concrete_strength_mpa"])
     finally:
@@ -476,7 +476,8 @@ def analyze_frame(case: Path, loads_raw: bytes, schedule_raw: bytes, model_raw: 
             report["members"], gravity, combination[wind_combinations.MULTIPLIER])
     if beam_materials is not None:
         design = wind_combinations.beam_design(report["members"], gravity, combination[wind_combinations.MULTIPLIER], model,
-                                               beam_materials, load_combinations.beam_totals(frame, gravity["floor_load_n_m2"]))
+                                               beam_materials, load_combinations.beam_totals(frame, gravity["floor_load_n_m2"]),
+                                               frame_state)
         report["errors"][rc_beams.ERROR] = design["strength_relative"]
         checks[rc_beams.CHECK] = design["strength_relative"] <= rc_beams.ROUND_TRIP_LIMIT
         report["verified"] = all(checks.values())

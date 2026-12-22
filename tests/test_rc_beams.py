@@ -11,7 +11,7 @@ from windforma.cli import main
 from windforma.frame_analysis import GRAVITY_LIMIT, LIMITS, Frame, analyze_frame
 from windforma.load_combinations import DEAD, SEISMIC, WIND
 from windforma.rc_beams import (
-    CHECK, ERROR, FACES, FILE, INTERMEDIATE, KEY, LOCATIONS, ROUND_TRIP_LIMIT, RULES_KEY, design, design_csv,
+    CHECK, ERROR, FACES, FILE, INTERMEDIATE, JOINTS_KEY, KEY, LOCATIONS, ROUND_TRIP_LIMIT, RULES_KEY, design, design_csv,
 )
 from windforma.workspace_example import (
     COLUMN_BARS, FRAME_BEAMS, FRAME_COMBINATION, FRAME_LOADS, FRAME_MODEL, FRAME_RECORD, FRAME_SCHEDULE, TOWER,
@@ -301,8 +301,8 @@ class DesignTests(unittest.TestCase):
         block = one("y", (300e3, -150e3, -150e3, 90e3), 325e3, span=6.5)
         rows = list(csv.reader(StringIO(design_csv(beams, block))))
         self.assertEqual(rows[0], ["member", "story_id", "x_m", "y_m", "end_x_m", "end_y_m", "check", "location", "face", "demand",
-                                   "demand_unit", "combination", "design_demand", "governed_by", "required", "required_unit",
-                                   "steel_ratio", "net_tensile_strain", "reduction_factor", "stirrup_spacing_limit_mm", "adequate",
+                                   "sway_raise", "demand_unit", "combination", "design_demand", "governed_by", "required",
+                                   "required_unit", "steel_ratio", "net_tensile_strain", "reduction_factor", "stirrup_spacing_limit_mm", "adequate",
                                    "deep_beam"])
         table = [dict(zip(rows[0], row, strict=True)) for row in rows[1:]]
         self.assertEqual([(row["check"], row["location"], row["face"]) for row in table],
@@ -443,7 +443,8 @@ class RecordedDesignTests(unittest.TestCase):
         gravity = RECORD[load_combinations.KEY]
         totals = load_combinations.beam_totals(record_frame(), gravity["floor_load_n_m2"])
         again = wind_combinations.beam_design(RECORD["members"], gravity, FRAME_COMBINATION[wind_combinations.MULTIPLIER],
-                                              RECORD["model"], FRAME_BEAMS, totals)
+                                              RECORD["model"], FRAME_BEAMS, totals, rc_columns.state_of(
+                                                  record_frame(), block[JOINTS_KEY]["sway_flexibility_per_n"]))
         assert_alike(self, json.loads(json.dumps(again)), block)
         self.assertEqual(len(block["beams"]), len(RECORD["members"]["beams"]))
         self.assertEqual([row["id"] for row in block["stories"]], [level["id"] for level in RECORD["levels"]])
@@ -455,9 +456,13 @@ class RecordedDesignTests(unittest.TestCase):
             if row["member"].startswith("beam"):
                 table.setdefault((row["story_id"], row["x_m"], row["y_m"], row["end_x_m"], row["end_y_m"]), {})[row["force"]] = row
         self.assertEqual(len(table), len(block["beams"]))
+        swaying, raised = ("L01", "L02", "L03", "L04", "L05"), 0
         totals = load_combinations.beam_totals(record_frame(), RECORD[load_combinations.KEY]["floor_load_n_m2"])
         for index, (beam, row) in enumerate(zip(RECORD["members"]["beams"], block["beams"], strict=True)):
             own = table[tuple(str(value) for value in member_forces.member_place("beams", beam)[1:])]
+            if beam["level"] in swaying:
+                raised += any(entry["sway_raise_nm"] > 0 for faces in row["flexure"].values() for entry in faces.values())
+                continue
             sagging = {"start": 1.0, "end": -1.0, "midspan": -1.0}
             for location, force in (("start", "moment_start_nm"), ("end", "moment_end_nm"), ("midspan", "moment_mid_nm")):
                 sign = sagging[location] * (1.0 if beam["direction"] == "x" else -1.0)
@@ -483,6 +488,7 @@ class RecordedDesignTests(unittest.TestCase):
             start = max(max(factor * most + sum(max(term, 0.0) for term in terms) for factor, terms in sets),
                         -min(factor * least + sum(min(term, 0.0) for term in terms) for factor, terms in sets))
             self.assertAlmostEqual(row["shear"]["start"]["shear_n"], start, delta=1e-6 * start)
+        self.assertGreater(raised, 0)
 
     def test_recorded_steel_follows_the_formulas_by_hand(self):
         block = RECORD[KEY]

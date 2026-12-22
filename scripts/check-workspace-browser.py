@@ -580,6 +580,16 @@ def check_beam_design(page, report, raw: bytes, materials: dict) -> None:
     assert len(lines) == 8 * len(members)
     assert ("earthquake_multiple" in lines[0]) == (rules is not None)
     text = page.locator(".beam-design").inner_text()
+    joints = block["joint_moments"]
+    sways = [row["id"] for row in joints["stories"] if max(row["sway_factor"].values()) > 1]
+    for row in joints["stories"]:
+        for axis, index in row["stability_index"].items():
+            factor = row["sway_factor"][axis]
+            assert factor == 1 or (index > 0.05 and abs(factor - 1 / (1 - index)) <= 1e-9 * factor), row
+    gained = [float(line["sway_raise"]) for line in lines if line["check"] == "flexure"]
+    assert min(gained) >= 0 and (max(gained) > 0) == bool(sways), (sways, max(gained))
+    phrase = f"up to {max(gained) / 1000:,.1f} kN·m more" if sways else "No story sways enough to raise the column moments"
+    assert phrase in " ".join(text.split()) and "Beams at columns that sway. When the wind" in " ".join(text.split()), phrase
     if rules:
         assert (rules["hoop_spacing_limit_mm"], rules["hoop_zone_length_mm"], rules["stirrup_spacing_limit_mm"]) == (
             hoops, 2 * depth, min(effective / 2, 600.0)), rules
