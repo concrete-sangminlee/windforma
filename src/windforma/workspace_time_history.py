@@ -172,7 +172,7 @@ def setup_form(token, values=None, error=""):
     grades = "".join(f'<option value="{value}"{" selected" if grade == value else ""}>{escape(label)}</option>'
                      for value, label in CLASS_CHOICES)
     designing = " open" if system or grade else ""
-    beams = "".join(field(values, key, label, default, "optional") 
+    beams = "".join(field(values, key, label, default, "optional")
                     for key, label, default, _ in (*workspace_beam_design.FIELDS, *workspace_column_design.FIELDS))
     parking = " checked" if values.get("parking_or_assembly") == "yes" else ""
     return f'''<form method="post" action="/time-history" enctype="multipart/form-data" class="panel setup" id="time-history-setup"
