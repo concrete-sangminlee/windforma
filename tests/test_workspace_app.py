@@ -1974,7 +1974,7 @@ class FrameFormTests(unittest.TestCase):
         for row in idle[rc_beams.KEY]["beams"]:
             for faces in row["flexure"].values():
                 for found in faces.values():
-                    found.update(moment_nm=0.0, combination=None, design_moment_nm=0.0, governed_by="none", steel_mm2=0.0,
+                    found.update(moment_nm=0.0, sway_raise_nm=0.0, combination=None, design_moment_nm=0.0, governed_by="none", steel_mm2=0.0,
                                  steel_ratio=0.0, net_tensile_strain=None, reduction_factor=None)
             for found in row["shear"].values():
                 found.update(stirrups_mm2_per_m=0.0, governed_by="none", spacing_limit_mm=None, steel_n=0.0)
@@ -2062,27 +2062,27 @@ class Toolkit:
 class SeismicBeamPageTests(unittest.TestCase):
     PAGES = {
         "response spectrum": (SPECTRUM_RECORD, "/example/response-spectrum", (
-            "The most top steel is <strong>2,883 mm²</strong> (1.14 % of b·d), in story L03 at the Y beam from (0, -6.5) to "
+            "The most top steel is <strong>2,992 mm²</strong> (1.18 % of b·d), in story L03 at the Y beam from (0, -6.5) to "
             "(0, 0) m, at its start, under 1.2D + 1.0E + 0.5L.",
-            "The most bottom steel is <strong>1,226 mm²</strong> (0.48 % of b·d), in story L03 at the X beam from (-6, -6.5) to "
-            "(0, -6.5) m, at its end, under 0.9D + 1.0E.",
-            "The most stirrup steel is <strong>904 mm²/m</strong>, in story L03 at the Y beam from (0, -6.5) to (0, 0) m, at its "
+            "The most bottom steel is <strong>1,259 mm²</strong> (0.50 % of b·d), in story L03 at the X beam from (-6, -6.5) to "
+            "(0, -6.5) m, at its end, under 1.2D + 1.0E + 0.5L.",
+            "The most stirrup steel is <strong>968 mm²/m</strong>, in story L03 at the Y beam from (0, -6.5) to (0, 0) m, at its "
             "start, under 1.2D + 2.0E + 0.5L; the minimum is 395 mm²/m.",
-            "set the steel at 168 of the 720 checked faces: at 48 the bottom steel at a column is a third of the strength of the "
+            "set the steel at 172 of the 720 checked faces: at 52 the bottom steel at a column is a third of the strength of the "
             "top steel there, and at 120 the steel is a fifth of the largest strength at either column.",
             '<tr><th scope="row">L10</th><td>1,518<small>1.2D + 1.0E + 0.5L</small></td><td>736<small>0.9D + 1.0E</small></td>'
             "<td>395<small>1.2D + 2.0E + 0.5L</small></td></tr>")),
         "record suite": (SUITE_RECORD, "/example/time-history-suite", (
-            "The most top steel is <strong>2,995 mm²</strong> (1.18 % of b·d), in story L03 at the X beam from (-6, 0) to "
+            "The most top steel is <strong>3,126 mm²</strong> (1.23 % of b·d), in story L03 at the X beam from (-6, 0) to "
             "(0, 0) m, at its start, under 1.2D + 1.0E + 0.5L.",
-            "The most bottom steel is <strong>1,533 mm²</strong> (0.60 % of b·d), in story L02 at the X beam from (-6, -6.5) to "
-            "(0, -6.5) m, at its end, under 0.9D + 1.0E.",
-            "The most stirrup steel is <strong>1,102 mm²/m</strong>, in story L02 at the X beam from (-6, 0) to (0, 0) m, at its "
+            "The most bottom steel is <strong>1,577 mm²</strong> (0.62 % of b·d), in story L02 at the X beam from (-6, -6.5) to "
+            "(0, -6.5) m, at its end, under 1.2D + 1.0E + 0.5L.",
+            "The most stirrup steel is <strong>1,187 mm²/m</strong>, in story L02 at the X beam from (-6, 0) to (0, 0) m, at its "
             "start, under 1.2D + 2.0E + 0.5L; the minimum is 395 mm²/m.",
-            "set the steel at 160 of the 720 checked faces: at 40 the bottom steel at a column is a third of the strength of the "
+            "set the steel at 162 of the 720 checked faces: at 42 the bottom steel at a column is a third of the strength of the "
             "top steel there, and at 120 the steel is a fifth of the largest strength at either column.",
-            '<tr><th scope="row">L02</th><td>2,987<small>1.2D + 1.0E + 0.5L</small></td><td>1,533<small>0.9D + 1.0E</small></td>'
-            "<td>1,102<small>1.2D + 2.0E + 0.5L</small></td></tr>")),
+            '<tr><th scope="row">L02</th><td>3,123<small>1.2D + 1.0E + 0.5L</small></td><td>1,577<small>1.2D + 1.0E + 0.5L</small></td>'
+            "<td>1,187<small>1.2D + 2.0E + 0.5L</small></td></tr>")),
     }
 
     def render(self, name, record):
@@ -2207,6 +2207,40 @@ class SeismicBeamPageTests(unittest.TestCase):
                 for missing in ("beams-heading", "Beam design", workspace_beam_design.FILE):
                     self.assertNotIn(missing, page)
 
+    def test_the_raised_column_moments_in_the_beams_are_explained(self):
+        lines = {"wind": ("10.0 kN·m</strong> more, 3.8 % on top, in the X beam from (-9, -6.5) to (-3, -6.5) m, at its start, "
+                          "under 1.2D + 1.0W + 0.5L + 0.5Lr."),
+                 "response spectrum": ("23.0 kN·m</strong> more, 5.0 % on top, in the Y beam from (-6, -6.5) to (-6, 0) m, at its "
+                                       "start, under 1.2D + 1.0E + 0.5L."),
+                 "record suite": ("27.2 kN·m</strong> more, 5.3 % on top, in the X beam from (-6, -6.5) to (0, -6.5) m, at its "
+                                  "start, under 1.2D + 1.0E + 0.5L.")}
+        for name, path in (("wind", FRAME_RECORD), *((name, page[0]) for name, page in self.PAGES.items())):
+            record = json.loads(path.read_bytes())
+            joints = record[rc_beams.KEY][rc_beams.JOINTS_KEY]
+            design = lambda: " ".join(workspace_beam_design.design_section(record).split())
+            with self.subTest(record=name):
+                for expected in ("Stories L02, L03, L04 and L05 sway enough for the weight to bend the leaning columns further", lines[name],
+                                 "<strong>Beams at columns that sway.</strong>", "Where the stability index Q of a story passes 0.05, "
+                                 "KDS 14 20 20, 4.4.7 (5) asks for beams that carry the raised end moments of the columns.",
+                                 "largest Q with wind or earthquake 0.069 · raised up to × 1.07 in 4 stories"):
+                    self.assertIn(expected, design())
+                self.assertNotIn("sways too much", design())
+                joints["beyond_limit"] = ["L02"]
+                for expected in ('<span class="status exceeded">Story L02 sways too much</span>',
+                                 "<strong>In story L02 the raise passes × 1.4</strong>", "make the columns stiffer first"):
+                    self.assertIn(expected, design())
+                joints["beyond_limit"] = []
+                for row in joints["stories"]:
+                    row["sway_factor"] = {"x": 1.0, "y": 1.0}
+                self.assertIn("No story sways enough to raise the column moments that the beams have to carry.", design())
+                self.assertIn(" · not raised</dd>", design())
+                self.assertNotIn("The beams above carry the end moments raised for sway", workspace_column_design.design_section(record))
+                del record[rc_beams.KEY][rc_beams.JOINTS_KEY]
+                self.assertNotIn("Beams at columns that sway", design())
+                self.assertNotIn("Column end moments", design())
+                self.assertIn("up to × 1.09 here, and the beam reinforcement above does not include that.",
+                              " ".join(workspace_column_design.design_section(record).split()))
+
     def test_form_entries_become_options_only_for_a_system_the_beam_design_covers(self):
         loads = ["--concrete-strength", "40.0", "--rebar-yield", "500.0", "--stirrup-yield", "400.0", "--bar-centre", "60.0"]
         options = workspace_beam_design.options
@@ -2254,7 +2288,7 @@ class ColumnPageTests(unittest.TestCase):
                                  "45 columns are slender", "by a factor of up to <strong>1.17</strong>",
                                  "12 equal bars, 4 along each face", "9,596 kN with the least steel · 16,124 kN with the most",
                                  "571.7 mm along X", "16 main bar diameters, 48 tie diameters",
-                                 "up to × 1.09 here, and the beam reinforcement above does not include that"):
+                                 "The beams above carry the end moments raised for sway, as 4.4.7 (5) asks."):
                     self.assertIn(expected, " ".join(section.split()))
                 self.assertEqual(section.count('<tr><th scope="row">L'), len(report["levels"]))
                 for missing in ("Columns to review", ' style="'):

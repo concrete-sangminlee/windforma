@@ -124,7 +124,11 @@ def sway_flexibility(ops, frame, concrete: float) -> list:
 
 
 def stability(ops, frame, concrete: float) -> dict:
-    return {"flexibility": sway_flexibility(ops, frame, concrete), "length_factors": sway_factors(frame),
+    return state_of(frame, sway_flexibility(ops, frame, concrete))
+
+
+def state_of(frame, flexibility: list) -> dict:
+    return {"flexibility": flexibility, "length_factors": sway_factors(frame),
             "stories": [level - 1 for _, level, _, _ in frame.columns], "heights_m": list(frame.heights)}
 
 
@@ -173,17 +177,13 @@ def compression(table: dict):
     return -(table["steady"][:, :, AXIAL] + np.where(sign == 0, pushed, sign * np.abs(pushed)))
 
 
-def magnified(table: dict, axial, frame_state: dict, model: dict, concrete: float) -> dict:
+def sway_state(table: dict, frame_state: dict, model: dict) -> dict:
     import numpy as np
 
     stories = np.array(frame_state["stories"])
     widths = np.array([model["column_width_x_m"], model["column_depth_y_m"]])
-    values = inertias(model)
     clear = np.array(frame_state["heights_m"])[stories] - model["beam_depth_m"]
-    steady = np.stack([table["steady"][:, :, pick] for pick in MOMENTS], axis=2)
-    lateral = np.stack([table["lateral"][:, :, pick] for pick in MOMENTS], axis=2)
-    first = combined_with(steady, lateral, table["sign"])
-    weight = np.zeros((len(axial), len(frame_state["heights_m"])))
+    weight = np.zeros((len(table["steady"]), len(frame_state["heights_m"])))
     np.add.at(weight.T, stories, -table["steady"][:, :, AXIAL].T)
     index = np.maximum(weight[:, :, None], 0.0) * np.array(frame_state["flexibility"])[None]
     index = index[:, stories]
@@ -192,6 +192,19 @@ def magnified(table: dict, axial, frame_state: dict, model: dict, concrete: floa
     ratio = factor * clear[None, :, None] / (RADIUS_SHARE * widths)
     slender = ratio > SLENDER_LIMIT * (1 + member_forces.TIE_RELATIVE)
     swayed = np.where(slender & sway, 1.0 / np.maximum(1.0 - index, 1.0 / UNSTABLE), 1.0)
+    return {"index": index, "sway": sway, "length_factor": factor, "ratio": ratio, "slender": slender, "sway_factor": swayed,
+            "clear": clear, "widths": widths}
+
+
+def magnified(table: dict, axial, frame_state: dict, model: dict, concrete: float) -> dict:
+    import numpy as np
+
+    state = sway_state(table, frame_state, model)
+    index, slender, swayed, clear, widths = (state.pop(key) for key in ("index", "slender", "sway_factor", "clear", "widths"))
+    values = inertias(model)
+    steady = np.stack([table["steady"][:, :, pick] for pick in MOMENTS], axis=2)
+    lateral = np.stack([table["lateral"][:, :, pick] for pick in MOMENTS], axis=2)
+    first = combined_with(steady, lateral, table["sign"])
     pressed = np.maximum(axial, 0.0)
     lasting = np.clip(-table["sustained"][:, :, AXIAL] / np.maximum(pressed, 1e-9), 0.0, 1.0)
     rigidity = STIFFNESS_SHARE * rc_sections.elastic_modulus_mpa(concrete) * 1e6 * np.array([values["x"], values["y"]])
@@ -206,9 +219,8 @@ def magnified(table: dict, axial, frame_state: dict, model: dict, concrete: floa
     if slender.any():
         design = [curved[:, :, None] * np.stack((raised[..., 0], largest[..., 1]), axis=-1),
                   curved[:, :, None] * np.stack((largest[..., 0], raised[..., 1]), axis=-1)]
-    return {"first": first, "design": np.stack(design), "index": index, "sway": sway, "length_factor": factor, "ratio": ratio,
-            "slender": slender, "sway_factor": swayed, "curvature_factor": curved,
-            "magnification": swayed * curved,
+    return {"first": first, "design": np.stack(design), "index": index, **state, "slender": slender,
+            "sway_factor": swayed, "curvature_factor": curved, "magnification": swayed * curved,
             "stable": ((swayed * curved <= SECOND_ORDER_LIMIT * (1 + member_forces.TIE_RELATIVE)) & (index < 1.0)).all(axis=-1)}
 
 

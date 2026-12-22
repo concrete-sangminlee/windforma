@@ -216,7 +216,27 @@ The most top steel of the building is in the ninth story, on the frame along x =
 
 At the same end the shear is V<sub>u</sub> = 259.9 kN. The concrete carries V<sub>c</sub> = (√40 / 6) × 400 × 635 = 267.7 kN, so φV<sub>c</sub> = 200.8 kN and the stirrups must carry V<sub>s</sub> = 259.9 / 0.75 − 267.7 = 78.8 kN. That needs 78,800 / (400 × 635) = 0.310 mm²/mm, or 310 mm²/m. The least stirrups are 0.0625 × √40 × 400 / 400 = 0.395 mm²/mm, or **395 mm²/m**, so the minimum governs, here and at every other beam end of the example.
 
-Of the 720 places checked for bending, 318 need no steel from the analysis, 172 are sized by their moment and 230 by the least steel: M<sub>cr</sub> = 0.63 × √40 × 400 × 700² / 6 = 130.2 kN·m, so 1.2 M<sub>cr</sub> = 156.2 kN·m and 736 mm². Forty-two beam ends get bottom steel at a column, where the moment is usually hogging, because the wind reverses it under 0.9D + 1.0W. The largest such moment is 85.8 kN·m, so the least steel covers all forty-two. Of the 240 beam ends, 64 need no stirrups and 176 the minimum. No beam is too small and none is deep.
+Of the 720 places checked for bending, 318 need no steel from the analysis, 172 are sized by their moment and 230 by the least steel: M<sub>cr</sub> = 0.63 × √40 × 400 × 700² / 6 = 130.2 kN·m, so 1.2 M<sub>cr</sub> = 156.2 kN·m and 736 mm². Forty-two beam ends get bottom steel at a column, where the moment is usually hogging, because the wind reverses it under 0.9D + 1.0W. The largest such moment is 85.8 kN·m, so the least steel covers all forty-two. Of the 240 beam ends, 62 need no stirrups and 178 the minimum. No beam is too small and none is deep.
+
+### Beams at columns that sway
+
+When the wind or an earthquake pushes a story sideways, the weight above it stands on leaning columns and bends them further. The [column reinforcement](#column-reinforcement) raises the end moments of those columns. The columns and the beams of a joint hold each other in balance, so what the columns gain the beams have to carry: KDS 14 20 20, 4.4.7 (5) asks for beams designed for the raised end moments. Windforma does this for every beam design, whether or not you also size the columns.
+
+| Step | Rule | Clause |
+| --- | --- | --- |
+| Which stories | The stability index Q of the story, with the largest weight of each load combination that contains wind or an earthquake, passes 0.05 and the column is slender | KDS 14 20 20, 4.4.5 (3) and 4.4.1 |
+| How much | The wind or earthquake moment at the end of each column × (δ<sub>s</sub> − 1), with δ<sub>s</sub> = 1 / (1 − Q) | Eq. (4.4-13) |
+| At the joint | Added up over the column below and the column above, along the direction of the beam | 4.4.7 (5) |
+| Which beam | The beams that meet at the joint in that direction share it by their stiffness. All beams have the same section, so by 1 / span. An edge column has one beam, which takes all of it | Windforma's choice: the code does not say |
+| Shear and midspan | The added end moments bend the beam into an S. The shear that belongs to them, their sum over the span, is added, and at midspan half their difference | Statics |
+
+In the bundled tower the second to the fifth story sway, with Q up to 0.069 and δ<sub>s</sub> up to 1.07. The beams of the first five stories gain up to 10.0 kN·m, and the top steel of the second story grows from 1,835 to 1,872 mm². From the sixth story up nothing changes.
+
+The other raise of a slender column, δ<sub>ns</sub>, acts between its ends and is not given to the beams. The moments and shears of the beam design can therefore be larger than those of `load-combinations.csv`, which holds the forces before any raise. `beam-design.csv` gives the part that was added in its column `sway_raise`.
+
+If δ<sub>s</sub> would pass 1.4, or Q reaches 1, the page names the story. The beams are then sized with 1.4 and the result is no design: make the columns stiffer first.
+
+**How good is it?** The tests load the cracked frame of the bundled response spectrum analysis in OpenSees with its weight and a sideways push, once with and once without the P-Δ effect. In the first five stories the second-order analysis raises the sideways beam moments by 5 to 7 %. With every story raised, the moments and shears of Windforma lie within 1.5 % of it there, so the formula holds. The design follows the code and leaves out stories with Q up to 0.05. That costs accuracy just below the limit: the sideways moments are up to 2 % smaller than those of the second-order analysis in the fifth story and up to 5 % smaller in the sixth. Where that matters to you, include P-Δ in the [seismic analysis](time-history.md#gravity-and-the-p-δ-effect); the wind analysis has no such option.
 
 ### The dead load in the beams
 
@@ -224,7 +244,7 @@ The combinations take the dead load as the worse of [two analyses](#the-dead-loa
 
 ### Beam file and limits
 
-`beam-design.csv` on the result page, and `--format beams-csv` from the command line, list eight rows for every beam: the top and the bottom at the start, the end and midspan, and the shear at both ends. Each row gives the demand with its combination, the design value and the rule that set it (`strength`, `cracking_moment`, `one_third_more`, `minimum` or `none`; a seismic analysis of an intermediate moment frame adds [two more](time-history.md#beam-reinforcement)), the required steel in mm² or mm²/m, the steel ratio, the net tensile strain, the strength reduction factor, the largest stirrup spacing, and whether the section is adequate and the beam is deep.
+`beam-design.csv` on the result page, and `--format beams-csv` from the command line, list eight rows for every beam: the top and the bottom at the start, the end and midspan, and the shear at both ends. Each row gives the demand with its combination, the part of it that [sway adds](#beams-at-columns-that-sway), the design value and the rule that set it (`strength`, `cracking_moment`, `one_third_more`, `minimum` or `none`; a seismic analysis of an intermediate moment frame adds [two more](time-history.md#beam-reinforcement)), the required steel in mm² or mm²/m, the steel ratio, the net tensile strain, the strength reduction factor, the largest stirrup spacing, and whether the section is adequate and the beam is deep.
 
 What the beam design does not include:
 
@@ -285,13 +305,14 @@ The columns are 700 × 700 mm with 4 bars along each face, twelve in all, 65 mm 
 
 In the second story the factored weight gives Q = 0.076 along Y with the cracked stiffnesses, so the story sways. The inner column has beams on both sides, so k = 2.35 and k·l<sub>u</sub>/r = 2.35 × 3,300 / 210 = 36.9; an edge column with a beam on one side only has k = 3.19 and 50.2. Both are above 22. The sway moments are raised by 1 / (1 − 0.076) = 1.08 and all moments of the inner column by another 1.08, 1.17 together. In the first story Q = 0.042 and nothing is raised. In the wind analysis no column needs ties for shear.
 
+The beams of a story that sways carry the raised end moments of its columns: [Beams at columns that sway](#beams-at-columns-that-sway).
+
 ### Column file and limits
 
 `column-design.csv` on the result page, and `--format columns-csv` from the command line, list three rows for every column: axial force with bending, and the shear along X and along Y. Each row gives the load combination, the axial force, the moments before and after they are raised, the rule that set the value (`minimum`, `strength`, `axial_limit` or `none`), the required steel in mm² or mm²/m, the share of the strength used, the net tensile strain, the strength reduction factor, the effective length factors, slenderness and magnification factors, and whether the column is adequate and stable. A moment **along X** bends the column in the direction of X.
 
 What the column design does not include:
 
-- **The beams that carry the raised moments.** KDS 14 20 20, 4.4.7 (5) asks for beams designed for the raised end moments of the columns in a story that sways. The beam reinforcement above does not include that; the page states the largest factor.
 - **Bars.** Their size and number beyond the count along each face, whether they fit, splices and anchorage. All bars are equal and evenly spaced.
 - **Joints** between beams and columns, and torsion.
 - **Shear in both directions at once.** X and Y are checked one at a time.

@@ -4,8 +4,8 @@ from html import escape
 
 from .load_combinations import DESIGN_KEY, KEY as GRAVITY_KEY, SEISMIC, formula
 from .member_forces import KEY as MEMBERS_KEY
-from .rc_beams import BOTTOM, CHECK, ERROR, FIFTH_OF_LARGEST, FILE, KEY, RULES_KEY, THIRD_OF_TOP, TOP
-from .rc_columns import KEY as COLUMNS_KEY
+from .rc_beams import BOTTOM, CHECK, ERROR, FIFTH_OF_LARGEST, FILE, JOINTS_KEY, KEY, RULES_KEY, THIRD_OF_TOP, TOP
+from .rc_columns import KEY as COLUMNS_KEY, SWAY_LIMIT
 from .rc_sections import CRACKING_MULTIPLE, PHI_SHEAR, PHI_TENSION, ROOT_LIMIT_MPA
 from .seismic_design import KEY as SEISMIC_KEY, beam_rules
 from .workspace_combinations import staged
@@ -133,6 +133,39 @@ def floors_sentence(block):
             f'at {fifth} the steel is a fifth of the largest strength at either column.')
 
 
+def swaying(block):
+    return [row["id"] for row in block[JOINTS_KEY]["stories"] if max(row["sway_factor"].values()) > 1]
+
+
+def listed(names):
+    names = [escape(name) for name in names]
+    return names[0] if len(names) == 1 else f'{", ".join(names[:-1])} and {names[-1]}'
+
+
+def raise_sentence(report, block):
+    if JOINTS_KEY not in block:
+        return ""
+    stories = swaying(block)
+    if not stories:
+        return " No story sways enough to raise the column moments that the beams have to carry."
+    index, location, entry = max(((index, location, entry) for index, row in enumerate(block["beams"])
+                                  for location, faces in row["flexure"].items() for entry in faces.values()),
+                                 key=lambda item: item[2]["sway_raise_nm"])
+    if not entry["sway_raise_nm"]:
+        return ""
+    share = entry["sway_raise_nm"] / (entry["moment_nm"] - entry["sway_raise_nm"]) * 100
+    many = f'Story {listed(stories)} sways' if len(stories) == 1 else f'Stories {listed(stories)} sway'
+    text = (f' {many} enough for the weight to bend the leaning columns further, and the beams at those columns carry that as '
+            f'well: up to <strong>{entry["sway_raise_nm"] / 1000:,.1f} kN·m</strong> more, {share:.1f} % on top, in '
+            f'{place(report, index)}, {PLACES[location]}, under {escape(formulas(report)[entry["combination"]])}.')
+    beyond = block[JOINTS_KEY]["beyond_limit"]
+    if beyond:
+        text += (f' <strong>In story {listed(beyond)} the raise passes × {block[JOINTS_KEY]["raise_limit"]:g}</strong>, the most '
+                 'KDS 14 20 20, 4.4.2 (2) allows. The beams were sized with that limit, so make the columns stiffer first and '
+                 'run again.')
+    return text
+
+
 def verdict(block):
     counts, section = block["counts"], block["section"]
     size = f'{section["width_mm"]:g} × {section["depth_mm"]:g} mm'
@@ -145,6 +178,9 @@ def verdict(block):
     if counts["deep"]:
         notes.append(f'<span class="status review">{counts["deep"]} deep beam{"s" if counts["deep"] != 1 else ""} outside '
                      'this check</span>')
+    beyond = block.get(JOINTS_KEY, {}).get("beyond_limit")
+    if beyond:
+        notes.append(f'<span class="status exceeded">Story {listed(beyond)} sways too much</span>')
     return f'<p class="drift-summary">{"".join(notes)}</p>'
 
 
@@ -168,6 +204,7 @@ def reading(report, block):
     text += steel_sentence(report, block, "bottom_steel_mm2", "bottom")
     text += stirrup_sentence(report, block)
     text += floors_sentence(block)
+    text += raise_sentence(report, block)
     if counts["deep"]:
         text += (f' {counts["deep"]} beam{"s have" if counts["deep"] != 1 else " has"} a clear span of no more than four '
                  'times the depth. KDS 14 20 20, 4.2.4 calls that a deep beam and designs it another way, so the values '
@@ -220,9 +257,34 @@ def basis(block):
                                           f'{PHI_SHEAR * values["concrete_shear_n"] / 1000:,.1f} kN'),
         ("Most shear the stirrups may carry", f'V<sub>s</sub> {values["shear_steel_limit_n"] / 1000:,.0f} kN'),
         ("Strength reduction", f'φ {PHI_TENSION:g} in bending while tension-controlled · φ {PHI_SHEAR:g} in shear'),
+        *sway_facts(block),
         *seismic_facts(block),
     )
     return '<dl class="fact-grid">' + "".join(f"<div><dt>{label}</dt><dd>{value}</dd></div>" for label, value in facts) + "</dl>"
+
+
+def sway_facts(block):
+    if JOINTS_KEY not in block:
+        return ()
+    rows = block[JOINTS_KEY]["stories"]
+    index = max(max(row["stability_index"].values()) for row in rows)
+    raised = max(max(row["sway_factor"].values()) for row in rows)
+    stories = swaying(block)
+    return (("Column end moments", f'largest Q with wind or earthquake {index:.3f} · '
+                                   + (f'raised up to × {raised:.2f} in {len(stories)} stor{"y" if len(stories) == 1 else "ies"}'
+                                      if stories else "not raised")),)
+
+
+def joint_rule(block):
+    if JOINTS_KEY not in block:
+        return ""
+    joints = block[JOINTS_KEY]
+    return f'''<p><strong>Beams at columns that sway.</strong> When the wind or an earthquake pushes a story sideways, the
+      weight above acts on leaning columns and bends them further. Where the stability index Q of a story passes
+      {SWAY_LIMIT:g}, KDS 14 20 20, {joints["clause"]} asks for beams that carry the raised end moments of the columns.
+      Windforma raises the wind or earthquake moments of each slender column by 1 / (1 − Q), adds up what that adds above and
+      below each joint, and shares it among the beams that meet there by their stiffness. Those values are in the steel
+      above, so a moment here can be larger than in the load combinations.</p>'''
 
 
 def seismic_facts(block):
@@ -294,6 +356,7 @@ def design_section(report):
       Each value below is the largest of its story, with the combination that gives it underneath{named(block)}.</p>
       {story_table(report, block)}
       <div class="panel padded">{basis(block)}</div>
+      {joint_rule(block)}
       {frame_rules(block)}
       <p class="assumptions">Each beam is checked at both column centre lines and at midspan, as a rectangle with one
       layer of tension steel. That is the safe side for strength: the slab that works with a real beam in compression,
@@ -309,9 +372,19 @@ def design_section(report):
       steel, which could help, is not designed. Shear uses V<sub>c</sub> of KDS 14 20 22 Eq. (4.2-1) for
       normal-weight concrete with √f<sub>ck</sub> held to {ROOT_LIMIT_MPA:g} MPa, stirrups at right angles to the
       beam by Eq. (4.3-3), the minimum of 4.3.3 wherever the shear passes half of φV<sub>c</sub>, and the limit of
-      4.3.4 (9) on what stirrups may carry. Not included: torsion, deflection and crack width, the number, spacing,
+      4.3.4 (9) on what stirrups may carry.{joint_scope(block)} Not included: torsion, deflection and crack width, the number, spacing,
       anchorage and splices of the bars, skin steel of beams deeper than 900 mm, the largest sagging moment where it
       lies to one side of midspan{scope(report, block)}</p></section>'''
+
+
+def joint_scope(block):
+    if JOINTS_KEY not in block:
+        return (' <strong>The raised end moments of columns that sway are not in these values</strong> (KDS 14 20 20, 4.4.7 (5)): '
+                'this result was saved before Windforma gave them to the beams. Analyse again to include them.')
+    return (' Q comes from the frame solved again with the reduced stiffness of KDS 14 20 20, 4.4.4 (2), with the largest weight of '
+            'each combination; the beams of a joint share the added moment by 1 / span, their ends bend in opposite senses, and '
+            'the shear that goes with it is added too. The other raise of a slender column, Eq. (4.4-5), acts between its ends and '
+            'is not given to the beams. Where the analysis itself includes P-Δ, the sway is counted twice, on the safe side.')
 
 
 def dead_load(report):

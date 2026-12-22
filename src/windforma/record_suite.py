@@ -349,13 +349,13 @@ def analyze_suite(model_raw: bytes, suite, drift_limit_pct=None, target=None, sc
     if design is not None:
         summary[DESIGN_KEY] = design_values(summary, design)
     if beam_materials is not None:
-        add_beam_design(summary, model, beam_materials,
-                        load_combinations.beam_totals(building_frame(model)[0], loads["floor_load_n_m2"]))
-    if column_bars is not None:
         import openseespy.opensees as ops
 
-        add_column_design(summary, model, beam_materials, column_bars, rc_columns.stability(
-            ops, building_frame(model)[0], beam_materials["concrete_strength_mpa"]))
+        frame = building_frame(model)[0]
+        frame_state = rc_columns.stability(ops, frame, beam_materials["concrete_strength_mpa"])
+        add_beam_design(summary, model, beam_materials, load_combinations.beam_totals(frame, loads["floor_load_n_m2"]), frame_state)
+        if column_bars is not None:
+            add_column_design(summary, model, beam_materials, column_bars, frame_state)
     summary["verified"] = all(checks.values())
     progress.report("report")
     return summary

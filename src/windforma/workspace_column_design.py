@@ -6,6 +6,7 @@ from . import workspace_beam_design
 from .column_sections import AXIAL_SHARE, BARS_RANGE, SPLICE_RATIO, STEEL_RATIO
 from .load_combinations import DESIGN_KEY
 from .member_forces import KEY as MEMBERS_KEY
+from .rc_beams import JOINTS_KEY, KEY as BEAMS_KEY
 from .rc_columns import AXES, AXIAL_LIMIT, CHECK, ERROR, FILE, KEY, MINIMUM, NONE, SWAY_LIMIT, TIES
 from .rc_sections import PHI_SHEAR
 
@@ -216,7 +217,10 @@ def scope(report):
     seismic = DESIGN_KEY not in report
     beams = ""
     raised = max(value for row in report[KEY]["stories"] for value in row["sway_factor"].values())
-    if raised > 1:
+    if JOINTS_KEY in report[BEAMS_KEY]:
+        beams = (' The beams above carry the end moments raised for sway, as 4.4.7 (5) asks.'
+                 if any(max(row["sway_factor"].values()) > 1 for row in report[BEAMS_KEY][JOINTS_KEY]["stories"]) else "")
+    elif raised > 1:
         beams = (f' <strong>The beams are not raised with the columns</strong>: 4.4.7 (5) asks for beams that carry the raised '
                  f'end moments of the columns, up to × {raised:.2f} here, and the beam reinforcement above does not include that.')
     frame = (' The strong-column rule of special moment frames does not apply to the systems this check accepts.' if seismic
