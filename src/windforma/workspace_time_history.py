@@ -15,7 +15,7 @@ from tempfile import TemporaryDirectory
 from threading import Event, Thread, Timer
 from urllib.parse import urlencode
 
-from . import workspace_beam_design
+from . import workspace_beam_design, workspace_column_design
 from .analysis_progress import GUST_STAGES, PROGRESS, ground_stages, suite_stages
 from .frame_analysis import MAX_LINES, element_count
 from .progress import PREFIX, VARIABLE
@@ -101,7 +101,7 @@ SITE_VARIANTS = {"s4-stiff": ("s4", STIFF_DEEP), "s5-unclear": ("s5", UNCLEAR_DE
 SITE_FIELDS = ("site_zone", "site_class", "site_map")
 FIELD_NAMES = tuple(key for key, *_ in (*BUILDING, *FRAME, *MOTION, *DESIGN)) + SITE_FIELDS + (
     "motion", "orientation", "suite_scaling", "design_system", "seismic_class", "damping", "gravity", "gravity_factor", "drift_limit",
-    "live_load", "roof_live_load", "parking_or_assembly", *workspace_beam_design.NAMES)
+    "live_load", "roof_live_load", "parking_or_assembly", *workspace_beam_design.NAMES, *workspace_column_design.NAMES)
 DESIGN_REQUIRED = ("design_sds", "design_sd1", "design_long_period")
 RECORDS_ONLY = ("scaling_lower", "scaling_upper", "scaling_level", "damping")
 UPLOADS = ("record_x", "record_y")
@@ -172,7 +172,8 @@ def setup_form(token, values=None, error=""):
     grades = "".join(f'<option value="{value}"{" selected" if grade == value else ""}>{escape(label)}</option>'
                      for value, label in CLASS_CHOICES)
     designing = " open" if system or grade else ""
-    beams = "".join(field(values, key, label, default, "optional") for key, label, default, _ in workspace_beam_design.FIELDS)
+    beams = "".join(field(values, key, label, default, "optional") 
+                    for key, label, default, _ in (*workspace_beam_design.FIELDS, *workspace_column_design.FIELDS))
     parking = " checked" if values.get("parking_or_assembly") == "yes" else ""
     return f'''<form method="post" action="/time-history" enctype="multipart/form-data" class="panel setup" id="time-history-setup"
       data-source="{escape(chosen)}" data-busy="Running OpenSees…" data-analysis-progress="/analysis-progress"><input type="hidden" name="progress">
@@ -281,7 +282,8 @@ def setup_form(token, values=None, error=""):
         the intermediate moment frame it adds the beam rules of KDS 14 20 80, 4.3. Enter the strengths from your drawings
         or your specification, and how far the centre of the main bars lies inside the concrete face: the cover, plus the
         stirrup, plus half a main bar. Needs the live load above. Not for the special moment frame, whose beams are
-        designed from the bars placed in them, or for a steel frame. Leave all four empty to skip.</p>
+        designed from the bars placed in them, or for a steel frame. Leave all four empty to skip. To size the columns as
+        well, enter how many main bars stand along each face of a column, for example 4 for twelve bars in all.</p>
         <div class="setup-fields">{beams}</div></details></fieldset>
     <fieldset><legend>4 · Damping, gravity and check</legend>
       <p class="path"><span data-for-records>Damping is the energy the building loses as it sways; 5 % is the usual
@@ -706,7 +708,8 @@ def run_ground_motion(workspace, values, uploads, progress=""):
     design = design_options(values)
     code = code_design(values, suite, design)
     loads = gravity_choice(values, code)
-    loads += workspace_beam_design.options(values, bool(loads), values.get("design_system", ""))
+    beams = workspace_beam_design.options(values, bool(loads), values.get("design_system", ""))
+    loads += beams + workspace_column_design.options(values, beams)
     stages = ground_stages(bool(design), GRAVITY_KEY in json.loads(model))
     exchange = exchange_choice(values, suite, scales)
     if len(suite) > 1:

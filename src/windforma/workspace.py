@@ -17,7 +17,7 @@ from urllib.parse import parse_qs, quote, urlencode, urlsplit
 from xml.etree.ElementTree import ParseError
 
 from . import (
-    pressure_benchmark, workspace_beam_design, workspace_frame, workspace_project_response as project_response,
+    pressure_benchmark, workspace_beam_design, workspace_column_design, workspace_frame, workspace_project_response as project_response,
     workspace_time_history,
 )
 from .analysis_progress import PROGRESS
@@ -1919,6 +1919,10 @@ class WorkspaceHandler(BaseHTTPRequestHandler):
             from .rc_beams import design_csv
 
             data = design_csv(report["members"]["beams"], report[workspace_beam_design.KEY]).encode()
+        elif filename == workspace_column_design.FILE and workspace_column_design.present(report):
+            from .rc_columns import design_csv
+
+            data = design_csv(report["members"]["columns"], report[workspace_column_design.KEY]).encode()
         elif filename in workspace_frame.INPUT_HASHES:
             data = inputs(filename)
         else:
@@ -1931,6 +1935,8 @@ class WorkspaceHandler(BaseHTTPRequestHandler):
         combined = ((workspace_frame.COMBINATION_FILE, workspace_frame.FILE_LABEL),) if workspace_frame.present(report) else ()
         if workspace_beam_design.present(report):
             combined += ((workspace_beam_design.FILE, workspace_beam_design.FILE_LABEL),)
+        if workspace_column_design.present(report):
+            combined += ((workspace_column_design.FILE, workspace_column_design.FILE_LABEL),)
         files = ((workspace_frame.RECORD, "Analysis record"), (workspace_frame.HISTORY, "Floor time histories"),
                  (workspace_frame.MEMBERS, "Member end forces"), *combined, (workspace_frame.MODEL, "Frame model inputs"),
                  (workspace_frame.LOADS, "Story loads"), (workspace_frame.SCHEDULE, "Floor node schedule"))
@@ -1984,7 +1990,7 @@ class WorkspaceHandler(BaseHTTPRequestHandler):
         from .load_combinations import combination_csv
         from .member_forces import KEY as MEMBERS_KEY, suite_member_csv
         from .record_suite import KIND, story_csv
-        from .seismic_design import KEY as DESIGN_KEY, beam_csv, design_csv
+        from .seismic_design import KEY as DESIGN_KEY, beam_csv, column_csv, design_csv
         from . import workspace_suite
 
         history = workspace_time_history
@@ -2025,6 +2031,8 @@ class WorkspaceHandler(BaseHTTPRequestHandler):
                 data = combination_csv(summary, summary[DESIGN_KEY]).encode()
             elif filename == workspace_beam_design.FILE and workspace_beam_design.present(summary):
                 data = beam_csv(summary).encode()
+            elif filename == workspace_column_design.FILE and workspace_column_design.present(summary):
+                data = column_csv(summary).encode()
             else:
                 data = sources[filename].read_bytes()
                 if sha256(data).hexdigest() != summary["sha256"]["model"]:
@@ -2169,7 +2177,7 @@ class WorkspaceHandler(BaseHTTPRequestHandler):
     def show_response_spectrum(self, path: str, query_string: str) -> None:
         from .load_combinations import combination_csv
         from .member_forces import KEY as MEMBERS_KEY, member_csv
-        from .seismic_design import KEY as DESIGN_KEY, beam_csv, design_csv
+        from .seismic_design import KEY as DESIGN_KEY, beam_csv, column_csv, design_csv
         from .spectrum_analysis import KIND, modes_csv, story_csv
         from . import workspace_spectrum as spectrum
 
@@ -2216,6 +2224,8 @@ class WorkspaceHandler(BaseHTTPRequestHandler):
                     data = combination_csv(report, report[DESIGN_KEY]).encode()
                 elif filename == workspace_beam_design.FILE and workspace_beam_design.present(report):
                     data = beam_csv(report).encode()
+                elif filename == workspace_column_design.FILE and workspace_column_design.present(report):
+                    data = column_csv(report).encode()
                 elif filename == spectrum.MODEL:
                     data = model.read_bytes()
                     if sha256(data).hexdigest() != report["sha256"]["model"]:

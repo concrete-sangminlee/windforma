@@ -78,6 +78,18 @@ def beam_design(members: dict, gravity: dict, multiplier: float, model: dict, ma
     return rc_beams.design(members["beams"], model, materials, cases, totals, combos)
 
 
+def column_design(members: dict, gravity: dict, multiplier: float, model: dict, materials: dict, bars: int, frame_state: dict) -> dict:
+    import numpy as np
+
+    from . import rc_columns
+
+    columns, _ = wind_forces(members)
+    cases = {case: np.array(gravity["cases"][case]["columns"]) for case in load_combinations.STORED if case in gravity["cases"]}
+    cases[WIND] = multiplier * columns
+    combos = load_combinations.factors(gravity["live_load_factor"], COMBINATIONS)
+    return rc_columns.design(members["columns"], model, materials, bars, cases, combos, frame_state)
+
+
 def combination_csv(report: dict) -> str:
     combos = report[DESIGN_KEY]
     wind, table = envelope(report["members"], report[KEY], combos[MULTIPLIER])

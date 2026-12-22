@@ -13,7 +13,7 @@ from tempfile import TemporaryDirectory
 from urllib.parse import urlencode
 
 from .frame_analysis import MAX_LINES, element_count, read_frame_model
-from . import workspace_beam_design
+from . import workspace_beam_design, workspace_column_design
 from .workspace_combinations import check_item, facts_row
 from .workspace_wind_combinations import COMBINATION_FILE, FILE_LABEL, combinations_section, present
 from .workspace_shell import icon, report_actions, report_sheet
@@ -57,7 +57,7 @@ COMBINATION = (
     ("wind_multiplier", "Design wind load ÷ CFD load", "", "number"),
 )
 LOADS_FIELDS = tuple(row[0] for row in COMBINATION)
-OPTIONAL = ("drift_limit", *LOADS_FIELDS, *workspace_beam_design.NAMES)
+OPTIONAL = ("drift_limit", *LOADS_FIELDS, *workspace_beam_design.NAMES, *workspace_column_design.NAMES)
 CHECKS = (
     ("support_equilibrium", "Support equilibrium", "Reactions balance every applied story load."),
     ("story_shear_equilibrium", "Story shear equilibrium", "Column shears in each story equal the loads above it."),
@@ -89,6 +89,8 @@ def setup_form(name, key, token, stories, values=None, error="", *, embedded=Fal
         attributes = 'type="text" inputmode="decimal" placeholder="-9, -3, 3"' if kind == "text" else 'type="number" step="any"'
         if key_name in ("steps", "modes"):
             attributes = 'type="number" step="1" min="1"'
+        if key_name in workspace_column_design.NAMES:
+            attributes = 'type="number" step="1" min="2" max="12"'
         required = "" if key_name in OPTIONAL else " required"
         if key_name in LOADS_FIELDS or key_name in workspace_beam_design.NAMES:
             attributes += ' min="0"'
@@ -125,13 +127,14 @@ def setup_form(name, key, token, stories, values=None, error="", *, embedded=Fal
       <div class="setup-fields">{"".join(field(*f) for f in COMBINATION)}
         <label class="check-row"><input type="checkbox" name="parking_or_assembly" value="yes"{parking}>Parking or
           public assembly</label></div></fieldset>
-    <fieldset><legend>Beam reinforcement (optional)</legend>
+    <fieldset><legend>Beam and column reinforcement (optional)</legend>
       <p class="path">For a reinforced concrete frame Windforma can size the steel of every beam for the load
       combinations above, by KDS 14 20 20 and KDS 14 20 22: the main bars at the top and the bottom, and the
       stirrups. Enter the strengths from your drawings or your specification, and how far the centre of the main bars
       lies inside the concrete face: the cover, plus the stirrup, plus half a main bar. Needs the load combinations
-      above. Leave all four empty to skip.</p>
-      <div class="setup-fields">{"".join(field(*f) for f in workspace_beam_design.FIELDS)}</div></fieldset>
+      above. Leave all four empty to skip. To size the columns as well, enter how many main bars stand along each face
+      of a column, for example 4 for twelve bars in all.</p>
+      <div class="setup-fields">{"".join(field(*f) for f in (*workspace_beam_design.FIELDS, *workspace_column_design.FIELDS))}</div></fieldset>
     <button class="primary" type="submit">Run frame analysis</button>
     <p class="path">Requires the structural extra. Results and replay inputs are saved with the case.</p></form>'''
 
@@ -218,7 +221,8 @@ def combination_options(values):
 
 def analysis_options(values):
     combined = combination_options(values)
-    return combined + workspace_beam_design.options(values, bool(combined))
+    beams = workspace_beam_design.options(values, bool(combined))
+    return combined + beams + workspace_column_design.options(values, beams)
 
 
 def saved_root(case):
@@ -419,7 +423,8 @@ def check_grid(report):
             detail = f"{text} {note[0].upper() + note[1:]}." if note else text
             items.append(f'<li data-state="{"passed" if passed else "review"}">{icon("check" if passed else "alert", 18)}'
                          f'<strong>{label} · {"passed" if passed else "review"}</strong><span>{detail}</span></li>')
-        for extra in (check_item(report), workspace_beam_design.check_item(report)) if source is report["checks"] else ():
+        for extra in (check_item(report), workspace_beam_design.check_item(report),
+                      workspace_column_design.check_item(report)) if source is report["checks"] else ():
             if extra is None:
                 continue
             key, label, detail = extra
@@ -471,7 +476,7 @@ def model_facts(report):
         ("Damping", f'{model["first_mode_damping_ratio"] * 100:g} % of critical in the first mode'),
         ("Load history", f'{model["ramp_s"]:g} s ramp · {model["duration_s"]:g} s record · {report["time_step_s"]:g} s step'),
         ("Solvers", f'OpenSees {escape(str(report["opensees_version"]))} · OpenFOAM build {escape(str(report["openfoam_build"]))}'),
-        *(row for row in (facts_row(report), workspace_beam_design.facts_row(report)) if row),
+        *(row for row in (facts_row(report), workspace_beam_design.facts_row(report), workspace_column_design.facts_row(report)) if row),
     )
     return '<dl class="fact-grid">' + "".join(f"<div><dt>{label}</dt><dd>{value}</dd></div>" for label, value in facts) + "</dl>"
 
@@ -567,6 +572,7 @@ def render_frame(report, *, heading, context, back, data_url, downloads, digest,
       {member_table(report)}</section>
     {combinations_section(report)}
     {workspace_beam_design.design_section(report)}
+    {workspace_column_design.design_section(report)}
     <section class="diagnostics" aria-labelledby="checks-heading"><h2 id="checks-heading">Verification</h2>
       <p>Each analysis repeats these independent checks before its results are shown.</p>{check_grid(report)}</section>
     <section class="diagnostics" aria-labelledby="model-heading"><h2 id="model-heading">Model and assumptions</h2>

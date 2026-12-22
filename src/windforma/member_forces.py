@@ -281,6 +281,16 @@ def simultaneous(block: dict, factor: float, amplified: bool) -> dict:
             "effects": effects, "rules": rules, "governing": SIMULTANEOUS}
 
 
+def lateral_sets(result: dict, kind: str) -> list:
+    if result["governing"] == SIMULTANEOUS:
+        return [("both", result["rules"][kind][SIMULTANEOUS][0])]
+    effects = {axis: result["effects"][axis][kind] for axis in result["axes"]}
+    if result["governing"] != HUNDRED_THIRTY:
+        return list(effects.items())
+    first, second = effects["x"], effects["y"]
+    return [("x", first + ORTHOGONAL_SHARE * second), ("y", ORTHOGONAL_SHARE * first + second)]
+
+
 def design_forces(block: dict, factors, amplified: bool, category: str) -> dict:
     if block.get("source") == TIME_HISTORY:
         return simultaneous(block, factors, amplified)

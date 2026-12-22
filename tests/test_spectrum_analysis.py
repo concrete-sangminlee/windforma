@@ -21,7 +21,7 @@ from windforma.spectrum_analysis import (
     read_spectrum, story_csv,
 )
 from windforma.time_history import GRAVITY_KEY, GRAVITY_M_S2
-from windforma.workspace_example import SEISMIC_BEAMS, SEISMIC_MODEL, SPECTRUM, SPECTRUM_GRAVITY, SPECTRUM_RECORD, SUITE_DESIGN
+from windforma.workspace_example import COLUMN_BARS, SEISMIC_BEAMS, SEISMIC_MODEL, SPECTRUM, SPECTRUM_GRAVITY, SPECTRUM_RECORD, SUITE_DESIGN
 
 from test_time_history import model
 
@@ -129,7 +129,7 @@ class RecordedSpectrumTests(unittest.TestCase):
         self.assertEqual(set(RECORD["checks"]), {
             "support_equilibrium", "story_shear_equilibrium", "diaphragm_kinematics", "flexibility_reciprocity", "modal_frequencies",
             "p_delta_stiffness", "modal_static_response", "modal_completeness", "accidental_torsion",
-            "member_equilibrium", "gravity_equilibrium", "beam_design_strength"})
+            "member_equilibrium", "gravity_equilibrium", "beam_design_strength", "column_design_strength"})
         self.assertTrue(all(RECORD["checks"].values()))
         self.assertEqual(RECORD["combination"]["rule"], CQC)
         self.assertEqual(RECORD["combination"]["mode_count"], 3 * len(RECORD["levels"]))
@@ -177,7 +177,7 @@ class RecordedSpectrumTests(unittest.TestCase):
 class OpenSeesSpectrumTests(unittest.TestCase):
     def test_bundled_frame_reproduces_the_record(self):
         report = analyze_response_spectrum(SEISMIC_MODEL.read_bytes(), SPECTRUM, drift_limit_pct="1.5", design=SUITE_DESIGN,
-                                           gravity_loads=SPECTRUM_GRAVITY, beam_materials=SEISMIC_BEAMS)
+                                           gravity_loads=SPECTRUM_GRAVITY, beam_materials=SEISMIC_BEAMS, column_bars=COLUMN_BARS)
         self.assertTrue(report["verified"], report["checks"])
         self.assertEqual(report["sha256"], RECORD["sha256"])
         self.assertEqual(report["checks"], RECORD["checks"])
@@ -371,7 +371,7 @@ class SpectrumCommandTests(unittest.TestCase):
         code, output, _ = self.run_command("--drift-limit-pct", "1.5", "--design-system", "rc-intermediate-moment-frame",
                                            "--seismic-class", "i", "--require-within-limit", "--live-load", "2.5",
                                            "--roof-live-load", "1", "--concrete-strength", "40", "--rebar-yield", "400",
-                                           "--bar-centre", "65")
+                                           "--bar-centre", "65", "--column-bars", "4")
         report = json.loads(output)
         self.assertEqual((code, report["kind"], report["verified"]), (0, KIND, True))
         self.assertEqual(report["sha256"], RECORD["sha256"])

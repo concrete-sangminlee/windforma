@@ -159,7 +159,8 @@ class BundledSuiteTests(unittest.TestCase):
         statistic_block = BUNDLED["statistic"]
         self.assertEqual((BUNDLED["schema_version"], BUNDLED["kind"], BUNDLED["verified"]), (1, KIND, True))
         self.assertEqual(BUNDLED["checks"], {"records_verified": True, "accidental_torsion": True, "member_equilibrium": True,
-                                             "gravity_equilibrium": True, "suite_scaling": True, "beam_design_strength": True})
+                                             "gravity_equilibrium": True, "suite_scaling": True, "beam_design_strength": True,
+                                             "column_design_strength": True})
         self.assertEqual((statistic_block["rule"], statistic_block["record_count"]), ("mean", len(SUITE_RECORDS)))
         self.assertEqual(BUNDLED["sha256"]["model"], sha256(SEISMIC_MODEL.read_bytes()).hexdigest())
         self.assertEqual([row["name"] for row in BUNDLED["records"]], [name for name, _ in SUITE_RECORDS])

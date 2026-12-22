@@ -5,6 +5,7 @@ from html import escape
 from .load_combinations import DESIGN_KEY, KEY as GRAVITY_KEY, SEISMIC, formula
 from .member_forces import KEY as MEMBERS_KEY
 from .rc_beams import BOTTOM, CHECK, ERROR, FIFTH_OF_LARGEST, FILE, KEY, RULES_KEY, THIRD_OF_TOP, TOP
+from .rc_columns import KEY as COLUMNS_KEY
 from .rc_sections import CRACKING_MULTIPLE, PHI_SHEAR, PHI_TENSION, ROOT_LIMIT_MPA
 from .seismic_design import KEY as SEISMIC_KEY, beam_rules
 from .workspace_combinations import staged
@@ -262,7 +263,8 @@ def scope(report, block):
         return (', and the seismic detailing of KDS 14 20 80. The limits of the load combinations above apply here too: one '
                 f'wind direction, no pattern live loads, and {dead_load(report)}')
     if RULES_KEY in block:
-        rest = (', and of KDS 14 20 80 the grade of the main bars (4.1.5), the columns and the joints (4.3.5), and the '
+        columns = "" if COLUMNS_KEY in report else "the columns and "
+        rest = (f', and of KDS 14 20 80 the grade of the main bars (4.1.5), {columns}the joints (4.3.5), and the '
                 'shear from the flexural strength of the bars placed, which 4.3.3 (2) allows in place of the doubled '
                 'earthquake load. Whether an intermediate moment frame may be used for this building is not checked: '
                 'KDS 14 20 80, 4.1.1 (4) asks for a special moment frame where the seismic risk is high, and KDS 41 17 00 '

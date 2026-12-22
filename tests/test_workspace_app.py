@@ -15,8 +15,8 @@ import unittest
 from unittest.mock import patch
 
 from windforma import (
-    desktop, foam_docker, rc_beams, system_check, wind_combinations, workspace_beam_design, workspace_frame, workspace_spectrum,
-    workspace_suite, workspace_time_history,
+    desktop, foam_docker, rc_beams, rc_columns, system_check, wind_combinations, workspace_beam_design, workspace_column_design,
+    workspace_frame, workspace_spectrum, workspace_suite, workspace_time_history,
 )
 from windforma.config import Job
 from windforma.frame_analysis import MAX_LINES
@@ -27,7 +27,7 @@ from windforma.workspace import workspace_server
 from windforma.accidental_torsion import KEY as TORSION_KEY
 from windforma.load_combinations import DESIGN_KEY as COMBINATIONS_KEY, KEY as GRAVITY_KEY, combination_csv
 from windforma.member_forces import KEY as MEMBERS_KEY, history_member_csv, member_csv, suite_member_csv
-from windforma.seismic_design import KEY as DESIGN_KEY, beam_csv, design_csv, spectrum_design_values
+from windforma.seismic_design import KEY as DESIGN_KEY, beam_csv, column_csv, design_csv, spectrum_design_values
 from windforma.site_spectrum import SITE_KEY, site_spectrum
 from windforma.spectrum_analysis import modes_csv, story_csv
 from windforma.time_history import read_building
@@ -211,12 +211,18 @@ class ServerTests(unittest.TestCase):
             self.assertEqual((status, body.decode()),
                              (200, rc_beams.design_csv(RECORD["members"]["beams"], RECORD[rc_beams.KEY])))
             self.assertIn("beam-design.csv", headers["Content-Disposition"])
+            status, headers, body = workspace.get("/example/frame-analysis?file=column-design.csv")
+            self.assertEqual((status, body.decode()),
+                             (200, rc_columns.design_csv(RECORD["members"]["columns"], RECORD[rc_columns.KEY])))
+            self.assertIn("column-design.csv", headers["Content-Disposition"])
             page = workspace.get("/example/frame-analysis")[2].decode()
             for expected in ('aria-labelledby="combinations-heading"', "Member forces with gravity loads",
                              'href="/example/frame-analysis?file=load-combinations.csv"',
                              "Member forces under every load combination", "Gravity loads · passed",
                              'aria-labelledby="beams-heading"', 'href="/example/frame-analysis?file=beam-design.csv"',
-                             "Required reinforcement of every beam", "Beam design strength · passed"):
+                             "Required reinforcement of every beam", "Beam design strength · passed",
+                             'aria-labelledby="columns-heading"', 'href="/example/frame-analysis?file=column-design.csv"',
+                             "Required reinforcement of every column", "Column design strength · passed"):
                 self.assertIn(expected, page)
             self.assertLess(page.index('id="combinations-heading"'), page.index('id="beams-heading"'))
             self.assertLess(page.index('id="beams-heading"'), page.index('id="checks-heading"'))
@@ -315,7 +321,7 @@ class ServerTests(unittest.TestCase):
             self.assertIn(f'href="{base}?file=design-values.csv"', page)
             for filename, content in ((MEMBER_FILE, suite_member_csv(summary, summary[DESIGN_KEY])),
                                       (workspace_spectrum.COMBINATION_FILE, combination_csv(summary, summary[DESIGN_KEY])),
-                                      (workspace_beam_design.FILE, beam_csv(summary))):
+                                      (workspace_beam_design.FILE, beam_csv(summary)), (workspace_column_design.FILE, column_csv(summary))):
                 status, headers, body = workspace.get(f"{base}?file={filename}")
                 self.assertEqual(status, 200)
                 self.assertIn(filename, headers["Content-Disposition"])
@@ -352,7 +358,7 @@ class ServerTests(unittest.TestCase):
                                       (spectrum.DESIGN_FILE, design_csv(record)),
                                       (MEMBER_FILE, member_csv(record, record[DESIGN_KEY])),
                                       (workspace_spectrum.COMBINATION_FILE, combination_csv(record, record[DESIGN_KEY])),
-                                      (workspace_beam_design.FILE, beam_csv(record))):
+                                      (workspace_beam_design.FILE, beam_csv(record)), (workspace_column_design.FILE, column_csv(record))):
                 status, headers, body = workspace.get(f"{base}?file={filename}")
                 self.assertEqual(status, 200)
                 self.assertIn(filename, headers["Content-Disposition"])
@@ -474,12 +480,14 @@ class ServerTests(unittest.TestCase):
             self.assertNotIn(rc_beams.KEY, designed)
             self.assertNotIn("Beam reinforcement", page)
             self.assertEqual(workspace.get(headers["Location"] + f"&file={workspace_beam_design.FILE}")[0], 400)
-            status, headers, _ = workspace.post("/time-history", {**code, "design_system": "rc_intermediate_moment_frame", **BEAM_FORM})
+            status, headers, _ = workspace.post("/time-history", {**code, "design_system": "rc_intermediate_moment_frame", **BEAM_FORM,
+                                                                  "column_bars": "4"})
             self.assertEqual(status, 303)
             sized = json.loads(workspace.get(headers["Location"] + "&data=1")[2])
             block = sized[rc_beams.KEY]
             self.assertTrue(sized["verified"], sized["checks"])
-            self.assertEqual((list(sized["checks"])[-1], list(sized)[-1]), (rc_beams.CHECK, rc_beams.KEY))
+            self.assertEqual((list(sized["checks"])[-1], list(sized)[-1]), (rc_columns.CHECK, rc_columns.KEY))
+            self.assertEqual(sized[rc_columns.KEY]["inputs"], {**block["inputs"], "bars_per_face": 4})
             self.assertEqual(block["inputs"], {"concrete_strength_mpa": 40.0, "rebar_yield_mpa": 500.0, "stirrup_yield_mpa": 400.0,
                                                "bar_centre_mm": 60.0})
             self.assertEqual((block[rc_beams.RULES_KEY]["system"], block["section"]["effective_depth_mm"], block["counts"]["beams"]),
@@ -498,6 +506,9 @@ class ServerTests(unittest.TestCase):
             self.assertIn(workspace_beam_design.FILE, received["Content-Disposition"])
             self.assertEqual(body.decode(), beam_csv(sized))
             self.assertEqual(workspace.get(f"{location}&file={workspace_beam_design.FILE}")[0], 400)
+            self.assertIn('<h2 id="columns-heading">Column reinforcement</h2>', page)
+            self.assertEqual(workspace.get(headers["Location"] + f"&file={workspace_column_design.FILE}")[2].decode(), column_csv(sized))
+            self.assertEqual(workspace.get(f"{location}&file={workspace_column_design.FILE}")[0], 400)
             folder = workspace_time_history.saved_folder(Path(root), spectrum.STORE, key)
             (folder / spectrum.MODEL).write_bytes(b"{}")
             self.assertEqual(workspace.get(f"{location}&file={spectrum.MODEL}")[0], 400)
@@ -728,12 +739,14 @@ class ServerTests(unittest.TestCase):
             self.assertNotIn(rc_beams.KEY, combined)
             self.assertEqual(workspace.get(headers["Location"] + f"&file={workspace_beam_design.FILE}")[0], 400)
             status, headers, _ = workspace.post("/time-history", {**loaded, "design_system": "rc_ordinary_moment_frame", **BEAM_FORM,
-                                                                  "progress": "9" * 32}, three)
+                                                                  "column_bars": "3", "progress": "9" * 32}, three)
             self.assertEqual(status, 303)
             sized = json.loads(workspace.get(headers["Location"] + "&data=1")[2])
             self.assertTrue(sized["verified"], sized["checks"])
-            self.assertEqual((list(sized["checks"])[-1], list(sized)[-1]), (rc_beams.CHECK, rc_beams.KEY))
+            self.assertEqual((list(sized["checks"])[-1], list(sized)[-1]), (rc_columns.CHECK, rc_columns.KEY))
             self.assertNotIn(rc_beams.RULES_KEY, sized[rc_beams.KEY])
+            self.assertNotIn("frame_rules", sized[rc_columns.KEY]["ties"])
+            self.assertEqual(sized[rc_columns.KEY]["section"]["bars"], 8)
             self.assertEqual(sized[rc_beams.KEY]["counts"]["beams"], len(sized[MEMBERS_KEY]["beams"]))
             page = workspace.get(headers["Location"])[2].decode()
             for expected in ('<h2 id="beams-heading">Beam reinforcement</h2>', "Beam design strength · passed",
@@ -743,11 +756,13 @@ class ServerTests(unittest.TestCase):
             for missing in ("Intermediate moment frame", "2.0E"):
                 self.assertNotIn(missing, page)
             self.assertEqual(workspace.get(headers["Location"] + f"&file={workspace_beam_design.FILE}")[2].decode(), beam_csv(sized))
+            self.assertEqual(workspace.get(headers["Location"] + f"&file={workspace_column_design.FILE}")[2].decode(), column_csv(sized))
             for message, values in (("Load combinations need the design member forces", {**design, "live_load": "2.5"}),
                                     ("Enter the live load of the floors", {**code, "roof_live_load": "1"}),
                                     ("needs a reinforced concrete moment frame", {**loaded, **BEAM_FORM}),
                                     ("Choose the structural system and the seismic class and enter the live load",
                                      {**code, **BEAM_FORM}),
+                                    ("A column design uses the strengths and the bar distance of the beam design", {**code, "column_bars": "4"}),
                                     ("The live load must be zero or more", {**code, "live_load": "-1"})):
                 with self.subTest(message):
                     status, _, body = workspace.post("/time-history", values, three)
@@ -934,16 +949,17 @@ class ResponseSpectrumPageTests(unittest.TestCase):
                          "/example/response-spectrum?file=modal-response.csv", "/example/response-spectrum?file=design-values.csv",
                          "2 × 2 bays · 10 stories · design spectrum SDS 0.5 g, SD1 0.3 g along X and Y", "<p>extra</p>"):
             self.assertIn(expected, page)
-        self.assertEqual((page.count('data-state="passed"'), page.count('data-state="review"')), (10 + 8, 0))
+        self.assertEqual((page.count('data-state="passed"'), page.count('data-state="review"')), (10 + 9, 0))
         shown = sum(row["effective_mass_ratio"] >= workspace_spectrum.SHOWN_MASS_SHARE for row in x["modes"] + y["modes"])
-        modes, stories, torsion, design, members, combinations, beams, checks = (page.index(f'id="{name}-heading"') for name in (
-            "modes", "stories", "torsion", "design", "members", "combinations", "beams", "gravity"))
+        modes, stories, torsion, design, members, combinations, beams, columns, checks = (page.index(f'id="{name}-heading"') for name in (
+            "modes", "stories", "torsion", "design", "members", "combinations", "beams", "columns", "gravity"))
         self.assertEqual(page.count('<tr><th scope="row">', modes, stories), shown)
         self.assertEqual(page.count('<tr><th scope="row">', stories, torsion), len(report["levels"]))
         self.assertEqual(page.count('<tr><th scope="row">', torsion, design), len(report["levels"]))
         self.assertEqual(page.count('<tr><th scope="row">', members, combinations), len(report["levels"]))
         self.assertEqual(page.count('<tr><th scope="row">', combinations, beams), len(report["levels"]))
-        self.assertEqual(page.count('<tr><th scope="row">', beams, checks), len(report["levels"]))
+        self.assertEqual(page.count('<tr><th scope="row">', beams, columns), len(report["levels"]))
+        self.assertEqual(page.count('<tr><th scope="row">', columns, checks), len(report["levels"]))
         for expected in ("Seismic member forces in two directions", "KDS 41 17 00:2022 §8.1.3.3",
                          "Member forces · passed", "/example/response-spectrum?file=member-forces.csv",
                          "only the design member forces above combine the two directions",
@@ -1214,8 +1230,8 @@ class RecordSuitePageTests(unittest.TestCase):
             self.assertIn(expected, page)
         self.assertEqual(page.count('<span class="status passed">Passed</span>'), 7)
         self.assertEqual(page.count('<th scope="row">Synthetic '), 7)
-        self.assertEqual((page.count('data-state="passed"'), page.count('data-state="review"')), (11, 2))
-        self.assertEqual(page.count('<th scope="row">L'), 7 * len(summary["levels"]))
+        self.assertEqual((page.count('data-state="passed"'), page.count('data-state="review"')), (12, 2))
+        self.assertEqual(page.count('<th scope="row">L'), 8 * len(summary["levels"]))
         self.assertNotIn("This suite holds", page)
         self.assertNotIn("<a href=\"/time-history?suite", page)
         linked = self.render(summary, lambda index: f"/time-history?suite=key&record={index + 1}", False)
@@ -1771,6 +1787,7 @@ class FrameFormTests(unittest.TestCase):
                          ["--live-load", "2.5", "--wind-load-multiplier", "2.0", "--concrete-strength", "40.0",
                           "--rebar-yield", "400.0", "--stirrup-yield", "500.0", "--bar-centre", "65.0"])
         self.assertEqual(workspace_beam_design.NAMES, tuple(beams))
+        self.assertEqual(workspace_frame.analysis_options({**VALUES, **combined, **beams, "column_bars": " 4 "})[-2:], ["--column-bars", "4"])
         for values, message in (({**combined, "concrete_strength": "40"}, "needs all four entries"),
                                 ({**combined, **beams, "bar_centre": " "}, "Enter all four, or clear all four"),
                                 (beams, "Enter the live load of the floors and the multiplier of the wind loads as well"),
@@ -1778,19 +1795,22 @@ class FrameFormTests(unittest.TestCase):
                                 ({**combined, **beams, "concrete_strength": "strong"}, "Enter a number for: concrete strength f_ck"),
                                 ({**combined, **beams, "rebar_yield": "4e"}, "Enter a number for: yield strength of the main bars"),
                                 ({**combined, **beams, "stirrup_yield": "x"}, "Enter a number for: yield strength of the stirrups"),
-                                ({**combined, **beams, "bar_centre": "-"}, "Enter a number for: concrete face to centre")):
+                                ({**combined, **beams, "bar_centre": "-"}, "Enter a number for: concrete face to centre"),
+                                ({**combined, "column_bars": "4"}, "uses the strengths and the bar distance of the beam design"),
+                                *(({**combined, **beams, "column_bars": bars}, "must be a whole number from 2 to 12")
+                                  for bars in ("1", "13", "4.5", "four", "-4"))):
             with self.subTest(values=values), self.assertRaisesRegex(ValueError, message):
                 workspace_frame.analysis_options(values)
         form = workspace_frame.setup_form("tower <a>", "k", "t", STORIES, {**VALUES, "lines_x": '"><b>'}, "Check <this>")
         for expected in ("Load combinations with gravity (optional)", 'name="live_load" type="number" step="any" min="0" value=""',
                          'name="roof_live_load"', 'name="wind_multiplier"', "Design wind load ÷ CFD load",
                          '<input type="checkbox" name="parking_or_assembly" value="yes">',
-                         "<legend>Beam reinforcement (optional)</legend>", "Leave all four empty to skip.",
+                         "<legend>Beam and column reinforcement (optional)</legend>", "Leave all four empty to skip.",
                          'name="concrete_strength" type="number" step="any" min="0" value=""', 'name="rebar_yield"',
                          'name="stirrup_yield"', 'name="bar_centre" type="number" step="any" min="0" value=""',
-                         "Concrete face to centre of the main bars (mm)"):
+                         "Concrete face to centre of the main bars (mm)", 'name="column_bars" type="number" step="1" min="2" max="12" value=""'):
             self.assertIn(expected, form)
-        self.assertLess(form.index("Load combinations with gravity (optional)"), form.index("Beam reinforcement (optional)"))
+        self.assertLess(form.index("Load combinations with gravity (optional)"), form.index("Beam and column reinforcement (optional)"))
         kept = workspace_frame.setup_form("tower", "k", "t", STORIES, {**VALUES, "live_load": "2.5", "wind_multiplier": "2",
                                                                       "parking_or_assembly": "yes", **beams, "rebar_yield": "400"})
         for expected in ('name="live_load" type="number" step="any" min="0" value="2.5"',
@@ -1814,7 +1834,7 @@ class FrameFormTests(unittest.TestCase):
         self.assertIn("All verification checks passed", page)
         self.assertIn("The pressure case has changed", page)
         self.assertEqual(page.count("data-show-mode="), len(RECORD["modes"]))
-        self.assertEqual(page.count('<th scope="row">L'), 4 * len(RECORD["levels"]))
+        self.assertEqual(page.count('<th scope="row">L'), 5 * len(RECORD["levels"]))
         self.assertNotIn(' style="', page)
         for expected in (
                 'aria-labelledby="combinations-heading"', "The largest column compression is <strong>7,127 kN</strong>",
@@ -2104,7 +2124,7 @@ class SeismicBeamPageTests(unittest.TestCase):
                         "stirrups no further apart than\n      317.5 mm, half of d (4.3.4 (3)).",
                         "where you place more top steel at a column than is required, take a third and a\n      fifth of its "
                         "strength again.",
-                        "of KDS 14 20 80 the grade of the main bars (4.1.5), the columns and the joints (4.3.5), and the shear "
+                        "of KDS 14 20 80 the grade of the main bars (4.1.5), the joints (4.3.5), and the shear "
                         "from the flexural strength of the bars placed, which 4.3.3 (2) allows in place of the doubled earthquake "
                         "load.",
                         "Whether an intermediate moment frame may be used for this building is not checked: KDS 14 20 80, "
@@ -2208,6 +2228,70 @@ class SeismicBeamPageTests(unittest.TestCase):
                  "Enter a number for: concrete strength f_ck")):
             with self.subTest(arguments=arguments), self.assertRaisesRegex(ValueError, message):
                 options(*arguments)
+
+
+class ColumnPageTests(unittest.TestCase):
+    RECORDS = {name: json.loads(path.read_bytes()) for name, path in (("wind", FRAME_RECORD), ("spectrum", SPECTRUM_RECORD),
+                                                                      ("suite", SUITE_RECORD))}
+
+    def test_each_record_shows_its_column_reinforcement(self):
+        lines = {
+            "wind": ("74 %</strong> of its strength: the column at (-3, 0) m in story L01, under 1.2D + 1.6L + 0.5Lr.",
+                     "No column needs ties for shear; the spacing limits below still apply.",
+                     "The seismic detailing of KDS 14 20 80 is not included."),
+            "spectrum": ("74 %</strong> of its strength: the column at (0, 0) m in story L01, under 1.2D + 1.6L + 0.5Lr.",
+                         "No column needs more ties for shear than the minimum of <strong>692 mm²/m</strong>",
+                         "asks two more things of these columns", "over 700 mm at each end of the column, no further apart than"),
+            "suite": ("87 %</strong> of its strength", "No column needs more ties for shear than the minimum of <strong>692 mm²/m</strong>",
+                      "earthquake load doubled (4.3.3 (3))")}
+        for name, report in self.RECORDS.items():
+            section = workspace_column_design.design_section(report)
+            with self.subTest(record=name):
+                for expected in (*lines[name], '<h2 id="columns-heading">Column reinforcement</h2>',
+                                 '<span class="status within">Every column works as a 700 × 700 mm section</span>',
+                                 "Every one of the 90 columns carries its axial force, bending and shear.",
+                                 "None needs more main bars than the minimum of <strong>4,900 mm²</strong> (1 % of the section).",
+                                 "45 columns are slender", "by a factor of up to <strong>1.17</strong>",
+                                 "12 equal bars, 4 along each face", "9,596 kN with the least steel · 16,124 kN with the most",
+                                 "571.7 mm along X", "16 main bar diameters, 48 tie diameters",
+                                 "up to × 1.09 here, and the beam reinforcement above does not include that"):
+                    self.assertIn(expected, " ".join(section.split()))
+                self.assertEqual(section.count('<tr><th scope="row">L'), len(report["levels"]))
+                for missing in ("Columns to review", ' style="'):
+                    self.assertNotIn(missing, section)
+                self.assertEqual("Intermediate moment frame" in section, name != "wind")
+                self.assertEqual(workspace_column_design.facts_row(report)[0], "Column design")
+                self.assertIn(f'{report["errors"][rc_columns.ERROR]:.1e}', workspace_column_design.check_item(report)[2])
+                plain = {key: value for key, value in report.items() if key != rc_columns.KEY}
+                self.assertEqual((workspace_column_design.design_section(plain), workspace_column_design.facts_row(plain),
+                                  workspace_column_design.check_item(plain)), ("", None, None))
+                beams = workspace_beam_design.design_section(plain)
+                self.assertEqual("the columns and the joints (4.3.5)" in beams, name != "wind")
+                self.assertNotIn("the columns and the joints (4.3.5)", workspace_beam_design.design_section(report))
+
+    def test_columns_that_are_too_small_are_counted_and_explained(self):
+        report = json.loads(json.dumps(self.RECORDS["spectrum"]))
+        block = report[rc_columns.KEY]
+        rows, stories = block["columns"], {row["id"]: row for row in block["stories"]}
+        rows[0]["adequate"] = rows[1]["adequate"] = rows[2]["adequate"] = block["adequate"] = False
+        block["counts"].update(flexure_inadequate=1, shear_inadequate=1, unstable=1, above_splice_ratio=2)
+        stories["L01"].update(inadequate=3, steel_mm2=None)
+        stories["L02"]["steel_mm2"].update(value=20000.0, ratio=20000 / 490000, governed_by="strength")
+        stories["L03"]["ties_mm2_per_m"].update(value=1234.0, governed_by="strength", combination="1.7-5")
+        section = " ".join(workspace_column_design.design_section(report).split())
+        for expected in ('<span class="status exceeded">3 of 90 columns need a larger section</span>',
+                         '<span class="status review">2 above 4 % steel</span>', "1 would need more than 8 % of main steel",
+                         "1 would need ties that carry more shear", "raised by more than 1.4 times", "Make the columns larger",
+                         "The most main steel is <strong>20,000 mm²</strong> (4.08 % of the section)",
+                         "The most ties are <strong>1,234 mm²/m</strong>", "under 1.2D + 2.0E + 0.5L.", "2 columns need more than 4 %",
+                         "Columns to review", "<td>3 too small</td>", "<td>Too small<small>needs a larger section</small></td>"):
+            self.assertIn(expected, section)
+
+    def test_time_history_form_keeps_the_column_bars(self):
+        self.assertTrue(set(workspace_column_design.NAMES) <= set(workspace_time_history.FIELD_NAMES))
+        form = workspace_time_history.setup_form("token", {"design_system": "rc_intermediate_moment_frame", "column_bars": "5"})
+        self.assertIn("Main bars along each column face", form)
+        self.assertRegex(form, r'<input[^>]*name="column_bars"[^>]*value="5"')
 
 
 class DesktopTests(unittest.TestCase):

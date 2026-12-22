@@ -88,7 +88,7 @@ class BundledRecordTests(unittest.TestCase):
                 block = report[KEY]
                 self.assertTrue(report["verified"])
                 self.assertTrue(report["checks"][CHECK])
-                self.assertEqual(list(report["checks"])[-1], CHECK)
+                self.assertEqual(list(report["checks"])[-2:], [CHECK, "column_design_strength"])
                 self.assertTrue(report["checks"]["gravity_equilibrium"])
                 self.assertEqual(report["errors"][ERROR], block["strength_relative"])
                 self.assertLessEqual(block["strength_relative"], ROUND_TRIP_LIMIT)

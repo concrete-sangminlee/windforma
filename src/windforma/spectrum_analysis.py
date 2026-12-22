@@ -5,12 +5,12 @@ from hashlib import sha256
 from io import StringIO
 from math import isfinite, pi
 
-from . import accidental_torsion, load_combinations, member_forces, p_delta, progress
+from . import accidental_torsion, load_combinations, member_forces, p_delta, progress, rc_columns
 from .design_spectrum import TARGET_DAMPING, design_spectrum, number
 from .drift_check import DriftLimitError
 from .frame_analysis import drift_fields, modal_rows
-from .seismic_design import (CLOSE_PERIODS, KEY as DESIGN_KEY, MODAL_MASS_SHARE, add_beam_design, read_beam_materials,
-                             read_design, spectrum_design_values)
+from .seismic_design import (CLOSE_PERIODS, KEY as DESIGN_KEY, MODAL_MASS_SHARE, add_beam_design, add_column_design,
+                             read_beam_materials, read_design, spectrum_design_values)
 from .site_spectrum import SITE_KEY, SPECTRUM_KEYS, from_site
 from .time_history import AXES, GRAVITY_KEY, GRAVITY_M_S2, LIMITS, building_frame, linear_model, read_building, reference_pattern
 
@@ -161,7 +161,7 @@ def drift_check(levels, axes, limit):
 
 
 def analyze_response_spectrum(model_raw: bytes, spectrum, combination=CQC, drift_limit_pct=None, design=None,
-                              gravity_loads=None, beam_materials=None) -> dict:
+                              gravity_loads=None, beam_materials=None, column_bars=None) -> dict:
     model = read_building(model_raw)
     spectrum = read_spectrum(spectrum)
     if combination not in COMBINATIONS:
@@ -176,6 +176,8 @@ def analyze_response_spectrum(model_raw: bytes, spectrum, combination=CQC, drift
         gravity_loads = load_combinations.read_gravity(gravity_loads)
     if beam_materials is not None:
         beam_materials = read_beam_materials(model, design, gravity_loads, beam_materials)
+    if column_bars is not None:
+        column_bars = rc_columns.read_inputs(model, beam_materials, column_bars)
     import numpy as np
     import openseespy.opensees as ops
 
@@ -304,6 +306,9 @@ def analyze_response_spectrum(model_raw: bytes, spectrum, combination=CQC, drift
     if beam_materials is not None:
         add_beam_design(report, model, beam_materials,
                         load_combinations.beam_totals(frame, gravity_block["floor_load_n_m2"]))
+    if column_bars is not None:
+        add_column_design(report, model, beam_materials, column_bars,
+                          rc_columns.stability(ops, frame, beam_materials["concrete_strength_mpa"]))
     progress.report("report")
     return report
 

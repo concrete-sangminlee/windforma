@@ -4,7 +4,7 @@ title: Frame analysis
 
 # OpenSees frame analysis under CFD story loads
 
-The frame analysis turns the story loads of a solved wind case into structural response. It builds a three-dimensional moment frame in OpenSees, applies the simultaneous story loads, and reports displacement, story drift, vibration modes and member forces. With a live load and a wind load multiplier it also combines the member forces with gravity loads by KDS 41 12 00, and with the strengths of the concrete and the bars it sizes the reinforcement of every beam by KDS 14 20. Every analysis repeats seven independent checks before its results are shown, an eighth when gravity loads are combined and a ninth when beams are sized.
+The frame analysis turns the story loads of a solved wind case into structural response. It builds a three-dimensional moment frame in OpenSees, applies the simultaneous story loads, and reports displacement, story drift, vibration modes and member forces. With a live load and a wind load multiplier it also combines the member forces with gravity loads by KDS 41 12 00, and with the strengths of the concrete and the bars it sizes the reinforcement of every beam and, on request, every column by KDS 14 20. Every analysis repeats seven independent checks before its results are shown, an eighth when gravity loads are combined, a ninth when beams are sized and a tenth when columns are.
 
 **Scope.** The frame is linear elastic with rigid floors. The CFD loads are mean loads from one steady field, raised in one ramp and held. For gusting wind or earthquakes, continue to the [time history analysis](time-history.md).
 
@@ -32,7 +32,7 @@ A vibration mode has no physical sign: the building swings both ways. So that tw
 
 1. Solve an STL case and open its results. Choose **Story loads**, upload a floor schedule and choose **Calculate story loads**.
 2. In **OpenSees frame analysis**, enter the column lines in case coordinates, the material and section sizes, the damping and the mass of each floor.
-3. Optionally enter a story drift limit in percent, the live loads and wind load multiplier of the [load combinations](#member-forces-with-gravity-loads), and the material strengths of the [beam reinforcement](#beam-reinforcement), then choose **Run frame analysis**.
+3. Optionally enter a story drift limit in percent, the live loads and wind load multiplier of the [load combinations](#member-forces-with-gravity-loads), and the material strengths of the [beam reinforcement](#beam-reinforcement) and the [column reinforcement](#column-reinforcement), then choose **Run frame analysis**.
 
 Each floor node in the schedule becomes a rigid floor. Columns stand at every crossing of the column lines and beams join neighbouring columns at each floor. The workspace runs up to 1,500 members and 4,000 time steps; the command line accepts up to 6,000 members.
 
@@ -53,6 +53,8 @@ Results and their inputs are saved in the case folder under `frame-analyses/`, n
 An analysis with load combinations adds an eighth check, **Gravity loads**: under the dead, live and roof live load, the columns of every story carry the floor loads above them, and both ends of every beam carry the load on that beam.
 
 An analysis that sizes the beams adds a ninth, **Beam design strength**: for every steel area it reports, Windforma works the design strength out again from the steel, by balancing the forces in the section, and that strength must equal the design moment to within 10⁻⁹.
+
+An analysis that also sizes the columns adds a tenth, **Column design strength**: for the governing load of every column, an independent integration over the outline of the compressed concrete, and over the bars one by one, must give the axial force and both moments of the design to within 10⁻⁶ of the strength of the plain section. In the bundled tower it is 4 × 10⁻¹⁶.
 
 The page also repeats the four pressure-transfer checks that tie the story loads to the OpenFOAM pressure field. [Pressure load transfer](structural-import.md)
 
@@ -144,13 +146,13 @@ What the combinations do not include:
 - Earthquake, snow, rain, earth pressure, temperature and construction loads, and the allowable stress combinations of 1.7.2. The earthquake combinations are part of the [seismic design values](time-history.md#member-forces-with-gravity-loads).
 - Pattern live loads that skip spans, which the concrete and steel design codes ask for; member P-δ and the P-Δ effect of the gravity loads, which are solved first-order.
 - **Creep, shrinkage and shoring.** The dead load is the worse of [two elastic analyses](#the-dead-load-placed-twice), in one step and floor by floor. The slow shortening of concrete columns over the years and the shores that load the floors below a fresh one are not modelled.
-- Member design, apart from the [reinforcement of concrete beams](#beam-reinforcement). Columns, steel members, connections and foundations stay with you.
+- Member design, apart from the [reinforcement of concrete beams](#beam-reinforcement) and [concrete columns](#column-reinforcement). Steel members, connections and foundations stay with you.
 
 The edition of KDS 41 12 00 was read from a copy of clause 1.7 that names no date: check the combinations against the edition you design to.
 
 ## Beam reinforcement
 
-For a reinforced concrete frame, Windforma can go one step past the forces and size the steel of every beam for the load combinations above. Under **Beam reinforcement (optional)**, enter four values from your drawings or your specification:
+For a reinforced concrete frame, Windforma can go one step past the forces and size the steel of every beam for the load combinations above. Under **Beam and column reinforcement (optional)**, enter four values from your drawings or your specification:
 
 | Entry | Meaning | Allowed |
 | --- | --- | --- |
@@ -233,10 +235,70 @@ What the beam design does not include:
 - **Serviceability.** Deflection and crack width.
 - **Torsion**, and the largest sagging moment where it lies to one side of midspan.
 - **Seismic detailing.** This analysis has wind and gravity only. A response spectrum analysis or a suite of records sizes the beams for the earthquake, with the [beam rules of KDS 14 20 80 for an intermediate moment frame](time-history.md#beam-reinforcement).
-- **Columns, joints, slabs and foundations.**
+- **Joints, slabs and foundations.** Columns have a [design of their own](#column-reinforcement).
 - Everything the [load combinations](#files-and-limits) leave out: other wind directions, pattern live loads, and the creep and shrinkage of the columns.
 
 The clauses were read from an online copy of the design standards kept by a third party, not from the official publisher: KDS 14 20 01 (2022), KDS 14 20 10 (2021), KDS 14 20 20 (2022), KDS 14 20 22 (2022) and KDS 14 20 30 (2021), by the years that copy gives. Check the rules against the edition you design to. The result is a check of required steel areas for one wind direction. It is not a set of drawings, and a licensed engineer has to review it before anything is built from it.
+
+## Column reinforcement
+
+With one more entry Windforma also sizes the columns. Under **Beam and column reinforcement (optional)**, below the four values of the beams, enter **how many main bars stand along each face** of a column, corners included: 4 gives twelve bars in all, 2 gives one in each corner. The strengths and the distance to the bar centre are those of the beams, so a column design always comes with a beam design. The column sizes are those of the frame model.
+
+A column is harder to judge than a beam. It is pressed by the weight above it and bent by the beams in two plan directions at once, and how much bending it can take depends on how hard it is pressed. A little compression helps, a lot of it hurts. For every story the page gives:
+
+- **Main bars**: the least total area of the upright bars with which every column carries its axial force and both bending moments together. No column gets less than 1 % of its section, and where that is enough the page shows how much of the strength is used.
+- **Ties**: the area of the legs of the closed bars that cross the column in one direction, per metre of height. They carry shear.
+- **Stability index Q**: how much the weight of the building pushes a leaning story further over. Above 0.05 the story counts as one that sways.
+- **Slenderness**: k·l<sub>u</sub>/r, the free height of the column measured by its thickness. Above 22 the column bends enough under its own load for the moments to be raised.
+- **Moments**: the largest factor by which the moments of a slender column were raised.
+
+![Column reinforcement of the bundled response spectrum analysis: the reading, the main bars, ties, stability index, slenderness and raised moments of every story, and the values behind them](images/workspace-column-design.jpg)
+
+### How the columns are sized
+
+Every column is checked at its top and its bottom, at the beam centre lines. For each load combination Windforma goes through the dead load of both analyses, each live load present and absent, and the wind present and absent, and takes the axial force and the two moments **of the same loading**. The largest axial force and the largest moment of a column rarely come together, and the smallest compression is often the worse case, so the largest values of the combination table are not mixed.
+
+| Step | Rule | Clause |
+| --- | --- | --- |
+| Bending and axial force | Equilibrium and strain compatibility of the whole section with a neutral axis at any angle, ε<sub>cu</sub> and the rectangular stress block of the beams, every bar at its own strain | KDS 14 20 20, 4.1.1 and 4.5 (3) |
+| Strength reduction | φ = 0.65 for a tied column in compression, rising to 0.85 once the outermost bar is tension-controlled | KDS 14 20 10, 4.2.3 |
+| Largest axial force | φP<sub>n,max</sub> = 0.80 φ [0.85 f<sub>ck</sub> (A<sub>g</sub> − A<sub>st</sub>) + f<sub>y</sub> A<sub>st</sub>] | KDS 14 20 20, Eq. (4.1-17) |
+| Least and most steel | 1 % and 8 % of the section. Columns above 4 % are counted, because lap splices are not allowed there | KDS 14 20 20, 4.3.2 (1) |
+| Does the story sway | Q = ΣP<sub>u</sub> Δ<sub>o</sub> / (V<sub>u</sub> l<sub>c</sub>). OpenSees solves the frame once more along X and along Y with 0.7 I<sub>g</sub> for the columns, 0.35 I<sub>g</sub> for the beams and E<sub>c</sub> of the concrete, under story forces in proportion to mass times height. Q ≤ 0.05 does not sway | KDS 14 20 20, Eq. (4.4-3) and 4.4.4 (2) |
+| Slenderness | l<sub>u</sub> is the story height less the beam depth and r = 0.3 h. k = 1.0 where the story does not sway; where it does, k comes from the usual alignment equation with the cracked stiffnesses and a restraint ratio of 1.0 at the fixed base. Up to 22 nothing is raised | KDS 14 20 20, 4.4.1 |
+| Raised for sway | The moments of the wind or the earthquake × δ<sub>s</sub> = 1 / (1 − Q) | KDS 14 20 20, Eq. (4.4-13) |
+| Raised for the column itself | The larger end moment × δ<sub>ns</sub> = 1 / (1 − P<sub>u</sub> / 0.75 P<sub>c</sub>), with P<sub>c</sub> = π² EI / l<sub>u</sub>² and EI = 0.4 E<sub>c</sub> I<sub>g</sub> / (1 + β<sub>dns</sub>). The moment is at least P<sub>u</sub> (15 + 0.03 h) mm, about one axis at a time | KDS 14 20 20, Eq. (4.4-5) to (4.4-11) |
+| Limit | A column whose moments would be raised by more than 1.4 is reported as too small | KDS 14 20 20, 4.4.2 (2) |
+| Shear in the concrete | V<sub>c</sub> = (1 + N<sub>u</sub> / 14 A<sub>g</sub>) √f<sub>ck</sub> b<sub>w</sub> d / 6 in compression, (1 + N<sub>u</sub> / 3.5 A<sub>g</sub>) with N<sub>u</sub> negative in tension. d reaches the centre of the bars in the far half of the section | KDS 14 20 22, Eq. (4.2-2) and (4.2-6) |
+| Ties for shear | The stirrup rules of the beams | KDS 14 20 22, 4.3 |
+| Tie spacing | Stated on the page: at most 16 main bar diameters, 48 tie diameters and half the smaller column width, which need not go below 200 mm | KDS 41 20 00, 4.3.1 |
+
+Where the code leaves room, Windforma takes the safe reading:
+
+- The two end moments are taken as bending the column into a single curve, the worst shape. The slenderness limit is then 22 and C<sub>m</sub> = 1.0 for every column.
+- For an earthquake analysis with P-Δ, the second-order effect is in the forces already and is counted again by δ<sub>s</sub>.
+- The concrete that the bars replace is taken off the force of every bar in compression, also of a bar outside the stress block.
+
+### The columns of the bundled example
+
+The columns are 700 × 700 mm with 4 bars along each face, twelve in all, 65 mm to the bar centre. None of the 90 needs more than the least steel, 4,900 mm². The hardest-worked is the inner column of the first story under 1.2D + 1.6L + 0.5L<sub>r</sub>, which carries 7,127 kN and no moment: φP<sub>n,max</sub> = 0.80 × 0.65 × [0.85 × 40 × (490,000 − 4,900) + 400 × 4,900] = 9,596 kN, so it uses 74 %.
+
+In the second story the factored weight gives Q = 0.076 along Y with the cracked stiffnesses, so the story sways. The inner column has beams on both sides, so k = 2.35 and k·l<sub>u</sub>/r = 2.35 × 3,300 / 210 = 36.9; an edge column with a beam on one side only has k = 3.19 and 50.2. Both are above 22. The sway moments are raised by 1 / (1 − 0.076) = 1.08 and all moments of the inner column by another 1.08, 1.17 together. In the first story Q = 0.042 and nothing is raised. In the wind analysis no column needs ties for shear.
+
+### Column file and limits
+
+`column-design.csv` on the result page, and `--format columns-csv` from the command line, list three rows for every column: axial force with bending, and the shear along X and along Y. Each row gives the load combination, the axial force, the moments before and after they are raised, the rule that set the value (`minimum`, `strength`, `axial_limit` or `none`), the required steel in mm² or mm²/m, the share of the strength used, the net tensile strain, the strength reduction factor, the effective length factors, slenderness and magnification factors, and whether the column is adequate and stable. A moment **along X** bends the column in the direction of X.
+
+What the column design does not include:
+
+- **The beams that carry the raised moments.** KDS 14 20 20, 4.4.7 (5) asks for beams designed for the raised end moments of the columns in a story that sways. The beam reinforcement above does not include that; the page states the largest factor.
+- **Bars.** Their size and number beyond the count along each face, whether they fit, splices and anchorage. All bars are equal and evenly spaced.
+- **Joints** between beams and columns, and torsion.
+- **Shear in both directions at once.** X and Y are checked one at a time.
+- **Round, hollow and spirally tied columns**, and columns with openings beside them.
+- Everything the load combinations and the [beam design](#beam-file-and-limits) leave out.
+
+The clauses come from the same third-party copy as those of the beams, with KDS 41 20 00 (2024) for the spacing of the ties. A licensed engineer has to review the result before anything is built from it.
 
 ## Command line
 
@@ -247,7 +309,7 @@ windforma analyze-frame \
   --drift-limit-pct 0.25 > frame-response.json
 ```
 
-Run `windforma analyze-frame --live-load 2.5 --roof-live-load 1 --wind-load-multiplier 2 --concrete-strength 40 --rebar-yield 400 --bar-centre 65` to reproduce the bundled tower; without the last three options it runs the same frame without the beam design, and without all six without load combinations. `--live-load` and `--wind-load-multiplier` go together, `--roof-live-load` defaults to zero and `--parking-or-assembly` keeps the factor of L at 1.0. `--concrete-strength`, `--rebar-yield` and `--bar-centre` go together and need the load combinations; `--stirrup-yield` defaults to the yield strength of the main bars, and has to be given when that is above 500 MPa. `--format history-csv` writes floor histories, `--format member-csv` writes the end forces of every column and beam, `--format combinations-csv` writes their load combinations and `--format beams-csv` the required reinforcement of every beam. `--require-within-limit` exits with status 2 when a story exceeds the drift limit. The workspace stores the command output unchanged, so both routes give byte-identical records for the same inputs on the same computer. Between computers the last digits can differ, and each analysis repeats its checks wherever it runs.
+Run `windforma analyze-frame --live-load 2.5 --roof-live-load 1 --wind-load-multiplier 2 --concrete-strength 40 --rebar-yield 400 --bar-centre 65 --column-bars 4` to reproduce the bundled tower; without the last option it leaves the columns out, without the last four it runs the same frame without any member design, and without all seven without load combinations. `--live-load` and `--wind-load-multiplier` go together, `--roof-live-load` defaults to zero and `--parking-or-assembly` keeps the factor of L at 1.0. `--concrete-strength`, `--rebar-yield` and `--bar-centre` go together and need the load combinations; `--stirrup-yield` defaults to the yield strength of the main bars, and has to be given when that is above 500 MPa. `--format history-csv` writes floor histories, `--format member-csv` writes the end forces of every column and beam, `--format combinations-csv` writes their load combinations, `--format beams-csv` the required reinforcement of every beam and `--format columns-csv` that of every column. `--column-bars`, from 2 to 12, needs the options of the beam design. `--require-within-limit` exits with status 2 when a story exceeds the drift limit. The workspace stores the command output unchanged, so both routes give byte-identical records for the same inputs on the same computer. Between computers the last digits can differ, and each analysis repeats its checks wherever it runs.
 
 ## Assumptions and limits
 

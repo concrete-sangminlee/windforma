@@ -4,7 +4,7 @@ from html import escape
 import json
 from urllib.parse import urlencode
 
-from . import workspace_beam_design
+from . import workspace_beam_design, workspace_column_design
 from .accidental_torsion import KEY as TORSION_KEY
 from .analysis_progress import spectrum_stages
 from .design_spectrum import TARGET_DAMPING
@@ -55,6 +55,7 @@ def run_spectrum(workspace, values, progress=""):
     design = design_choice(values)
     loads = gravity_choice(values, design)
     beams = workspace_beam_design.options(values, bool(loads), values.get("design_system", ""))
+    beams += workspace_column_design.options(values, beams)
     options = spectrum_values(values) + design + loads + beams + (["--drift-limit-pct", limit] if limit else [])
 
     def command(staging):
@@ -274,7 +275,8 @@ def check_grid(report):
                       'The forces OpenSees gives at the ends of the columns of every story, in every mode and every torsion '
                       'case, balance the floor forces above them: both shears, the torque and the overturning moment about '
                       f'both axes. Largest relative difference {errors["member_equilibrium_relative"]:.1e}.'))
-    items += [item for item in (check_item(report), workspace_beam_design.check_item(report)) if item]
+    items += [item for item in (check_item(report), workspace_beam_design.check_item(report),
+                          workspace_column_design.check_item(report)) if item]
     cells = []
     for key, label, text in items:
         passed = bool(checks.get(key))
@@ -301,7 +303,7 @@ def facts(report):
         ("Young’s modulus", f'{model["youngs_modulus_pa"] / 1e9:g} GPa · ν {model["poisson_ratio"]:g}'),
         ("Total mass", f"{mass / 1000:,.0f} t · weight {mass * GRAVITY_M_S2 / 1000:,.0f} kN"),
         ("Gravity", load),
-        *(row for row in (facts_row(report), workspace_beam_design.facts_row(report)) if row),
+        *(row for row in (facts_row(report), workspace_beam_design.facts_row(report), workspace_column_design.facts_row(report)) if row),
         ("Design spectrum", f'SDS {spectrum["sds_g"]:g} g · SD1 {spectrum["sd1_g"]:g} g · TL {spectrum["long_period_s"]:g} s · '
                             f'plateau from {0.2 * corner:.3f} s to {corner:.3f} s · {spectrum["damping_ratio"] * 100:g} % damping'),
         ("Directions", f"{scales} · each direction on its own"),
@@ -348,6 +350,8 @@ def downloads(base, report):
                if present(report) else ()),
              *(((workspace_beam_design.FILE, workspace_beam_design.FILE_LABEL, "CSV"),)
                if workspace_beam_design.present(report) else ()),
+             *(((workspace_column_design.FILE, workspace_column_design.FILE_LABEL, "CSV"),)
+               if workspace_column_design.present(report) else ()),
              (MODEL, "Building model", "JSON"))
     return "".join(f'<li><a href="{escape(base + joiner + "file=" + filename)}">{label} <span>{kind}</span></a></li>'
                    for filename, label, kind in files)
@@ -402,6 +406,7 @@ def render_spectrum(report, *, heading, back, base, digest, extra=""):
     {members_section(report)}
     {combinations_section(report)}
     {workspace_beam_design.design_section(report)}
+    {workspace_column_design.design_section(report)}
     {gravity_section(report)}
     <section class="diagnostics" aria-labelledby="checks-heading"><h2 id="checks-heading">Verification</h2>
       <p>The modal response is computed on the floor model and checked against OpenSees mode by mode. The combination rule

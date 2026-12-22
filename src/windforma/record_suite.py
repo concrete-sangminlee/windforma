@@ -6,10 +6,11 @@ from io import StringIO
 import json
 from math import fsum
 
-from . import accidental_torsion, load_combinations, member_forces, progress
+from . import accidental_torsion, load_combinations, member_forces, progress, rc_columns
 from .design_spectrum import (FACTOR_LIMITS, TARGET_DAMPING, combined_spectrum, design_spectrum, read_target, scaling_periods,
                               scaling_range)
-from .seismic_design import KEY as DESIGN_KEY, add_beam_design, design_values, read_beam_materials, read_design, require_suite
+from .seismic_design import (KEY as DESIGN_KEY, add_beam_design, add_column_design, design_values, read_beam_materials, read_design,
+                             require_suite)
 from .spectrum_analysis import checked_members, static_response
 from .time_history import (AXES, GRAVITY_KEY, GRAVITY_M_S2, LIMITS, SCALING_TOLERANCE, analyze_ground_motion, building_frame,
                            linear_model, oscillator_demand, read_building, read_ground_motion, reference_pattern, response_spectrum,
@@ -244,7 +245,7 @@ def each_record_scaling(first, rows, spectra):
 
 
 def analyze_suite(model_raw: bytes, suite, drift_limit_pct=None, target=None, scaling=SUITE_MEAN, keep=None,
-                  exchange=False, design=None, gravity_loads=None, beam_materials=None) -> dict:
+                  exchange=False, design=None, gravity_loads=None, beam_materials=None, column_bars=None) -> dict:
     import numpy as np
 
     model = read_building(model_raw)
@@ -259,6 +260,8 @@ def analyze_suite(model_raw: bytes, suite, drift_limit_pct=None, target=None, sc
         gravity_loads = load_combinations.read_gravity(gravity_loads)
     if beam_materials is not None:
         beam_materials = read_beam_materials(model, design, gravity_loads, beam_materials)
+    if column_bars is not None:
+        column_bars = rc_columns.read_inputs(model, beam_materials, column_bars)
     if scaling not in SCALING:
         raise ValueError("Scale the suite by its average spectrum or each record on its own")
     scales = model["record_scale"]
@@ -348,6 +351,11 @@ def analyze_suite(model_raw: bytes, suite, drift_limit_pct=None, target=None, sc
     if beam_materials is not None:
         add_beam_design(summary, model, beam_materials,
                         load_combinations.beam_totals(building_frame(model)[0], loads["floor_load_n_m2"]))
+    if column_bars is not None:
+        import openseespy.opensees as ops
+
+        add_column_design(summary, model, beam_materials, column_bars, rc_columns.stability(
+            ops, building_frame(model)[0], beam_materials["concrete_strength_mpa"]))
     summary["verified"] = all(checks.values())
     progress.report("report")
     return summary

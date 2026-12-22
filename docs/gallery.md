@@ -60,6 +60,12 @@ With the strengths of the concrete and the bars, a response spectrum analysis or
 
 ![Beam reinforcement of the bundled response spectrum analysis: the reading, the largest top steel, bottom steel and stirrups of every story with the combination behind each, and the rules of the intermediate moment frame](images/workspace-seismic-beam-design.jpg)
 
+## Column reinforcement
+
+With the number of bars along each column face, the same analyses also size every column for its axial force together with bending in both plan directions. Stories that sway are found with cracked stiffness, and the moments of slender columns are raised. The bundled 700 × 700 mm columns work with the least steel of 1 %, and the hardest-worked uses 74 % of its strength. [Column reinforcement](frame-analysis.md#column-reinforcement)
+
+![Column reinforcement of the bundled response spectrum analysis: the reading, the main bars, ties, stability index, slenderness and raised moments of every story, and the values behind them](images/workspace-column-design.jpg)
+
 ## Design spectrum of a site in Korea
 
 On the time history form, choose the seismic zone and the site class in place of S<sub>DS</sub> and S<sub>D1</sub>. For seismic zone I on site class S4 the effective ground acceleration is 0.22 g, the site coefficients are 1.36 and 1.96, and the design accelerations 0.4987 g and 0.2875 g. The result page lists every step with its clause in KDS 41 17 00:2022 and KDS 17 10 00:2024. [Design spectrum of a site in Korea](time-history.md#design-spectrum-of-a-site-in-korea)
