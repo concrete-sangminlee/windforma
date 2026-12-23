@@ -679,7 +679,7 @@ Every beam design for an earthquake comes with a check of all joints. The drawin
 
 | Rule | What Windforma does | Clause |
 | --- | --- | --- |
-| Stress in the beam bars | KDS 41 17 00 asks for the joint shear at the actual bending strength of the beams. Windforma takes the required steel at 1.25 f<sub>y</sub>, the assumption KDS 14 20 80 makes for special moment frames. It is not an upper limit | KDS 41 17 00, 9.5.3; KDS 14 20 80, 4.6.1 (1) |
+| Stress in the beam bars | KDS 41 17 00 asks for the joint shear at the actual bending strength of the beams or the columns. Windforma uses the beams, with the required steel at 1.25 f<sub>y</sub>, the assumption KDS 14 20 80 makes for special moment frames. It is not an upper limit | KDS 41 17 00, 9.5.3; KDS 14 20 80, 4.6.1 (1) |
 | Columns stronger than beams | The bending strengths of the columns above and below a joint should add up to more than those of the beams on both sides. At the roof only the column below counts | KDS 41 17 00, 9.5.1 (1) |
 | Where they are not | The columns get ties over their full height, no further apart than half the smaller column width, with at least one crosstie in each direction. That is allowed, not a failure | KDS 41 17 00, 9.5.1 (2) |
 | Ties in the joint | The least area of KDS 14 20 22, 4.10 (2), at the spacing of the column ends: 8 main bar diameters, 24 tie diameters, half the smaller column width and 300 mm. That spacing is Windforma's safe reading of "the same detail as the column end" | KDS 14 20 80, 4.3.5 (5); KDS 41 20 00, 4.3.2 (1) |

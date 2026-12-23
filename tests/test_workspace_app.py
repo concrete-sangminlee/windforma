@@ -2297,7 +2297,7 @@ class JointPageTests(unittest.TestCase):
             "wind": ("in story L09, along Y: a shear of <strong>823 kN</strong> against a design strength of 2,324 kN",
                      "The bars pull on one side of the beam and its concrete pushes back on the other",
                      "with nothing taken off for the column", "<dd>f<sub>y</sub> = 400 MPa</dd>", "<dd>up to D35, both ways</dd>",
-                     "KDS 14 20 22, 4.10 (1) asks that the shear from the moments passed on at a joint be considered",
+                     "KDS 14 20 22, 4.10 (1) asks that the column ties be designed for the shear from the moments passed on at a joint",
                      "no further apart than 16 main bar diameters, 48 tie diameters or 350 mm (that last limit need not go below 200 mm)",
                      "The seismic detailing of KDS 14 20 80 is not included."),
             "spectrum": ("The hardest-worked joint is on top of the column at (0, 0) m in story L02, along Y: a shear of <strong>1,404 "
@@ -2352,7 +2352,11 @@ class JointPageTests(unittest.TestCase):
                          "must have ties no further apart than <strong>350 mm</strong>"):
             self.assertIn(expected, section)
         self.assertNotIn("Every joint carries", section)
-        self.assertNotIn("Windforma recommends these ties", section)
+        for expected in ("At the other joints this can still change: the bars are not placed yet", "Every checked joint has room",
+                         '<span class="status review">Columns and beams not compared at 5 joints</span>',
+                         "because the joint is not checked or the steel of a column there is not known",
+                         "even a D10 hook is longer than the room for it inside the column"):
+            self.assertIn(expected, section)
 
     def test_a_frame_without_column_bars_asks_for_them(self):
         report, block = self.changed()
@@ -2368,6 +2372,18 @@ class JointPageTests(unittest.TestCase):
                          "<strong>No earthquake was analysed along Y</strong>"):
             self.assertIn(expected, section)
         self.assertNotIn("Columns ÷ beams", section)
+
+    def test_the_column_pushes_against_the_bars_that_pull(self):
+        report, block = self.changed()
+        entry = block["stories"][1]["utilization"]
+        part = block["joints"][entry["member"]][entry["direction"]]
+        figure = workspace_joint_design.joint_figure(report, block)
+        self.assertIn('<line class="joint-column" x1="234" y1="42" x2="194" y2="42"/>', figure)
+        part.update(beams=1, top_steel_mm2=600.0, bottom_steel_mm2=1800.0)
+        figure = workspace_joint_design.joint_figure(report, block)
+        self.assertIn('<line class="joint-column" x1="186" y1="42" x2="226" y2="42"/>', figure)
+        self.assertIn("the bottom bars pull with 900 kN", figure)
+        self.assertNotIn("Top bars", figure)
 
     def test_no_drawing_is_shown_when_no_joint_could_be_checked(self):
         report, block = self.changed("wind")

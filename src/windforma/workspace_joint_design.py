@@ -65,6 +65,9 @@ def verdict(block):
             notes.append(f'<span class="status review">Columns not stronger than the beams at {counts["weaker_columns"]}</span>')
         elif not counts["not_compared"]:
             notes.append('<span class="status within">Columns stronger than the beams</span>')
+        if counts.get("not_compared"):
+            notes.append('<span class="status review">Columns and beams not compared at '
+                         f'{plural(counts["not_compared"], "joint", "joints")}</span>')
     return f'<p class="drift-summary">{"".join(notes)}</p>'
 
 
@@ -90,8 +93,8 @@ def shear_sentence(report, block):
             f'<strong>{value * 100:.0f} %</strong>.')
     spare = extreme(block, "spare_steel_mm2", smallest=True)
     if spare[0] > 0:
-        text += (f' Every joint has room for at least <strong>{int(spare[0]):,} mm²</strong> more beam steel than the design asks for, '
-                 'slab bars beside the beam included.')
+        text += (f' Every {"checked " if not_checked(block) else ""}joint has room for at least <strong>{int(spare[0]):,} mm²</strong> '
+                 'more beam steel than the design asks for, top and bottom bars together and slab bars beside the beam included.')
     return text
 
 
@@ -111,9 +114,17 @@ def ratio_sentence(report, block):
         text += (f' Columns against beams, the lowest ratio of bending strengths is <strong>{value:.2f}</strong>, on top of '
                  f'{where(report, story, entry)}.')
     if counts["not_compared"]:
-        text += (f' {plural(counts["not_compared"], "joint has", "joints have")} no comparison, because the steel of a beam or a '
-                 'column there is not known: assume the closer ties for those columns.')
+        text += (f' {plural(counts["not_compared"], "joint has", "joints have")} no comparison, because the joint is not checked or the '
+                 'steel of a column there is not known: assume the closer ties for those columns.')
     return text
+
+
+def unshaken_sentence(block):
+    still = [axis.upper() for axis in AXES if block["directions_shaken"] and axis not in block["directions_shaken"]]
+    if not still:
+        return ""
+    return (f' <strong>No earthquake was analysed along {" and ".join(still)}</strong>, so the values along that direction do not show '
+            'how its joints stand an earthquake.')
 
 
 def reading(report, block):
@@ -129,10 +140,11 @@ def reading(report, block):
     if without_hook(block):
         along = " and ".join(axis.upper() for axis in without_hook(block))
         parts.append(f'<strong>No beam bar can be anchored at the edge columns along {along}</strong>: even a D10 hook is longer than '
-                     'the column is deep. Make the columns deeper.')
+                     'the room for it inside the column. Make the columns deeper.')
     if not parts:
         parts.append(f'All {counts["joints"]} joints carry the shear that the required beam steel puts on them.')
-    return "<p>" + " ".join(parts) + shear_sentence(report, block) + ratio_sentence(report, block) + "</p>"
+    return ("<p>" + " ".join(parts) + shear_sentence(report, block) + ratio_sentence(report, block) + unshaken_sentence(block)
+            + "</p>")
 
 
 def arrow(x, y, length, kind):
@@ -164,18 +176,19 @@ def joint_figure(report, block):
     spoken = []
     if both or top >= bottom:
         shapes.append(arrow(right, upper + 9, 74, "joint-bar"))
-        shapes.append(f'<text x="{right + REACH}" y="{upper - 9}" text-anchor="end">Top bars {kilo(top / 1000)}</text>')
+        shapes.append(f'<text x="{right + 10}" y="{upper - 9}">Top bars {kilo(top / 1000)}</text>')
         spoken.append(f"the top bars pull with {kilo(top / 1000)}")
     if both:
         shapes.append(arrow(left, lower - 9, -74, "joint-bar"))
-        shapes.append(f'<text x="{left - REACH - 14}" y="{lower + 19}">Bottom bars {kilo(bottom / 1000)}</text>')
+        shapes.append(f'<text x="{left - 10}" y="{lower + 19}" text-anchor="end">Bottom bars {kilo(bottom / 1000)}</text>')
         spoken.append(f"the bottom bars of the beam on the other side with {kilo(bottom / 1000)}")
     elif top < bottom:
         shapes.append(arrow(right, lower - 9, 74, "joint-bar"))
-        shapes.append(f'<text x="{right + REACH}" y="{lower + 19}" text-anchor="end">Bottom bars {kilo(bottom / 1000)}</text>')
+        shapes.append(f'<text x="{right + 10}" y="{lower + 19}">Bottom bars {kilo(bottom / 1000)}</text>')
         spoken.append(f"the bottom bars pull with {kilo(bottom / 1000)}")
     if part["column_shear_n"]:
-        shapes.append(arrow(cx + 24, 42, -48, "joint-column"))
+        sense = 1 if not both and top < bottom else -1
+        shapes.append(arrow(cx - sense * 24, 42, sense * 48, "joint-column"))
         shapes.append(f'<text x="{right + 10}" y="46">Column {kilo(part["column_shear_n"] / 1000)}</text>')
         spoken.append(f'the column takes {kilo(part["column_shear_n"] / 1000)} away')
     shapes.append(f'<line class="joint-cut" x1="{left}" y1="{cy}" x2="{right}" y2="{cy}"/>')
@@ -264,7 +277,8 @@ def hook_text(block):
                       f'<strong>no bar</strong> in the {hook["available_mm"]:,.0f} mm available')
     text = f'''<p><strong>Beam bars that end at an edge column.</strong> They turn into a 90° hook inside the column, and the
       hook needs length to hold: {by_axis(fits)} (KDS 14 20 52, 4.1.5{" and KDS 41 17 00, 9.5.4" if rules else ""}).'''
-    ties = [f'{block["hooks"][axis]["roof_ties_mm"]:.0f} mm along {axis.upper()}' for axis in AXES if block["hooks"][axis]["roof_ties_mm"]]
+    close = {axis: block["hooks"][axis]["roof_ties_mm"] for axis in AXES if block["hooks"][axis]["roof_ties_mm"]}
+    ties = [f"{spacing:.0f} mm along {axis.upper()}" for axis, spacing in close.items()]
     if ties:
         text += (f' At the roof the concrete around that hook is thinner than 70 mm at the sides and the top, so it needs ties no '
                  f'further apart than 3 bar diameters over its whole length: {" and ".join(ties)} for the bar above '
@@ -288,8 +302,9 @@ def strength_rule(block):
     weaker = block["counts"].get("weaker_columns")
     lead = ("Where the table shows a ratio that is not above 1, the columns on both sides of that joint must have" if weaker else
             "Where the columns are not stronger, they must have")
-    advice = ("" if weaker else " The bars are not placed yet, and every bar beyond the required area strengthens the beam: "
-                               "Windforma recommends these ties unless the ratio still holds with the placed bars and the slab bars.")
+    advice = (f'{" At the other joints this can still change: the bars" if weaker else " The bars"} are not placed yet, and every bar '
+              'beyond the required area strengthens the beam. Windforma recommends these ties unless the ratio still holds with the '
+              'placed bars and the slab bars.')
     return f'''<p><strong>Columns stronger than beams.</strong> In an earthquake the beams should give way before the columns, because
       a column that fails can bring a story down. {rule["code"]}, 9.5.1 (1) asks that the bending strengths of the columns
       above and below a joint add up to more than those of the beams on both sides; at the roof only the column below counts.
@@ -299,24 +314,21 @@ def strength_rule(block):
 
 def scope(report, block):
     if block["system"]:
-        demand = (f'KDS 41 17 00, 9.5.3 asks for the shear at the actual bending strength of the beams. Windforma takes the required '
-                  f'steel at {block["overstrength"]:g} f<sub>y</sub>, the assumption KDS 14 20 80, 4.6.1 (1) makes for special frames; it is '
-                  'not an upper limit. Main bars of an intermediate moment frame must be of a seismic grade such as SD400S '
-                  '(KDS 41 17 00, 9.3.1 (1)).')
+        demand = ('KDS 41 17 00, 9.5.3 asks for the shear at the actual bending strength of the beams or the columns. Windforma uses '
+                  f'the beams, with the required steel at {block["overstrength"]:g} f<sub>y</sub>, the assumption KDS 14 20 80, 4.6.1 (1) '
+                  'makes for special frames; it is not an upper limit. Main bars of an intermediate moment frame must be of a '
+                  'seismic grade such as SD400S (KDS 41 17 00, 9.3.1 (1)).')
     else:
-        demand = ('KDS 14 20 22, 4.10 (1) asks that the shear from the moments passed on at a joint be considered, for gravity, '
-                  'wind and earthquake, and gives neither a formula nor a strength. Windforma takes the required steel at '
-                  'f<sub>y</sub>; that and the strength below are its own choice, and a pass does not show that the joint survives '
-                  'beams that yield beyond that.')
-    shaken = block["directions_shaken"]
-    one = (f' <strong>No earthquake was analysed along {" and ".join(axis.upper() for axis in AXES if axis not in shaken)}</strong>, so '
-           'the values along that direction do not show how its joints stand an earthquake.' if shaken and len(shaken) < len(AXES) else "")
+        demand = ('KDS 14 20 22, 4.10 (1) asks that the column ties be designed for the shear from the moments passed on at a joint, '
+                  'for gravity, wind and earthquake, and gives neither a formula nor a strength. Windforma does not size the ties for '
+                  'it: it checks the concrete of the joint, with the required steel at f<sub>y</sub>. That and the strength below are '
+                  'its own choice, and a pass does not show that the joint survives beams that yield beyond that.')
     seismic = (' Whether the columns are stronger is compared with design strengths, the column at its weakest over the axial forces '
                'of the earthquake combinations, one direction at a time, and the beams with as much compression steel as helps '
                'them. KDS 14 20 80, 4.5.2 (2) also counts the slab bars within the flange; they are not in these values.'
                if block["system"] and compared(block) else "")
     wind = "" if DESIGN_KEY not in report else " The seismic detailing of KDS 14 20 80 is not included."
-    return demand, one + seismic + wind
+    return demand, seismic + wind + " The limits of the load combinations and of the beam reinforcement above apply here too."
 
 
 def design_section(report):
@@ -324,6 +336,8 @@ def design_section(report):
         return ""
     block = report[KEY]
     demand, rest = scope(report, block)
+    ratios = ("<strong>Columns ÷ beams</strong> compares their bending strengths: above 1 the columns are the stronger, with the "
+              "required steel only. " if compared(block) else "")
     figure = joint_figure(report, block)
     panel = f'<div class="panel padded reading-panel">{reading(report, block)}</div>'
     overview = f'<div class="joint-overview">{figure}{panel}</div>' if figure else panel
@@ -334,9 +348,9 @@ def design_section(report):
       <p>A joint is the block of concrete where a column and its beams cross. When the frame sways, the beam bars pull its
       top one way and its bottom the other, and the block between them can crack from corner to corner.
       <strong>Joint shear used</strong> is that force as a share of what the joint can carry.
-      <strong>Room for more beam steel</strong> is how much steel may still be added to the beams there before the joint is full:
-      compare it with the bars you place, because every bar beyond the required area adds to the shear.
-      {"<strong>Columns ÷ beams</strong> compares their bending strengths: above 1 the beams give way first. " if compared(block) else ""}Each
+      <strong>Room for more beam steel</strong> is how much steel may still be added to the beams there, top and bottom bars
+      together, before the joint is full: compare it with the bars you place, because every bar beyond the required area adds to the shear.
+      {ratios}Each
       value is the most critical of its story, for the joints on top of that story’s columns.</p>
       {story_table(block)}
       <div class="panel padded">{basis(block)}</div>

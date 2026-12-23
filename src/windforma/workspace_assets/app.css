@@ -1120,6 +1120,7 @@ button[aria-busy="true"] { opacity: .75; cursor: progress; }
   .chart-grid { grid-template-columns: 1fr 1fr; gap: .8rem; }
   .chart-grid > :only-child { grid-column: 1 / -1; }
   .torsion-overview, .joint-overview { grid-template-columns: 70mm minmax(0, 1fr); gap: .8rem; break-inside: avoid; }
+  .joint-overview { grid-template-columns: 90mm minmax(0, 1fr); }
   .chart-card { margin: 0; padding: .7rem .8rem; }
   .chart-plot { height: 42mm; }
   .chart-plot.is-tall { height: 74mm; }

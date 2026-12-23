@@ -328,7 +328,7 @@ A joint is the block of concrete where a column and its beams cross. When the bu
 Every beam design therefore comes with a check of all its joints; there is nothing more to enter. The page draws the hardest-worked joint with the forces on it and gives for every story:
 
 - **Joint shear used**: the force across the joint as a share of what the joint can carry. Above 100 % the column has to grow.
-- **Room for more beam steel**: how many mm² may still be added to the beams at the joint before it is full. The check knows only the required steel, and every bar you place beyond it pulls harder. Compare this number with the steel you add, slab bars beside the beam included.
+- **Room for more beam steel**: how many mm² may still be added to the beams at the joint before it is full. The check knows only the required steel, and every bar you place beyond it pulls harder. It is one amount for the top and the bottom bars together. Compare it with all the steel you add, slab bars beside the beam included.
 - **Columns ÷ beams**, for an earthquake analysis of an intermediate moment frame with a column design: the bending strengths of the columns at a joint against those of its beams. See [Columns stronger than beams](time-history.md#beam-column-joints).
 
 ![Joint check of the bundled response spectrum analysis: a drawing of the hardest-worked joint with the pull of the beam bars and the shear of the column, the joint shear used, the room for more beam steel and the column to beam strength ratio of every story, and the rules for ties and hooks](images/workspace-joint-design.jpg)
@@ -349,7 +349,7 @@ There is one joint on top of every column, and the X and the Y direction are che
 | Spacing of those ties | That of the column: 16 main bar diameters, 48 tie diameters and half the smaller column width, which need not go below 200 mm | KDS 41 20 00, 4.3.2 (1) |
 | Hooked beam bars | The largest bar whose 90° hook fits into an edge column with the bar centre at its far side: l<sub>dh</sub> = 0.24 f<sub>y</sub> d<sub>b</sub> / √f<sub>ck</sub>, at least 8 d<sub>b</sub> and 150 mm | KDS 14 20 52, 4.1.5 |
 
-**What the check does not prove.** The code gives no joint strength for a frame under wind, nor for an ordinary or an intermediate moment frame. The strength above is written for special moment frames, whose joints also carry far more hoops, often 5 to 10 times the least area that Windforma states. For wind, KDS 14 20 22, 4.10 (1) asks for the shear from the moments passed on at a joint to be considered and says neither how nor against what. Read the result as a first check: a joint that fails it needs a larger column, a joint that passes it still needs an engineer's eye.
+**What the check does not prove.** The code gives no joint strength for a frame under wind, nor for an ordinary or an intermediate moment frame. The strength above is written for special moment frames, whose joints also carry far more hoops, often 5 to 10 times the least area that Windforma states. For wind, KDS 14 20 22, 4.10 (1) asks for column ties designed for the shear from the moments passed on at a joint and gives neither a formula nor a strength. Windforma does not size the ties for it; it checks the concrete of the joint and states the least ties. Read the result as a first check: a joint that fails it needs a larger column, a joint that passes it still needs an engineer's eye.
 
 A joint is **not checked**, and never counts as passed, when
 
