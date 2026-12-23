@@ -6,7 +6,7 @@ import json
 from math import sqrt
 import unittest
 
-from windforma import load_combinations, member_forces, rc_beams, rc_columns, wind_combinations
+from windforma import load_combinations, member_forces, rc_beams, rc_columns, rc_joints, wind_combinations
 from windforma.cli import main
 from windforma.frame_analysis import GRAVITY_LIMIT, LIMITS, Frame, analyze_frame
 from windforma.load_combinations import DEAD, SEISMIC, WIND
@@ -431,11 +431,12 @@ class RecordedDesignTests(unittest.TestCase):
         block = RECORD[KEY]
         self.assertTrue(RECORD["verified"])
         self.assertTrue(RECORD["checks"][CHECK])
-        self.assertEqual(list(RECORD["checks"])[-3:], ["gravity_equilibrium", CHECK, rc_columns.CHECK])
+        self.assertEqual(list(RECORD["checks"])[-4:], ["gravity_equilibrium", CHECK, rc_columns.CHECK, rc_joints.CHECK])
         self.assertEqual(RECORD["errors"][ERROR], block["strength_relative"])
         self.assertLessEqual(block["strength_relative"], ROUND_TRIP_LIMIT)
         self.assertEqual(RECORD["tolerances"], {**LIMITS, "gravity_equilibrium_relative": GRAVITY_LIMIT, ERROR: ROUND_TRIP_LIMIT,
-                                                 rc_columns.ERROR: rc_columns.STRENGTH_LIMIT})
+                                                rc_columns.ERROR: rc_columns.STRENGTH_LIMIT,
+                                                rc_joints.ERROR: rc_joints.STRENGTH_LIMIT})
         self.assertEqual(block["inputs"], FRAME_BEAMS)
         self.assertEqual(block["combinations"], [row["equation"] for row in RECORD[load_combinations.DESIGN_KEY]["combinations"]])
         self.assertAlmostEqual(block["values"]["elastic_modulus_mpa"] * 1e6, RECORD["model"]["youngs_modulus_pa"],

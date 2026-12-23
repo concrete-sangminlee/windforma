@@ -4,7 +4,7 @@ import csv
 from io import StringIO
 from math import fsum
 
-from . import joint_moments, load_combinations, member_forces, rc_beams, rc_columns, rc_sections
+from . import joint_moments, load_combinations, member_forces, rc_beams, rc_columns, rc_joints, rc_sections
 from .accidental_torsion import KEY as TORSION_KEY, SUITE_DRIFT_KEY
 from .member_forces import AMPLIFIED_PART, KEY as MEMBERS_KEY, design_block, suite_design_block
 from .time_history import AXES, GRAVITY_M_S2
@@ -130,6 +130,22 @@ def column_design(report: dict, model: dict, materials: dict, bars: int, frame_s
 
 def add_column_design(report: dict, model: dict, materials: dict, bars: int, frame_state: dict) -> None:
     rc_columns.add_to(report, column_design(report, model, materials, bars, frame_state))
+
+
+def joint_design(report: dict, model: dict, frame_state: dict) -> dict:
+    cases, lateral = column_forces(report)
+    combos = load_combinations.factors(report[KEY][load_combinations.DESIGN_KEY]["live_load_factor"])
+    members = report[MEMBERS_KEY]
+    return rc_joints.design(members["columns"], members["beams"], model, report[rc_beams.KEY], frame_state["heights_m"],
+                            report.get(rc_columns.KEY), rc_columns.axial_range(cases, combos, lateral), report[KEY]["directions"])
+
+
+def add_joint_design(report: dict, model: dict, frame_state: dict) -> None:
+    rc_joints.add_to(report, joint_design(report, model, frame_state))
+
+
+def joint_csv(report: dict) -> str:
+    return rc_joints.design_csv(report[MEMBERS_KEY]["columns"], report[rc_joints.KEY])
 
 
 def column_csv(report: dict) -> str:

@@ -177,6 +177,11 @@ def compression(table: dict):
     return -(table["steady"][:, :, AXIAL] + np.where(sign == 0, pushed, sign * np.abs(pushed)))
 
 
+def axial_range(cases: dict, combos: list, lateral_sets) -> tuple:
+    pressed = compression(cases_of(cases, [(name, terms) for name, terms in combos if SEISMIC in terms], lateral_sets))
+    return pressed.min(axis=0), pressed.max(axis=0)
+
+
 def sway_state(table: dict, frame_state: dict, model: dict) -> dict:
     import numpy as np
 
@@ -333,6 +338,10 @@ def shear_rows(section, table: dict, axial, materials: dict, multiples) -> list:
     return rows
 
 
+def hoop_limit_mm(least_width_mm: float) -> float:
+    return min(HOOP_SPACING["width_share"] * least_width_mm, HOOP_SPACING["limit_mm"])
+
+
 def tie_rules(section, clear_lengths, rules) -> dict:
     least = min(section.width, section.depth)
     block = {"code": "KDS 41 20 00", "clause": "4.3.1", "spacing_bar_diameters": TIE_SPACING["bar_diameters"],
@@ -341,7 +350,7 @@ def tie_rules(section, clear_lengths, rules) -> dict:
     if rules is not None:
         block["frame_rules"] = {
             "code": rc_beams.SEISMIC_CODE, "system": rules, "shear_clause": "4.3.3 (3)", "seismic_shear_multiple": rc_beams.SHEAR_MULTIPLE,
-            "hoop_clause": "4.3.5 (2)", "hoop_spacing_limit_mm": min(HOOP_SPACING["width_share"] * least, HOOP_SPACING["limit_mm"]),
+            "hoop_clause": "4.3.5 (2)", "hoop_spacing_limit_mm": hoop_limit_mm(least),
             "hoop_spacing_bar_diameters": HOOP_SPACING["bar_diameters"], "hoop_spacing_tie_diameters": HOOP_SPACING["tie_diameters"],
             "hoop_zone_length_mm": max(HOOP_ZONE["clear_length_share"] * max(clear_lengths) * 1000.0, section.width, section.depth,
                                        HOOP_ZONE["least_mm"])}

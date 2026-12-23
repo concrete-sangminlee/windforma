@@ -11,6 +11,7 @@ from windforma.load_combinations import DEAD, DESIGN_KEY, KEY, LIVE, ROOF_LIVE, 
 from windforma.member_forces import BEAM_FORCES, COLUMN_FORCES, read
 from windforma.rc_beams import ERROR as BEAM_ERROR
 from windforma.rc_columns import ERROR as COLUMN_ERROR
+from windforma.rc_joints import ERROR as JOINT_ERROR
 from windforma.wind_combinations import (
     COMBINATIONS, EQUATIONS, MULTIPLIER, combination_csv, design_block, envelope, read_inputs, wind_forces,
 )
@@ -134,7 +135,8 @@ class RecordedCombinationTests(unittest.TestCase):
         self.assertTrue(RECORD["verified"])
         self.assertTrue(RECORD["checks"]["gravity_equilibrium"])
         self.assertLessEqual(RECORD["errors"]["gravity_equilibrium_relative"], GRAVITY_LIMIT)
-        self.assertEqual({key: value for key, value in RECORD["tolerances"].items() if key not in (BEAM_ERROR, COLUMN_ERROR)},
+        self.assertEqual({key: value for key, value in RECORD["tolerances"].items()
+                          if key not in (BEAM_ERROR, COLUMN_ERROR, JOINT_ERROR)},
                          {**LIMITS, "gravity_equilibrium_relative": GRAVITY_LIMIT})
         self.assertEqual((combos[MULTIPLIER], combos["live_load_factor"], loads["inputs"]),
                          (FRAME_COMBINATION[MULTIPLIER], 0.5, {key: FRAME_COMBINATION[key] for key in loads["inputs"]}))

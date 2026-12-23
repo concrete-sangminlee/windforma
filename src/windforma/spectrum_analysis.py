@@ -9,7 +9,7 @@ from . import accidental_torsion, load_combinations, member_forces, p_delta, pro
 from .design_spectrum import TARGET_DAMPING, design_spectrum, number
 from .drift_check import DriftLimitError
 from .frame_analysis import drift_fields, modal_rows
-from .seismic_design import (CLOSE_PERIODS, KEY as DESIGN_KEY, MODAL_MASS_SHARE, add_beam_design, add_column_design,
+from .seismic_design import (CLOSE_PERIODS, KEY as DESIGN_KEY, MODAL_MASS_SHARE, add_beam_design, add_column_design, add_joint_design,
                              read_beam_materials, read_design, spectrum_design_values)
 from .site_spectrum import SITE_KEY, SPECTRUM_KEYS, from_site
 from .time_history import AXES, GRAVITY_KEY, GRAVITY_M_S2, LIMITS, building_frame, linear_model, read_building, reference_pattern
@@ -309,6 +309,7 @@ def analyze_response_spectrum(model_raw: bytes, spectrum, combination=CQC, drift
                         load_combinations.beam_totals(frame, gravity_block["floor_load_n_m2"]), frame_state)
         if column_bars is not None:
             add_column_design(report, model, beam_materials, column_bars, frame_state)
+        add_joint_design(report, model, frame_state)
     progress.report("report")
     return report
 

@@ -396,6 +396,14 @@ jobs:
           python -m unittest discover -s tests -p test_member_forces.py -v
           python -m unittest discover -s tests -p test_load_combinations.py -v
           python -m unittest discover -s tests -p test_site_spectrum.py -v
+      - name: Reproduce the beam, column and joint designs against OpenSees and hand calculations
+        run: |
+          python -m unittest discover -s tests -p test_wind_combinations.py -v
+          python -m unittest discover -s tests -p test_joint_moments.py -v
+          python -m unittest discover -s tests -p test_rc_beams.py -v
+          python -m unittest discover -s tests -p test_seismic_beams.py -v
+          python -m unittest discover -s tests -p test_rc_columns.py -v
+          python -m unittest discover -s tests -p test_rc_joints.py -v
       - name: Solve matched scenes and verify exported structural loads in OpenSees through the browser
         run: |
           python scripts/check-workspace-browser.py runs/ci-workspace \

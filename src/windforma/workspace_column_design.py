@@ -8,6 +8,7 @@ from .load_combinations import DESIGN_KEY
 from .member_forces import KEY as MEMBERS_KEY
 from .rc_beams import JOINTS_KEY, KEY as BEAMS_KEY
 from .rc_columns import AXES, AXIAL_LIMIT, CHECK, ERROR, FILE, KEY, MINIMUM, NONE, SWAY_LIMIT, TIES
+from .rc_joints import KEY as JOINT_CHECK_KEY
 from .rc_sections import PHI_SHEAR
 
 
@@ -223,9 +224,19 @@ def scope(report):
     elif raised > 1:
         beams = (f' <strong>The beams are not raised with the columns</strong>: 4.4.7 (5) asks for beams that carry the raised '
                  f'end moments of the columns, up to × {raised:.2f} here, and the beam reinforcement above does not include that.')
-    frame = (' The strong-column rule of special moment frames does not apply to the systems this check accepts.' if seismic
-             else ' The seismic detailing of KDS 14 20 80 is not included.')
-    return beams + frame
+    if not seismic:
+        return beams + ' The seismic detailing of KDS 14 20 80 is not included.'
+    if "frame_rules" not in report[KEY]["ties"]:
+        return beams + (' KDS 41 17 00, 9.5.1 asks for columns stronger than the beams in intermediate and special moment frames, '
+                        'not in an ordinary one.')
+    if JOINT_CHECK_KEY in report:
+        return beams + ' Whether the columns are stronger than the beams (KDS 41 17 00, 9.5.1) is compared under the joints below.'
+    return beams + (' <strong>Whether the columns are stronger than the beams is not compared</strong> (KDS 41 17 00, 9.5.1): this '
+                    'result was saved before Windforma checked the joints. Analyse again to include it.')
+
+
+def joints_left_out(report):
+    return "" if JOINT_CHECK_KEY in report else "the beam-column joints, "
 
 
 def design_section(report):
@@ -260,8 +271,8 @@ def design_section(report):
       of {limit["base_restraint"]:g} at the fixed base. Where the analysis itself includes P-Δ, that effect is counted twice, on
       the safe side. Shear is checked along X and along Y one at a time, with the axial force of the same loading: the concrete
       by Eq. (4.2-2) in compression and Eq. (4.2-6) in tension, the ties by Eq. (4.3-3), φ {PHI_SHEAR:g}. Not included: the
-      number and size of the bars beyond their area, whether they fit between each other, splices, the beam-column joints,
-      torsion, and shear in both directions at once.{scope(report)} The limits of the load combinations and of the beam reinforcement above
+      number and size of the bars beyond their area, whether they fit between each other, splices, {joints_left_out(report)}torsion,
+      and shear in both directions at once.{scope(report)} The limits of the load combinations and of the beam reinforcement above
       apply here too.</p></section>'''
 
 
