@@ -15,8 +15,8 @@ import unittest
 from unittest.mock import patch
 
 from windforma import (
-    desktop, foam_docker, rc_beams, rc_columns, system_check, wind_combinations, workspace_beam_design, workspace_column_design,
-    workspace_frame, workspace_spectrum, workspace_suite, workspace_time_history,
+    desktop, foam_docker, rc_beams, rc_columns, rc_joints, system_check, wind_combinations, workspace_beam_design, workspace_column_design,
+    workspace_frame, workspace_joint_design, workspace_spectrum, workspace_suite, workspace_time_history,
 )
 from windforma.config import Job
 from windforma.frame_analysis import MAX_LINES
@@ -27,7 +27,7 @@ from windforma.workspace import workspace_server
 from windforma.accidental_torsion import KEY as TORSION_KEY
 from windforma.load_combinations import DESIGN_KEY as COMBINATIONS_KEY, KEY as GRAVITY_KEY, combination_csv
 from windforma.member_forces import KEY as MEMBERS_KEY, history_member_csv, member_csv, suite_member_csv
-from windforma.seismic_design import KEY as DESIGN_KEY, beam_csv, column_csv, design_csv, spectrum_design_values
+from windforma.seismic_design import KEY as DESIGN_KEY, beam_csv, column_csv, design_csv, joint_csv, spectrum_design_values
 from windforma.site_spectrum import SITE_KEY, site_spectrum
 from windforma.spectrum_analysis import modes_csv, story_csv
 from windforma.time_history import read_building
@@ -215,6 +215,10 @@ class ServerTests(unittest.TestCase):
             self.assertEqual((status, body.decode()),
                              (200, rc_columns.design_csv(RECORD["members"]["columns"], RECORD[rc_columns.KEY])))
             self.assertIn("column-design.csv", headers["Content-Disposition"])
+            status, headers, body = workspace.get("/example/frame-analysis?file=joint-design.csv")
+            self.assertEqual((status, body.decode()),
+                             (200, rc_joints.design_csv(RECORD["members"]["columns"], RECORD[rc_joints.KEY])))
+            self.assertIn("joint-design.csv", headers["Content-Disposition"])
             page = workspace.get("/example/frame-analysis")[2].decode()
             for expected in ('aria-labelledby="combinations-heading"', "Member forces with gravity loads",
                              'href="/example/frame-analysis?file=load-combinations.csv"',
@@ -222,7 +226,9 @@ class ServerTests(unittest.TestCase):
                              'aria-labelledby="beams-heading"', 'href="/example/frame-analysis?file=beam-design.csv"',
                              "Required reinforcement of every beam", "Beam design strength · passed",
                              'aria-labelledby="columns-heading"', 'href="/example/frame-analysis?file=column-design.csv"',
-                             "Required reinforcement of every column", "Column design strength · passed"):
+                             "Required reinforcement of every column", "Column design strength · passed",
+                             'aria-labelledby="joints-heading"', 'href="/example/frame-analysis?file=joint-design.csv"',
+                             "Check of every beam-column joint", "Joint design strength · passed"):
                 self.assertIn(expected, page)
             self.assertLess(page.index('id="combinations-heading"'), page.index('id="beams-heading"'))
             self.assertLess(page.index('id="beams-heading"'), page.index('id="checks-heading"'))
@@ -321,7 +327,8 @@ class ServerTests(unittest.TestCase):
             self.assertIn(f'href="{base}?file=design-values.csv"', page)
             for filename, content in ((MEMBER_FILE, suite_member_csv(summary, summary[DESIGN_KEY])),
                                       (workspace_spectrum.COMBINATION_FILE, combination_csv(summary, summary[DESIGN_KEY])),
-                                      (workspace_beam_design.FILE, beam_csv(summary)), (workspace_column_design.FILE, column_csv(summary))):
+                                      (workspace_beam_design.FILE, beam_csv(summary)), (workspace_column_design.FILE, column_csv(summary)),
+                                      (workspace_joint_design.FILE, joint_csv(summary))):
                 status, headers, body = workspace.get(f"{base}?file={filename}")
                 self.assertEqual(status, 200)
                 self.assertIn(filename, headers["Content-Disposition"])
@@ -358,7 +365,8 @@ class ServerTests(unittest.TestCase):
                                       (spectrum.DESIGN_FILE, design_csv(record)),
                                       (MEMBER_FILE, member_csv(record, record[DESIGN_KEY])),
                                       (workspace_spectrum.COMBINATION_FILE, combination_csv(record, record[DESIGN_KEY])),
-                                      (workspace_beam_design.FILE, beam_csv(record)), (workspace_column_design.FILE, column_csv(record))):
+                                      (workspace_beam_design.FILE, beam_csv(record)), (workspace_column_design.FILE, column_csv(record)),
+                                      (workspace_joint_design.FILE, joint_csv(record))):
                 status, headers, body = workspace.get(f"{base}?file={filename}")
                 self.assertEqual(status, 200)
                 self.assertIn(filename, headers["Content-Disposition"])
@@ -486,7 +494,8 @@ class ServerTests(unittest.TestCase):
             sized = json.loads(workspace.get(headers["Location"] + "&data=1")[2])
             block = sized[rc_beams.KEY]
             self.assertTrue(sized["verified"], sized["checks"])
-            self.assertEqual((list(sized["checks"])[-1], list(sized)[-1]), (rc_columns.CHECK, rc_columns.KEY))
+            self.assertEqual((list(sized["checks"])[-2:], list(sized)[-2:]),
+                             ([rc_columns.CHECK, rc_joints.CHECK], [rc_columns.KEY, rc_joints.KEY]))
             self.assertEqual(sized[rc_columns.KEY]["inputs"], {**block["inputs"], "bars_per_face": 4})
             self.assertEqual(block["inputs"], {"concrete_strength_mpa": 40.0, "rebar_yield_mpa": 500.0, "stirrup_yield_mpa": 400.0,
                                                "bar_centre_mm": 60.0})
@@ -508,7 +517,10 @@ class ServerTests(unittest.TestCase):
             self.assertEqual(workspace.get(f"{location}&file={workspace_beam_design.FILE}")[0], 400)
             self.assertIn('<h2 id="columns-heading">Column reinforcement</h2>', page)
             self.assertEqual(workspace.get(headers["Location"] + f"&file={workspace_column_design.FILE}")[2].decode(), column_csv(sized))
+            self.assertEqual(workspace.get(headers["Location"] + f"&file={workspace_joint_design.FILE}")[2].decode(), joint_csv(sized))
+            self.assertIn('<h2 id="joints-heading">Beam-column joints</h2>', page)
             self.assertEqual(workspace.get(f"{location}&file={workspace_column_design.FILE}")[0], 400)
+            self.assertEqual(workspace.get(f"{location}&file={workspace_joint_design.FILE}")[0], 400)
             folder = workspace_time_history.saved_folder(Path(root), spectrum.STORE, key)
             (folder / spectrum.MODEL).write_bytes(b"{}")
             self.assertEqual(workspace.get(f"{location}&file={spectrum.MODEL}")[0], 400)
@@ -743,7 +755,8 @@ class ServerTests(unittest.TestCase):
             self.assertEqual(status, 303)
             sized = json.loads(workspace.get(headers["Location"] + "&data=1")[2])
             self.assertTrue(sized["verified"], sized["checks"])
-            self.assertEqual((list(sized["checks"])[-1], list(sized)[-1]), (rc_columns.CHECK, rc_columns.KEY))
+            self.assertEqual((list(sized["checks"])[-2:], list(sized)[-2:]),
+                             ([rc_columns.CHECK, rc_joints.CHECK], [rc_columns.KEY, rc_joints.KEY]))
             self.assertNotIn(rc_beams.RULES_KEY, sized[rc_beams.KEY])
             self.assertNotIn("frame_rules", sized[rc_columns.KEY]["ties"])
             self.assertEqual(sized[rc_columns.KEY]["section"]["bars"], 8)
@@ -757,6 +770,8 @@ class ServerTests(unittest.TestCase):
                 self.assertNotIn(missing, page)
             self.assertEqual(workspace.get(headers["Location"] + f"&file={workspace_beam_design.FILE}")[2].decode(), beam_csv(sized))
             self.assertEqual(workspace.get(headers["Location"] + f"&file={workspace_column_design.FILE}")[2].decode(), column_csv(sized))
+            self.assertEqual(workspace.get(headers["Location"] + f"&file={workspace_joint_design.FILE}")[2].decode(), joint_csv(sized))
+            self.assertIn('<h2 id="joints-heading">Beam-column joints</h2>', page)
             for message, values in (("Load combinations need the design member forces", {**design, "live_load": "2.5"}),
                                     ("Enter the live load of the floors", {**code, "roof_live_load": "1"}),
                                     ("needs a reinforced concrete moment frame", {**loaded, **BEAM_FORM}),
@@ -949,17 +964,19 @@ class ResponseSpectrumPageTests(unittest.TestCase):
                          "/example/response-spectrum?file=modal-response.csv", "/example/response-spectrum?file=design-values.csv",
                          "2 × 2 bays · 10 stories · design spectrum SDS 0.5 g, SD1 0.3 g along X and Y", "<p>extra</p>"):
             self.assertIn(expected, page)
-        self.assertEqual((page.count('data-state="passed"'), page.count('data-state="review"')), (10 + 9, 0))
+        self.assertEqual((page.count('data-state="passed"'), page.count('data-state="review"')), (10 + 10, 0))
         shown = sum(row["effective_mass_ratio"] >= workspace_spectrum.SHOWN_MASS_SHARE for row in x["modes"] + y["modes"])
-        modes, stories, torsion, design, members, combinations, beams, columns, checks = (page.index(f'id="{name}-heading"') for name in (
-            "modes", "stories", "torsion", "design", "members", "combinations", "beams", "columns", "gravity"))
+        modes, stories, torsion, design, members, combinations, beams, columns, joints, checks = (page.index(f'id="{name}-heading"') for name in (
+            "modes", "stories", "torsion", "design", "members", "combinations", "beams", "columns", "joints",
+            "gravity"))
         self.assertEqual(page.count('<tr><th scope="row">', modes, stories), shown)
         self.assertEqual(page.count('<tr><th scope="row">', stories, torsion), len(report["levels"]))
         self.assertEqual(page.count('<tr><th scope="row">', torsion, design), len(report["levels"]))
         self.assertEqual(page.count('<tr><th scope="row">', members, combinations), len(report["levels"]))
         self.assertEqual(page.count('<tr><th scope="row">', combinations, beams), len(report["levels"]))
         self.assertEqual(page.count('<tr><th scope="row">', beams, columns), len(report["levels"]))
-        self.assertEqual(page.count('<tr><th scope="row">', columns, checks), len(report["levels"]))
+        self.assertEqual(page.count('<tr><th scope="row">', columns, joints), len(report["levels"]))
+        self.assertEqual(page.count('<tr><th scope="row">', joints, checks), len(report["levels"]))
         for expected in ("Seismic member forces in two directions", "KDS 41 17 00:2022 §8.1.3.3",
                          "Member forces · passed", "/example/response-spectrum?file=member-forces.csv",
                          "only the design member forces above combine the two directions",
@@ -1230,8 +1247,8 @@ class RecordSuitePageTests(unittest.TestCase):
             self.assertIn(expected, page)
         self.assertEqual(page.count('<span class="status passed">Passed</span>'), 7)
         self.assertEqual(page.count('<th scope="row">Synthetic '), 7)
-        self.assertEqual((page.count('data-state="passed"'), page.count('data-state="review"')), (12, 2))
-        self.assertEqual(page.count('<th scope="row">L'), 8 * len(summary["levels"]))
+        self.assertEqual((page.count('data-state="passed"'), page.count('data-state="review"')), (13, 2))
+        self.assertEqual(page.count('<th scope="row">L'), 9 * len(summary["levels"]))
         self.assertNotIn("This suite holds", page)
         self.assertNotIn("<a href=\"/time-history?suite", page)
         linked = self.render(summary, lambda index: f"/time-history?suite=key&record={index + 1}", False)
@@ -1834,7 +1851,7 @@ class FrameFormTests(unittest.TestCase):
         self.assertIn("All verification checks passed", page)
         self.assertIn("The pressure case has changed", page)
         self.assertEqual(page.count("data-show-mode="), len(RECORD["modes"]))
-        self.assertEqual(page.count('<th scope="row">L'), 5 * len(RECORD["levels"]))
+        self.assertEqual(page.count('<th scope="row">L'), 6 * len(RECORD["levels"]))
         self.assertNotIn(' style="', page)
         for expected in (
                 'aria-labelledby="combinations-heading"', "The largest column compression is <strong>7,127 kN</strong>",
@@ -2124,7 +2141,7 @@ class SeismicBeamPageTests(unittest.TestCase):
                         "stirrups no further apart than\n      317.5 mm, half of d (4.3.4 (3)).",
                         "where you place more top steel at a column than is required, take a third and a\n      fifth of its "
                         "strength again.",
-                        "of KDS 14 20 80 the grade of the main bars (4.1.5), the joints (4.3.5), and the shear "
+                        "of KDS 14 20 80 the grade of the main bars (4.1.5) and the shear "
                         "from the flexural strength of the bars placed, which 4.3.3 (2) allows in place of the doubled earthquake "
                         "load.",
                         "Whether an intermediate moment frame may be used for this building is not checked: KDS 14 20 80, "
@@ -2264,6 +2281,104 @@ class SeismicBeamPageTests(unittest.TestCase):
                 options(*arguments)
 
 
+class JointPageTests(unittest.TestCase):
+    RECORDS = {name: json.loads(path.read_bytes()) for name, path in (("wind", FRAME_RECORD), ("spectrum", SPECTRUM_RECORD),
+                                                                      ("suite", SUITE_RECORD))}
+
+    def section(self, report):
+        return " ".join(workspace_joint_design.design_section(report).split())
+
+    def changed(self, name="spectrum"):
+        report = json.loads(json.dumps(self.RECORDS[name]))
+        return report, report[rc_joints.KEY]
+
+    def test_each_record_shows_its_joints(self):
+        lines = {
+            "wind": ("in story L09, along Y: a shear of <strong>823 kN</strong> against a design strength of 2,324 kN",
+                     "The bars pull on one side of the beam and its concrete pushes back on the other",
+                     "with nothing taken off for the column", "<dd>f<sub>y</sub> = 400 MPa</dd>", "<dd>up to D35, both ways</dd>",
+                     "KDS 14 20 22, 4.10 (1) asks that the shear from the moments passed on at a joint be considered",
+                     "no further apart than 16 main bar diameters, 48 tie diameters or 350 mm (that last limit need not go below 200 mm)",
+                     "The seismic detailing of KDS 14 20 80 is not included."),
+            "spectrum": ("The hardest-worked joint is on top of the column at (0, 0) m in story L02, along Y: a shear of <strong>1,404 "
+                         "kN</strong> against a design strength of 2,324 kN, <strong>60 %</strong>.",
+                         "room for at least <strong>1,840 mm²</strong> more beam steel", "less what the column above takes away",
+                         "the lowest ratio of bending strengths is <strong>1.75</strong>", "Top bars 1,250 kN", "Bottom bars 400 kN",
+                         "Column 246 kN", "<dd>1.25 f<sub>y</sub> = 500 MPa</dd>", "<dd>up to D25, both ways</dd>"),
+            "suite": ("less what the column above takes away", "Columns stronger than the beams</span>")}
+        for name, report in self.RECORDS.items():
+            section = self.section(report)
+            with self.subTest(record=name):
+                for expected in (*lines[name], '<h2 id="joints-heading">Beam-column joints</h2>',
+                                 '<span class="status within">Every joint carries the shear of the required beam steel</span>',
+                                 "All 90 joints carry the shear that the required beam steel puts on them.",
+                                 "<dd>700 × 700 mm, both ways</dd>", "<dd>692 mm²/m, both ways</dd>", 'role="img"',
+                                 "often 5 to 10 times the least area shown here"):
+                    self.assertIn(expected, section)
+                self.assertEqual(section.count('<tr><th scope="row">L'), len(report["levels"]))
+                for missing in ("Joints to review", ' style="', "None", "No earthquake was analysed"):
+                    self.assertNotIn(missing, section)
+                for seismic in ("Columns ÷ beams", "<strong>Columns stronger than beams.</strong>", "9.5.3", "no further apart than 8 main"):
+                    self.assertEqual(seismic in section, name != "wind")
+                self.assertEqual(workspace_joint_design.facts_row(report)[0], "Joint check")
+                self.assertIn(f'{report["errors"][rc_joints.ERROR]:.1e}', workspace_joint_design.check_item(report)[2])
+                plain = {key: value for key, value in report.items() if key != rc_joints.KEY}
+                self.assertEqual((workspace_joint_design.design_section(plain), workspace_joint_design.facts_row(plain),
+                                  workspace_joint_design.check_item(plain)), ("", None, None))
+
+    def test_joints_that_fail_or_were_not_checked_are_explained(self):
+        report, block = self.changed()
+        block["counts"].update(inadequate=2, no_beam_steel=1, sways_too_far=3, weaker_columns=4, not_compared=5)
+        block["stories"][0].update(inadequate=2, not_checked=1)
+        block["stories"][1].update(utilization=None, spare_steel_mm2=None, strength_ratio=None, not_checked=3)
+        block["stories"][9].update(weaker_columns=4)
+        block["stories"][9]["strength_ratio"]["value"] = 0.87
+        block["hooks"]["x"].update(largest_bar=None, length_mm=None)
+        block["hooks"]["y"].update(roof_ties_mm=76.2)
+        block["beam_wider_than_column"]["y"] = True
+        section = self.section(report)
+        for expected in ('<span class="status exceeded">2 of 90 joints need a larger column</span>',
+                         '<span class="status exceeded">No hooked beam bar fits in the column</span>',
+                         '<span class="status review">4 of 90 joints not checked</span>',
+                         '<span class="status review">Columns not stronger than the beams at 4</span>',
+                         "<strong>1 joint is not checked</strong>: a beam that meets there needs a larger section",
+                         "<strong>3 joints are not checked</strong>: a story next to it sways beyond the limit",
+                         "No beam bar can be anchored at the edge columns along X", "At <strong>4 joints</strong> the columns are not stronger",
+                         "is <strong>0.87</strong>", "5 joints have no comparison", "<td>2 over the limit, 1 not checked</td>",
+                         "<td>0.87<small>4 joints not above 1</small></td>", "<td>Not compared</td>",
+                         "<td>Not checked</td><td>Not checked</td>", "none fits along X · up to D25 along Y",
+                         "<strong>no bar</strong> in the 615 mm available along X", "76 mm along Y for the bar above",
+                         "<strong>The beams along Y are wider than the column.</strong>",
+                         "must have ties no further apart than <strong>350 mm</strong>"):
+            self.assertIn(expected, section)
+        self.assertNotIn("Every joint carries", section)
+        self.assertNotIn("Windforma recommends these ties", section)
+
+    def test_a_frame_without_column_bars_asks_for_them(self):
+        report, block = self.changed()
+        del report[rc_columns.KEY]
+        for key in ("weaker_columns", "not_compared"):
+            del block["counts"][key]
+        for row in block["stories"]:
+            del row["strength_ratio"], row["weaker_columns"]
+        block["directions_shaken"] = ["x"]
+        section = self.section(report)
+        for expected in ('<span class="status review">Columns and beams not compared</span>',
+                         "enter the main bars along each column face to have it worked out",
+                         "<strong>No earthquake was analysed along Y</strong>"):
+            self.assertIn(expected, section)
+        self.assertNotIn("Columns ÷ beams", section)
+
+    def test_no_drawing_is_shown_when_no_joint_could_be_checked(self):
+        report, block = self.changed("wind")
+        for row in block["stories"]:
+            row.update(utilization=None, spare_steel_mm2=None, not_checked=9)
+        block["counts"]["no_beam_steel"] = 90
+        section = self.section(report)
+        self.assertNotIn("<svg", section)
+        self.assertIn("90 joints are not checked", section)
+
+
 class ColumnPageTests(unittest.TestCase):
     RECORDS = {name: json.loads(path.read_bytes()) for name, path in (("wind", FRAME_RECORD), ("spectrum", SPECTRUM_RECORD),
                                                                       ("suite", SUITE_RECORD))}
@@ -2300,8 +2415,17 @@ class ColumnPageTests(unittest.TestCase):
                 self.assertEqual((workspace_column_design.design_section(plain), workspace_column_design.facts_row(plain),
                                   workspace_column_design.check_item(plain)), ("", None, None))
                 beams = workspace_beam_design.design_section(plain)
-                self.assertEqual("the columns and the joints (4.3.5)" in beams, name != "wind")
-                self.assertNotIn("the columns and the joints (4.3.5)", workspace_beam_design.design_section(report))
+                self.assertEqual("the grade of the main bars (4.1.5), the columns and the shear" in beams, name != "wind")
+                earlier = {key: value for key, value in plain.items() if key != rc_joints.KEY}
+                self.assertEqual("the columns, the joints (4.3.5) and the shear" in workspace_beam_design.design_section(earlier),
+                                 name != "wind")
+                self.assertNotIn("the joints (4.3.5)", workspace_beam_design.design_section(report))
+                self.assertNotIn("the beam-column joints", section)
+                earlier = " ".join(workspace_column_design.design_section(
+                    {key: value for key, value in report.items() if key != rc_joints.KEY}).split())
+                self.assertIn("splices, the beam-column joints, torsion", earlier)
+                self.assertEqual("is not compared</strong> (KDS 41 17 00, 9.5.1)" in earlier, name != "wind")
+                self.assertEqual("(KDS 41 17 00, 9.5.1) is compared under the joints below." in section, name != "wind")
 
     def test_columns_that_are_too_small_are_counted_and_explained(self):
         report = json.loads(json.dumps(self.RECORDS["spectrum"]))

@@ -13,7 +13,7 @@ from tempfile import TemporaryDirectory
 from urllib.parse import urlencode
 
 from .frame_analysis import MAX_LINES, element_count, read_frame_model
-from . import workspace_beam_design, workspace_column_design
+from . import workspace_beam_design, workspace_column_design, workspace_joint_design
 from .workspace_combinations import check_item, facts_row
 from .workspace_wind_combinations import COMBINATION_FILE, FILE_LABEL, combinations_section, present
 from .workspace_shell import icon, report_actions, report_sheet
@@ -424,7 +424,8 @@ def check_grid(report):
             items.append(f'<li data-state="{"passed" if passed else "review"}">{icon("check" if passed else "alert", 18)}'
                          f'<strong>{label} · {"passed" if passed else "review"}</strong><span>{detail}</span></li>')
         for extra in (check_item(report), workspace_beam_design.check_item(report),
-                      workspace_column_design.check_item(report)) if source is report["checks"] else ():
+                      workspace_column_design.check_item(report),
+                      workspace_joint_design.check_item(report)) if source is report["checks"] else ():
             if extra is None:
                 continue
             key, label, detail = extra
@@ -476,7 +477,8 @@ def model_facts(report):
         ("Damping", f'{model["first_mode_damping_ratio"] * 100:g} % of critical in the first mode'),
         ("Load history", f'{model["ramp_s"]:g} s ramp · {model["duration_s"]:g} s record · {report["time_step_s"]:g} s step'),
         ("Solvers", f'OpenSees {escape(str(report["opensees_version"]))} · OpenFOAM build {escape(str(report["openfoam_build"]))}'),
-        *(row for row in (facts_row(report), workspace_beam_design.facts_row(report), workspace_column_design.facts_row(report)) if row),
+        *(row for row in (facts_row(report), workspace_beam_design.facts_row(report), workspace_column_design.facts_row(report),
+                         workspace_joint_design.facts_row(report)) if row),
     )
     return '<dl class="fact-grid">' + "".join(f"<div><dt>{label}</dt><dd>{value}</dd></div>" for label, value in facts) + "</dl>"
 
@@ -573,6 +575,7 @@ def render_frame(report, *, heading, context, back, data_url, downloads, digest,
     {combinations_section(report)}
     {workspace_beam_design.design_section(report)}
     {workspace_column_design.design_section(report)}
+    {workspace_joint_design.design_section(report)}
     <section class="diagnostics" aria-labelledby="checks-heading"><h2 id="checks-heading">Verification</h2>
       <p>Each analysis repeats these independent checks before its results are shown.</p>{check_grid(report)}</section>
     <section class="diagnostics" aria-labelledby="model-heading"><h2 id="model-heading">Model and assumptions</h2>

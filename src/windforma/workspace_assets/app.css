@@ -766,6 +766,21 @@ a.card:hover { border-color: var(--accent); box-shadow: var(--shadow-2); transfo
 .torsion-plan polygon.force-y { fill: var(--series-2); }
 .torsion-plan text { font-size: 12.5px; fill: var(--text-2); }
 .torsion-plan .plan-label { fill: var(--text); font-weight: 600; }
+.joint-overview { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1.25fr); gap: 1rem; margin: 1rem 0; align-items: stretch; }
+.joint-overview .reading-panel { margin: 0; display: grid; align-content: center; }
+.joint-overview .reading-panel p { margin: 0; }
+.joint-figure { margin: 0; display: grid; align-content: center; }
+.joint-figure svg { display: block; width: 100%; max-height: 19rem; }
+.joint-figure figcaption { padding: .2rem 1rem .9rem; color: var(--text-2); font-size: .82rem; }
+.joint-figure .joint-member { fill: var(--surface-2); stroke: var(--border-strong); stroke-width: 1; }
+.joint-figure .joint-panel { fill: var(--accent-soft); stroke: var(--accent); stroke-width: 1.4; }
+.joint-figure .joint-cut { stroke: var(--accent); stroke-width: 1; stroke-dasharray: 4 3; }
+.joint-figure line.joint-bar { stroke: var(--series-1); stroke-width: 2.4; }
+.joint-figure polygon.joint-bar { fill: var(--series-1); }
+.joint-figure line.joint-column { stroke: var(--series-2); stroke-width: 2.4; }
+.joint-figure polygon.joint-column { fill: var(--series-2); }
+.joint-figure text { font-size: 12.5px; fill: var(--text-2); font-variant-numeric: tabular-nums; }
+.joint-figure .joint-total { fill: var(--text); font-weight: 650; }
 thead th .symbol { text-transform: none; letter-spacing: 0; font-size: 1.1em; }
 
 .frame-side { display: grid; gap: 1rem; align-content: start; min-width: 0; }
@@ -997,7 +1012,7 @@ button[aria-busy="true"] { opacity: .75; cursor: progress; }
   .command-trigger { position: relative; width: var(--control); padding: 0; justify-content: center; border-color: transparent; background: transparent; }
   .start-hero { grid-template-columns: minmax(0, 1fr); }
   .example-card img { aspect-ratio: 2 / 1; object-fit: cover; }
-  .roof-overview, .terrain-layout, .tower-scene, .torsion-overview { grid-template-columns: minmax(0, 1fr); gap: 1rem; }
+  .roof-overview, .terrain-layout, .tower-scene, .torsion-overview, .joint-overview { grid-template-columns: minmax(0, 1fr); gap: 1rem; }
   .roof-metrics { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .stepper { grid-auto-flow: row; }
   .stepper li + li { border-left: 0; border-top: 1px solid var(--border); }
@@ -1104,7 +1119,7 @@ button[aria-busy="true"] { opacity: .75; cursor: progress; }
   .stage-caption { display: block; margin: 0; padding: .4rem .75rem; border-top: 1px solid var(--border); color: var(--text-2); font-size: .78rem; }
   .chart-grid { grid-template-columns: 1fr 1fr; gap: .8rem; }
   .chart-grid > :only-child { grid-column: 1 / -1; }
-  .torsion-overview { grid-template-columns: 70mm minmax(0, 1fr); gap: .8rem; break-inside: avoid; }
+  .torsion-overview, .joint-overview { grid-template-columns: 70mm minmax(0, 1fr); gap: .8rem; break-inside: avoid; }
   .chart-card { margin: 0; padding: .7rem .8rem; }
   .chart-plot { height: 42mm; }
   .chart-plot.is-tall { height: 74mm; }

@@ -177,6 +177,14 @@ def compression(table: dict):
     return -(table["steady"][:, :, AXIAL] + np.where(sign == 0, pushed, sign * np.abs(pushed)))
 
 
+def axial_range(cases: dict, combos: list, lateral_sets) -> tuple:
+    import numpy as np
+
+    lateral_sets = [(label, np.abs(np.asarray(values, dtype=float))) for label, values in lateral_sets]
+    pressed = compression(cases_of(cases, [(name, terms) for name, terms in combos if SEISMIC in terms], lateral_sets))
+    return pressed.min(axis=0), pressed.max(axis=0)
+
+
 def sway_state(table: dict, frame_state: dict, model: dict) -> dict:
     import numpy as np
 

@@ -129,7 +129,8 @@ class RecordedSpectrumTests(unittest.TestCase):
         self.assertEqual(set(RECORD["checks"]), {
             "support_equilibrium", "story_shear_equilibrium", "diaphragm_kinematics", "flexibility_reciprocity", "modal_frequencies",
             "p_delta_stiffness", "modal_static_response", "modal_completeness", "accidental_torsion",
-            "member_equilibrium", "gravity_equilibrium", "beam_design_strength", "column_design_strength"})
+            "member_equilibrium", "gravity_equilibrium", "beam_design_strength", "column_design_strength",
+            "joint_design_strength"})
         self.assertTrue(all(RECORD["checks"].values()))
         self.assertEqual(RECORD["combination"]["rule"], CQC)
         self.assertEqual(RECORD["combination"]["mode_count"], 3 * len(RECORD["levels"]))

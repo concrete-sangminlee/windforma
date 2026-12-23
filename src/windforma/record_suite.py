@@ -9,8 +9,8 @@ from math import fsum
 from . import accidental_torsion, load_combinations, member_forces, progress, rc_columns
 from .design_spectrum import (FACTOR_LIMITS, TARGET_DAMPING, combined_spectrum, design_spectrum, read_target, scaling_periods,
                               scaling_range)
-from .seismic_design import (KEY as DESIGN_KEY, add_beam_design, add_column_design, design_values, read_beam_materials, read_design,
-                             require_suite)
+from .seismic_design import (KEY as DESIGN_KEY, add_beam_design, add_column_design, add_joint_design, design_values,
+                             read_beam_materials, read_design, require_suite)
 from .spectrum_analysis import checked_members, static_response
 from .time_history import (AXES, GRAVITY_KEY, GRAVITY_M_S2, LIMITS, SCALING_TOLERANCE, analyze_ground_motion, building_frame,
                            linear_model, oscillator_demand, read_building, read_ground_motion, reference_pattern, response_spectrum,
@@ -356,6 +356,7 @@ def analyze_suite(model_raw: bytes, suite, drift_limit_pct=None, target=None, sc
         add_beam_design(summary, model, beam_materials, load_combinations.beam_totals(frame, loads["floor_load_n_m2"]), frame_state)
         if column_bars is not None:
             add_column_design(summary, model, beam_materials, column_bars, frame_state)
+        add_joint_design(summary, model, frame_state)
     summary["verified"] = all(checks.values())
     progress.report("report")
     return summary

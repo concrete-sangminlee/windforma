@@ -5,7 +5,7 @@ from io import StringIO
 import json
 import unittest
 
-from windforma import load_combinations, member_forces, rc_beams, seismic_design
+from windforma import load_combinations, member_forces, rc_beams, rc_joints, seismic_design
 from windforma.cli import main
 from windforma.load_combinations import DEAD, DEAD_STAGED, LIVE, ROOF_LIVE, SEISMIC
 from windforma.rc_beams import (
@@ -90,7 +90,7 @@ class BundledRecordTests(unittest.TestCase):
                 block = report[KEY]
                 self.assertTrue(report["verified"])
                 self.assertTrue(report["checks"][CHECK])
-                self.assertEqual(list(report["checks"])[-2:], [CHECK, "column_design_strength"])
+                self.assertEqual(list(report["checks"])[-3:], [CHECK, "column_design_strength", rc_joints.CHECK])
                 self.assertTrue(report["checks"]["gravity_equilibrium"])
                 self.assertEqual(report["errors"][ERROR], block["strength_relative"])
                 self.assertLessEqual(block["strength_relative"], ROUND_TRIP_LIMIT)
@@ -257,7 +257,7 @@ class OpenSeesBeamTests(unittest.TestCase):
         self.assertNotIn(KEY, plain)
         self.assertNotIn(CHECK, plain["checks"])
         self.assertNotIn(ERROR, plain["tolerances"])
-        self.assertEqual(sorted(set(fresh) - set(plain)), [KEY])
+        self.assertEqual(sorted(set(fresh) - set(plain)), [KEY, rc_joints.KEY])
         self.assertEqual(fresh[SEISMIC_KEY], plain[SEISMIC_KEY])
         self.assertEqual(fresh[load_combinations.KEY], plain[load_combinations.KEY])
 
@@ -313,9 +313,10 @@ class OpenSeesBeamTests(unittest.TestCase):
         summary = analyze_suite(two_way(), pairs(3, 120), **choice, beam_materials=SMALL_BEAMS)
         self.assertTrue(summary["verified"], summary["checks"])
         self.assertTrue(summary["checks"][CHECK])
-        self.assertEqual(list(summary["checks"])[-1], CHECK)
-        self.assertEqual(summary["tolerances"], {**plain["tolerances"], ERROR: ROUND_TRIP_LIMIT})
-        self.assertEqual(sorted(set(summary) - set(plain)), [KEY])
+        self.assertEqual(list(summary["checks"])[-2:], [CHECK, rc_joints.CHECK])
+        self.assertEqual(summary["tolerances"], {**plain["tolerances"], ERROR: ROUND_TRIP_LIMIT,
+                                                 rc_joints.ERROR: rc_joints.STRENGTH_LIMIT})
+        self.assertEqual(sorted(set(summary) - set(plain)), [KEY, rc_joints.KEY])
         self.assertEqual(summary[SEISMIC_KEY], plain[SEISMIC_KEY])
         block = summary[KEY]
         self.assertEqual((block["inputs"], block[RULES_KEY]["system"]), (SMALL_BEAMS, INTERMEDIATE))
