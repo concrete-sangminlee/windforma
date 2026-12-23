@@ -271,7 +271,8 @@ def design_section(report):
       of {limit["base_restraint"]:g} at the fixed base. Where the analysis itself includes P-Δ, that effect is counted twice, on
       the safe side. Shear is checked along X and along Y one at a time, with the axial force of the same loading: the concrete
       by Eq. (4.2-2) in compression and Eq. (4.2-6) in tension, the ties by Eq. (4.3-3), φ {PHI_SHEAR:g}. Not included: the
-      number and size of the bars beyond their area, whether they fit between each other, splices, {joints_left_out(report)}torsion, and shear in both directions at once.{scope(report)} The limits of the load combinations and of the beam reinforcement above
+      number and size of the bars beyond their area, whether they fit between each other, splices, {joints_left_out(report)}torsion,
+      and shear in both directions at once.{scope(report)} The limits of the load combinations and of the beam reinforcement above
       apply here too.</p></section>'''
 
 

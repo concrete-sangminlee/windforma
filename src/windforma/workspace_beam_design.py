@@ -329,7 +329,8 @@ def scope(report, block):
         left_out = ["the grade of the main bars (4.1.5)", *(() if COLUMNS_KEY in report else ("the columns",)),
                     *(() if JOINT_CHECK_KEY in report else ("the joints (4.3.5)",))]
         rest = (f', and of KDS 14 20 80 {", ".join(left_out)} and the shear from the flexural strength of the bars '
-                'placed, which 4.3.3 (2) allows in place of the doubled earthquake load. Whether an intermediate moment frame may be used for this building is not checked: '
+                'placed, which 4.3.3 (2) allows in place of the doubled earthquake load. Whether an intermediate moment frame may be '
+                'used for this building is not checked: '
                 'KDS 14 20 80, 4.1.1 (4) asks for a special moment frame where the seismic risk is high, and KDS 41 17 00 '
                 'limits each system by seismic design category and height.')
     else:

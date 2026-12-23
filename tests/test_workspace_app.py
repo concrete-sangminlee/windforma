@@ -2385,6 +2385,29 @@ class JointPageTests(unittest.TestCase):
         self.assertIn("the bottom bars pull with 900 kN", figure)
         self.assertNotIn("Top bars", figure)
 
+    def test_directions_stories_and_the_roof_are_shown_where_they_belong(self):
+        report, block = self.changed()
+        block["sections"]["y"].update(width_mm=500.0, depth_mm=650.0)
+        block["hoops"]["mm2_per_m"]["y"] = 555.0
+        entry = block["stories"][1]["utilization"]
+        joint = block["joints"][entry["member"]]
+        block["counts"]["not_compared"] = 3
+        section = self.section(report)
+        for expected in ("<dd>700 × 700 mm along X · 500 × 650 mm along Y</dd>", "<dd>692 mm²/m along X · 555 mm²/m along Y</dd>",
+                         '<polygon class="joint-bar" points="324,121 316,117 316,125"/>',
+                         '<polygon class="joint-bar" points="96,171 104,167 104,175"/>',
+                         '<rect class="joint-member" x="170" y="24" width="80" height="244"/>'):
+            self.assertIn(expected, section)
+        self.assertNotIn("Columns stronger than the beams</span>", section)
+        listed = re.findall(r'<tr><th scope="row">(L\d+)</th>', section)
+        self.assertEqual(listed, [f"L{number:02d}" for number in range(10, 0, -1)])
+        joint["roof"] = True
+        joint[entry["direction"]].update(column_shear_n=0.0)
+        figure = workspace_joint_design.joint_figure(report, block)
+        self.assertIn('<rect class="joint-member" x="170" y="112" width="80" height="156"/>', figure)
+        self.assertNotIn("joint-column", figure)
+        self.assertIn("with nothing taken off for the column", figure)
+
     def test_no_drawing_is_shown_when_no_joint_could_be_checked(self):
         report, block = self.changed("wind")
         for row in block["stories"]:

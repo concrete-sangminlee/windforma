@@ -14,7 +14,7 @@ ERROR = "joint_design_strength_relative"
 FILE = "joint-design.csv"
 STRENGTH_LIMIT = 1e-6
 AXES = rc_columns.AXES
-SEISMIC_CODE = "KDS 41 17 00"
+BUILDING_CODE = "KDS 41 17 00"
 OVERSTRENGTH = 1.25
 MIDSPAN_SHARE = 0.25
 CONFINED_SHARE = 0.75
@@ -33,10 +33,14 @@ HOOK_TIE_DIAMETERS = 3.0
 NO_BEAM_STEEL, SWAYS_TOO_FAR, NO_COLUMN_HEIGHT = "no_beam_steel", "sways_too_far", "no_column_height"
 
 
+def concrete_force_per_mm(section: dict, materials: dict) -> float:
+    concrete = materials["concrete_strength_mpa"]
+    return rc_sections.stress_block(concrete)["eta"] * 0.85 * concrete * section["width_mm"]
+
+
 def bar_force_moment(steel: float, section: dict, materials: dict, stress: float) -> tuple:
     force = steel * stress
-    compressed = force / (rc_sections.stress_block(materials["concrete_strength_mpa"])["eta"] * 0.85
-                          * materials["concrete_strength_mpa"] * section["width_mm"])
+    compressed = force / concrete_force_per_mm(section, materials)
     return force, force * (section["effective_depth_mm"] - compressed / 2.0) / 1000.0
 
 
@@ -161,8 +165,7 @@ def shear_check(steel: dict, count: int, height_m: float, share: float, section:
 
 
 def face_strength(steel: float, section: dict, materials: dict, pressed=None) -> float:
-    concrete, force = materials["concrete_strength_mpa"], steel * materials["rebar_yield_mpa"]
-    per_mm = rc_sections.stress_block(concrete)["eta"] * 0.85 * concrete * section["width_mm"]
+    force, per_mm = steel * materials["rebar_yield_mpa"], concrete_force_per_mm(section, materials)
     effective, cover = section["effective_depth_mm"], materials["bar_centre_mm"]
     if pressed is None:
         pressed = max(force - per_mm * cover, 0.0)
@@ -204,12 +207,12 @@ def hoop_rules(model: dict, materials: dict, rules) -> dict:
     block = {"code": rc_sections.SHEAR_CODE, "clause": "4.10 (2)", "spacing_code": "KDS 41 20 00", "spacing_clause": "4.3.2 (1)",
              "mm2_per_m": {axis: rc_sections.minimum_stirrups_mm2_per_mm(joint_section(model, axis)["column_width_mm"], concrete, tie)
                            * 1000.0 for axis in AXES},
-             "spacing_limit_mm": min(spacing["width_share"] * least, spacing["limit_mm"]) if rules else
+             "spacing_limit_mm": rc_columns.hoop_limit_mm(least) if rules else
              max(spacing["width_share"] * least, spacing["never_below_mm"]),
              "spacing_bar_diameters": spacing["bar_diameters"], "spacing_tie_diameters": spacing["tie_diameters"],
              "never_below_mm": None if rules else spacing["never_below_mm"]}
     if rules:
-        block["weak_column_rule"] = {"code": SEISMIC_CODE, "clause": "9.5.1 (2)", "spacing_limit_mm": least / 2.0}
+        block["weak_column_rule"] = {"code": BUILDING_CODE, "clause": "9.5.1 (2)", "spacing_limit_mm": least / 2.0}
     return block
 
 

@@ -8,8 +8,9 @@ from pathlib import Path
 from random import Random
 from tempfile import TemporaryDirectory
 import unittest
+from unittest.mock import patch
 
-from windforma import load_combinations, member_forces, rc_beams, rc_columns, rc_sections, seismic_design
+from windforma import column_sections, load_combinations, member_forces, rc_beams, rc_columns, rc_joints, rc_sections, seismic_design
 from windforma.cli import main
 from windforma.column_sections import Section
 from windforma.frame_analysis import analyze_frame
@@ -114,6 +115,11 @@ class JointShearTests(unittest.TestCase):
         self.assertAlmostEqual(shear_from_equilibrium(pulls, SECTION, MATERIALS, 4000.0, 1.0) / shear, 1.0, places=12)
         self.assertGreater(abs(shear_from_equilibrium(pulls, SECTION, MATERIALS, 3500.0, 1.0) / shear - 1), 0.01)
 
+    def test_the_free_body_agrees_for_every_concrete_strength(self):
+        for concrete in (24.0, 60.0, 90.0):
+            materials = {**MATERIALS, "concrete_strength_mpa": concrete}
+            self.assertLess(shear_check({"top": 2000.0, "bottom": 1000.0}, 2, 4.0, 1.0, SECTION, materials, 500.0)[1], 1e-9)
+
     def test_bars_added_within_the_room_never_overload_a_joint(self):
         random = Random(40)
         for _ in range(3000):
@@ -137,6 +143,13 @@ class BeamStrengthTests(unittest.TestCase):
         self.assertAlmostEqual(face_strength(5000.0, SECTION, MATERIALS), heavy, delta=1e-3)
         single = 0.85 * pulled * (635 - pulled / (2 * 0.85 * 40 * 400))
         self.assertGreater(heavy, single)
+
+    def test_high_strength_concrete_takes_the_lower_block_stress(self):
+        materials = {**MATERIALS, "concrete_strength_mpa": 90.0}
+        eta = rc_sections.stress_block(90.0)["eta"]
+        self.assertLess(eta, 0.9)
+        self.assertAlmostEqual(face_strength(2000.0, SECTION, materials),
+                               0.85 * 800000 * (635 - 800000 / (2 * eta * 0.85 * 90 * 400)), delta=1e-3)
 
     def test_beam_sum_is_never_below_the_strength_the_beam_design_counts_on(self):
         random = Random(41)
@@ -193,6 +206,8 @@ class DetailTests(unittest.TestCase):
         self.assertAlmostEqual(hook_lengths(25.4, strong)[0], 0.24 * 25.4 * 400 / 8.4, places=9)
         self.assertAlmostEqual(hook_lengths(34.9, MATERIALS)[1], 0.043 * 34.9 * 400 + 5 * 34.9, places=9)
         self.assertEqual(hook_lengths(9.53, strong)[0], 150.0)
+        weak = {**MATERIALS, "concrete_strength_mpa": 24.0}
+        self.assertAlmostEqual(hook_lengths(25.4, weak)[1], 0.25 * 25.4 * 400 / sqrt(24) + 4 * 25.4, places=9)
         self.assertEqual(hook_lengths(9.53, {**MATERIALS, "rebar_yield_mpa": 300.0})[1], 200.0 + 4 * 9.53)
 
     def test_the_largest_hooked_bar_fits_and_the_next_does_not(self):
@@ -211,6 +226,9 @@ class DetailTests(unittest.TestCase):
         self.assertAlmostEqual(hooks(shape, 400.0, MATERIALS, rc_beams.INTERMEDIATE)["roof_ties_mm"], 3 * 25.4)
         self.assertIsNone(hooks({**shape, "column_width_mm": 500.0}, 400.0, MATERIALS, rc_beams.INTERMEDIATE)["roof_ties_mm"])
         self.assertIsNone(hooks(shape, 400.0, {**MATERIALS, "bar_centre_mm": 90.0}, rc_beams.INTERMEDIATE)["roof_ties_mm"])
+        thin = hooks({**shape, "depth_mm": 400.0}, 400.0, MATERIALS, rc_beams.INTERMEDIATE)
+        self.assertEqual(thin["roof_ties_mm"], 3 * BARS_MM[thin["largest_bar"]])
+        self.assertLess(BARS_MM[thin["largest_bar"]], 25.4)
 
     def test_hoops_are_the_least_area_and_the_spacing_of_the_column(self):
         found = hoop_rules(MODEL, MATERIALS, None)
@@ -219,6 +237,10 @@ class DetailTests(unittest.TestCase):
         self.assertAlmostEqual(found["mm2_per_m"]["y"], root * 700 / 400 * 1000)
         self.assertEqual((found["spacing_limit_mm"], found["spacing_bar_diameters"], found["never_below_mm"]), (300.0, 16.0, 200.0))
         self.assertNotIn("weak_column_rule", found)
+        wall = {**MODEL, "column_width_x_m": 0.4, "column_depth_y_m": 1.5, "beam_width_m": 0.3}
+        weaker_ties = hoop_rules(wall, {**MATERIALS, "stirrup_yield_mpa": 300.0}, None)["mm2_per_m"]
+        self.assertAlmostEqual(weaker_ties["x"], root * 1500 / 300 * 1000)
+        self.assertAlmostEqual(weaker_ties["y"], root * 400 / 300 * 1000)
         small = {**MODEL, "column_width_x_m": 0.3, "column_depth_y_m": 0.3}
         self.assertEqual(hoop_rules(small, MATERIALS, None)["spacing_limit_mm"], 200.0)
         frame_rules = hoop_rules(small, MATERIALS, rc_beams.INTERMEDIATE)
@@ -282,6 +304,58 @@ class DesignTests(unittest.TestCase):
         self.assertNotIn("weaker_columns", plain["counts"])
         self.assertNotIn("strength_ratio", plain["stories"][0])
 
+    def test_one_overloaded_direction_fails_the_joint(self):
+        for top, bottom, expected in ((6500.0, 1000.0, None), (None, 2000.0, 1.01)):
+            block = beam_block(self.beams, bottom=bottom, midspan=0.0)
+            strength = 0.75 * sqrt(40) * 700 * 600
+            if top is None:
+                low, high = 0.0, 9000.0
+                for _ in range(100):
+                    top = (low + high) / 2
+                    low, high = (top, high) if by_hand(top, bottom, 2, 4.0, 1.0, 500.0) < expected * strength else (low, top)
+            for index, end in self.meeting("L02", 6.0, 6.0, "x"):
+                block["beams"][index]["flexure"][end]["top"]["steel_mm2"] = top
+            found = design(self.columns, self.beams, MODEL, block, HEIGHTS)
+            row = found["joints"][self.place("L02", 6.0, 6.0)]
+            with self.subTest(top=top):
+                self.assertAlmostEqual(row["x"]["utilization"], by_hand(top, bottom, 2, 4.0, 1.0, 500.0) / strength, places=9)
+                self.assertGreater(row["x"]["utilization"], 1.0)
+                self.assertLess(row["y"]["utilization"], 1.0)
+                self.assertEqual((row["x"]["adequate"], row["y"]["adequate"], row["adequate"]), (False, True, False))
+                over = sum(max(joint[axis]["utilization"] for axis in AXES) > 1 for joint in found["joints"])
+                self.assertEqual((found["counts"]["inadequate"], found["adequate"]), (over, False))
+        self.assertAlmostEqual(row["x"]["utilization"], 1.01, places=9)
+
+    def test_strength_takes_the_faces_the_joint_width_and_the_capped_root(self):
+        wall = {**MODEL, "column_width_x_m": 0.5, "column_depth_y_m": 1.5, "beam_width_m": 0.45}
+        for concrete in (24.0, 80.0):
+            block = beam_block(self.beams, materials={**MATERIALS, "concrete_strength_mpa": concrete})
+            found = design(self.columns, self.beams, wall, {**block, "section": {**SECTION, "width_mm": 450.0}}, HEIGHTS)["joints"]
+            for x, y, multiple in ((6.0, 6.0, 1.25), (0.0, 6.0, 1.25), (6.0, 0.0, 1.0)):
+                row = found[self.place("L02", x, y)]
+                stress = 0.75 * multiple * min(sqrt(concrete), 8.4)
+                with self.subTest(concrete=concrete, x=x, y=y):
+                    self.assertAlmostEqual(row["x"]["strength_n"], stress * 950 * 500, delta=1e-3)
+                    self.assertAlmostEqual(row["y"]["strength_n"], stress * 500 * 1500, delta=1e-3)
+
+    def test_a_wrong_result_shows_in_the_joint_check(self):
+        count = len(self.columns)
+        arguments = (self.columns, self.beams, MODEL, beam_block(self.beams), HEIGHTS, column_block(self.columns),
+                     ([1e6] * count, [2e6] * count))
+        self.assertLess(design(*arguments)["strength_relative"], 1e-9)
+        polygon, calls = column_sections.polygon_strength, []
+
+        def wrong_once(*values):
+            calls.append(values)
+            force, *moments = polygon(*values)
+            return (force * 1.01 if len(calls) == 1 else force, *moments)
+
+        for target, name, wrong in ((rc_joints, "shear_from_equilibrium", lambda *values: 0.0),
+                                    (rc_joints, "searched_strength", lambda *values: 1.0),
+                                    (column_sections, "polygon_strength", wrong_once)):
+            with self.subTest(name=name), patch.object(target, name, wrong):
+                self.assertGreater(design(*arguments)["strength_relative"], STRENGTH_LIMIT)
+
     def test_joints_that_cannot_be_judged_never_pass(self):
         block = beam_block(self.beams)
         index, end = self.meeting("L01", 0.0, 0.0, "x")[0]
@@ -290,6 +364,7 @@ class DesignTests(unittest.TestCase):
         row = found["joints"][self.place("L01", 0.0, 0.0)]
         self.assertEqual((row["not_checked"], row["adequate"], row["x"]["utilization"]), (NO_BEAM_STEEL, False, None))
         self.assertEqual((found["counts"][NO_BEAM_STEEL], found["counts"]["inadequate"], found["adequate"]), (1, 0, False))
+        self.assertEqual([(story["inadequate"], story["not_checked"]) for story in found["stories"]], [(0, 1), (0, 0), (0, 0), (0, 0)])
         block = beam_block(self.beams)
         block["beams"][index]["flexure"]["midspan"]["bottom"]["steel_mm2"] = None
         self.assertEqual(design(self.columns, self.beams, MODEL, block, HEIGHTS)["counts"][NO_BEAM_STEEL], 2)
@@ -301,12 +376,21 @@ class DesignTests(unittest.TestCase):
         self.assertEqual((swaying["counts"][SWAYS_TOO_FAR], swaying["adequate"]), (18, False))
         deep = design(self.columns, self.beams, {**MODEL, "beam_depth_m": 3.0}, beam_block(self.beams), HEIGHTS)
         self.assertEqual((deep["counts"][NO_COLUMN_HEIGHT], deep["adequate"]), (18, False))
+        block[rc_beams.JOINTS_KEY]["beyond_limit"] = ["L04"]
+        both = design(self.columns, self.beams, {**MODEL, "beam_depth_m": 3.0}, block, HEIGHTS)["counts"]
+        self.assertEqual((both[NO_COLUMN_HEIGHT], both[SWAYS_TOO_FAR]), (18, 0))
 
     def test_a_column_no_hook_fits_in_fails_the_check(self):
         small = {**MODEL, "column_width_x_m": 0.3, "column_depth_y_m": 0.3}
         found = design(self.columns, self.beams, small, beam_block(self.beams, top=300.0, bottom=150.0, midspan=200.0), HEIGHTS)
         self.assertEqual((found["counts"]["inadequate"], found["hooks"]["x"]["largest_bar"], found["adequate"]), (0, None, False))
         self.assertEqual(found["beam_wider_than_column"], {"x": True, "y": True})
+        flat = {**MODEL, "column_width_x_m": 0.2, "column_depth_y_m": 1.0, "beam_width_m": 0.2}
+        block = {**beam_block(self.beams, top=300.0, bottom=150.0, midspan=200.0), "section": {**SECTION, "width_mm": 200.0}}
+        found = design(self.columns, self.beams, flat, block, HEIGHTS)
+        self.assertEqual((found["counts"]["inadequate"], found["hooks"]["x"]["largest_bar"], found["adequate"]), (0, None, False))
+        self.assertIsNotNone(found["hooks"]["y"]["largest_bar"])
+        self.assertEqual(found["beam_wider_than_column"], {"x": False, "y": False})
 
     def test_columns_are_compared_with_the_beams_above_and_below_a_joint(self):
         block, count = beam_block(self.beams, top=2200.0, bottom=1700.0), len(self.columns)
@@ -344,14 +428,41 @@ class DesignTests(unittest.TestCase):
         count, columns = len(self.columns), column_block(self.columns)
         columns["columns"][self.place("L03", 6.0, 6.0)]["stable"] = False
         columns["columns"][self.place("L01", 0.0, 0.0)]["flexure"] = {"steel_mm2": None, "adequate": False}
-        high = [2e6] * count
+        low, high = [1e6] * count, [2e6] * count
         high[self.place("L04", 12.0, 12.0)] = 9e7
-        found = design(self.columns, self.beams, MODEL, beam_block(self.beams), HEIGHTS, columns, ([1e6] * count, high))
+        low[self.place("L04", 0.0, 12.0)] = -9e7
+        found = design(self.columns, self.beams, MODEL, beam_block(self.beams), HEIGHTS, columns, (low, high))
         without = {(column["story"], column["x_m"], column["y_m"]) for column, row in zip(self.columns, found["joints"])
                    if row["x"]["columns_stronger"] is None}
-        self.assertEqual(without, {("L02", 6.0, 6.0), ("L03", 6.0, 6.0), ("L01", 0.0, 0.0), ("L03", 12.0, 12.0), ("L04", 12.0, 12.0)})
-        self.assertEqual(found["counts"]["not_compared"], 5)
+        self.assertEqual(without, {("L02", 6.0, 6.0), ("L03", 6.0, 6.0), ("L01", 0.0, 0.0), ("L03", 12.0, 12.0), ("L04", 12.0, 12.0),
+                                   ("L03", 0.0, 12.0), ("L04", 0.0, 12.0)})
+        self.assertEqual((found["counts"]["not_compared"], found["counts"]["weaker_columns"]), (7, 0))
         self.assertTrue(found["adequate"])
+
+
+    def test_every_column_of_the_table_holds_its_value(self):
+        count = len(self.columns)
+        block = design(self.columns, self.beams, MODEL, beam_block(self.beams), HEIGHTS, column_block(self.columns),
+                       ([1e6] * count, [2e6] * count))
+        rows = list(csv.DictReader(StringIO(design_csv(self.columns, block))))
+        place = self.place("L03", 6.0, 0.0)
+        joint = block["joints"][place]
+        for axis, row, size in zip(AXES, rows[2 * place:2 * place + 2], ((600.0, 700.0), (700.0, 600.0)), strict=True):
+            part = joint[axis]
+            expected = {
+                "x_m": 6.0, "y_m": 0.0, "beams_meeting": part["beams"], "top_steel_mm2": 2000.0, "bottom_steel_mm2": 1000.0,
+                "bar_stress_mpa": 500.0, "bar_force_n": part["bar_force_n"], "beam_moment_nm": part["beam_moment_nm"],
+                "story_height_m": 3.5, "column_shear_share": 0.5 if axis == "x" else 0.0, "column_shear_n": part["column_shear_n"],
+                "joint_shear_n": part["shear_n"], "confined_faces": 0, "strength_multiple": 1.0, "joint_width_mm": size[0],
+                "joint_depth_mm": size[1], "design_strength_n": part["strength_n"], "utilization": part["utilization"],
+                "spare_steel_mm2": part["spare_steel_mm2"], "hoops_mm2_per_m": max(0.0625 * sqrt(40), 0.35) * size[0] / 400 * 1000,
+                "column_strength_nm": part["columns_nm"], "beam_strength_nm": part["beams_nm"], "strength_ratio": part["strength_ratio"],
+                "spare_beam_steel_mm2": part["spare_beam_steel_mm2"]}
+            words = {"story_id": "L03", "direction": axis, "adequate": "yes", "not_checked": "", "columns_stronger": "yes"}
+            self.assertEqual(set(row), {*expected, *words})
+            self.assertEqual({key: row[key] for key in words}, words)
+            for key, value in expected.items():
+                self.assertAlmostEqual(float(row[key]), value, delta=1e-9 * max(abs(value), 1.0), msg=(axis, key))
 
 
 @unittest.skipUnless(HAS_NUMPY, "requires numpy")
@@ -464,6 +575,29 @@ class OpenSeesJointTests(unittest.TestCase):
             self.assertEqual([row["x"]["shear_n"] for row in plain["joints"]], [row["x"]["shear_n"] for row in again["joints"]])
 
 
+    def test_unequal_stories_reach_the_joints_in_order(self):
+        import openseespy.opensees as ops
+
+        record = RECORDS["response spectrum"]
+        model = {**record["model"], "story_heights_m": [5.0, *[4.0] * 8, 3.0]}
+        state = rc_columns.stability(ops, building_frame(model)[0], 40.0)
+        joints = seismic_design.joint_design(record, model, state)["joints"]
+        self.assertEqual([joints[index]["height_m"] for index in (0, 9, 72, 81)], [4.5, 4.0, 3.5, 3.0])
+        heights, original, stability = [], rc_joints.design, rc_columns.stability
+
+        def seen(*values, **options):
+            heights.append(list(values[4]))
+            return original(*values, **options)
+
+        def unequal(*values, **options):
+            return {**stability(*values, **options), "heights_m": model["story_heights_m"]}
+
+        with patch.object(rc_joints, "design", seen), patch.object(rc_columns, "stability", unequal):
+            analyze_frame(TOWER, FRAME_LOADS.read_bytes(), FRAME_SCHEDULE.read_bytes(), FRAME_MODEL.read_bytes(),
+                          combination=FRAME_COMBINATION, beam_materials=FRAME_BEAMS)
+        self.assertEqual(heights, [model["story_heights_m"]])
+
+
 @unittest.skipUnless(HAS_OPENSEES, "requires the structural extra")
 class JointCommandTests(unittest.TestCase):
     def run_command(self, *options):
@@ -483,6 +617,15 @@ class JointCommandTests(unittest.TestCase):
                                            "i", "--live-load", "2.5", "--roof-live-load", "1", *OPTIONS, "--column-bars", "4",
                                            "--format", "joints-csv")
         self.assertEqual((code, output.splitlines()[0]), (0, seismic_design.joint_csv(RECORDS["response spectrum"]).splitlines()[0]))
+
+    def test_a_suite_writes_the_joint_table_of_its_summary(self):
+        summary = json.dumps(RECORDS["record suite"])
+        with patch("windforma.record_suite.analyze_suite", lambda *values, **options: json.loads(summary)):
+            code, output, _ = self.run_command("analyze-ground-motion-suite", "--design-sds", "0.5", "--design-sd1", "0.3",
+                                               "--design-long-period", "5", "--design-system", "rc-intermediate-moment-frame",
+                                               "--seismic-class", "i", "--live-load", "2.5", "--roof-live-load", "1", *OPTIONS,
+                                               "--column-bars", "4", "--format", "joints-csv")
+        self.assertEqual((code, output), (0, seismic_design.joint_csv(RECORDS["record suite"])))
 
     def test_an_earthquake_along_one_direction_is_named(self):
         model = {**json.loads(SEISMIC_MODEL.read_bytes()), "record_scale": {"x": 1.0}}
