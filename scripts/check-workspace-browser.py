@@ -5,6 +5,7 @@ import csv
 from hashlib import sha256
 from io import StringIO
 import json
+from math import inf
 from pathlib import Path
 import re
 import subprocess
@@ -94,7 +95,7 @@ def check_printed_report(page, output: Path, stage: str, record: bytes, *, view:
     assert all(share > 0.01 and abs(stretch - 1) < 0.02 for share, stretch in printed["drawn"]), printed["drawn"]
     assert not view or re.fullmatch(legend, printed["legend"]), printed["legend"]
     pages = len(re.findall(rb"/Type\s*/Page\b", target.read_bytes()))
-    assert target.read_bytes().startswith(b"%PDF") and 2 <= pages <= 16, pages
+    assert target.read_bytes().startswith(b"%PDF") and 2 <= pages <= 18, pages
     after = page.evaluate(PRINT_STATE)
     assert (after["printing"], after["theme"], after["charts"], after["sheet"]) == (False, "dark", before["charts"], 0), after
     page.get_by_role("button", name="Switch to light theme").click()
@@ -733,16 +734,112 @@ def check_column_design(page, report, raw: bytes, materials: dict, bars: int) ->
     assert (f"{len(weak)} of {len(members)} columns need a larger section" if weak else "Every column works as a") in verdict, verdict
 
 
+def check_joint_design(page, report, raw: bytes, beams: bytes, materials: dict) -> None:
+    block, seismic = report["joint_design"], "seismic_design" in report
+    model, levels = report["model"], [row["id"] for row in report["levels"]]
+    rules = seismic and report["seismic_design"]["system"]["key"] == "rc_intermediate_moment_frame"
+    compared = rules and "column_design" in report
+    concrete, rebar, tie, centre = (materials[key] for key in ("concrete_strength_mpa", "rebar_yield_mpa", "stirrup_yield_mpa",
+                                                               "bar_centre_mm"))
+    stress = 1.25 * rebar if rules else rebar
+    assert report["checks"]["joint_design_strength"] and report["errors"]["joint_design_strength_relative"] <= 1e-9
+    assert concrete <= 40 and block["inputs"] == materials and block["bar_stress_mpa"] == stress
+    page.get_by_role("heading", name="Beam-column joints", exact=True).wait_for()
+    assert page.locator('[data-state="passed"]').filter(has_text="Joint design strength").count() == 1
+    around, spans = {}, {}
+    for line in csv.DictReader(StringIO(beams.decode())):
+        if line["check"] == "flexure":
+            ends = {"start": (line["x_m"], line["y_m"]), "end": (line["end_x_m"], line["end_y_m"])}
+            steel = float(line["required"]) if line["adequate"] == "yes" else None
+            place = (line["member"][-1], line["story_id"], ends["start"], ends["end"])
+            spans.setdefault(place, {})[line["location"], line["face"]] = steel
+    for (axis, story, start, end), steel in spans.items():
+        middle = steel["midspan", "bottom"]
+        for location, joint in (("start", start), ("end", end)):
+            bottom = steel[location, "bottom"]
+            around.setdefault((story, *joint, axis), []).append(
+                (steel[location, "top"], None if None in (middle, bottom) else max(bottom, middle / 4)))
+    width, depth = model["beam_width_m"] * 1000, model["beam_depth_m"] * 1000
+    effective, heights = depth - centre, [upper - lower for lower, upper in zip(
+        [0.0, *(row["z_m"] for row in report["levels"])], (row["z_m"] for row in report["levels"]))]
+    sizes = {"x": (model["column_width_x_m"] * 1000, model["column_depth_y_m"] * 1000)}
+    sizes["y"] = sizes["x"][::-1]
+    lines = list(csv.DictReader(StringIO(raw.decode())))
+    assert len(lines) == 2 * report["frame"]["column_count"] and ("strength_ratio" in lines[0]) == compared
+    used, spare, ratios, weak, skipped = {}, {}, {}, set(), set()
+    for line in lines:
+        story, axis, place = line["story_id"], line["direction"], (line["story_id"], line["x_m"], line["y_m"])
+        level, ends = levels.index(story), around[(*place, line["direction"])]
+        assert int(line["beams_meeting"]) == len(ends) and float(line["bar_stress_mpa"]) == stress, line
+        if line["not_checked"]:
+            assert (line["adequate"], line["utilization"]) == ("no", ""), line
+            skipped.add(place)
+            continue
+        top, bottom = (max(values) for values in zip(*ends))
+        near = len(levels) - 1 - level
+        share = 0.0 if near == 0 else (0.5 if len(ends) == 2 else 0.0) if near == 1 else 1.0
+        height = heights[level] if near == 0 else (heights[level] + heights[level + 1]) / 2
+        shears = []
+        for areas in (((top, bottom),) if len(ends) == 2 else ((top,), (bottom,))):
+            moment = sum(area * stress * (effective - area * stress / (1.7 * concrete * width)) for area in areas)
+            shears.append(sum(areas) * stress - share * moment / (1000 * height))
+        long, across = sizes[axis]
+        carried = 0.75 * float(line["strength_multiple"]) * concrete ** 0.5 * long * min(across, width + long)
+        ratio = max(shears) / carried
+        assert abs(float(line["joint_shear_n"]) - max(shears)) <= 1e-9 * max(shears), line
+        assert abs(float(line["utilization"]) - ratio) <= 1e-9 * ratio, line
+        assert line["adequate"] == ("yes" if ratio <= 1 else "no"), line
+        if ratio > 1:
+            weak.add(place)
+        least = max(0.0625 * concrete ** 0.5, 0.35) * across / tie * 1000
+        assert abs(float(line["hoops_mm2_per_m"]) - least) <= 1e-9 * least, line
+        used[story] = max(used.get(story, 0.0), ratio)
+        spare[story] = min(spare.get(story, inf), float(line["spare_steel_mm2"]))
+        if compared and line["strength_ratio"]:
+            columns, across_beams = float(line["column_strength_nm"]), float(line["beam_strength_nm"])
+            single = [0.85 * area * rebar * (effective - area * rebar / (1.7 * concrete * width)) / 1000 for area in (top, bottom)]
+            assert across_beams >= (sum(single) if len(ends) == 2 else max(single)) * (1 - 1e-9), line
+            assert abs(float(line["strength_ratio"]) - columns / across_beams) <= 1e-9 * columns / across_beams, line
+            assert line["columns_stronger"] == ("yes" if columns > across_beams else "no"), line
+            ratios[story] = min(ratios.get(story, inf), columns / across_beams)
+    rows = page.get_by_role("region", name="Hardest-worked beam-column joint of every story").locator("tbody tr")
+    assert rows.count() == len(levels)
+    for row, story in zip(range(rows.count()), reversed(levels), strict=True):
+        cells = [text.split("\n")[0] for text in rows.nth(row).locator("td").all_inner_texts()]
+        assert rows.nth(row).locator("th").inner_text() == story
+        assert cells[:2] == ([f"{used[story] * 100:.0f} %", f"{int(spare[story]):,}"] if story in used else ["Not checked"] * 2), cells
+        if compared:
+            assert cells[2] == (f"{ratios[story]:.2f}" if story in ratios else "Not compared"), cells
+    assert (len(weak), len(skipped)) == (block["counts"]["inadequate"], sum(
+        block["counts"][key] for key in ("no_beam_steel", "sways_too_far", "no_column_height")))
+    text = " ".join(page.locator(".joint-design").inner_text().split())
+    verdict = page.locator(".joint-design .drift-summary").inner_text()
+    if weak:
+        assert f"{len(weak)} of {len(around) // 2} joints need a larger column" in verdict, verdict
+    elif not skipped and block["adequate"]:
+        assert "Every joint carries the shear of the required beam steel" in verdict, verdict
+    assert ("Columns stronger than beams. In an earthquake" in text) == rules and "That clause is written for special moment frames" in text
+    if used:
+        name = re.compile("Side view of the hardest-worked joint")
+        assert page.locator(".joint-design").get_by_role("img", name=name).bounding_box()["width"] > 250
+        assert f"{max(used.values()) * 100:.0f} %" in text
+
+
 def check_bundled_beam_design(page, bundled: dict) -> None:
     with page.expect_download() as receipt:
         page.get_by_role("region", name="Analysis files").get_by_role("link", name="Required reinforcement of every beam").click()
     assert receipt.value.suggested_filename == "beam-design.csv"
-    check_beam_design(page, bundled, receipt.value.path().read_bytes(), SEISMIC_BEAMS)
+    beams = receipt.value.path().read_bytes()
+    check_beam_design(page, bundled, beams, SEISMIC_BEAMS)
     page.get_by_text("Beam design strength · passed", exact=True).wait_for()
     with page.expect_download() as receipt:
         page.get_by_role("region", name="Analysis files").get_by_role("link", name="Required reinforcement of every column").click()
     assert receipt.value.suggested_filename == "column-design.csv"
     check_column_design(page, bundled, receipt.value.path().read_bytes(), SEISMIC_BEAMS, COLUMN_BARS)
+    with page.expect_download() as receipt:
+        page.get_by_role("region", name="Analysis files").get_by_role("link", name="Check of every beam-column joint").click()
+    assert receipt.value.suggested_filename == "joint-design.csv"
+    check_joint_design(page, bundled, receipt.value.path().read_bytes(), beams, SEISMIC_BEAMS)
 
 
 def refuse_beam_design(page, message: str) -> None:
@@ -783,7 +880,7 @@ def check_seismic_beam_run(page, output: Path, *, accessibility: bool) -> None:
     files = download_files(page, output, "seismic-beams", (
         ("Analysis record", "response-spectrum.json"), ("Required reinforcement of every beam", "beam-design.csv"),
         ("Required reinforcement of every column", "column-design.csv"),
-        ("Building model", "building.json")))
+        ("Check of every beam-column joint", "joint-design.csv"), ("Building model", "building.json")))
     args = [sys.executable, "-m", "windforma", "analyze-response-spectrum", "--model", files["building.json"], "--design-sds", "0.5",
             "--design-sd1", "0.3", "--design-long-period", "5", "--drift-limit-pct", "1.5",
             "--design-system", "rc-intermediate-moment-frame", "--seismic-class", "i", "--live-load", "2.5", "--roof-live-load", "1",
@@ -793,16 +890,19 @@ def check_seismic_beam_run(page, output: Path, *, accessibility: bool) -> None:
     assert subprocess.check_output(args) == raw
     assert subprocess.check_output([*args, "--format", "beams-csv"]) == files["beam-design.csv"].read_bytes()
     report = json.loads(raw)
-    assert all(report["checks"].values()) and list(report["checks"])[-2:] == ["beam_design_strength", "column_design_strength"]
+    assert all(report["checks"].values()) and list(report["checks"])[-3:] == [
+        "beam_design_strength", "column_design_strength", "joint_design_strength"]
     check_beam_design(page, report, files["beam-design.csv"].read_bytes(), materials)
     assert subprocess.check_output([*args, "--format", "columns-csv"]) == files["column-design.csv"].read_bytes()
     check_column_design(page, report, files["column-design.csv"].read_bytes(), materials, 4)
+    assert subprocess.check_output([*args, "--format", "joints-csv"]) == files["joint-design.csv"].read_bytes()
+    check_joint_design(page, report, files["joint-design.csv"].read_bytes(), files["beam-design.csv"].read_bytes(), materials)
     assert page.evaluate("document.documentElement.scrollWidth === innerWidth")
     check_printed_report(page, output, "seismic-beams", raw, view=True, legend=MODE_SHAPE)
     if accessibility:
         audit_accessibility(page, output, "seismic-beam-results")
     page.screenshot(path=output / "seismic-beams-mobile.png", full_page=True)
-    print(json.dumps({"seismic_beams": report["beam_design"]["counts"],
+    print(json.dumps({"seismic_beams": report["beam_design"]["counts"], "seismic_joints": report["joint_design"]["counts"],
                       "seismic_beam_strength_relative": report["errors"]["beam_design_strength_relative"]}))
 
 
@@ -1268,7 +1368,8 @@ def check_example_frame(page, url: str, output: Path, *, accessibility: bool) ->
     for label, filename in (("Member forces under every load combination", "load-combinations.csv"),
                             ("Member end forces", "frame-members.csv"),
                             ("Required reinforcement of every beam", "beam-design.csv"),
-                            ("Required reinforcement of every column", "column-design.csv")):
+                            ("Required reinforcement of every column", "column-design.csv"),
+                            ("Check of every beam-column joint", "joint-design.csv")):
         with page.expect_download() as receipt:
             page.get_by_role("region", name="Analysis files").get_by_role("link", name=label).click()
         assert receipt.value.suggested_filename == filename
@@ -1289,6 +1390,9 @@ def check_example_frame(page, url: str, output: Path, *, accessibility: bool) ->
     check_close_table(tables["column-design.csv"], subprocess.check_output(
         [sys.executable, "-m", "windforma", "analyze-frame", *options, "--format", "columns-csv"]))
     check_column_design(page, record, tables["column-design.csv"], FRAME_BEAMS, COLUMN_BARS)
+    check_close_table(tables["joint-design.csv"], subprocess.check_output(
+        [sys.executable, "-m", "windforma", "analyze-frame", *options, "--format", "joints-csv"]))
+    check_joint_design(page, record, tables["joint-design.csv"], tables["beam-design.csv"], FRAME_BEAMS)
     assert page.evaluate("document.documentElement.scrollWidth === innerWidth")
     check_printed_report(page, output, "example-frame", FRAME_RECORD.read_bytes(), view=True)
     if accessibility:
@@ -1675,6 +1779,7 @@ def check_project_frame(page, url: str, case: Path, output: Path, *, accessibili
                             ("Member forces under every load combination", "load-combinations.csv"),
                             ("Required reinforcement of every beam", "beam-design.csv"),
                             ("Required reinforcement of every column", "column-design.csv"),
+                            ("Check of every beam-column joint", "joint-design.csv"),
                             ("Frame model inputs", "frame-model.json"),
                             ("Story loads", "story-loads.csv"), ("Floor node schedule", "node-schedule.csv")):
         with page.expect_download() as receipt:
@@ -1693,6 +1798,7 @@ def check_project_frame(page, url: str, case: Path, output: Path, *, accessibili
     assert subprocess.check_output([*args, "--format", "combinations-csv"]) == files["load-combinations.csv"].read_bytes()
     assert subprocess.check_output([*args, "--format", "beams-csv"]) == files["beam-design.csv"].read_bytes()
     assert subprocess.check_output([*args, "--format", "columns-csv"]) == files["column-design.csv"].read_bytes()
+    assert subprocess.check_output([*args, "--format", "joints-csv"]) == files["joint-design.csv"].read_bytes()
     record = json.loads(raw)
     check_combination_table(page, record, record["load_combinations"])
     check_wind_combination_values(record, files["load-combinations.csv"].read_bytes(), files["frame-members.csv"].read_bytes(),
@@ -1701,6 +1807,8 @@ def check_project_frame(page, url: str, case: Path, output: Path, *, accessibili
                       {"concrete_strength_mpa": 27.0, "rebar_yield_mpa": 500.0, "stirrup_yield_mpa": 400.0, "bar_centre_mm": 60.0})
     check_column_design(page, record, files["column-design.csv"].read_bytes(),
                         {"concrete_strength_mpa": 27.0, "rebar_yield_mpa": 500.0, "stirrup_yield_mpa": 400.0, "bar_centre_mm": 60.0}, 3)
+    check_joint_design(page, record, files["joint-design.csv"].read_bytes(), files["beam-design.csv"].read_bytes(),
+                       {"concrete_strength_mpa": 27.0, "rebar_yield_mpa": 500.0, "stirrup_yield_mpa": 400.0, "bar_centre_mm": 60.0})
     assert record["kind"] == "opensees_frame_response" and all(record["checks"].values())
     assert record["load_case"] == case.name and record["drift_check"]["limit_pct"] == 0.2
     assert len(record["levels"]) == 4 and record["frame"]["column_count"] == 36

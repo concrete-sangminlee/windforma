@@ -66,6 +66,12 @@ With the number of bars along each column face, the same analyses also size ever
 
 ![Column reinforcement of the bundled response spectrum analysis: the reading, the main bars, ties, stability index, slenderness and raised moments of every story, and the values behind them](images/workspace-column-design.jpg)
 
+## Beam-column joints
+
+Every beam design checks the joints where the beams and the columns cross. The page draws the hardest-worked one with the pull of the beam bars, states how much of its shear strength is used and how much more beam steel it can take, and for an intermediate moment frame compares the columns with the beams. In the bundled frame the inner joint of the second story carries 1,404 kN, 60 % of its strength, and the columns are at least 1.75 times as strong as the beams. [Beam-column joints](frame-analysis.md#beam-column-joints)
+
+![Joint check of the bundled response spectrum analysis: a drawing of the hardest-worked joint with the pull of the beam bars and the shear of the column, the joint shear used, the room for more beam steel and the column to beam strength ratio of every story, and the rules for ties and hooks](images/workspace-joint-design.jpg)
+
 ## Design spectrum of a site in Korea
 
 On the time history form, choose the seismic zone and the site class in place of S<sub>DS</sub> and S<sub>D1</sub>. For seismic zone I on site class S4 the effective ground acceleration is 0.22 g, the site coefficients are 1.36 and 1.96, and the design accelerations 0.4987 g and 0.2875 g. The result page lists every step with its clause in KDS 41 17 00:2022 and KDS 17 10 00:2024. [Design spectrum of a site in Korea](time-history.md#design-spectrum-of-a-site-in-korea)

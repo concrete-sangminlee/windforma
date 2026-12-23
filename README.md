@@ -51,7 +51,7 @@ windforma app --foam-launcher docker
 
 [![A direction study in progress with its progress ring, wind direction chips, OpenFOAM steps and live residual and force charts](docs/images/workspace-run-monitor.jpg)](docs/workspace.md#watch-a-run-while-it-works)
 
-**Carry CFD story loads into an OpenSees frame.** Ninety columns and 120 beams respond to the 45° wind on the reference tower. Switch between the load history, the static deflection and each vibration mode, combine the wind forces of every member with gravity loads by KDS 41 12 00, and size the reinforcement of the concrete beams and columns by KDS 14 20. [Frame analysis](docs/frame-analysis.md)
+**Carry CFD story loads into an OpenSees frame.** Ninety columns and 120 beams respond to the 45° wind on the reference tower. Switch between the load history, the static deflection and each vibration mode, combine the wind forces of every member with gravity loads by KDS 41 12 00, size the reinforcement of the concrete beams and columns by KDS 14 20, and check the joints between them. [Frame analysis](docs/frame-analysis.md)
 
 [![The tower moment frame deflects under orange story-load arrows beside its drift profile and roof displacement history](docs/images/workspace-frame-analysis.jpg)](docs/frame-analysis.md)
 

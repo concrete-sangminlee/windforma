@@ -211,6 +211,8 @@ def main() -> None:
                             clip='section[aria-labelledby="beams-heading"]', width=1440)
                     capture("/example/response-spectrum", "workspace-column-design.jpg", 2600,
                             clip='section[aria-labelledby="columns-heading"]', width=1440)
+                    capture("/example/response-spectrum", "workspace-joint-design.jpg", 2600,
+                            clip='section[aria-labelledby="joints-heading"]', width=1440)
                     capture("/time-history", "workspace-time-history-setup.jpg", 1930)
                     capture("/example/time-history", "workspace-time-history.jpg", 1290, step=974)
                     capture("/time-history", "workspace-time-history-scaling.jpg", 1000, prepare=scaled_earthquake,

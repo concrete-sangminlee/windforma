@@ -255,7 +255,7 @@ What the beam design does not include:
 - **Serviceability.** Deflection and crack width.
 - **Torsion**, and the largest sagging moment where it lies to one side of midspan.
 - **Seismic detailing.** This analysis has wind and gravity only. A response spectrum analysis or a suite of records sizes the beams for the earthquake, with the [beam rules of KDS 14 20 80 for an intermediate moment frame](time-history.md#beam-reinforcement).
-- **Joints, slabs and foundations.** Columns have a [design of their own](#column-reinforcement).
+- **Slabs and foundations.** Columns have a [design of their own](#column-reinforcement), and the joints a [check](#beam-column-joints).
 - Everything the [load combinations](#files-and-limits) leave out: other wind directions, pattern live loads, and the creep and shrinkage of the columns.
 
 The clauses were read from an online copy of the design standards kept by a third party, not from the official publisher: KDS 14 20 01 (2022), KDS 14 20 10 (2021), KDS 14 20 20 (2022), KDS 14 20 22 (2022) and KDS 14 20 30 (2021), by the years that copy gives. Check the rules against the edition you design to. The result is a check of required steel areas for one wind direction. It is not a set of drawings, and a licensed engineer has to review it before anything is built from it.
@@ -314,12 +314,69 @@ The beams of a story that sways carry the raised end moments of its columns: [Be
 What the column design does not include:
 
 - **Bars.** Their size and number beyond the count along each face, whether they fit, splices and anchorage. All bars are equal and evenly spaced.
-- **Joints** between beams and columns, and torsion.
+- **Torsion.** The [joints](#beam-column-joints) between beams and columns have a check of their own.
 - **Shear in both directions at once.** X and Y are checked one at a time.
 - **Round, hollow and spirally tied columns**, and columns with openings beside them.
 - Everything the load combinations and the [beam design](#beam-file-and-limits) leave out.
 
 The clauses come from the same third-party copy as those of the beams, with KDS 41 20 00 (2024) for the spacing of the ties. A licensed engineer has to review the result before anything is built from it.
+
+## Beam-column joints
+
+A joint is the block of concrete where a column and its beams cross. When the building sways, the bars of the beams pull the top of that block one way and its bottom the other way, and the concrete between them can crack from corner to corner. A joint that fails takes the column with it, and it is the hardest part of a frame to repair.
+
+Every beam design therefore comes with a check of all its joints; there is nothing more to enter. The page draws the hardest-worked joint with the forces on it and gives for every story:
+
+- **Joint shear used**: the force across the joint as a share of what the joint can carry. Above 100 % the column has to grow.
+- **Room for more beam steel**: how many mm² may still be added to the beams at the joint before it is full. The check knows only the required steel, and every bar you place beyond it pulls harder. Compare this number with the steel you add, slab bars beside the beam included.
+- **Columns ÷ beams**, for an earthquake analysis of an intermediate moment frame with a column design: the bending strengths of the columns at a joint against those of its beams. See [Columns stronger than beams](time-history.md#beam-column-joints).
+
+![Joint check of the bundled response spectrum analysis: a drawing of the hardest-worked joint with the pull of the beam bars and the shear of the column, the joint shear used, the room for more beam steel and the column to beam strength ratio of every story, and the rules for ties and hooks](images/workspace-joint-design.jpg)
+
+### How the joints are checked
+
+There is one joint on top of every column, and the X and the Y direction are checked one at a time.
+
+| Step | Rule | Source |
+| --- | --- | --- |
+| Steel at the joint | Top: the largest required top steel of the beam ends that meet there. Bottom: the largest of their required bottom steel and a quarter of the bottom steel at midspan, which has to run into the support | KDS 14 20 52, 4.4.2 (1) for the quarter |
+| Pull of the bars | Steel × f<sub>y</sub> for wind and for an ordinary moment frame, steel × 1.25 f<sub>y</sub> for an intermediate one | Windforma's choice; see below |
+| Joint shear | V<sub>j</sub> = ΣT − ΣM / H. With beams on both sides ΣT is the top steel of one and the bottom steel of the other; with a beam on one side it is the larger of its two faces. M = T (d − a/2). H reaches from the middle of the story below to the middle of the story above | Equilibrium, not a formula of the code |
+| Near the roof | Nothing is taken off V<sub>j</sub> at the roof. At the floor below it, half of ΣM / H at inner joints and nothing at edge joints, because the columns there do not bend to zero moment at mid-height | Windforma's choice, on the safe side |
+| Strength | φV<sub>n</sub> = 0.75 × 1.7, 1.25 or 1.0 × √f<sub>ck</sub> A<sub>j</sub>. The first is for beams on all four faces, the second for three or for two opposite faces, the third for the rest. A face counts when the beam covers three quarters of its width. √f<sub>ck</sub> is held to 8.4 MPa | KDS 14 20 80, 4.6.3; φ from KDS 14 20 10, 4.2.3 (2) |
+| Joint area | The column depth along the beam × the column width, but no more than the beam width plus that depth | KDS 14 20 80, 1.5 |
+| Ties in the joint | At least the least stirrup area of a section as wide as the column | KDS 14 20 22, 4.10 (2) |
+| Spacing of those ties | That of the column: 16 main bar diameters, 48 tie diameters and half the smaller column width, which need not go below 200 mm | KDS 41 20 00, 4.3.2 (1) |
+| Hooked beam bars | The largest bar whose 90° hook fits into an edge column with the bar centre at its far side: l<sub>dh</sub> = 0.24 f<sub>y</sub> d<sub>b</sub> / √f<sub>ck</sub>, at least 8 d<sub>b</sub> and 150 mm | KDS 14 20 52, 4.1.5 |
+
+**What the check does not prove.** The code gives no joint strength for a frame under wind, nor for an ordinary or an intermediate moment frame. The strength above is written for special moment frames, whose joints also carry far more hoops, often 5 to 10 times the least area that Windforma states. For wind, KDS 14 20 22, 4.10 (1) asks for the shear from the moments passed on at a joint to be considered and says neither how nor against what. Read the result as a first check: a joint that fails it needs a larger column, a joint that passes it still needs an engineer's eye.
+
+A joint is **not checked**, and never counts as passed, when
+
+- a beam that meets there is too small, so its steel is not known,
+- a story next to it sways beyond the limit of the [column design](#how-the-columns-are-sized), so the beam steel is too low, or
+- the beams are as deep as a story is high.
+
+### The joints of the bundled example
+
+All 90 joints of the tower carry their shear. The hardest-worked is an edge joint in the ninth story, along Y, with a beam on one side: 2,057 mm² of top steel × 400 MPa = 823 kN. The story is the one below the roof story, so nothing is taken off. The beams are 400 mm wide on a 700 mm column, 57 %, so no face counts and φV<sub>n</sub> = 0.75 × 1.0 × √40 × 700 × 700 = 2,324 kN. The joint uses 35 %, and there is room for (2,324 − 823) / 400 MPa = 3,753 mm² more steel. The ties need 692 mm²/m in each direction, no further apart than 350 mm, and hooked beam bars up to D35 fit into the edge columns: 530 of 615 mm.
+
+**Verification.** The check **Joint design strength** works the shear of every joint out a second time from the free body of its upper half, with the depth of the compressed concrete found by bisection. The two agree within 2 × 10<sup>−16</sup> of the bar force. The tests rebuild every joint of the three bundled records from the beam designs alone, and add steel within the stated room at random to confirm that it never overloads a joint. In elastic frames the mid-height assumption changes the shear by up to about 5 %.
+
+### Joint file and limits
+
+`joint-design.csv` on the result page, and `--format joints-csv` from the command line, list two rows for every joint, along X and along Y: the beams that meet there, the steel at the top and the bottom, the force and moment of the bars, the part of the column shear that is taken off, the joint shear, the faces that count, the joint area, the design strength, the share used, the steel that may be added, the least ties, whether the joint is adequate, and the reason when it was not checked.
+
+What the joint check does not include:
+
+- **Bars placed beyond the required area**, and slab bars beside the beam. Compare them with the room for more beam steel.
+- **Ties sized for the joint shear.** The ties are the least amount only. Their size, and the inner ties that hold the column bars, are not checked.
+- **Joints at the foundation.** Column bases are fixed in the model. If the foundation can turn, the shear at the first floor can be 10 to 15 % higher.
+- **Shear along X and Y at once**, and beams set off the column centre.
+- **Beams wider than the column.** The page says so where it happens; bars outside the column core are not covered.
+- Everything the [beam design](#beam-file-and-limits) and the [column design](#column-file-and-limits) leave out.
+
+The clauses come from the same third-party copy as those above, with KDS 14 20 52 (2024), KDS 14 20 50 (2022) and KDS 14 20 80 (2021). A licensed engineer has to review the result before anything is built from it.
 
 ## Command line
 
@@ -330,7 +387,7 @@ windforma analyze-frame \
   --drift-limit-pct 0.25 > frame-response.json
 ```
 
-Run `windforma analyze-frame --live-load 2.5 --roof-live-load 1 --wind-load-multiplier 2 --concrete-strength 40 --rebar-yield 400 --bar-centre 65 --column-bars 4` to reproduce the bundled tower; without the last option it leaves the columns out, without the last four it runs the same frame without any member design, and without all seven without load combinations. `--live-load` and `--wind-load-multiplier` go together, `--roof-live-load` defaults to zero and `--parking-or-assembly` keeps the factor of L at 1.0. `--concrete-strength`, `--rebar-yield` and `--bar-centre` go together and need the load combinations; `--stirrup-yield` defaults to the yield strength of the main bars, and has to be given when that is above 500 MPa. `--format history-csv` writes floor histories, `--format member-csv` writes the end forces of every column and beam, `--format combinations-csv` writes their load combinations, `--format beams-csv` the required reinforcement of every beam and `--format columns-csv` that of every column. `--column-bars`, from 2 to 12, needs the options of the beam design. `--require-within-limit` exits with status 2 when a story exceeds the drift limit. The workspace stores the command output unchanged, so both routes give byte-identical records for the same inputs on the same computer. Between computers the last digits can differ, and each analysis repeats its checks wherever it runs.
+Run `windforma analyze-frame --live-load 2.5 --roof-live-load 1 --wind-load-multiplier 2 --concrete-strength 40 --rebar-yield 400 --bar-centre 65 --column-bars 4` to reproduce the bundled tower; without the last option it leaves the columns out, without the last four it runs the same frame without any member design, and without all seven without load combinations. `--live-load` and `--wind-load-multiplier` go together, `--roof-live-load` defaults to zero and `--parking-or-assembly` keeps the factor of L at 1.0. `--concrete-strength`, `--rebar-yield` and `--bar-centre` go together and need the load combinations; `--stirrup-yield` defaults to the yield strength of the main bars, and has to be given when that is above 500 MPa. `--format history-csv` writes floor histories, `--format member-csv` writes the end forces of every column and beam, `--format combinations-csv` writes their load combinations, `--format beams-csv` the required reinforcement of every beam, `--format columns-csv` that of every column and `--format joints-csv` the check of every beam-column joint. `--column-bars`, from 2 to 12, needs the options of the beam design. `--require-within-limit` exits with status 2 when a story exceeds the drift limit. The workspace stores the command output unchanged, so both routes give byte-identical records for the same inputs on the same computer. Between computers the last digits can differ, and each analysis repeats its checks wherever it runs.
 
 ## Assumptions and limits
 
