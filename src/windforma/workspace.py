@@ -17,7 +17,7 @@ from urllib.parse import parse_qs, quote, urlencode, urlsplit
 from xml.etree.ElementTree import ParseError
 
 from . import (
-    pressure_benchmark, workspace_beam_design, workspace_column_design, workspace_frame, workspace_joint_design,
+    pressure_benchmark, workspace_bar_layout, workspace_beam_design, workspace_column_design, workspace_frame, workspace_joint_design,
     workspace_project_response as project_response,
     workspace_time_history,
 )
@@ -1253,7 +1253,7 @@ class WorkspaceHandler(BaseHTTPRequestHandler):
             body = self.read_post_body(limit)
             if body is None:
                 return
-            fields = {"/building-response": project_response.MAX_NODES + 10, "/frame-analysis": project_response.MAX_NODES + 28, "/new": 24, "/new-tower": len(STL_SETUP_FIELDS) + 2, CLADDING_SETUP_PATH: FIELD_LIMIT, ROOF_SETUP_PATH: FIELD_LIMIT}.get(self.path, 16)
+            fields = {"/building-response": project_response.MAX_NODES + 10, "/frame-analysis": project_response.MAX_NODES + 31, "/new": 24, "/new-tower": len(STL_SETUP_FIELDS) + 2, CLADDING_SETUP_PATH: FIELD_LIMIT, ROOF_SETUP_PATH: FIELD_LIMIT}.get(self.path, 16)
             query = parse_qs(body.decode("utf-8"), errors="strict", max_num_fields=fields,
                              keep_blank_values=True)
             if any(len(items) != 1 for items in query.values()):
@@ -1928,6 +1928,8 @@ class WorkspaceHandler(BaseHTTPRequestHandler):
             from .rc_joints import design_csv
 
             data = design_csv(report["members"]["columns"], report[workspace_joint_design.KEY]).encode()
+        elif workspace_bar_layout.holds(report, filename):
+            data = workspace_bar_layout.csv_of(report, filename).encode()
         elif filename in workspace_frame.INPUT_HASHES:
             data = inputs(filename)
         else:
@@ -1944,6 +1946,7 @@ class WorkspaceHandler(BaseHTTPRequestHandler):
             combined += ((workspace_column_design.FILE, workspace_column_design.FILE_LABEL),)
         if workspace_joint_design.present(report):
             combined += ((workspace_joint_design.FILE, workspace_joint_design.FILE_LABEL),)
+        combined += workspace_bar_layout.files(report)
         files = ((workspace_frame.RECORD, "Analysis record"), (workspace_frame.HISTORY, "Floor time histories"),
                  (workspace_frame.MEMBERS, "Member end forces"), *combined, (workspace_frame.MODEL, "Frame model inputs"),
                  (workspace_frame.LOADS, "Story loads"), (workspace_frame.SCHEDULE, "Floor node schedule"))
@@ -2042,6 +2045,8 @@ class WorkspaceHandler(BaseHTTPRequestHandler):
                 data = column_csv(summary).encode()
             elif filename == workspace_joint_design.FILE and workspace_joint_design.present(summary):
                 data = joint_csv(summary).encode()
+            elif workspace_bar_layout.holds(summary, filename):
+                data = workspace_bar_layout.csv_of(summary, filename).encode()
             else:
                 data = sources[filename].read_bytes()
                 if sha256(data).hexdigest() != summary["sha256"]["model"]:
@@ -2237,6 +2242,8 @@ class WorkspaceHandler(BaseHTTPRequestHandler):
                     data = column_csv(report).encode()
                 elif filename == workspace_joint_design.FILE and workspace_joint_design.present(report):
                     data = joint_csv(report).encode()
+                elif workspace_bar_layout.holds(report, filename):
+                    data = workspace_bar_layout.csv_of(report, filename).encode()
                 elif filename == spectrum.MODEL:
                     data = model.read_bytes()
                     if sha256(data).hexdigest() != report["sha256"]["model"]:

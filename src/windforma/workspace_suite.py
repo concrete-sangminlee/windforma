@@ -2,7 +2,7 @@
 
 from html import escape
 
-from . import workspace_beam_design, workspace_column_design, workspace_joint_design
+from . import workspace_bar_layout, workspace_beam_design, workspace_column_design, workspace_joint_design
 from .accidental_torsion import KEY as TORSION_KEY
 from .member_forces import KEY as MEMBERS_KEY
 from .seismic_design import KEY as DESIGN_KEY
@@ -292,7 +292,8 @@ def suite_checks(summary):
                       'of each story balance the floor forces above, in shear, torsion and overturning: '
                       f'{errors["member_equilibrium_relative"]:.1e}.'))
     items += [item for item in (check_item(summary), workspace_beam_design.check_item(summary),
-                          workspace_column_design.check_item(summary), workspace_joint_design.check_item(summary)) if item]
+                          workspace_column_design.check_item(summary), workspace_joint_design.check_item(summary),
+                          workspace_bar_layout.check_item(summary)) if item]
     cells = []
     for key, label, text in items:
         passed = bool(checks.get(key))
@@ -326,7 +327,7 @@ def suite_facts(summary):
                     + (" · each run a second time with X and Y exchanged" if exchanged(summary) else "")),
         ("Analysis step", f"{step} · chosen and checked for every record"),
         *(row for row in (facts_row(summary), workspace_beam_design.facts_row(summary), workspace_column_design.facts_row(summary),
-                         workspace_joint_design.facts_row(summary)) if row),
+                         workspace_joint_design.facts_row(summary), workspace_bar_layout.facts_row(summary)) if row),
         ("Solvers", f'OpenSees {escape(str(summary["opensees_version"]))}'),
     )
     return '<dl class="fact-grid">' + "".join(f"<div><dt>{label}</dt><dd>{value}</dd></div>" for label, value in facts) + "</dl>"
@@ -362,6 +363,7 @@ def suite_downloads(base, summary):
                if workspace_column_design.present(summary) else ()),
              *(((workspace_joint_design.FILE, workspace_joint_design.FILE_LABEL, "CSV"),)
                if workspace_joint_design.present(summary) else ()),
+             *((filename, label, "CSV") for filename, label in workspace_bar_layout.files(summary)),
              (MODEL, "Building model", "JSON"))
     return "".join(f'<li><a href="{escape(base + joiner + "file=" + filename)}">{label} <span>{kind}</span></a></li>'
                    for filename, label, kind in files)
@@ -425,6 +427,7 @@ def render_suite(summary, *, heading, back, base, link, sample, digest, extra=""
     {workspace_beam_design.design_section(summary)}
     {workspace_column_design.design_section(summary)}
     {workspace_joint_design.design_section(summary)}
+    {workspace_bar_layout.design_section(summary)}
     {gravity_section(summary)}
     <section class="diagnostics" aria-labelledby="checks-heading"><h2 id="checks-heading">Verification</h2>
       <p>Every record is solved three ways: by OpenSees, by an independent Newmark solution of the floor model, and by the

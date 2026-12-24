@@ -404,6 +404,7 @@ jobs:
           python -m unittest discover -s tests -p test_seismic_beams.py -v
           python -m unittest discover -s tests -p test_rc_columns.py -v
           python -m unittest discover -s tests -p test_rc_joints.py -v
+          python -m unittest discover -s tests -p test_rc_bars.py -v
       - name: Solve matched scenes and verify exported structural loads in OpenSees through the browser
         run: |
           python scripts/check-workspace-browser.py runs/ci-workspace \

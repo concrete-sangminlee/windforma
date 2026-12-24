@@ -201,7 +201,7 @@ def beam_material_choice(args, seismic=False):
     if None in main:
         if main != (None, None, None) or args.stirrup_yield is not None:
             raise ValueError("A beam design needs --concrete-strength, --rebar-yield and --bar-centre together")
-        if args.format in ("beams-csv", "joints-csv"):
+        if args.format in ("beams-csv", "joints-csv", "beam-bars-csv"):
             raise ValueError(f"--format {args.format} requires --concrete-strength, --rebar-yield and --bar-centre")
         return None
     if seismic and None in (args.design_system, args.seismic_class, args.live_load):
@@ -217,15 +217,22 @@ def beam_material_choice(args, seismic=False):
 
 def column_bar_choice(args):
     if args.column_bars is None:
-        if args.format == "columns-csv":
-            raise ValueError("--format columns-csv requires --column-bars and the options of the beam design")
+        if args.format in ("columns-csv", "column-bars-csv"):
+            raise ValueError(f"--format {args.format} requires --column-bars and the options of the beam design")
         return None
     if None in (args.concrete_strength, args.rebar_yield, args.bar_centre):
         raise ValueError("A column design needs the options of the beam design: give --concrete-strength, --rebar-yield and --bar-centre")
     return args.column_bars
 
 
+def bar_size_choice(args):
+    sizes = {"beam_bar": args.beam_bar, "column_bar": args.column_bar, "tie_bar": args.tie_bar}
+    return sizes if any(sizes.values()) else None
+
+
 def add_beam_options(parser, scope: str) -> None:
+    from .rc_bars import MAIN_SIZES, TIE_SIZES
+
     parser.add_argument("--concrete-strength", type=float,
                         help="design compressive strength of the concrete in MPa; with --rebar-yield and --bar-centre, size the "
                              f"reinforcement of every beam for the load combinations by KDS 14 20 20 and KDS 14 20 22, and check "
@@ -237,12 +244,21 @@ def add_beam_options(parser, scope: str) -> None:
     parser.add_argument("--column-bars", type=int, metavar="N",
                         help="main bars along each column face, corners included (2 to 12); with the options above, also size every "
                              "column for axial force with bending in two directions, slenderness and shear")
+    parser.add_argument("--beam-bar", choices=MAIN_SIZES,
+                        help="size of the main bars of the beams; left out, the smallest size that keeps every beam in one layer")
+    parser.add_argument("--column-bar", choices=MAIN_SIZES,
+                        help="size of the main bars of the columns; left out, the smallest size that covers the required steel of "
+                             "each story")
+    parser.add_argument("--tie-bar", choices=TIE_SIZES,
+                        help="size of the stirrups and the column ties; left out, the smallest size that keeps them at least "
+                             "100 mm apart")
 
 
 def design_choice(args):
     chosen = (args.design_system, args.seismic_class)
     if chosen == (None, None):
-        if args.format in ("design-csv", "members-csv", "combinations-csv", "beams-csv", "columns-csv", "joints-csv"):
+        if args.format in ("design-csv", "members-csv", "combinations-csv", "beams-csv", "columns-csv", "joints-csv", "beam-bars-csv",
+                           "column-bars-csv"):
             raise ValueError(f"--format {args.format} requires --design-system and --seismic-class")
         return None
     if None in chosen:
@@ -668,11 +684,11 @@ def main(argv=None) -> int:
                             "calculation, times the square of design speed over CFD reference speed where they differ")
     add_beam_options(frame, "")
     frame.add_argument("--format", choices=("json", "history-csv", "member-csv", "combinations-csv", "beams-csv", "columns-csv",
-                                            "joints-csv"),
+                                            "joints-csv", "beam-bars-csv", "column-bars-csv"),
                        default="json",
                        help="combinations-csv lists every member force under each load combination with wind and gravity; "
                             "beams-csv the required reinforcement of every beam; columns-csv that of every column; joints-csv "
-                            "the shear check of every beam-column joint")
+                            "the shear check of every beam-column joint; beam-bars-csv and column-bars-csv the bars placed in them")
     ground = commands.add_parser("analyze-ground-motion",
                                  help="run a linear earthquake time history of a rigid-diaphragm OpenSees moment frame")
     ground.add_argument("--model", type=Path, help="story heights, masses, column lines, sections, damping and optional P-Δ gravity factor JSON "
@@ -700,12 +716,12 @@ def main(argv=None) -> int:
                             "and at least three records)")
     suite.add_argument("--seismic-class", choices=tuple(CLASSES), help="KDS seismic class of the building: special, i or ii")
     suite.add_argument("--format", choices=("json", "story-csv", "design-csv", "members-csv", "combinations-csv", "beams-csv",
-                                            "columns-csv", "joints-csv"),
+                                            "columns-csv", "joints-csv", "beam-bars-csv", "column-bars-csv"),
                        default="json",
                        help="members-csv lists the design forces of every column and beam with the peak of every record; "
                             "combinations-csv their strength design load combinations with gravity; beams-csv the required "
                             "reinforcement of every beam; columns-csv that of every column; joints-csv "
-                            "the shear check of every beam-column joint")
+                            "the shear check of every beam-column joint; beam-bars-csv and column-bars-csv the bars placed in them")
     for seismic in (ground, suite):
         seismic.add_argument("--drift-limit-pct", help="assess peak story drift against a project limit in percent")
         seismic.add_argument("--require-within-limit", action="store_true",
@@ -745,12 +761,12 @@ def main(argv=None) -> int:
         add_beam_options(combined, "; for the intermediate moment frame also by KDS 14 20 80 4.3, and not for the special "
                                    "moment frame or a steel frame")
     modal.add_argument("--format", choices=("json", "story-csv", "modes-csv", "design-csv", "members-csv", "combinations-csv",
-                                            "beams-csv", "columns-csv", "joints-csv"),
+                                            "beams-csv", "columns-csv", "joints-csv", "beam-bars-csv", "column-bars-csv"),
                        default="json",
                        help="members-csv lists the design forces of every column and beam, combined over the two directions; "
                             "combinations-csv their strength design load combinations with gravity; beams-csv the required "
                             "reinforcement of every beam; columns-csv that of every column; joints-csv "
-                            "the shear check of every beam-column joint")
+                            "the shear check of every beam-column joint; beam-bars-csv and column-bars-csv the bars placed in them")
     site = commands.add_parser("design-spectrum",
                                help="work out SDS and SD1 of KDS 41 17 00:2022 from the seismic zone and the site class")
     add_site_options(site, required=True)
@@ -1250,7 +1266,7 @@ def main(argv=None) -> int:
                 report = analyze_frame(
                     args.case or TOWER, (args.loads or FRAME_LOADS).read_bytes(), (args.schedule or FRAME_SCHEDULE).read_bytes(),
                     (args.model or FRAME_MODEL).read_bytes(), args.load_case, args.drift_limit_pct,
-                    wind_combination_choice(args), beam_material_choice(args), column_bar_choice(args),
+                    wind_combination_choice(args), beam_material_choice(args), column_bar_choice(args), bar_size_choice(args),
                 )
             except (KeyError, TypeError, IndexError) as error:
                 raise ValueError(f"incomplete frame analysis input ({error})") from error
@@ -1270,6 +1286,12 @@ def main(argv=None) -> int:
                 from .rc_joints import KEY as JOINTS_KEY, design_csv as joint_design_csv
 
                 sys.stdout.write(joint_design_csv(report["members"]["columns"], report[JOINTS_KEY]))
+            elif args.format in ("beam-bars-csv", "column-bars-csv"):
+                from . import rc_bars, rc_beams, rc_columns
+
+                kind, key, table = (("beams", rc_beams.KEY, rc_bars.beam_csv) if args.format == "beam-bars-csv" else
+                                    ("columns", rc_columns.KEY, rc_bars.column_csv))
+                sys.stdout.write(table(report["members"][kind], report[key], report[rc_bars.KEY]))
             else:
                 sys.stdout.write(frame_history_csv(report) if args.format == "history-csv" else member_csv(report))
             if args.require_within_limit and report["drift_check"]["exceeded_count"]:
@@ -1279,7 +1301,8 @@ def main(argv=None) -> int:
             from .load_combinations import combination_csv
             from .member_forces import suite_member_csv
             from .record_suite import analyze_suite, story_csv
-            from .seismic_design import KEY as DESIGN_KEY, beam_csv as seismic_beam_csv, column_csv, design_csv, joint_csv
+            from .seismic_design import (KEY as DESIGN_KEY, beam_bar_csv, beam_csv as seismic_beam_csv, column_bar_csv, column_csv,
+                                         design_csv, joint_csv)
             from .workspace_example import SEISMIC_MODEL, SUITE_RECORDS
 
             if args.require_within_limit and args.drift_limit_pct is None:
@@ -1289,7 +1312,7 @@ def main(argv=None) -> int:
                                         chosen_suite(args, SUITE_RECORDS), args.drift_limit_pct, design_target(args),
                                         args.scaling.replace("-", "_"), report_writer(args.reports_dir),
                                         args.exchange_components, design_choice(args), gravity_choice(args),
-                                        beam_material_choice(args, True), column_bar_choice(args))
+                                        beam_material_choice(args, True), column_bar_choice(args), bar_size_choice(args))
             except (KeyError, TypeError, IndexError) as error:
                 raise ValueError(f"incomplete record suite input ({error})") from error
             if args.format == "json":
@@ -1298,14 +1321,16 @@ def main(argv=None) -> int:
                 sys.stdout.write({"story-csv": story_csv, "design-csv": design_csv,
                                   "members-csv": lambda value: suite_member_csv(value, value[DESIGN_KEY]),
                                   "combinations-csv": lambda value: combination_csv(value, value[DESIGN_KEY]),
-                                  "beams-csv": seismic_beam_csv, "columns-csv": column_csv, "joints-csv": joint_csv}[args.format](summary))
+                                  "beams-csv": seismic_beam_csv, "columns-csv": column_csv, "joints-csv": joint_csv,
+                                  "beam-bars-csv": beam_bar_csv, "column-bars-csv": column_bar_csv}[args.format](summary))
             if args.require_within_limit and summary["drift_check"]["exceeded_count"]:
                 return 2
             return 0 if summary["verified"] else 2
         if args.action == "analyze-response-spectrum":
             from .load_combinations import combination_csv
             from .member_forces import member_csv
-            from .seismic_design import KEY as DESIGN_KEY, beam_csv as seismic_beam_csv, column_csv, design_csv, joint_csv
+            from .seismic_design import (KEY as DESIGN_KEY, beam_bar_csv, beam_csv as seismic_beam_csv, column_bar_csv, column_csv,
+                                         design_csv, joint_csv)
             from .spectrum_analysis import analyze_response_spectrum, modes_csv, story_csv
             from .workspace_example import SEISMIC_MODEL, SPECTRUM
 
@@ -1314,7 +1339,8 @@ def main(argv=None) -> int:
             try:
                 report = analyze_response_spectrum((args.model or SEISMIC_MODEL).read_bytes(), spectrum_choice(args, SPECTRUM),
                                                    args.combination, args.drift_limit_pct, design_choice(args),
-                                                   gravity_choice(args), beam_material_choice(args, True), column_bar_choice(args))
+                                                   gravity_choice(args), beam_material_choice(args, True), column_bar_choice(args),
+                                                   bar_size_choice(args))
             except (KeyError, TypeError, IndexError) as error:
                 raise ValueError(f"incomplete response spectrum input ({error})") from error
             if args.format == "json":
@@ -1323,7 +1349,8 @@ def main(argv=None) -> int:
                 sys.stdout.write({"story-csv": story_csv, "modes-csv": modes_csv, "design-csv": design_csv,
                                   "members-csv": lambda value: member_csv(value, value[DESIGN_KEY]),
                                   "combinations-csv": lambda value: combination_csv(value, value[DESIGN_KEY]),
-                                  "beams-csv": seismic_beam_csv, "columns-csv": column_csv, "joints-csv": joint_csv}[args.format](report))
+                                  "beams-csv": seismic_beam_csv, "columns-csv": column_csv, "joints-csv": joint_csv,
+                                  "beam-bars-csv": beam_bar_csv, "column-bars-csv": column_bar_csv}[args.format](report))
             if args.require_within_limit and report["drift_check"]["exceeded_count"]:
                 return 2
             return 0 if report["verified"] else 2

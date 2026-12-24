@@ -7,6 +7,7 @@ from .member_forces import KEY as MEMBERS_KEY
 from .rc_beams import BOTTOM, CHECK, ERROR, FIFTH_OF_LARGEST, FILE, JOINTS_KEY, KEY, RULES_KEY, THIRD_OF_TOP, TOP
 from .rc_columns import KEY as COLUMNS_KEY, SWAY_LIMIT
 from .rc_joints import KEY as JOINT_CHECK_KEY
+from .rc_bars import KEY as BARS_KEY
 from .rc_sections import CRACKING_MULTIPLE, PHI_SHEAR, PHI_TENSION, ROOT_LIMIT_MPA
 from .seismic_design import KEY as SEISMIC_KEY, beam_rules
 from .workspace_combinations import staged
@@ -374,9 +375,13 @@ def design_section(report):
       steel, which could help, is not designed. Shear uses V<sub>c</sub> of KDS 14 20 22 Eq. (4.2-1) for
       normal-weight concrete with √f<sub>ck</sub> held to {ROOT_LIMIT_MPA:g} MPa, stirrups at right angles to the
       beam by Eq. (4.3-3), the minimum of 4.3.3 wherever the shear passes half of φV<sub>c</sub>, and the limit of
-      4.3.4 (9) on what stirrups may carry.{joint_scope(block)} Not included: torsion, deflection and crack width, the number, spacing,
-      anchorage and splices of the bars, skin steel of beams deeper than 900 mm, the largest sagging moment where it
+      4.3.4 (9) on what stirrups may carry.{joint_scope(block)} Not included: torsion, deflection and crack width, {bars_left_out(report)}skin steel of beams
+      deeper than 900 mm, the largest sagging moment where it
       lies to one side of midspan{scope(report, block)}</p></section>'''
+
+
+def bars_left_out(report):
+    return ("" if BARS_KEY in report else "the number, spacing, anchorage and splices of the bars, ")
 
 
 def joint_scope(block):

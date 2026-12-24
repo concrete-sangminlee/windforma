@@ -9,6 +9,7 @@ from .member_forces import KEY as MEMBERS_KEY
 from .rc_beams import JOINTS_KEY, KEY as BEAMS_KEY
 from .rc_columns import AXES, AXIAL_LIMIT, CHECK, ERROR, FILE, KEY, MINIMUM, NONE, SWAY_LIMIT, TIES
 from .rc_joints import KEY as JOINT_CHECK_KEY
+from .rc_bars import KEY as BARS_KEY
 from .rc_sections import PHI_SHEAR
 
 
@@ -235,6 +236,11 @@ def scope(report):
                     'result was saved before Windforma checked the joints. Analyse again to include it.')
 
 
+def bars_left_out(report):
+    return "" if BARS_KEY in report else ("the number and size of the bars beyond their area, whether they fit between each other, "
+                                          "splices, ")
+
+
 def joints_left_out(report):
     return "" if JOINT_CHECK_KEY in report else "the beam-column joints, "
 
@@ -270,8 +276,8 @@ def design_section(report):
       time. The effective length factor of a story that sways comes from the usual alignment equation, with a restraint ratio
       of {limit["base_restraint"]:g} at the fixed base. Where the analysis itself includes P-Δ, that effect is counted twice, on
       the safe side. Shear is checked along X and along Y one at a time, with the axial force of the same loading: the concrete
-      by Eq. (4.2-2) in compression and Eq. (4.2-6) in tension, the ties by Eq. (4.3-3), φ {PHI_SHEAR:g}. Not included: the
-      number and size of the bars beyond their area, whether they fit between each other, splices, {joints_left_out(report)}torsion,
+      by Eq. (4.2-2) in compression and Eq. (4.2-6) in tension, the ties by Eq. (4.3-3), φ {PHI_SHEAR:g}. Not included:
+      {bars_left_out(report)}{joints_left_out(report)}torsion,
       and shear in both directions at once.{scope(report)} The limits of the load combinations and of the beam reinforcement above
       apply here too.</p></section>'''
 

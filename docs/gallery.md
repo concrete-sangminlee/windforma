@@ -72,6 +72,12 @@ Every beam design checks the joints where the beams and the columns cross. The p
 
 ![Joint check of the bundled response spectrum analysis: a drawing of the hardest-worked joint with the pull of the beam bars and the shear of the column, the joint shear used, the room for more beam steel and the column to beam strength ratio of every story, and the rules for ties and hooks](images/workspace-joint-design.jpg)
 
+## Bar arrangement
+
+The required steel then becomes bars that can be ordered and placed. The page draws the fullest beam and its column to scale, lists the bars, stirrups and ties of every story, and gives the anchorage and lap lengths. Every section and joint is checked again with the bars as placed. In the bundled frame five D25 bars fit in one layer of a beam, 22 of 120 beams need a second layer, and the hardest-worked joint rises from 60 to 74 %. [Bar arrangement](frame-analysis.md#bar-arrangement)
+
+![Bar arrangement of the bundled response spectrum analysis: beam and column cross-sections to scale with their bars, stirrups and ties, the bars and spacings of every story, and the anchorage and lap lengths](images/workspace-bar-layout.jpg)
+
 ## Design spectrum of a site in Korea
 
 On the time history form, choose the seismic zone and the site class in place of S<sub>DS</sub> and S<sub>D1</sub>. For seismic zone I on site class S4 the effective ground acceleration is 0.22 g, the site coefficients are 1.36 and 1.96, and the design accelerations 0.4987 g and 0.2875 g. The result page lists every step with its clause in KDS 41 17 00:2022 and KDS 17 10 00:2024. [Design spectrum of a site in Korea](time-history.md#design-spectrum-of-a-site-in-korea)

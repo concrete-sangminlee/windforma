@@ -34,6 +34,8 @@ MEAN_STRENGTH_STEPS = ((40.0, 4.0), (60.0, 6.0))
 MODULUS_FACTOR_MPA = 8500.0
 TRANSITION_STEPS = 64
 BISECTIONS = 60
+BARS = {"D10": (9.53, 71.33), "D13": (12.7, 126.7), "D16": (15.9, 198.6), "D19": (19.1, 286.5), "D22": (22.2, 387.1),
+        "D25": (25.4, 506.7), "D29": (28.6, 642.4), "D32": (31.8, 794.2), "D35": (34.9, 956.6)}
 
 
 def read_materials(values, depth_mm: float) -> dict:

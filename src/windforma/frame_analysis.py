@@ -355,8 +355,8 @@ def drift_assessment(levels, limit_pct):
 
 
 def analyze_frame(case: Path, loads_raw: bytes, schedule_raw: bytes, model_raw: bytes, selection=None, drift_limit_pct=None,
-                  combination=None, beam_materials=None, column_bars=None):
-    from . import load_combinations, rc_beams, rc_columns, rc_joints, wind_combinations
+                  combination=None, beam_materials=None, column_bars=None, bar_sizes=None):
+    from . import load_combinations, rc_bars, rc_beams, rc_columns, rc_joints, wind_combinations
 
     if combination is not None:
         combination = wind_combinations.read_inputs(combination)
@@ -376,6 +376,7 @@ def analyze_frame(case: Path, loads_raw: bytes, schedule_raw: bytes, model_raw: 
         beam_materials = read_materials(beam_materials, model["beam_depth_m"] * 1000.0)
     if column_bars is not None:
         column_bars = rc_columns.read_inputs(model, beam_materials, column_bars)
+    bar_sizes = rc_bars.read_inputs(bar_sizes, beam_materials, column_bars)
     frame = Frame(model, stories)
     loads, load_rows = transfer_loads(frame, stories)
     if ops.getNodeTags() or ops.getEleTags():
@@ -489,6 +490,9 @@ def analyze_frame(case: Path, loads_raw: bytes, schedule_raw: bytes, model_raw: 
     if beam_materials is not None:
         rc_joints.add_to(report, rc_joints.design(report["members"]["columns"], report["members"]["beams"], model, report[rc_beams.KEY],
                                                   frame_state["heights_m"]))
+        rc_bars.add_to(report, rc_bars.design(report["members"]["columns"], report["members"]["beams"], model, report[rc_beams.KEY],
+                                              report[rc_joints.KEY], frame_state["heights_m"], report.get(rc_columns.KEY),
+                                              choices=bar_sizes))
     if drift_limit_pct is not None:
         report["drift_check"] = drift_assessment(levels, drift_limit_pct)
     return report
