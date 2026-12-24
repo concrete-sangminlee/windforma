@@ -269,6 +269,9 @@ class StirrupTests(unittest.TestCase):
         self.assertTrue(self.spaced(0.75 * most * 0.999)["carries_shear"])
         self.assertFalse(self.spaced(0.75 * most * 1.001)["carries_shear"])
         self.assertFalse(rc_bars.stirrups_adequate(self.spaced(0.75 * most * 0.999)))
+        roomy = {zone: {"spacing_mm": 200.0} for zone in rc_bars.ZONES}
+        self.assertTrue(rc_bars.stirrups_adequate({**roomy, "carries_shear": True}))
+        self.assertFalse(rc_bars.stirrups_adequate({**roomy, "carries_shear": False}))
 
 
 @unittest.skipUnless(HAS_NUMPY, "requires numpy")
@@ -314,6 +317,15 @@ class ColumnArrangementTests(unittest.TestCase):
         self.assertEqual((seismic["middle"]["limit_mm"], seismic["middle"]["spacing_mm"]), (240.0, 225.0))
         self.assertEqual(seismic["joint"]["spacing_mm"], 200.0)
         self.assertAlmostEqual(self.ties(shear=2000.0)["middle"]["limit_mm"], 3 * 71.33 * 1000 / 2000)
+
+    def test_a_narrow_column_keeps_its_hoops_at_half_its_width(self):
+        section = self.section(3, 350.0, 350.0)
+        rules = rc_columns.tie_rules(section, [3.3], rc_beams.INTERMEDIATE)
+        hoops = rc_joints.hoop_rules({**MODEL, "column_width_x_m": 0.35, "column_depth_y_m": 0.35}, MATERIALS, rc_beams.INTERMEDIATE)
+        design = {"shear": {axis: {"ties_mm2_per_m": 0.0, "spacing_limit_mm": None} for axis in "xy"}}
+        found = rc_bars.column_ties(design, rc_bars.column_geometry(section, "D25", "D10", 3, 40.0), rules, hoops, 3, False,
+                                    {"x": 400.0, "y": 400.0})
+        self.assertEqual((found["ends"]["limit_mm"], found["ends"]["governed_by"]), (175.0, rc_bars.SPACING_WIDTH))
 
     def test_columns_weaker_than_the_beams_get_a_crosstie(self):
         self.assertEqual(self.ties(True, True, bars=3)["legs"], {"x": 3, "y": 3})
@@ -385,6 +397,32 @@ class RecordedLayoutTests(unittest.TestCase):
         self.assertGreater(found["columns"]["columns"][0]["utilization"], 1.0)
         self.assertFalse(found["columns"]["adequate"])
         self.assertLess(found["strength_relative"], STRENGTH_LIMIT)
+
+    def test_a_story_takes_the_bars_of_its_hardest_worked_column(self):
+        def heavier(record):
+            record[rc_columns.KEY]["columns"][4]["flexure"]["steel_mm2"] = 12 * 700.0
+            return record
+
+        _, _, found = self.rebuilt("wind", None, heavier)
+        self.assertEqual([row["bar"] for row in found["columns"]["stories"][:2]], ["D32", "D25"])
+        self.assertTrue(found["columns"]["adequate"])
+
+    def test_joints_overloaded_by_the_placed_bars_fail_the_arrangement(self):
+        def narrower(record):
+            record["model"].update(column_width_x_m=0.45, column_depth_y_m=0.45)
+            record.pop(rc_columns.KEY)
+            return record
+
+        _, _, found = self.rebuilt("record suite", None, narrower)
+        self.assertGreater(found["joints"]["counts"]["inadequate"], 0)
+        self.assertEqual((found["beams"]["adequate"], found["adequate"]), (True, False))
+
+    def test_a_second_layer_shortens_the_lever_in_the_joint(self):
+        block = {**SECTION}
+        rows = [{"flexure": {"end": {"top": {"effective_depth_mm": 620.0}, "bottom": {}}}},
+                {"flexure": {"start": {"top": {"effective_depth_mm": 610.0}, "bottom": {}}}}]
+        found = rc_joints.beam_sections(rows, [(0, 1), (1, 0)], block)
+        self.assertEqual((found["top"]["effective_depth_mm"], found["bottom"]["effective_depth_mm"]), (610.0, 635.0))
 
     def test_an_unknown_beam_stays_without_bars(self):
         def unknown(record):

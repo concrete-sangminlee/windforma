@@ -1007,8 +1007,8 @@ def check_seismic_beam_run(page, output: Path, *, accessibility: bool) -> None:
     assert subprocess.check_output(args) == raw
     assert subprocess.check_output([*args, "--format", "beams-csv"]) == files["beam-design.csv"].read_bytes()
     report = json.loads(raw)
-    assert all(report["checks"].values()) and list(report["checks"])[-3:] == [
-        "beam_design_strength", "column_design_strength", "joint_design_strength"]
+    assert all(report["checks"].values()) and list(report["checks"])[-4:] == [
+        "beam_design_strength", "column_design_strength", "joint_design_strength", "bar_layout_strength"]
     check_beam_design(page, report, files["beam-design.csv"].read_bytes(), materials)
     assert subprocess.check_output([*args, "--format", "columns-csv"]) == files["column-design.csv"].read_bytes()
     check_column_design(page, report, files["column-design.csv"].read_bytes(), materials, 4)
