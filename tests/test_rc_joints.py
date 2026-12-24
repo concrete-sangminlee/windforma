@@ -472,7 +472,7 @@ class RecordedJointCheckTests(unittest.TestCase):
             block, wind = report[KEY], name == "wind"
             with self.subTest(record=name):
                 self.assertTrue(report["verified"] and report["checks"][CHECK] and block["adequate"])
-                self.assertEqual(list(report["checks"])[-1], CHECK)
+                self.assertEqual(list(report["checks"])[-2], CHECK)
                 self.assertEqual((report["errors"][ERROR], report["tolerances"][ERROR]), (block["strength_relative"], STRENGTH_LIMIT))
                 self.assertLessEqual(block["strength_relative"], 1e-9)
                 self.assertEqual(block["inputs"], report[rc_beams.KEY]["inputs"])
@@ -595,7 +595,7 @@ class OpenSeesJointTests(unittest.TestCase):
         with patch.object(rc_joints, "design", seen), patch.object(rc_columns, "stability", unequal):
             analyze_frame(TOWER, FRAME_LOADS.read_bytes(), FRAME_SCHEDULE.read_bytes(), FRAME_MODEL.read_bytes(),
                           combination=FRAME_COMBINATION, beam_materials=FRAME_BEAMS)
-        self.assertEqual(heights, [model["story_heights_m"]])
+        self.assertEqual(heights, [model["story_heights_m"]] * 2)
 
 
 @unittest.skipUnless(HAS_OPENSEES, "requires the structural extra")

@@ -19,7 +19,7 @@ OVERSTRENGTH = 1.25
 MIDSPAN_SHARE = 0.25
 CONFINED_SHARE = 0.75
 SHEAR_MULTIPLES = {"four_faces": 1.7, "three_or_two_opposite_faces": 1.25, "other": 1.0}
-BARS_MM = {"D10": 9.53, "D13": 12.7, "D16": 15.9, "D19": 19.1, "D22": 22.2, "D25": 25.4, "D29": 28.6, "D32": 31.8, "D35": 34.9}
+BARS_MM = {name: size[0] for name, size in rc_sections.BARS.items()}
 BEND_RADIUS = ((25.4, 3.0), (34.9, 4.0))
 HOOK_FACTOR, HOOK_DIAMETERS, HOOK_LEAST_MM = 0.24, 8.0, 150.0
 COMPRESSION_FACTOR, COMPRESSION_SHARE, COMPRESSION_LEAST_MM = 0.25, 0.043, 200.0
@@ -31,6 +31,7 @@ NEAR_ROOF_SHARES = {1: 0.0, 2: 0.5}
 THIN_COVER_MM = 70.0
 HOOK_TIE_DIAMETERS = 3.0
 NO_BEAM_STEEL, SWAYS_TOO_FAR, NO_COLUMN_HEIGHT = "no_beam_steel", "sways_too_far", "no_column_height"
+PLACED_DEPTH = "effective_depth_mm"
 
 
 def concrete_force_per_mm(section: dict, materials: dict) -> float:
@@ -48,6 +49,8 @@ def block_depth(force: float, section: dict, materials: dict) -> float:
     concrete = materials["concrete_strength_mpa"]
     block = rc_sections.stress_block(concrete)
     low, high = 0.0, section["effective_depth_mm"] / block["beta_1"]
+    while rc_sections.block_force_per_mm(section["width_mm"], concrete, block) * high < force:
+        high *= 2.0
     for _ in range(BISECTIONS):
         middle = (low + high) / 2.0
         if rc_sections.block_force_per_mm(section["width_mm"], concrete, block) * middle > force:
@@ -57,13 +60,17 @@ def block_depth(force: float, section: dict, materials: dict) -> float:
     return block["beta_1"] * (low + high) / 2.0
 
 
+def by_face(section: dict) -> dict:
+    return section if rc_beams.TOP in section else dict.fromkeys(rc_beams.FACES, section)
+
+
 def shear_from_equilibrium(pulls: list, section: dict, materials: dict, height_mm: float, share: float) -> float:
-    half, effective = section["depth_mm"] / 2.0, section["effective_depth_mm"]
-    loads = []
+    sections, loads = by_face(section), []
     for (force, face), sense in zip(pulls, (1.0, -1.0)):
+        half, effective = sections[face]["depth_mm"] / 2.0, sections[face]["effective_depth_mm"]
         up = 1.0 if face == rc_beams.TOP else -1.0
         loads.append((up * (effective - half), sense * force))
-        loads.append((-up * (half - block_depth(force, section, materials) / 2.0), -sense * force))
+        loads.append((-up * (half - block_depth(force, sections[face], materials) / 2.0), -sense * force))
     support = share * sum(level * force for level, force in loads) / height_mm
     return abs(sum(force for level, force in loads if level > 0) - support)
 
@@ -145,14 +152,23 @@ def beam_steel(rows: list, ends: list) -> dict:
     return result
 
 
+def beam_sections(rows: list, ends: list, section: dict) -> dict:
+    result = {}
+    for face in rc_beams.FACES:
+        entries = [rows[index]["flexure"][rc_beams.ENDS[end]][face] for index, end in ends]
+        depths = [entry[PLACED_DEPTH] for entry in entries if entry.get(PLACED_DEPTH) is not None]
+        result[face] = {**section, "effective_depth_mm": min(depths)} if depths else section
+    return result
+
+
 def senses(beams: int) -> list:
     return [(rc_beams.TOP, rc_beams.BOTTOM)] if beams == 2 else [(rc_beams.TOP,), (rc_beams.BOTTOM,)]
 
 
 def shear_check(steel: dict, count: int, height_m: float, share: float, section: dict, materials: dict, stress: float) -> tuple:
-    best, worst = None, 0.0
+    best, worst, sections = None, 0.0, by_face(section)
     for faces in senses(count):
-        parts = [bar_force_moment(steel[face], section, materials, stress) for face in faces]
+        parts = [bar_force_moment(steel[face], sections[face], materials, stress) for face in faces]
         force, moment = (sum(values) for values in zip(*parts, strict=True))
         carried = share * moment / height_m
         shear = force - carried
@@ -185,8 +201,9 @@ def searched_strength(steel: float, section: dict, materials: dict) -> float:
 
 
 def beam_strengths(steel: dict, count: int, section: dict, materials: dict) -> tuple:
-    values = {face: face_strength(area, section, materials) for face, area in steel.items()}
-    worst = max((abs(searched_strength(area, section, materials) / values[face] - 1.0) for face, area in steel.items() if area),
+    sections = by_face(section)
+    values = {face: face_strength(area, sections[face], materials) for face, area in steel.items()}
+    worst = max((abs(searched_strength(area, sections[face], materials) / values[face] - 1.0) for face, area in steel.items() if area),
                 default=0.0)
     return max(sum(values[face] for face in faces) for faces in senses(count)) / 1000.0, worst
 
@@ -277,13 +294,14 @@ def design(columns: list, beams: list, model: dict, beam_block: dict, heights: l
                "confined_faces": faces["faces"], "strength_multiple": faces["multiple"]}
         for k, axis in enumerate(AXES):
             shape, count, steel = joint_section(model, axis), len(meeting[index][axis]), steels[axis]
+            placed = beam_sections(beam_block["beams"], meeting[index][axis], section)
             strength = rc_sections.PHI_SHEAR * faces["multiple"] * root * shape["width_mm"] * shape["depth_mm"]
             share = 0.0 if upper is None else NEAR_ROOF_SHARES[count] if level + 2 == len(stories) else 1.0
             part = {"beams": count, "top_steel_mm2": steel[rc_beams.TOP], "bottom_steel_mm2": steel[rc_beams.BOTTOM],
                     "bar_force_n": None, "beam_moment_nm": None, "column_shear_share": share, "column_shear_n": None,
                     "shear_n": None, "strength_n": strength, "utilization": None, "spare_steel_mm2": None, "adequate": False}
             if reason is None:
-                result, error = shear_check(steel, count, row["height_m"], share, section, materials, stress)
+                result, error = shear_check(steel, count, row["height_m"], share, placed, materials, stress)
                 worst, used = max(worst, error), result["shear_n"] / strength
                 part.update({**result, "utilization": used, "spare_steel_mm2": max(strength - result["shear_n"], 0.0) / stress,
                              "adequate": used <= 1.0 + TIE_RELATIVE})
@@ -292,7 +310,7 @@ def design(columns: list, beams: list, model: dict, beam_block: dict, heights: l
                 part.update({"columns_nm": None, "beams_nm": None, "strength_ratio": None, "columns_stronger": None,
                              "spare_beam_steel_mm2": None})
                 if reason is None and None not in held:
-                    beam_sum, error = beam_strengths(steel, count, section, materials)
+                    beam_sum, error = beam_strengths(steel, count, placed, materials)
                     worst, column_sum = max(worst, error), sum(held)
                     slope = rc_sections.PHI_TENSION * materials["rebar_yield_mpa"] * section["effective_depth_mm"] / 1000.0
                     part.update({"columns_nm": column_sum, "beams_nm": beam_sum, "columns_stronger": column_sum > beam_sum,

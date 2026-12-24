@@ -95,7 +95,7 @@ def check_printed_report(page, output: Path, stage: str, record: bytes, *, view:
     assert all(share > 0.01 and abs(stretch - 1) < 0.02 for share, stretch in printed["drawn"]), printed["drawn"]
     assert not view or re.fullmatch(legend, printed["legend"]), printed["legend"]
     pages = len(re.findall(rb"/Type\s*/Page\b", target.read_bytes()))
-    assert target.read_bytes().startswith(b"%PDF") and 2 <= pages <= 18, pages
+    assert target.read_bytes().startswith(b"%PDF") and 2 <= pages <= 21, pages
     after = page.evaluate(PRINT_STATE)
     assert (after["printing"], after["theme"], after["charts"], after["sheet"]) == (False, "dark", before["charts"], 0), after
     page.get_by_role("button", name="Switch to light theme").click()
@@ -825,6 +825,122 @@ def check_joint_design(page, report, raw: bytes, beams: bytes, materials: dict) 
         assert f"{max(used.values()) * 100:.0f} %" in text
 
 
+BAR_SIZES = {"D10": (9.53, 71.33), "D13": (12.7, 126.7), "D16": (15.9, 198.6), "D19": (19.1, 286.5), "D22": (22.2, 387.1),
+             "D25": (25.4, 506.7), "D29": (28.6, 642.4), "D32": (31.8, 794.2), "D35": (34.9, 956.6)}
+
+
+def check_bar_layout(page, report, placed: bytes, stood: bytes, beams: bytes, materials: dict) -> None:
+    block, seismic, model = report["bar_layout"], "seismic_design" in report, report["model"]
+    rules = seismic and report["seismic_design"]["system"]["key"] == "rc_intermediate_moment_frame"
+    concrete, rebar, tie, centre = (materials[key] for key in ("concrete_strength_mpa", "rebar_yield_mpa", "stirrup_yield_mpa",
+                                                               "bar_centre_mm"))
+    assert concrete <= 40 and report["checks"]["bar_layout_strength"] and report["errors"]["bar_layout_strength_relative"] <= 1e-9
+    page.get_by_role("heading", name="Bar arrangement", exact=True).wait_for()
+    assert page.locator('[data-state="passed"]').filter(has_text="Strength of the bars as placed").count() == 1
+    width, depth, levels = model["beam_width_m"] * 1000, model["beam_depth_m"] * 1000, [row["id"] for row in report["levels"]]
+    asked, bars, stirrups, member = {}, {}, {}, ("member", "story_id", "x_m", "y_m", "end_x_m", "end_y_m")
+    for line in csv.DictReader(StringIO(beams.decode())):
+        asked[tuple(line[key] for key in member), line["check"], line["location"], line["face"]] = line
+    for line in csv.DictReader(StringIO(placed.decode())):
+        place = tuple(line[key] for key in member)
+        assert line["item"] != "not_arranged", line
+        (bars if line["item"] == "main_bars" else stirrups).setdefault(place, {})[line["location"], line["face"]] = line
+    met, most, closest, good = {}, {}, {}, True
+    for place, lines in bars.items():
+        nominal, depths, counts = {}, {}, {}
+        for key, line in lines.items():
+            diameter, area = BAR_SIZES[line["bar"]]
+            layers = [int(value) for value in line["layers"].split("+")]
+            stirrup = BAR_SIZES[stirrups[place]["ends", ""]["bar"]][0]
+            reach = width - 2 * (centre - diameter / 2 + max(diameter / 2, 3 * stirrup))
+            levels_mm = [depth - centre - step * (diameter + 25) for step in range(len(layers))]
+            force = sum(layers) * area * rebar
+            block_depth = force / (0.85 * concrete * width)
+            assert 0.0033 * (levels_mm[-1] - block_depth / 0.8) / (block_depth / 0.8) >= rebar / 200000, line
+            nominal[key] = rebar * area * sum(n * level for n, level in zip(layers, levels_mm)) - force * block_depth / 2
+            strain = 0.0033 * (levels_mm[0] - block_depth / 0.8) / (block_depth / 0.8)
+            controlled = 0.005 if rebar <= 400 else 2.5 * rebar / 200000
+            factor = 0.65 + 0.2 * min((strain - rebar / 200000) / (controlled - rebar / 200000), 1.0)
+            wanted = asked[place, "flexure", *key]
+            needed, moment = float(wanted["required"]), float(wanted["design_demand"])
+            counts[key], depths[key] = sum(layers), sum(n * level for n, level in zip(layers, levels_mm)) / sum(layers)
+            assert int(line["bars"]) == counts[key] >= 2 and abs(float(line["placed"]) - counts[key] * area) <= 1e-6, line
+            assert abs(float(line["design_strength_nm"]) * 1000 / (factor * nominal[key]) - 1) <= 1e-9, line
+            gap = reach / (layers[0] - 1) - diameter
+            passes = (counts[key] * area >= needed * (1 - 1e-9) and factor * nominal[key] >= moment * 1000 * (1 - 1e-9)
+                      and gap >= max(diameter, 100 / 3) * (1 - 1e-9) and len(layers) <= 2 and layers[-1] <= layers[0])
+            assert line["adequate"] == ("yes" if passes else "no"), line
+            good = good and passes
+        largest = max(nominal[end, face] for end in ("start", "end") for face in ("top", "bottom"))
+        for end, joint in (("start", place[2:4]), ("end", place[4:6])):
+            assert counts[end, "top"] >= counts["midspan", "top"] and counts[end, "bottom"] >= counts["midspan", "bottom"] / 4
+            assert not rules or nominal[end, "bottom"] >= nominal[end, "top"] / 3 * (1 - 1e-9), place
+            met.setdefault((place[1], *joint, place[0]), []).append((counts[end, "top"], counts[end, "bottom"]))
+        assert not rules or min(nominal.values()) >= largest / 5 * (1 - 1e-9), place
+        for name, keys in (("top_ends", (("start", "top"), ("end", "top"))), ("bottom_ends", (("start", "bottom"), ("end", "bottom"))),
+                           ("top_mid", (("midspan", "top"),)), ("bottom_mid", (("midspan", "bottom"),))):
+            most[place[1], name] = max(most.get((place[1], name), 0), *(counts[key] for key in keys))
+        required, effective = 0.0, []
+        for end in ("start", "end"):
+            effective.append(min(depths[end, "top"], depths[end, "bottom"]))
+            shear, carried = float(asked[place, "shear", end, ""]["demand"]), concrete ** 0.5 / 6 * width * effective[-1]
+            if shear > 0.375 * carried:
+                required = max(required, (shear / 0.75 - carried) / (tie * effective[-1]), max(0.0625 * concrete ** 0.5, 0.35) * width / tie)
+        for zone in ("ends", "middle"):
+            line = stirrups[place][zone, ""]
+            size, area = BAR_SIZES[line["bar"]]
+            spacing = float(line["spacing_mm"])
+            assert abs(float(line["required"]) - required * 1000) <= 1e-6 * max(required * 1000, 1) and spacing % 25 == 0, line
+            assert 2 * area / spacing >= required * (1 - 1e-9) and spacing <= min(effective) / 2, line
+            if rules and zone == "ends":
+                assert spacing <= min(min(effective) / 4, 8 * diameter, 24 * size, 300), line
+            closest[place[1], zone] = min(closest.get((place[1], zone), inf), spacing)
+    assert all(len(set(ends)) == 1 for ends in met.values())
+    kind, tied = block["beams"]["bar"], block["beams"]["stirrup"]
+    rows = page.get_by_role("region", name="Bars placed in the beams of every story").locator("tbody tr")
+    assert rows.count() == len(levels)
+    for row, story in zip(range(rows.count()), reversed(levels), strict=True):
+        cells = [text.split("\n")[0] for text in rows.nth(row).locator("td").all_inner_texts()]
+        assert cells[:6] == [*(f"{most[story, name]}-{kind}" for name in ("top_ends", "bottom_ends", "top_mid", "bottom_mid")),
+                             *(f"{tied} @ {closest[story, zone]:.0f}" for zone in ("ends", "middle"))], (story, cells)
+    sides = {"x": model["column_width_x_m"] * 1000, "y": model["column_depth_y_m"] * 1000}
+    designs, columns = report["column_design"], list(csv.DictReader(StringIO(stood.decode())))
+    assert len(columns) == report["frame"]["column_count"]
+    for line, design in zip(columns, designs["columns"], strict=True):
+        (diameter, area), (size, tie_area) = BAR_SIZES[line["bar"]], BAR_SIZES[line["tie"]]
+        needed, count = design["flexure"]["steel_mm2"], designs["section"]["bars"]
+        enough = needed is not None and count * area >= needed * (1 - 1e-9)
+        assert abs(float(line["placed_mm2"]) - count * area) <= 1e-6 and (line["adequate"] == "no" or enough), line
+        middle, ends = float(line["tie_spacing_middle_mm"]), float(line["tie_spacing_ends_mm"])
+        assert ends <= middle <= min(16 * diameter, 48 * size, max(min(sides.values()) / 2, 200)), line
+        assert not rules or ends <= min(8 * diameter, 24 * size, min(sides.values()) / 2, 300), line
+        for axis in ("x", "y"):
+            legs = int(line[f"tie_legs_{axis}"])
+            assert legs * tie_area * 1000 / middle >= design["shear"][axis]["ties_mm2_per_m"] * (1 - 1e-9), line
+            assert legs * tie_area * 1000 / float(line["tie_spacing_joint_mm"]) >= max(
+                0.0625 * concrete ** 0.5, 0.35) * sides["y" if axis == "x" else "x"] / tie * 1000 * (1 - 1e-9), line
+        good = good and line["adequate"] == "yes"
+    assert good or not block["adequate"]
+    verdict = page.locator(".bar-layout .drift-summary").inner_text()
+    assert ("Every bar fits and every check passes" in verdict) == block["adequate"], verdict
+    assert page.locator(".bar-layout").get_by_role("img", name=re.compile("Cross-sections to scale")).bounding_box()["width"] > 250
+    area = BAR_SIZES[kind][1]
+    for joint, column in zip(block["joints"]["joints"], columns, strict=True):
+        for axis in ("x", "y"):
+            ends = met[column["story_id"], column["x_m"], column["y_m"], f"beam_{axis}"][0]
+            assert abs(joint[axis]["top_steel_mm2"] - ends[0] * area) <= 1e-6 and abs(joint[axis]["bottom_steel_mm2"] - ends[1] * area) <= 1e-6
+
+
+def download_bars(page) -> tuple:
+    tables = []
+    for label, filename in (("Bars placed in every beam", "beam-bars.csv"), ("Bars placed in every column", "column-bars.csv")):
+        with page.expect_download() as receipt:
+            page.get_by_role("region", name="Analysis files").get_by_role("link", name=label).click()
+        assert receipt.value.suggested_filename == filename
+        tables.append(receipt.value.path().read_bytes())
+    return tuple(tables)
+
+
 def check_bundled_beam_design(page, bundled: dict) -> None:
     with page.expect_download() as receipt:
         page.get_by_role("region", name="Analysis files").get_by_role("link", name="Required reinforcement of every beam").click()
@@ -840,6 +956,7 @@ def check_bundled_beam_design(page, bundled: dict) -> None:
         page.get_by_role("region", name="Analysis files").get_by_role("link", name="Check of every beam-column joint").click()
     assert receipt.value.suggested_filename == "joint-design.csv"
     check_joint_design(page, bundled, receipt.value.path().read_bytes(), beams, SEISMIC_BEAMS)
+    check_bar_layout(page, bundled, *download_bars(page), beams, SEISMIC_BEAMS)
 
 
 def refuse_beam_design(page, message: str) -> None:
@@ -897,6 +1014,9 @@ def check_seismic_beam_run(page, output: Path, *, accessibility: bool) -> None:
     check_column_design(page, report, files["column-design.csv"].read_bytes(), materials, 4)
     assert subprocess.check_output([*args, "--format", "joints-csv"]) == files["joint-design.csv"].read_bytes()
     check_joint_design(page, report, files["joint-design.csv"].read_bytes(), files["beam-design.csv"].read_bytes(), materials)
+    placed = download_bars(page)
+    assert placed == tuple(subprocess.check_output([*args, "--format", f"{kind}-bars-csv"]) for kind in ("beam", "column"))
+    check_bar_layout(page, report, *placed, files["beam-design.csv"].read_bytes(), materials)
     assert page.evaluate("document.documentElement.scrollWidth === innerWidth")
     check_printed_report(page, output, "seismic-beams", raw, view=True, legend=MODE_SHAPE)
     if accessibility:
@@ -1393,6 +1513,7 @@ def check_example_frame(page, url: str, output: Path, *, accessibility: bool) ->
     check_close_table(tables["joint-design.csv"], subprocess.check_output(
         [sys.executable, "-m", "windforma", "analyze-frame", *options, "--format", "joints-csv"]))
     check_joint_design(page, record, tables["joint-design.csv"], tables["beam-design.csv"], FRAME_BEAMS)
+    check_bar_layout(page, record, *download_bars(page), tables["beam-design.csv"], FRAME_BEAMS)
     assert page.evaluate("document.documentElement.scrollWidth === innerWidth")
     check_printed_report(page, output, "example-frame", FRAME_RECORD.read_bytes(), view=True)
     if accessibility:
@@ -1809,6 +1930,10 @@ def check_project_frame(page, url: str, case: Path, output: Path, *, accessibili
                         {"concrete_strength_mpa": 27.0, "rebar_yield_mpa": 500.0, "stirrup_yield_mpa": 400.0, "bar_centre_mm": 60.0}, 3)
     check_joint_design(page, record, files["joint-design.csv"].read_bytes(), files["beam-design.csv"].read_bytes(),
                        {"concrete_strength_mpa": 27.0, "rebar_yield_mpa": 500.0, "stirrup_yield_mpa": 400.0, "bar_centre_mm": 60.0})
+    placed = download_bars(page)
+    assert placed == tuple(subprocess.check_output([*args, "--format", f"{kind}-bars-csv"]) for kind in ("beam", "column"))
+    check_bar_layout(page, record, *placed, files["beam-design.csv"].read_bytes(),
+                     {"concrete_strength_mpa": 27.0, "rebar_yield_mpa": 500.0, "stirrup_yield_mpa": 400.0, "bar_centre_mm": 60.0})
     assert record["kind"] == "opensees_frame_response" and all(record["checks"].values())
     assert record["load_case"] == case.name and record["drift_check"]["limit_pct"] == 0.2
     assert len(record["levels"]) == 4 and record["frame"]["column_count"] == 36

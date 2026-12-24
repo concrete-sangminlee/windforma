@@ -780,6 +780,19 @@ a.card:hover { border-color: var(--accent); box-shadow: var(--shadow-2); transfo
 .joint-figure line.joint-column { stroke: var(--series-2); stroke-width: 2.4; }
 .joint-figure polygon.joint-column { fill: var(--series-2); }
 .joint-figure text { font-size: 12.5px; fill: var(--text-2); font-variant-numeric: tabular-nums; }
+.layout-overview { display: grid; gap: 1rem; margin: 1rem 0; }
+.layout-overview .reading-panel { margin: 0; }
+.layout-overview .reading-panel p { margin: 0; }
+.layout-figure { margin: 0; padding: .6rem 0 0; }
+.layout-figure svg { display: block; width: 100%; max-height: 21rem; }
+.layout-figure figcaption { padding: .2rem 1rem .9rem; color: var(--text-2); font-size: .82rem; }
+.layout-figure .layout-concrete { fill: var(--surface-2); stroke: var(--border-strong); stroke-width: 1; }
+.layout-figure .layout-tie { fill: none; stroke: var(--series-2); }
+.layout-figure .layout-bar { fill: var(--series-1); }
+.layout-figure text { font-size: 12.5px; fill: var(--text); font-weight: 600; font-variant-numeric: tabular-nums; }
+.layout-figure .layout-title { fill: var(--text-2); font-weight: 400; }
+.bar-layout h3 { margin: 1.2rem 0 .5rem; }
+.bar-layout th small { display: block; font-weight: 400; }
 .joint-figure .joint-total { fill: var(--text); font-weight: 650; }
 thead th .symbol { text-transform: none; letter-spacing: 0; font-size: 1.1em; }
 
@@ -1121,6 +1134,8 @@ button[aria-busy="true"] { opacity: .75; cursor: progress; }
   .chart-grid > :only-child { grid-column: 1 / -1; }
   .torsion-overview, .joint-overview { grid-template-columns: 70mm minmax(0, 1fr); gap: .8rem; break-inside: avoid; }
   .joint-overview { grid-template-columns: 90mm minmax(0, 1fr); }
+  .layout-overview { break-inside: avoid; }
+  .layout-figure svg { max-height: 62mm; }
   .chart-card { margin: 0; padding: .7rem .8rem; }
   .chart-plot { height: 42mm; }
   .chart-plot.is-tall { height: 74mm; }

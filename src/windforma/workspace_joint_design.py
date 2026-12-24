@@ -4,6 +4,7 @@ from html import escape
 
 from . import workspace_beam_design, workspace_column_design
 from .load_combinations import DESIGN_KEY
+from .rc_bars import KEY as BARS_KEY
 from .rc_joints import AXES, CHECK, ERROR, FILE, KEY, NO_BEAM_STEEL, NO_COLUMN_HEIGHT, SWAYS_TOO_FAR
 from .rc_sections import PHI_SHEAR, ROOT_LIMIT_MPA
 
@@ -295,7 +296,7 @@ def hook_text(block):
     return f'{text} The distance to the bar centre is taken as {inputs["bar_centre_mm"]:g} mm in the column too.</p>'
 
 
-def strength_rule(block):
+def strength_rule(report, block):
     if not block["system"]:
         return ""
     rule = block["hoops"]["weak_column_rule"]
@@ -305,6 +306,8 @@ def strength_rule(block):
     advice = (f'{" At the other joints this can still change: the bars" if weaker else " The bars"} are not placed yet, and every bar '
               'beyond the required area strengthens the beam. Windforma recommends these ties unless the ratio still holds with the '
               'placed bars and the slab bars.')
+    if BARS_KEY in report:
+        advice = " The bar arrangement below compares them again with the bars as placed. Slab bars strengthen the beams further."
     return f'''<p><strong>Columns stronger than beams.</strong> In an earthquake the beams should give way before the columns, because
       a column that fails can bring a story down. {rule["code"]}, 9.5.1 (1) asks that the bending strengths of the columns
       above and below a joint add up to more than those of the beams on both sides; at the roof only the column below counts.
@@ -349,12 +352,12 @@ def design_section(report):
       top one way and its bottom the other, and the block between them can crack from corner to corner.
       <strong>Joint shear used</strong> is that force as a share of what the joint can carry.
       <strong>Room for more beam steel</strong> is how much steel may still be added to the beams there, top and bottom bars
-      together, before the joint is full: compare it with the bars you place, because every bar beyond the required area adds to the shear.
+      together, before the joint is full: every bar beyond the required area adds to the shear.
       {ratios}Each
       value is the most critical of its story, for the joints on top of that story’s columns.</p>
       {story_table(block)}
       <div class="panel padded">{basis(block)}</div>
-      {strength_rule(block)}
+      {strength_rule(report, block)}
       {tie_text(block)}
       {hook_text(block)}
       <p class="assumptions">{demand} The force follows from equilibrium, which is Windforma’s own model and not a formula of the

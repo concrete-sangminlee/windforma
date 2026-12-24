@@ -5,11 +5,12 @@ from hashlib import sha256
 from io import StringIO
 from math import isfinite, pi
 
-from . import accidental_torsion, load_combinations, member_forces, p_delta, progress, rc_columns
+from . import accidental_torsion, load_combinations, member_forces, p_delta, progress, rc_bars, rc_columns
 from .design_spectrum import TARGET_DAMPING, design_spectrum, number
 from .drift_check import DriftLimitError
 from .frame_analysis import drift_fields, modal_rows
-from .seismic_design import (CLOSE_PERIODS, KEY as DESIGN_KEY, MODAL_MASS_SHARE, add_beam_design, add_column_design, add_joint_design,
+from .seismic_design import (CLOSE_PERIODS, KEY as DESIGN_KEY, MODAL_MASS_SHARE, add_bar_layout, add_beam_design, add_column_design,
+                             add_joint_design,
                              read_beam_materials, read_design, spectrum_design_values)
 from .site_spectrum import SITE_KEY, SPECTRUM_KEYS, from_site
 from .time_history import AXES, GRAVITY_KEY, GRAVITY_M_S2, LIMITS, building_frame, linear_model, read_building, reference_pattern
@@ -161,7 +162,7 @@ def drift_check(levels, axes, limit):
 
 
 def analyze_response_spectrum(model_raw: bytes, spectrum, combination=CQC, drift_limit_pct=None, design=None,
-                              gravity_loads=None, beam_materials=None, column_bars=None) -> dict:
+                              gravity_loads=None, beam_materials=None, column_bars=None, bar_sizes=None) -> dict:
     model = read_building(model_raw)
     spectrum = read_spectrum(spectrum)
     if combination not in COMBINATIONS:
@@ -178,6 +179,7 @@ def analyze_response_spectrum(model_raw: bytes, spectrum, combination=CQC, drift
         beam_materials = read_beam_materials(model, design, gravity_loads, beam_materials)
     if column_bars is not None:
         column_bars = rc_columns.read_inputs(model, beam_materials, column_bars)
+    bar_sizes = rc_bars.read_inputs(bar_sizes, beam_materials, column_bars)
     import numpy as np
     import openseespy.opensees as ops
 
@@ -310,6 +312,7 @@ def analyze_response_spectrum(model_raw: bytes, spectrum, combination=CQC, drift
         if column_bars is not None:
             add_column_design(report, model, beam_materials, column_bars, frame_state)
         add_joint_design(report, model, frame_state)
+        add_bar_layout(report, model, frame_state, bar_sizes)
     progress.report("report")
     return report
 

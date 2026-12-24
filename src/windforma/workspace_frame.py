@@ -13,7 +13,7 @@ from tempfile import TemporaryDirectory
 from urllib.parse import urlencode
 
 from .frame_analysis import MAX_LINES, element_count, read_frame_model
-from . import workspace_beam_design, workspace_column_design, workspace_joint_design
+from . import workspace_bar_layout, workspace_beam_design, workspace_column_design, workspace_joint_design
 from .workspace_combinations import check_item, facts_row
 from .workspace_wind_combinations import COMBINATION_FILE, FILE_LABEL, combinations_section, present
 from .workspace_shell import icon, report_actions, report_sheet
@@ -133,8 +133,8 @@ def setup_form(name, key, token, stories, values=None, error="", *, embedded=Fal
       stirrups. Enter the strengths from your drawings or your specification, and how far the centre of the main bars
       lies inside the concrete face: the cover, plus the stirrup, plus half a main bar. Needs the load combinations
       above. Leave all four empty to skip. To size the columns as well, enter how many main bars stand along each face
-      of a column, for example 4 for twelve bars in all.</p>
-      <div class="setup-fields">{"".join(field(*f) for f in (*workspace_beam_design.FIELDS, *workspace_column_design.FIELDS))}</div></fieldset>
+      of a column, for example 4 for twelve bars in all. Windforma then places real bars; you can choose their sizes.</p>
+      <div class="setup-fields">{"".join(field(*f) for f in (*workspace_beam_design.FIELDS, *workspace_column_design.FIELDS))}{workspace_bar_layout.fields(values)}</div></fieldset>
     <button class="primary" type="submit">Run frame analysis</button>
     <p class="path">Requires the structural extra. Results and replay inputs are saved with the case.</p></form>'''
 
@@ -222,7 +222,8 @@ def combination_options(values):
 def analysis_options(values):
     combined = combination_options(values)
     beams = workspace_beam_design.options(values, bool(combined))
-    return combined + beams + workspace_column_design.options(values, beams)
+    columns = workspace_column_design.options(values, beams)
+    return combined + beams + columns + workspace_bar_layout.options(values, beams, columns)
 
 
 def saved_root(case):
@@ -425,7 +426,7 @@ def check_grid(report):
                          f'<strong>{label} · {"passed" if passed else "review"}</strong><span>{detail}</span></li>')
         for extra in (check_item(report), workspace_beam_design.check_item(report),
                       workspace_column_design.check_item(report),
-                      workspace_joint_design.check_item(report)) if source is report["checks"] else ():
+                      workspace_joint_design.check_item(report), workspace_bar_layout.check_item(report)) if source is report["checks"] else ():
             if extra is None:
                 continue
             key, label, detail = extra
@@ -478,7 +479,7 @@ def model_facts(report):
         ("Load history", f'{model["ramp_s"]:g} s ramp · {model["duration_s"]:g} s record · {report["time_step_s"]:g} s step'),
         ("Solvers", f'OpenSees {escape(str(report["opensees_version"]))} · OpenFOAM build {escape(str(report["openfoam_build"]))}'),
         *(row for row in (facts_row(report), workspace_beam_design.facts_row(report), workspace_column_design.facts_row(report),
-                         workspace_joint_design.facts_row(report)) if row),
+                         workspace_joint_design.facts_row(report), workspace_bar_layout.facts_row(report)) if row),
     )
     return '<dl class="fact-grid">' + "".join(f"<div><dt>{label}</dt><dd>{value}</dd></div>" for label, value in facts) + "</dl>"
 
@@ -576,6 +577,7 @@ def render_frame(report, *, heading, context, back, data_url, downloads, digest,
     {workspace_beam_design.design_section(report)}
     {workspace_column_design.design_section(report)}
     {workspace_joint_design.design_section(report)}
+    {workspace_bar_layout.design_section(report)}
     <section class="diagnostics" aria-labelledby="checks-heading"><h2 id="checks-heading">Verification</h2>
       <p>Each analysis repeats these independent checks before its results are shown.</p>{check_grid(report)}</section>
     <section class="diagnostics" aria-labelledby="model-heading"><h2 id="model-heading">Model and assumptions</h2>

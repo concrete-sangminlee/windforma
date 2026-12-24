@@ -295,7 +295,7 @@ class RecordedColumnTests(unittest.TestCase):
             block, rows = report[KEY], (report["members"] if "members" in report else report[member_forces.KEY])["columns"]
             with self.subTest(record=name):
                 self.assertTrue(report["verified"] and report["checks"][CHECK] and block["adequate"])
-                self.assertEqual(list(report["checks"])[-2:], [CHECK, "joint_design_strength"])
+                self.assertEqual(list(report["checks"])[-3:], [CHECK, "joint_design_strength", "bar_layout_strength"])
                 self.assertEqual((report["errors"][ERROR], report["tolerances"][ERROR]), (block["strength_relative"], STRENGTH_LIMIT))
                 self.assertLessEqual(block["strength_relative"], 1e-9)
                 self.assertEqual(block["inputs"], {**FRAME_BEAMS, "bars_per_face": COLUMN_BARS})
