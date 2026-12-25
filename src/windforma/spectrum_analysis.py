@@ -312,7 +312,7 @@ def analyze_response_spectrum(model_raw: bytes, spectrum, combination=CQC, drift
         if column_bars is not None:
             add_column_design(report, model, beam_materials, column_bars, frame_state)
         add_joint_design(report, model, frame_state)
-        add_bar_layout(report, model, frame_state, bar_sizes)
+        add_bar_layout(report, model, frame_state, bar_sizes, frame)
     progress.report("report")
     return report
 

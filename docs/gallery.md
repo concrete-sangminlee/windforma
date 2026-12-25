@@ -74,9 +74,9 @@ Every beam design checks the joints where the beams and the columns cross. The p
 
 ## Bar arrangement
 
-The required steel then becomes bars that can be ordered and placed. The page draws the fullest beam and its column to scale, lists the bars, stirrups and ties of every story, and gives the anchorage and lap lengths. Every section and joint is checked again with the bars as placed. In the bundled frame five D25 bars fit in one layer of a beam, 22 of 120 beams need a second layer, and the hardest-worked joint rises from 60 to 74 %. [Bar arrangement](frame-analysis.md#bar-arrangement)
+The required steel then becomes bars that can be ordered and placed. The page draws the fullest beam and its column to scale, lists the bars, stirrups and ties of every story, and gives the anchorage and lap lengths. Every section and joint is checked again with the bars as placed. In the bundled frame five D25 bars fit in one layer of a beam, 22 of 120 beams need a second layer, and the hardest-worked joint rises from 60 to 74 %. The page also says how far the added bars reach into the span, which saves 22 % of the main steel of the beams. [Bar arrangement](frame-analysis.md#bar-arrangement)
 
-![Bar arrangement of the bundled response spectrum analysis: beam and column cross-sections to scale with their bars, stirrups and ties, the bars and spacings of every story, and the anchorage and lap lengths](images/workspace-bar-layout.jpg)
+![Bar arrangement of the bundled response spectrum analysis: beam and column cross-sections to scale with their bars, stirrups and ties, a side view of where the beam bars end, the bars and lengths of every story, and the anchorage and lap lengths](images/workspace-bar-layout.jpg)
 
 ## Design spectrum of a site in Korea
 

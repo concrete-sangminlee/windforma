@@ -358,7 +358,7 @@ def analyze_suite(model_raw: bytes, suite, drift_limit_pct=None, target=None, sc
         if column_bars is not None:
             add_column_design(summary, model, beam_materials, column_bars, frame_state)
         add_joint_design(summary, model, frame_state)
-        add_bar_layout(summary, model, frame_state, bar_sizes)
+        add_bar_layout(summary, model, frame_state, bar_sizes, frame)
     summary["verified"] = all(checks.values())
     progress.report("report")
     return summary

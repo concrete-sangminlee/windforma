@@ -66,11 +66,10 @@ def design_block(members: dict, gravity: dict, multiplier: float) -> dict:
     }
 
 
-def beam_design(members: dict, gravity: dict, multiplier: float, model: dict, materials: dict, totals: dict,
-                frame_state: dict) -> dict:
+def beam_inputs(members: dict, gravity: dict, multiplier: float, model: dict, totals: dict, frame_state: dict) -> dict:
     import numpy as np
 
-    from . import joint_moments, rc_beams
+    from . import joint_moments
 
     columns, beams = wind_forces(members)
     cases = {case: np.array(gravity["cases"][case]["beams"]) for case in load_combinations.STORED if case in gravity["cases"]}
@@ -78,8 +77,16 @@ def beam_design(members: dict, gravity: dict, multiplier: float, model: dict, ma
     combos = load_combinations.factors(gravity["live_load_factor"], COMBINATIONS)
     pressed = {case: np.array(gravity["cases"][case]["columns"]) for case in load_combinations.STORED if case in gravity["cases"]}
     pressed[WIND] = multiplier * columns
-    return rc_beams.design(members["beams"], model, materials, cases, totals, combos,
-                           raises=joint_moments.raises(members["columns"], members["beams"], pressed, combos, frame_state, model))
+    return {"cases": cases, "totals": totals, "combos": combos, "seismic": None,
+            "raises": joint_moments.raises(members["columns"], members["beams"], pressed, combos, frame_state, model)}
+
+
+def beam_design(members: dict, gravity: dict, multiplier: float, model: dict, materials: dict, totals: dict,
+                frame_state: dict) -> dict:
+    from . import rc_beams
+
+    inputs = beam_inputs(members, gravity, multiplier, model, totals, frame_state)
+    return rc_beams.design(members["beams"], model, materials, inputs["cases"], totals, inputs["combos"], raises=inputs["raises"])
 
 
 def column_design(members: dict, gravity: dict, multiplier: float, model: dict, materials: dict, bars: int, frame_state: dict) -> dict:

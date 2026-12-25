@@ -293,7 +293,7 @@ def suite_checks(summary):
                       f'{errors["member_equilibrium_relative"]:.1e}.'))
     items += [item for item in (check_item(summary), workspace_beam_design.check_item(summary),
                           workspace_column_design.check_item(summary), workspace_joint_design.check_item(summary),
-                          workspace_bar_layout.check_item(summary)) if item]
+                          workspace_bar_layout.check_item(summary), workspace_bar_layout.cutoff_item(summary)) if item]
     cells = []
     for key, label, text in items:
         passed = bool(checks.get(key))

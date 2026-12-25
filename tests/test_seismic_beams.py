@@ -90,8 +90,8 @@ class BundledRecordTests(unittest.TestCase):
                 block = report[KEY]
                 self.assertTrue(report["verified"])
                 self.assertTrue(report["checks"][CHECK])
-                self.assertEqual(list(report["checks"])[-4:], [CHECK, "column_design_strength", rc_joints.CHECK,
-                                                                 "bar_layout_strength"])
+                self.assertEqual(list(report["checks"])[-5:], [CHECK, "column_design_strength", rc_joints.CHECK,
+                                                                 "bar_layout_strength", "bar_cutoff_moments"])
                 self.assertTrue(report["checks"]["gravity_equilibrium"])
                 self.assertEqual(report["errors"][ERROR], block["strength_relative"])
                 self.assertLessEqual(block["strength_relative"], ROUND_TRIP_LIMIT)
@@ -314,9 +314,10 @@ class OpenSeesBeamTests(unittest.TestCase):
         summary = analyze_suite(two_way(), pairs(3, 120), **choice, beam_materials=SMALL_BEAMS)
         self.assertTrue(summary["verified"], summary["checks"])
         self.assertTrue(summary["checks"][CHECK])
-        self.assertEqual(list(summary["checks"])[-3:], [CHECK, rc_joints.CHECK, "bar_layout_strength"])
+        self.assertEqual(list(summary["checks"])[-4:], [CHECK, rc_joints.CHECK, "bar_layout_strength", "bar_cutoff_moments"])
         self.assertEqual(summary["tolerances"], {**plain["tolerances"], ERROR: ROUND_TRIP_LIMIT,
-                                                 rc_joints.ERROR: rc_joints.STRENGTH_LIMIT, "bar_layout_strength_relative": 1e-6})
+                                                 rc_joints.ERROR: rc_joints.STRENGTH_LIMIT, "bar_layout_strength_relative": 1e-6,
+                                                "bar_cutoff_moments_relative": 1e-8})
         self.assertEqual(sorted(set(summary) - set(plain)), ["bar_layout", KEY, rc_joints.KEY])
         self.assertEqual(summary[SEISMIC_KEY], plain[SEISMIC_KEY])
         block = summary[KEY]

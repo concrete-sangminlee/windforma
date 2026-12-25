@@ -15,7 +15,7 @@ import unittest
 from unittest.mock import patch
 
 from windforma import (
-    desktop, foam_docker, rc_bars, rc_beams, rc_columns, rc_joints, system_check, wind_combinations, workspace_bar_layout, workspace_beam_design, workspace_column_design,
+    desktop, foam_docker, rc_bars, rc_beams, rc_columns, rc_cutoffs, rc_joints, system_check, wind_combinations, workspace_bar_layout, workspace_beam_design, workspace_column_design,
     workspace_frame, workspace_joint_design, workspace_spectrum, workspace_suite, workspace_time_history,
 )
 from windforma.config import Job
@@ -502,7 +502,7 @@ class ServerTests(unittest.TestCase):
             block = sized[rc_beams.KEY]
             self.assertTrue(sized["verified"], sized["checks"])
             self.assertEqual((list(sized["checks"])[-2:], list(sized)[-2:]),
-                             ([rc_joints.CHECK, rc_bars.CHECK], [rc_joints.KEY, rc_bars.KEY]))
+                             ([rc_bars.CHECK, rc_cutoffs.CHECK], [rc_joints.KEY, rc_bars.KEY]))
             self.assertIn(rc_columns.CHECK, sized["checks"])
             self.assertEqual(sized[rc_columns.KEY]["inputs"], {**block["inputs"], "bars_per_face": 4})
             self.assertEqual(sized[rc_bars.KEY]["inputs"], {"beam_bar": "D22", "column_bar": None, "tie_bar": "D13"})
@@ -767,7 +767,7 @@ class ServerTests(unittest.TestCase):
             sized = json.loads(workspace.get(headers["Location"] + "&data=1")[2])
             self.assertTrue(sized["verified"], sized["checks"])
             self.assertEqual((list(sized["checks"])[-2:], list(sized)[-2:]),
-                             ([rc_joints.CHECK, rc_bars.CHECK], [rc_joints.KEY, rc_bars.KEY]))
+                             ([rc_bars.CHECK, rc_cutoffs.CHECK], [rc_joints.KEY, rc_bars.KEY]))
             self.assertIn(rc_columns.CHECK, sized["checks"])
             self.assertNotIn(rc_beams.RULES_KEY, sized[rc_beams.KEY])
             self.assertNotIn("frame_rules", sized[rc_columns.KEY]["ties"])
@@ -976,7 +976,7 @@ class ResponseSpectrumPageTests(unittest.TestCase):
                          "/example/response-spectrum?file=modal-response.csv", "/example/response-spectrum?file=design-values.csv",
                          "2 × 2 bays · 10 stories · design spectrum SDS 0.5 g, SD1 0.3 g along X and Y", "<p>extra</p>"):
             self.assertIn(expected, page)
-        self.assertEqual((page.count('data-state="passed"'), page.count('data-state="review"')), (10 + 11, 0))
+        self.assertEqual((page.count('data-state="passed"'), page.count('data-state="review"')), (10 + 12, 0))
         shown = sum(row["effective_mass_ratio"] >= workspace_spectrum.SHOWN_MASS_SHARE for row in x["modes"] + y["modes"])
         modes, stories, torsion, design, members, combinations, beams, columns, joints, bars, checks = (page.index(f'id="{name}-heading"') for name in (
             "modes", "stories", "torsion", "design", "members", "combinations", "beams", "columns", "joints",
@@ -989,7 +989,7 @@ class ResponseSpectrumPageTests(unittest.TestCase):
         self.assertEqual(page.count('<tr><th scope="row">', beams, columns), len(report["levels"]))
         self.assertEqual(page.count('<tr><th scope="row">', columns, joints), len(report["levels"]))
         self.assertEqual(page.count('<tr><th scope="row">', joints, bars), len(report["levels"]))
-        self.assertEqual(page.count('<tr><th scope="row">L', bars, checks), 2 * len(report["levels"]))
+        self.assertEqual(page.count('<tr><th scope="row">L', bars, checks), 3 * len(report["levels"]))
         for expected in ("Seismic member forces in two directions", "KDS 41 17 00:2022 §8.1.3.3",
                          "Member forces · passed", "/example/response-spectrum?file=member-forces.csv",
                          "only the design member forces above combine the two directions",
@@ -1260,8 +1260,8 @@ class RecordSuitePageTests(unittest.TestCase):
             self.assertIn(expected, page)
         self.assertEqual(page.count('<span class="status passed">Passed</span>'), 7)
         self.assertEqual(page.count('<th scope="row">Synthetic '), 7)
-        self.assertEqual((page.count('data-state="passed"'), page.count('data-state="review"')), (14, 2))
-        self.assertEqual(page.count('<th scope="row">L'), 11 * len(summary["levels"]))
+        self.assertEqual((page.count('data-state="passed"'), page.count('data-state="review"')), (15, 2))
+        self.assertEqual(page.count('<th scope="row">L'), 12 * len(summary["levels"]))
         self.assertNotIn("This suite holds", page)
         self.assertNotIn("<a href=\"/time-history?suite", page)
         linked = self.render(summary, lambda index: f"/time-history?suite=key&record={index + 1}", False)
@@ -1864,7 +1864,7 @@ class FrameFormTests(unittest.TestCase):
         self.assertIn("All verification checks passed", page)
         self.assertIn("The pressure case has changed", page)
         self.assertEqual(page.count("data-show-mode="), len(RECORD["modes"]))
-        self.assertEqual(page.count('<th scope="row">L'), 8 * len(RECORD["levels"]))
+        self.assertEqual(page.count('<th scope="row">L'), 9 * len(RECORD["levels"]))
         self.assertNotIn(' style="', page)
         for expected in (
                 'aria-labelledby="combinations-heading"', "The largest column compression is <strong>7,127 kN</strong>",
@@ -2306,10 +2306,12 @@ class BarPageTests(unittest.TestCase):
         return report, report[rc_bars.KEY]
 
     def test_each_record_shows_its_bars(self):
-        lines = {"wind": ("the thinnest that keeps every beam in one layer", "Lap the top bars near midspan", "Seismic detailing is not included."),
+        lines = {"wind": ("the thinnest that keeps every beam in one layer", "Lap the top bars near midspan", "2-D25 all the way", "+2-D25, 1,300", "12.9 t</strong> with these lengths, 12 % less",
+                          "<td>1,300 · 1,950</td><td>None</td></tr>", "Seismic detailing is not included."),
                  "spectrum": ("Two layers of bars in 22 of 120 beams", "<small>in layers of 5 + 1</small>", "first 1,400 mm", "first 700 mm",
                               "now uses <strong>74 %</strong> of its strength instead of 60 %", "is <strong>1.35</strong> in story L10",
-                              "allows no lap where a member may yield", "<td>D10 @ 125</td>"),
+                              "allows no lap where a member may yield", "<td>D10 @ 125</td>",
+                              "15.8 t</strong> with these lengths, 22 % less", "Beams with one-sided bottom bars", "3-D25 all the way"),
                  "suite": ("Two layers of bars in 36 of 120 beams", "now uses <strong>84 %</strong>", "<td>D10 @ 100</td>")}
         for name, report in self.RECORDS.items():
             section = self.section(report)
@@ -2319,13 +2321,13 @@ class BarPageTests(unittest.TestCase):
                                  "<td>1,260 mm</td><td>1,630 mm</td>", "<td>580 mm</td><td>760 mm</td><td>740 mm</td>", 'role="img"',
                                  "not a construction drawing", "43 mm · at least 30 mm"):
                     self.assertIn(expected, section)
-                self.assertEqual(section.count('<th scope="row">L'), 2 * len(report["levels"]))
+                self.assertEqual(section.count('<th scope="row">L'), 3 * len(report["levels"]))
                 part = report[rc_bars.KEY]["beams"]
                 row = part["beams"][workspace_bar_layout.fullest(report[rc_bars.KEY])]["faces"]
                 end = max(("start", "end"), key=lambda place: row[place]["top"]["bars"])
                 self.assertEqual(section.count('class="layout-bar"'),
                                  sum(row[place][face]["bars"] for place in (end, "midspan") for face in ("top", "bottom")) + 12)
-                for missing in (' style="', "None", "to review", "What to change"):
+                for missing in (' style="', ">None mm", "to review", "What to change"):
                     self.assertNotIn(missing, section)
                 self.assertIn(f'{report["errors"][rc_bars.ERROR]:.1e}', workspace_bar_layout.check_item(report)[2])
                 plain = {key: value for key, value in report.items() if key != rc_bars.KEY}
@@ -2354,13 +2356,35 @@ class BarPageTests(unittest.TestCase):
             self.assertIn(expected, section)
         self.assertNotIn("Every bar fits", section)
 
+    def test_the_ends_of_the_bars_are_drawn_and_explained(self):
+        report, block = self.changed()
+        self.assertEqual([name for name, _ in workspace_bar_layout.files(report)], ["beam-bars.csv", "column-bars.csv", "beam-cutoffs.csv"])
+        self.assertIn("Moments along the beams", workspace_bar_layout.cutoff_item(report))
+        cutoffs = block["beams"]["cutoffs"]
+        cuts = block["beams"]["beams"][cutoffs["drawn"]["member"]]["cutoffs"]
+        cuts["bottom"]["start"]["short_of_column"] = [{"bars": 1, "from_mm": 2650.0}]
+        cutoffs["counts"].update(too_weak_between=1, bars_too_thick_at_inflection=2)
+        block["adequate"] = False
+        section = self.section(report)
+        for expected in ("1 more bottom bars begin 2,650 mm from the start column", "+1-D25 from 2,650", "1-D25 all the way",
+                         "1 beam is too weak somewhere between the columns", "the bottom bars of 2 beams are too thick"):
+            self.assertIn(expected, section)
+        block["beams"].pop("cutoffs")
+        earlier = self.section(report)
+        self.assertNotIn("Where the beam bars may end", earlier)
+        self.assertIn("too narrow for two bars side by side", earlier)
+        report["checks"].pop(rc_cutoffs.CHECK)
+        self.assertIn("saved before Windforma worked out where bars may end", self.section(report))
+        self.assertIsNone(workspace_bar_layout.cutoff_item(report))
+
     def test_a_result_without_columns_or_bars_still_renders(self):
         report, block = self.changed()
         block.pop("columns")
         section = self.section(report)
         self.assertNotIn("<h3>Columns</h3>", section)
         self.assertNotIn("Column bars, ", section)
-        self.assertEqual([name for name, _ in workspace_bar_layout.files(report)], ["beam-bars.csv"])
+        self.assertEqual([name for name, _ in workspace_bar_layout.files(report)], ["beam-bars.csv", "beam-cutoffs.csv"])
+        block["beams"]["cutoffs"]["drawn"] = None
         block["beams"]["beams"] = [None] * len(block["beams"]["beams"])
         self.assertNotIn("<svg", self.section(report))
 

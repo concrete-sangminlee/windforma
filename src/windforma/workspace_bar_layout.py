@@ -3,7 +3,7 @@
 from html import escape
 from math import ceil
 
-from . import rc_bars, workspace_beam_design
+from . import rc_bars, rc_cutoffs, workspace_beam_design
 from .rc_bars import BARS, BEAM_FILE, CHECK, COLUMN_FILE, ERROR, KEY, MAIN_SIZES, TIE_SIZES
 from .rc_beams import BOTTOM, ENDS, KEY as BEAMS_KEY, TOP
 from .rc_columns import KEY as COLUMNS_KEY
@@ -11,10 +11,12 @@ from .rc_joints import KEY as JOINTS_KEY, NO_BEAM_STEEL, NO_COLUMN_HEIGHT, SWAYS
 
 
 BEAM_LABEL, COLUMN_LABEL = "Bars placed in every beam", "Bars placed in every column"
+CUT_LABEL = "Where the bars of every beam end"
 FIELDS = (("beam_bar", "Size of the beam bars", MAIN_SIZES), ("column_bar", "Size of the column bars", MAIN_SIZES),
           ("tie_bar", "Size of the stirrups and ties", TIE_SIZES))
 NAMES = tuple(row[0] for row in FIELDS)
 HEIGHT, MARGIN, GAP, LABELS = 210.0, 14.0, 46.0, 44.0
+SIDE_SPAN, SIDE_COLUMN, SIDE_TOP, SIDE_DEPTH = 640.0, 46.0, 40.0, 104.0
 
 
 def fields(values: dict) -> str:
@@ -53,13 +55,20 @@ def with_columns(report: dict) -> bool:
 
 
 def files(report: dict) -> tuple:
-    return (((BEAM_FILE, BEAM_LABEL),) if present(report) else ()) + (((COLUMN_FILE, COLUMN_LABEL),) if with_columns(report) else ())
+    return ((((BEAM_FILE, BEAM_LABEL),) if present(report) else ()) + (((COLUMN_FILE, COLUMN_LABEL),) if with_columns(report) else ())
+            + (((rc_cutoffs.FILE, CUT_LABEL),) if with_cutoffs(report) else ()))
+
+
+def with_cutoffs(report: dict) -> bool:
+    return present(report) and "cutoffs" in report[KEY]["beams"]
 
 
 def csv_of(report: dict, filename: str) -> str:
     members = report["members"] if "members" in report else report["member_forces"]
     if filename == BEAM_FILE:
         return rc_bars.beam_csv(members["beams"], report[BEAMS_KEY], report[KEY])
+    if filename == rc_cutoffs.FILE:
+        return rc_cutoffs.cutoff_csv(members["beams"], report[KEY])
     return rc_bars.column_csv(members["columns"], report[COLUMNS_KEY], report[KEY])
 
 
@@ -92,6 +101,13 @@ def problems(report: dict) -> list:
     if counts["stirrups_too_close"]:
         found.append(f'{count_of(counts["stirrups_too_close"], "beam needs", "beams need")} stirrups less than 100 mm apart: choose thicker '
                      'stirrups or a larger beam')
+    if with_cutoffs(report):
+        weak, thick = (beams["cutoffs"]["counts"][name] for name in (rc_cutoffs.TOO_WEAK, rc_cutoffs.SMALL_BARS))
+        if weak:
+            found.append(f'{count_of(weak, "beam is", "beams are")} too weak somewhere between the columns: make the beams larger')
+        if thick:
+            found.append(f'the bottom bars of {count_of(thick, "beam", "beams")} are too thick to be held where the bending changes '
+                         'sides: choose thinner bars')
     if columns:
         short, tight, bare = (columns["counts"][name] for name in ("steel_short", "ties_too_close", "no_crosstie_bar"))
         if short:
@@ -393,6 +409,85 @@ def basis(report: dict) -> str:
     return '<dl class="fact-grid">' + "".join(f"<div><dt>{label}</dt><dd>{value}</dd></div>" for label, value in facts) + "</dl>"
 
 
+def beam_side(report: dict) -> str:
+    part = report[KEY]["beams"]
+    drawn = part["cutoffs"]["drawn"]
+    if not drawn:
+        return ""
+    index = drawn["member"]
+    row, bar = part["beams"][index], part["bar"]
+    cuts, faces, clear = row["cutoffs"], row["faces"], row["cutoffs"]["clear_mm"]
+    scale = SIDE_SPAN / clear
+    left, right = SIDE_COLUMN, SIDE_COLUMN + SIDE_SPAN
+    shapes = [f'<rect class="layout-concrete" x="{left:g}" y="{SIDE_TOP:g}" width="{SIDE_SPAN:g}" height="{SIDE_DEPTH:g}"/>']
+    shapes += [f'<rect class="layout-column" x="{x:g}" y="{SIDE_TOP - 26:g}" width="{SIDE_COLUMN:g}" height="{SIDE_DEPTH + 52:g}"/>'
+               for x in (0.0, right)]
+    spoken = []
+    for face, name in ((TOP, "top"), (BOTTOM, "bottom")):
+        sense = 1 if face == TOP else -1
+        level = SIDE_TOP + 9 if face == TOP else SIDE_TOP + SIDE_DEPTH - 9
+        held = faces["midspan"][face]["bars"] - max(sum(entry["bars"] for entry in cuts[face][end]["short_of_column"]) for end in ENDS)
+        shapes.append(f'<line class="layout-run" x1="6" y1="{level:g}" x2="{right + SIDE_COLUMN - 6:g}" y2="{level:g}"/>')
+        note = SIDE_TOP - 9 if face == TOP else SIDE_TOP + SIDE_DEPTH + 17
+        shapes.append(f'<text x="{left + SIDE_SPAN / 2:g}" y="{note:g}" text-anchor="middle">{bars_text(held, bar)} all the way</text>')
+        spoken.append(f"{held} {name} bars run all the way")
+        for end in ENDS:
+            for order, entry in enumerate(cuts[face][end]["beyond_column"], start=1):
+                reach, y = entry["length_mm"] * scale, level + sense * 13 * order
+                near, far = (6.0, left + reach) if end == "start" else (right + SIDE_COLUMN - 6, right - reach)
+                shapes.append(f'<line class="layout-run" x1="{near:g}" y1="{y:g}" x2="{far:.1f}" y2="{y:g}"/>')
+                anchor, at = ("start", far + 5) if end == "start" else ("end", far - 5)
+                shapes.append(f'<text class="layout-length" x="{at:.1f}" y="{y + 4:g}" text-anchor="{anchor}">+{bars_text(entry["bars"], bar)}, '
+                              f'{entry["length_mm"]:,.0f}</text>')
+                spoken.append(f'{entry["bars"]} more at the {name} end {entry["length_mm"]:,.0f} mm from the {end} column')
+        for end in ENDS:
+            for order, entry in enumerate(cuts[face][end]["short_of_column"], start=1):
+                begin, stop = entry["from_mm"] * scale, SIDE_SPAN + SIDE_COLUMN - 6 if end == "start" else -SIDE_COLUMN + 6
+                near = left + (begin if end == "start" else SIDE_SPAN - begin)
+                y = level + sense * 13 * order
+                shapes.append(f'<line class="layout-run" x1="{near:.1f}" y1="{y:g}" x2="{left + stop:g}" y2="{y:g}"/>')
+                anchor, at = ("end", near - 5) if end == "start" else ("start", near + 5)
+                shapes.append(f'<text class="layout-length" x="{at:.1f}" y="{y + 4:g}" text-anchor="{anchor}">+{bars_text(entry["bars"], bar)} from '
+                              f'{entry["from_mm"]:,.0f}</text>')
+                spoken.append(f'{entry["bars"]} more {name} bars begin {entry["from_mm"]:,.0f} mm from the {end} column')
+    label = f'Side view of the beam with the most bars: {"; ".join(spoken)}.'
+    member = (report["members"] if "members" in report else report["member_forces"])["beams"][index]
+    return f'''<figure class="panel layout-figure layout-side"><svg viewBox="0 0 {2 * SIDE_COLUMN + SIDE_SPAN:g} {SIDE_TOP + SIDE_DEPTH + 30:g}"
+      role="img" aria-label="{escape(label)}">{"".join(shapes)}</svg><figcaption>Where the bars end, seen from the side: the beam with the
+      most bars, {escape(workspace_beam_design.place(report, index))} in story {escape(member["level"])}. Lengths in mm from the column
+      face; the height is not to scale.</figcaption></figure>'''
+
+
+def length_cell(entries: list) -> str:
+    if not entries:
+        return "<td>None</td>"
+    return f'<td>{" · ".join(format(entry["length_mm"], ",.0f") for entry in entries)}</td>'
+
+
+def cutoff_section(report: dict) -> str:
+    if not with_cutoffs(report):
+        return ""
+    part = report[KEY]["beams"]
+    block, rows, inside = part["cutoffs"], [], any(row["short_bottom_bars"] for row in part["stories"])
+    for row in reversed(part["stories"]):
+        rows.append(f'<tr><th scope="row">{escape(row["id"])}</th>{length_cell(row["top_lengths_mm"])}{length_cell(row["bottom_lengths_mm"])}'
+                    + (f'<td>{row["short_bottom_bars"] or "None"}</td>' if inside else "") + "</tr>")
+    exception = (", except in the beams counted on the right of the table: there an earthquake bends the beam most to one side of the middle, and some bottom "
+                 "bars reach only one of the two columns") if inside else ""
+    saved = 1 - block["steel_kg"] / block["steel_uncut_kg"] if block["steel_uncut_kg"] else 0.0
+    return f'''<h3>Where the beam bars may end</h3>
+      <p>The bars added at a column are needed only near it, because the bending fades towards the middle of the beam. This is how far
+      they must reach into the span, measured from the face of the column. The other bars run all the way{exception}. Where there are
+      two lengths, some of the added bars stop first and the rest later, because no more than half may end at one place.</p>
+      {beam_side(report)}
+      <div class="panel table-scroll" role="region" aria-label="Lengths of the added beam bars of every story" tabindex="0"><table><thead><tr>
+      <th scope="col">Story</th><th scope="col">Added top bars, longest (mm)</th><th scope="col">Added bottom bars, longest (mm)</th>
+      {'<th scope="col">Beams with one-sided bottom bars</th>' if inside else ""}</tr></thead>
+      <tbody>{"".join(rows)}</tbody></table></div>
+      <p>The main bars of all beams weigh <strong>{block["steel_kg"] / 1000:,.1f} t</strong> with these lengths, {saved * 100:.0f} % less than if
+      every bar ran from column to column. Hooks, laps and waste come on top. The CSV file gives the pieces of every beam.</p>'''
+
+
 def closer_ties(report: dict) -> str:
     columns = report[KEY].get("columns")
     if not columns or not columns["counts"]["closer_ties"]:
@@ -400,6 +495,18 @@ def closer_ties(report: dict) -> str:
     return (f'<p><strong>Closer ties.</strong> At {columns["counts"]["closer_ties"]} columns the beams with these bars are as strong as the '
             'columns, or the two could not be compared. Their ties are no further apart than half the smaller column width over the full '
             'height, with a crosstie each way (KDS 41 17 00, 9.5.1 (2)).</p>')
+
+
+def cutoff_scope(report: dict) -> str:
+    if rc_cutoffs.CHECK in report["checks"] and not with_cutoffs(report):
+        return " Where bars may end is not worked out, because the beams are too narrow for two bars side by side."
+    if not with_cutoffs(report):
+        return " <strong>This result was saved before Windforma worked out where bars may end along the span.</strong>"
+    return (' Bars end by KDS 14 20 52, 4.4: past the point where the bars left are strong enough by the effective depth or 12 bar diameters, '
+            'at least the anchorage length from the column, and only where the shear is at most two thirds of the strength there or the bars '
+            'left are twice what is needed. A third of the top bars runs past the point where the bending changes sides. The moments along '
+            'the span come from the floor loads of the analysis; between the sections of an earthquake analysis they are taken as '
+            'straight lines, which is on the safe side.')
 
 
 def seismic_scope(report: dict) -> str:
@@ -429,6 +536,7 @@ def design_section(report: dict) -> str:
       the CSV files list every beam and column.</p>
       <h3>Beams</h3>
       {beam_table(report)}
+      {cutoff_section(report)}
       {column_table(report)}
       {closer_ties(report)}
       {lengths(report)}
@@ -442,8 +550,8 @@ def design_section(report: dict) -> str:
       cover is needed.</strong> Stirrups have two legs. Column ties hold every corner bar and every other bar, or every bar where the gap
       is 150 mm or more (KDS 14 20 50, 4.4.2 (3)). A column is judged at the loading that set its steel, with its
       corner bars at the entered distance from both faces. Anchorage takes the shorter of
-      the two methods of KDS 14 20 52, 4.1.2, without counting stirrups in the general one.{seismic_scope(report)}{skin}{steep} Not
-      included: where along the span bars may end, clashes between beam and column bars, slab bars, torsion bars, column starter bars and
+      the two methods of KDS 14 20 52, 4.1.2, without counting stirrups in the general one.{seismic_scope(report)}{skin}{steep}{cutoff_scope(report)} Not
+      included: clashes between beam and column bars, slab bars, torsion bars, column starter bars and
       foundations. <strong>This is a first arrangement for a structural engineer to check, not a construction drawing.</strong> Bar sizes
       are those of KS D 3504. The limits of the designs above apply here too.</p></section>'''
 
@@ -455,6 +563,14 @@ def facts_row(report: dict):
     names = {"beam_bar": "beam bars", "column_bar": "column bars", "tie_bar": "stirrups and ties"}
     entered = [f"{names[key]} {value}" for key, value in chosen.items() if value]
     return "Bar arrangement", f'{" · ".join(entered)}, as entered' if entered else "bar sizes chosen by Windforma"
+
+
+def cutoff_item(report: dict):
+    if rc_cutoffs.CHECK not in report["checks"] or not with_cutoffs(report):
+        return None
+    return (rc_cutoffs.CHECK, "Moments along the beams",
+            'From the forces at one end and the floor loads, the moments along every beam have to arrive at the solved moments at '
+            f'midspan and at the other end, in every load case. Largest relative difference {report["errors"][rc_cutoffs.ERROR]:.1e}.')
 
 
 def check_item(report: dict):
