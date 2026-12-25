@@ -95,7 +95,7 @@ def check_printed_report(page, output: Path, stage: str, record: bytes, *, view:
     assert all(share > 0.01 and abs(stretch - 1) < 0.02 for share, stretch in printed["drawn"]), printed["drawn"]
     assert not view or re.fullmatch(legend, printed["legend"]), printed["legend"]
     pages = len(re.findall(rb"/Type\s*/Page\b", target.read_bytes()))
-    assert target.read_bytes().startswith(b"%PDF") and 2 <= pages <= 21, pages
+    assert target.read_bytes().startswith(b"%PDF") and 2 <= pages <= 22, pages
     after = page.evaluate(PRINT_STATE)
     assert (after["printing"], after["theme"], after["charts"], after["sheet"]) == (False, "dark", before["charts"], 0), after
     page.get_by_role("button", name="Switch to light theme").click()
@@ -829,7 +829,8 @@ BAR_SIZES = {"D10": (9.53, 71.33), "D13": (12.7, 126.7), "D16": (15.9, 198.6), "
              "D25": (25.4, 506.7), "D29": (28.6, 642.4), "D32": (31.8, 794.2), "D35": (34.9, 956.6)}
 
 
-def check_bar_layout(page, report, placed: bytes, stood: bytes, beams: bytes, materials: dict) -> None:
+def check_bar_layout(page, report, placed: bytes, stood: bytes, ends: bytes, beams: bytes, materials: dict) -> None:
+    check_cutoffs(page, report, ends, placed)
     block, seismic, model = report["bar_layout"], "seismic_design" in report, report["model"]
     rules = seismic and report["seismic_design"]["system"]["key"] == "rc_intermediate_moment_frame"
     concrete, rebar, tie, centre = (materials[key] for key in ("concrete_strength_mpa", "rebar_yield_mpa", "stirrup_yield_mpa",
@@ -931,9 +932,48 @@ def check_bar_layout(page, report, placed: bytes, stood: bytes, beams: bytes, ma
             assert abs(joint[axis]["top_steel_mm2"] - ends[0] * area) <= 1e-6 and abs(joint[axis]["bottom_steel_mm2"] - ends[1] * area) <= 1e-6
 
 
+def check_cutoffs(page, report, raw: bytes, placed: bytes) -> None:
+    part, member = report["bar_layout"]["beams"], ("member", "story_id", "x_m", "y_m", "end_x_m", "end_y_m", "face")
+    assert report["checks"]["bar_cutoff_moments"] and report["errors"]["bar_cutoff_moments_relative"] <= 1e-10
+    assert page.locator('[data-state="passed"]').filter(has_text="Moments along the beams").count() == 1
+    counts, pieces, column = {}, {}, {"beam_x": report["model"]["column_width_x_m"], "beam_y": report["model"]["column_depth_y_m"]}
+    for line in csv.DictReader(StringIO(placed.decode())):
+        if line["item"] == "main_bars":
+            counts.setdefault(tuple(line[key] for key in member), {})[line["location"]] = int(line["bars"])
+    for line in csv.DictReader(StringIO(raw.decode())):
+        pieces.setdefault(tuple(line[key] for key in member), []).append(line)
+    assert set(pieces) == set(counts)
+    weight, longest = 0.0, {}
+    for place, lines in pieces.items():
+        clear, face = float(lines[0]["clear_span_mm"]), place[-1]
+        for location, at in (("start", 0.0), ("midspan", clear / 2), ("end", clear)):
+            there = sum(int(line["bars"]) for line in lines if float(line["from_mm"]) - 1e-6 <= at <= float(line["to_mm"]) + 1e-6)
+            assert there == counts[place][location], (place, location)
+        anchored = part["anchorage"][face]["development_mm"]
+        for line in lines:
+            begin, stop, size = (float(line[key]) for key in ("from_mm", "to_mm", "length_mm"))
+            assert abs(stop - begin - size) < 1e-6 and size >= anchored and float(line["utilization"]) <= 1 + 1e-9, line
+            weight += int(line["bars"]) * (size + 500 * column[place[0]] * ((begin == 0) + (stop == clear)))
+            if line["column_end"] in ("start", "end"):
+                longest[place[1], face] = max(longest.get((place[1], face), 0.0), size)
+        ending = sum(int(line["bars"]) for line in lines if line["column_end"] == "start")
+        first = max((int(line["bars"]) for line in lines if line["column_end"] == "start"), default=0)
+        assert not ending or first <= counts[place]["start"] / 2, place
+    weight *= part["geometry"]["area_mm2"] * 7850e-9
+    assert abs(weight - part["cutoffs"]["steel_kg"]) <= 1e-6 * weight
+    assert f"{weight / 1000:,.1f} t with these lengths" in " ".join(page.locator(".bar-layout").inner_text().split())
+    rows = page.get_by_role("region", name="Lengths of the added beam bars of every story").locator("tbody tr")
+    for row, story in zip(range(rows.count()), reversed([level["id"] for level in report["levels"]]), strict=True):
+        cells = rows.nth(row).locator("td").all_inner_texts()
+        for cell, face in zip(cells, ("top", "bottom")):
+            assert cell.split(" · ")[-1] == (f"{longest[story, face]:,.0f}" if (story, face) in longest else "None"), (story, cells)
+    assert page.locator(".layout-side").get_by_role("img").bounding_box()["width"] > 250
+
+
 def download_bars(page) -> tuple:
     tables = []
-    for label, filename in (("Bars placed in every beam", "beam-bars.csv"), ("Bars placed in every column", "column-bars.csv")):
+    for label, filename in (("Bars placed in every beam", "beam-bars.csv"), ("Bars placed in every column", "column-bars.csv"),
+                            ("Where the bars of every beam end", "beam-cutoffs.csv")):
         with page.expect_download() as receipt:
             page.get_by_role("region", name="Analysis files").get_by_role("link", name=label).click()
         assert receipt.value.suggested_filename == filename
@@ -1007,15 +1047,15 @@ def check_seismic_beam_run(page, output: Path, *, accessibility: bool) -> None:
     assert subprocess.check_output(args) == raw
     assert subprocess.check_output([*args, "--format", "beams-csv"]) == files["beam-design.csv"].read_bytes()
     report = json.loads(raw)
-    assert all(report["checks"].values()) and list(report["checks"])[-4:] == [
-        "beam_design_strength", "column_design_strength", "joint_design_strength", "bar_layout_strength"]
+    assert all(report["checks"].values()) and list(report["checks"])[-5:] == [
+        "beam_design_strength", "column_design_strength", "joint_design_strength", "bar_layout_strength", "bar_cutoff_moments"]
     check_beam_design(page, report, files["beam-design.csv"].read_bytes(), materials)
     assert subprocess.check_output([*args, "--format", "columns-csv"]) == files["column-design.csv"].read_bytes()
     check_column_design(page, report, files["column-design.csv"].read_bytes(), materials, 4)
     assert subprocess.check_output([*args, "--format", "joints-csv"]) == files["joint-design.csv"].read_bytes()
     check_joint_design(page, report, files["joint-design.csv"].read_bytes(), files["beam-design.csv"].read_bytes(), materials)
     placed = download_bars(page)
-    assert placed == tuple(subprocess.check_output([*args, "--format", f"{kind}-bars-csv"]) for kind in ("beam", "column"))
+    assert placed == tuple(subprocess.check_output([*args, "--format", kind]) for kind in ("beam-bars-csv", "column-bars-csv", "beam-cutoffs-csv"))
     check_bar_layout(page, report, *placed, files["beam-design.csv"].read_bytes(), materials)
     assert page.evaluate("document.documentElement.scrollWidth === innerWidth")
     check_printed_report(page, output, "seismic-beams", raw, view=True, legend=MODE_SHAPE)
@@ -1931,7 +1971,7 @@ def check_project_frame(page, url: str, case: Path, output: Path, *, accessibili
     check_joint_design(page, record, files["joint-design.csv"].read_bytes(), files["beam-design.csv"].read_bytes(),
                        {"concrete_strength_mpa": 27.0, "rebar_yield_mpa": 500.0, "stirrup_yield_mpa": 400.0, "bar_centre_mm": 60.0})
     placed = download_bars(page)
-    assert placed == tuple(subprocess.check_output([*args, "--format", f"{kind}-bars-csv"]) for kind in ("beam", "column"))
+    assert placed == tuple(subprocess.check_output([*args, "--format", kind]) for kind in ("beam-bars-csv", "column-bars-csv", "beam-cutoffs-csv"))
     check_bar_layout(page, record, *placed, files["beam-design.csv"].read_bytes(),
                      {"concrete_strength_mpa": 27.0, "rebar_yield_mpa": 500.0, "stirrup_yield_mpa": 400.0, "bar_centre_mm": 60.0})
     assert record["kind"] == "opensees_frame_response" and all(record["checks"].values())

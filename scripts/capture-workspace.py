@@ -213,7 +213,7 @@ def main() -> None:
                             clip='section[aria-labelledby="columns-heading"]', width=1440)
                     capture("/example/response-spectrum", "workspace-joint-design.jpg", 2600,
                             clip='section[aria-labelledby="joints-heading"]', width=1440)
-                    capture("/example/response-spectrum", "workspace-bar-layout.jpg", 3400,
+                    capture("/example/response-spectrum", "workspace-bar-layout.jpg", 4600,
                             clip='section[aria-labelledby="bars-heading"]', width=1440)
                     capture("/time-history", "workspace-time-history-setup.jpg", 1930)
                     capture("/example/time-history", "workspace-time-history.jpg", 1290, step=974)

@@ -426,7 +426,7 @@ def check_grid(report):
                          f'<strong>{label} · {"passed" if passed else "review"}</strong><span>{detail}</span></li>')
         for extra in (check_item(report), workspace_beam_design.check_item(report),
                       workspace_column_design.check_item(report),
-                      workspace_joint_design.check_item(report), workspace_bar_layout.check_item(report)) if source is report["checks"] else ():
+                      workspace_joint_design.check_item(report), workspace_bar_layout.check_item(report), workspace_bar_layout.cutoff_item(report)) if source is report["checks"] else ():
             if extra is None:
                 continue
             key, label, detail = extra

@@ -201,7 +201,7 @@ def beam_material_choice(args, seismic=False):
     if None in main:
         if main != (None, None, None) or args.stirrup_yield is not None:
             raise ValueError("A beam design needs --concrete-strength, --rebar-yield and --bar-centre together")
-        if args.format in ("beams-csv", "joints-csv", "beam-bars-csv"):
+        if args.format in ("beams-csv", "joints-csv", "beam-bars-csv", "beam-cutoffs-csv"):
             raise ValueError(f"--format {args.format} requires --concrete-strength, --rebar-yield and --bar-centre")
         return None
     if seismic and None in (args.design_system, args.seismic_class, args.live_load):
@@ -258,7 +258,7 @@ def design_choice(args):
     chosen = (args.design_system, args.seismic_class)
     if chosen == (None, None):
         if args.format in ("design-csv", "members-csv", "combinations-csv", "beams-csv", "columns-csv", "joints-csv", "beam-bars-csv",
-                           "column-bars-csv"):
+                           "column-bars-csv", "beam-cutoffs-csv"):
             raise ValueError(f"--format {args.format} requires --design-system and --seismic-class")
         return None
     if None in chosen:
@@ -684,11 +684,12 @@ def main(argv=None) -> int:
                             "calculation, times the square of design speed over CFD reference speed where they differ")
     add_beam_options(frame, "")
     frame.add_argument("--format", choices=("json", "history-csv", "member-csv", "combinations-csv", "beams-csv", "columns-csv",
-                                            "joints-csv", "beam-bars-csv", "column-bars-csv"),
+                                            "joints-csv", "beam-bars-csv", "column-bars-csv", "beam-cutoffs-csv"),
                        default="json",
                        help="combinations-csv lists every member force under each load combination with wind and gravity; "
                             "beams-csv the required reinforcement of every beam; columns-csv that of every column; joints-csv "
-                            "the shear check of every beam-column joint; beam-bars-csv and column-bars-csv the bars placed in them")
+                            "the shear check of every beam-column joint; beam-bars-csv and column-bars-csv the bars placed in them; "
+                            "beam-cutoffs-csv where the beam bars may end")
     ground = commands.add_parser("analyze-ground-motion",
                                  help="run a linear earthquake time history of a rigid-diaphragm OpenSees moment frame")
     ground.add_argument("--model", type=Path, help="story heights, masses, column lines, sections, damping and optional P-Δ gravity factor JSON "
@@ -716,12 +717,13 @@ def main(argv=None) -> int:
                             "and at least three records)")
     suite.add_argument("--seismic-class", choices=tuple(CLASSES), help="KDS seismic class of the building: special, i or ii")
     suite.add_argument("--format", choices=("json", "story-csv", "design-csv", "members-csv", "combinations-csv", "beams-csv",
-                                            "columns-csv", "joints-csv", "beam-bars-csv", "column-bars-csv"),
+                                            "columns-csv", "joints-csv", "beam-bars-csv", "column-bars-csv", "beam-cutoffs-csv"),
                        default="json",
                        help="members-csv lists the design forces of every column and beam with the peak of every record; "
                             "combinations-csv their strength design load combinations with gravity; beams-csv the required "
                             "reinforcement of every beam; columns-csv that of every column; joints-csv "
-                            "the shear check of every beam-column joint; beam-bars-csv and column-bars-csv the bars placed in them")
+                            "the shear check of every beam-column joint; beam-bars-csv and column-bars-csv the bars placed in them; "
+                            "beam-cutoffs-csv where the beam bars may end")
     for seismic in (ground, suite):
         seismic.add_argument("--drift-limit-pct", help="assess peak story drift against a project limit in percent")
         seismic.add_argument("--require-within-limit", action="store_true",
@@ -761,12 +763,13 @@ def main(argv=None) -> int:
         add_beam_options(combined, "; for the intermediate moment frame also by KDS 14 20 80 4.3, and not for the special "
                                    "moment frame or a steel frame")
     modal.add_argument("--format", choices=("json", "story-csv", "modes-csv", "design-csv", "members-csv", "combinations-csv",
-                                            "beams-csv", "columns-csv", "joints-csv", "beam-bars-csv", "column-bars-csv"),
+                                            "beams-csv", "columns-csv", "joints-csv", "beam-bars-csv", "column-bars-csv", "beam-cutoffs-csv"),
                        default="json",
                        help="members-csv lists the design forces of every column and beam, combined over the two directions; "
                             "combinations-csv their strength design load combinations with gravity; beams-csv the required "
                             "reinforcement of every beam; columns-csv that of every column; joints-csv "
-                            "the shear check of every beam-column joint; beam-bars-csv and column-bars-csv the bars placed in them")
+                            "the shear check of every beam-column joint; beam-bars-csv and column-bars-csv the bars placed in them; "
+                            "beam-cutoffs-csv where the beam bars may end")
     site = commands.add_parser("design-spectrum",
                                help="work out SDS and SD1 of KDS 41 17 00:2022 from the seismic zone and the site class")
     add_site_options(site, required=True)
@@ -1286,6 +1289,10 @@ def main(argv=None) -> int:
                 from .rc_joints import KEY as JOINTS_KEY, design_csv as joint_design_csv
 
                 sys.stdout.write(joint_design_csv(report["members"]["columns"], report[JOINTS_KEY]))
+            elif args.format == "beam-cutoffs-csv":
+                from . import rc_bars, rc_cutoffs
+
+                sys.stdout.write(rc_cutoffs.cutoff_csv(report["members"]["beams"], report[rc_bars.KEY]))
             elif args.format in ("beam-bars-csv", "column-bars-csv"):
                 from . import rc_bars, rc_beams, rc_columns
 
@@ -1302,7 +1309,7 @@ def main(argv=None) -> int:
             from .member_forces import suite_member_csv
             from .record_suite import analyze_suite, story_csv
             from .seismic_design import (KEY as DESIGN_KEY, beam_bar_csv, beam_csv as seismic_beam_csv, column_bar_csv, column_csv,
-                                         design_csv, joint_csv)
+                                         cutoff_csv, design_csv, joint_csv)
             from .workspace_example import SEISMIC_MODEL, SUITE_RECORDS
 
             if args.require_within_limit and args.drift_limit_pct is None:
@@ -1322,7 +1329,8 @@ def main(argv=None) -> int:
                                   "members-csv": lambda value: suite_member_csv(value, value[DESIGN_KEY]),
                                   "combinations-csv": lambda value: combination_csv(value, value[DESIGN_KEY]),
                                   "beams-csv": seismic_beam_csv, "columns-csv": column_csv, "joints-csv": joint_csv,
-                                  "beam-bars-csv": beam_bar_csv, "column-bars-csv": column_bar_csv}[args.format](summary))
+                                  "beam-bars-csv": beam_bar_csv, "column-bars-csv": column_bar_csv,
+                                  "beam-cutoffs-csv": cutoff_csv}[args.format](summary))
             if args.require_within_limit and summary["drift_check"]["exceeded_count"]:
                 return 2
             return 0 if summary["verified"] else 2
@@ -1330,7 +1338,7 @@ def main(argv=None) -> int:
             from .load_combinations import combination_csv
             from .member_forces import member_csv
             from .seismic_design import (KEY as DESIGN_KEY, beam_bar_csv, beam_csv as seismic_beam_csv, column_bar_csv, column_csv,
-                                         design_csv, joint_csv)
+                                         cutoff_csv, design_csv, joint_csv)
             from .spectrum_analysis import analyze_response_spectrum, modes_csv, story_csv
             from .workspace_example import SEISMIC_MODEL, SPECTRUM
 
@@ -1350,7 +1358,8 @@ def main(argv=None) -> int:
                                   "members-csv": lambda value: member_csv(value, value[DESIGN_KEY]),
                                   "combinations-csv": lambda value: combination_csv(value, value[DESIGN_KEY]),
                                   "beams-csv": seismic_beam_csv, "columns-csv": column_csv, "joints-csv": joint_csv,
-                                  "beam-bars-csv": beam_bar_csv, "column-bars-csv": column_bar_csv}[args.format](report))
+                                  "beam-bars-csv": beam_bar_csv, "column-bars-csv": column_bar_csv,
+                                  "beam-cutoffs-csv": cutoff_csv}[args.format](report))
             if args.require_within_limit and report["drift_check"]["exceeded_count"]:
                 return 2
             return 0 if report["verified"] else 2

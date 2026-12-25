@@ -4,7 +4,7 @@ import csv
 from io import StringIO
 from math import fsum
 
-from . import joint_moments, load_combinations, member_forces, rc_bars, rc_beams, rc_columns, rc_joints, rc_sections
+from . import joint_moments, load_combinations, member_forces, rc_bars, rc_beams, rc_columns, rc_cutoffs, rc_joints, rc_sections
 from .accidental_torsion import KEY as TORSION_KEY, SUITE_DRIFT_KEY
 from .member_forces import AMPLIFIED_PART, KEY as MEMBERS_KEY, design_block, suite_design_block
 from .time_history import AXES, GRAVITY_M_S2
@@ -77,7 +77,7 @@ def beam_rules(system: str):
     return BEAM_RULES[system]
 
 
-def beam_design(report: dict, model: dict, materials, totals: dict, frame_state: dict) -> dict:
+def beam_inputs(report: dict, model: dict, totals: dict, frame_state: dict) -> dict:
     import numpy as np
 
     design, gravity = report[KEY], report[load_combinations.KEY]
@@ -89,8 +89,13 @@ def beam_design(report: dict, model: dict, materials, totals: dict, frame_state:
     columns, lateral = column_forces(report)
     raises = joint_moments.raises(report[MEMBERS_KEY]["columns"], report[MEMBERS_KEY]["beams"], columns, combos, frame_state, model,
                                   lateral)
-    return rc_beams.design(report[MEMBERS_KEY]["beams"], model, materials, cases, totals, combos, seismic["beams"],
-                           beam_rules(design["system"]["key"]), raises)
+    return {"cases": cases, "totals": totals, "combos": combos, "seismic": seismic["beams"], "raises": raises}
+
+
+def beam_design(report: dict, model: dict, materials, totals: dict, frame_state: dict) -> dict:
+    inputs = beam_inputs(report, model, totals, frame_state)
+    return rc_beams.design(report[MEMBERS_KEY]["beams"], model, materials, inputs["cases"], totals, inputs["combos"], inputs["seismic"],
+                           beam_rules(report[KEY]["system"]["key"]), inputs["raises"])
 
 
 def read_beam_materials(model: dict, design, gravity_loads, materials) -> dict:
@@ -144,17 +149,25 @@ def add_joint_design(report: dict, model: dict, frame_state: dict) -> None:
     rc_joints.add_to(report, joint_design(report, model, frame_state))
 
 
-def bar_layout(report: dict, model: dict, frame_state: dict, choices) -> dict:
+def bar_layout(report: dict, model: dict, frame_state: dict, choices, frame=None) -> tuple:
     cases, lateral = column_forces(report)
     combos = load_combinations.factors(report[KEY][load_combinations.DESIGN_KEY]["live_load_factor"])
-    members = report[MEMBERS_KEY]
+    members, span = report[MEMBERS_KEY], None
+    if frame is not None:
+        loads = report[load_combinations.KEY]["floor_load_n_m2"]
+        span = rc_cutoffs.span_state(beam_inputs(report, model, load_combinations.beam_totals(frame, loads), frame_state), frame, loads,
+                                     members["beams"], model, report[rc_beams.KEY])
     return rc_bars.design(members["columns"], members["beams"], model, report[rc_beams.KEY], report[rc_joints.KEY],
                           frame_state["heights_m"], report.get(rc_columns.KEY), rc_columns.axial_range(cases, combos, lateral),
-                          report[KEY]["directions"], choices)
+                          report[KEY]["directions"], choices, span), span
 
 
-def add_bar_layout(report: dict, model: dict, frame_state: dict, choices) -> None:
-    rc_bars.add_to(report, bar_layout(report, model, frame_state, choices))
+def add_bar_layout(report: dict, model: dict, frame_state: dict, choices, frame) -> None:
+    rc_bars.add_to(report, *bar_layout(report, model, frame_state, choices, frame))
+
+
+def cutoff_csv(report: dict) -> str:
+    return rc_cutoffs.cutoff_csv(report[MEMBERS_KEY]["beams"], report[rc_bars.KEY])
 
 
 def beam_bar_csv(report: dict) -> str:

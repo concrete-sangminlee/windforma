@@ -251,9 +251,9 @@ What the beam design does not include:
 - **The slab.** The section is the bare rectangle. That is the safe side for the bottom steel, where a slab would help in compression. It is not for the least steel at the columns: a slab cast with the beam raises M<sub>cr</sub> where the slab is stretched, so check the minimum there against the real section.
 - **The column face.** Moments are taken at the column centre lines and shears at the ends of the span. The code allows the moment at the face (KDS 14 20 10, 4.3.7) and the shear a distance d from it (KDS 14 20 22, 4.1.1 (5)); both are smaller.
 - **Compression steel**, more than one layer of bars, and sections that are not rectangles.
-- **Bars.** Their number, size and spacing follow in the [bar arrangement](#bar-arrangement). Where they end along the span, and the skin steel of beams deeper than 900 mm, are not worked out.
+- **Bars.** Their number, size and spacing follow in the [bar arrangement](#bar-arrangement). The skin steel of beams deeper than 900 mm is not worked out.
 - **Serviceability.** Deflection and crack width.
-- **Torsion**, and the largest sagging moment where it lies to one side of midspan.
+- **Torsion.** The largest sagging moment where it lies to one side of midspan is not in this table; the [bar arrangement](#bar-arrangement) covers it.
 - **Seismic detailing.** This analysis has wind and gravity only. A response spectrum analysis or a suite of records sizes the beams for the earthquake, with the [beam rules of KDS 14 20 80 for an intermediate moment frame](time-history.md#beam-reinforcement).
 - **Slabs and foundations.** Columns have a [design of their own](#column-reinforcement), and the joints a [check](#beam-column-joints).
 - Everything the [load combinations](#files-and-limits) leave out: other wind directions, pattern live loads, and the creep and shrinkage of the columns.
@@ -382,7 +382,7 @@ The clauses come from the same third-party copy as those above, with KDS 14 20 5
 
 The sections above end in square millimetres. A building site needs bars: how many, how thick, in how many layers, and how far apart the stirrups and ties stand. Every beam design now ends with that step, and there is nothing more to enter. **4-D25** means four bars of size D25, about 25 mm thick; **D10 @ 150** means D10 stirrups every 150 mm.
 
-![Bar arrangement of the bundled response spectrum analysis: beam and column cross-sections to scale with their bars, stirrups and ties, the bars and spacings of every story, and the anchorage and lap lengths](images/workspace-bar-layout.jpg)
+![Bar arrangement of the bundled response spectrum analysis: beam and column cross-sections to scale with their bars, stirrups and ties, a side view of where the beam bars end, the bars and lengths of every story, and the anchorage and lap lengths](images/workspace-bar-layout.jpg)
 
 The page draws the beam with the most bars and its column to scale, says in one paragraph what was chosen, or what to change if nothing works, and lists the bars of every story. The strength of every section is then worked out again from the bars as placed, in their real layers, and the [joints](#beam-column-joints) are checked again, because real bars are always a little more than the required area and pull harder.
 
@@ -397,6 +397,7 @@ You can choose the size of the beam bars, the column bars and the stirrups and t
 | Layers | At most two, 25 mm apart | KDS 14 20 50, 4.2.2 (2) |
 | Fine cracks | Bars in tension no further apart than the smaller of 375 × 280 / f<sub>s</sub> − 2.5 c<sub>c</sub> and 300 × 280 / f<sub>s</sub>, with f<sub>s</sub> = ⅔ f<sub>y</sub> in a dry room | KDS 14 20 20, 4.2.3 (4) |
 | Bars that run on | A bar in every corner of the stirrups; a sixth of the top steel through midspan; a quarter of the bottom steel into the columns. The code asks this of edge beams; Windforma does it in all | KDS 14 20 50, 4.7.1; KDS 14 20 52, 4.4.2 (1) |
+| Bars between the columns | Enough for the largest bending anywhere along the span, which an earthquake moves to one side of midspan | KDS 14 20 20, 4.1 |
 | Beams in line | Equal bars on both sides of a column, so that they run through the joint | Windforma's choice |
 | Strength | φM<sub>n</sub> of the bars in their layers has to reach the design moment. A second layer lies deeper in the section and works on a shorter lever, so sometimes one more bar is needed. The outer layer has to stretch to the least strain | KDS 14 20 20, 4.1 |
 | Stirrups | Two legs, sized for the shear with the effective depth of the placed bars, rounded down to 25 mm. No further apart than half that depth, 16 main bar and 48 stirrup diameters | KDS 14 20 22, 4.3; KDS 14 20 50, 4.4.1 |
@@ -407,19 +408,40 @@ You can choose the size of the beam bars, the column bars and the stirrups and t
 
 The sentence on the 150 mm gap between column bars can be read in two ways. Windforma follows the reading of the American code it comes from.
 
+### Where the beam bars may end
+
+Bending is largest at the columns and fades towards the middle, so the bars added at a column need not run through the whole beam. Windforma works the moments out along every beam, from the forces at its ends and the floor loads on it, for every load combination. It then finds how far each added bar has to reach, measured from the face of the column and rounded up to 50 mm. The page draws the beam with the most bars from the side and lists the longest lengths of every story.
+
+| Rule | What Windforma does | Source |
+| --- | --- | --- |
+| No longer needed | The bars that go on have to carry the moment from here on, with the least steel of KDS 14 20 20, 4.2.2 | KDS 14 20 52, 4.4.1 |
+| Run on | Past that point by the effective depth or 12 bar diameters, whichever is larger | 4.4.1 (2) |
+| Held at the column | At least the straight anchorage length from the column face | 4.1.1 |
+| Held beyond a cut | The bars that go on reach at least their anchorage length beyond the point where the first ones were no longer needed | 4.4.1 (3) |
+| Half at a time | No more than half of the bars end at one place. The next ones end at least an effective depth further on, which is Windforma's choice: the code gives no distance | 4.4.1 (6) |
+| Shear at the end of a bar | At most two thirds of the design shear strength, or three quarters where the bars that go on are twice what the moment needs. Otherwise the bar runs on until that holds or the bending changes sides | 4.4.1 (6) |
+| Past the point of inflection | At least a third of the top bars reach beyond it by the effective depth, 12 bar diameters or a sixteenth of the clear span | 4.4.3 (3) |
+| Bottom bars where the bending changes sides | Their anchorage length is at most M<sub>n</sub> / V<sub>u</sub> there; otherwise thinner bars are needed | 4.4.2 (3) |
+
+Where added bars from both columns would leave a gap shorter than a lap, one more bar runs through instead. The second way of 4.4.1 (6), extra stirrups at the end of a bar, is not used. The shear is that of the load combinations, without the doubled earthquake load that sizes the stirrups.
+
+The page also states the weight of the main bars of all beams with these lengths, and what it would be if every bar ran from column to column. Hooks, laps and waste come on top.
+
 ### The bars of the bundled example
 
-The tower gets D25 bars in one layer everywhere: two to five at the top over the columns and two in all other places, with D10 stirrups every 300 mm. Its columns get 12-D25, 1.24 % of the section, with ties of four legs every 350 mm. With these bars the hardest-worked joint uses 44 % of its strength instead of 35 %.
+The tower gets D25 bars in one layer everywhere: two to five at the top over the columns and two in all other places, with D10 stirrups every 300 mm. Its columns get 12-D25, 1.24 % of the section, with ties of four legs every 350 mm. With these bars the hardest-worked joint uses 44 % of its strength instead of 35 %. The added top bars reach 1,300 mm into the span, and 1,950 mm where two groups end one after the other. The main bars of the beams weigh 12.9 t, 12 % less than without ending any.
 
 **Verification.** The check **Strength of the bars as placed** finds the strength of every beam section a second time with another solver and moments about the concrete block, integrates the columns again over the outline of the compressed concrete, and checks the joints from their free body. The largest relative difference in the bundled analyses is 3 × 10<sup>−13</sup>. The tests work every beam of the three bundled records out by hand formula, and the browser check rebuilds the arrangement rules, the stirrups and the page from the downloaded tables.
 
+A second check, **Moments along the beams**, carries the moments from one end of every beam to midspan and to the other end in every load case, where they have to meet the solved values. The largest relative difference is 2 × 10<sup>−15</sup>. The tests compare the bars listed for every beam with the moments at 997 points along it.
+
 ### Bar files and limits
 
-`beam-bars.csv` and `column-bars.csv` on the result page, and `--format beam-bars-csv` and `--format column-bars-csv` from the command line, list the bars of every member: size, number, layers, steel placed and required, effective depth, strength and share used, and the stirrups or ties with what set their spacing.
+`beam-bars.csv` and `column-bars.csv` on the result page, and `--format beam-bars-csv` and `--format column-bars-csv` from the command line, list the bars of every member: size, number, layers, steel placed and required, effective depth, strength and share used, and the stirrups or ties with what set their spacing. `beam-cutoffs.csv`, or `--format beam-cutoffs-csv`, lists every group of beam bars with where it begins and ends.
 
 What the arrangement does not include:
 
-- **Where bars may end along the span**, and the position of each lap. The page gives the lengths and says where laps belong.
+- **The position of each lap.** The page gives the lengths and says where laps belong.
 - **Clashes** between beam bars, column bars and hooks in the joint.
 - **Cover outdoors, in the ground, near the sea or for fire**, which has to be larger.
 - **Skin bars** of beams deeper than 900 mm. The page says when they are needed.
@@ -439,7 +461,7 @@ windforma analyze-frame \
   --drift-limit-pct 0.25 > frame-response.json
 ```
 
-Run `windforma analyze-frame --live-load 2.5 --roof-live-load 1 --wind-load-multiplier 2 --concrete-strength 40 --rebar-yield 400 --bar-centre 65 --column-bars 4` to reproduce the bundled tower; without the last option it leaves the columns out, without the last four it runs the same frame without any member design, and without all seven without load combinations. `--live-load` and `--wind-load-multiplier` go together, `--roof-live-load` defaults to zero and `--parking-or-assembly` keeps the factor of L at 1.0. `--concrete-strength`, `--rebar-yield` and `--bar-centre` go together and need the load combinations; `--stirrup-yield` defaults to the yield strength of the main bars, and has to be given when that is above 500 MPa. `--format history-csv` writes floor histories, `--format member-csv` writes the end forces of every column and beam, `--format combinations-csv` writes their load combinations, `--format beams-csv` the required reinforcement of every beam, `--format columns-csv` that of every column `--format joints-csv` the check of every beam-column joint, and `--format beam-bars-csv` and `--format column-bars-csv` the bars placed in them. `--beam-bar`, `--column-bar` (D16 to D35) and `--tie-bar` (D10 to D16) set the bar sizes that Windforma otherwise chooses. `--column-bars`, from 2 to 12, needs the options of the beam design. `--require-within-limit` exits with status 2 when a story exceeds the drift limit. The workspace stores the command output unchanged, so both routes give byte-identical records for the same inputs on the same computer. Between computers the last digits can differ, and each analysis repeats its checks wherever it runs.
+Run `windforma analyze-frame --live-load 2.5 --roof-live-load 1 --wind-load-multiplier 2 --concrete-strength 40 --rebar-yield 400 --bar-centre 65 --column-bars 4` to reproduce the bundled tower; without the last option it leaves the columns out, without the last four it runs the same frame without any member design, and without all seven without load combinations. `--live-load` and `--wind-load-multiplier` go together, `--roof-live-load` defaults to zero and `--parking-or-assembly` keeps the factor of L at 1.0. `--concrete-strength`, `--rebar-yield` and `--bar-centre` go together and need the load combinations; `--stirrup-yield` defaults to the yield strength of the main bars, and has to be given when that is above 500 MPa. `--format history-csv` writes floor histories, `--format member-csv` writes the end forces of every column and beam, `--format combinations-csv` writes their load combinations, `--format beams-csv` the required reinforcement of every beam, `--format columns-csv` that of every column `--format joints-csv` the check of every beam-column joint, `--format beam-bars-csv` and `--format column-bars-csv` the bars placed in them, and `--format beam-cutoffs-csv` where the beam bars end. `--beam-bar`, `--column-bar` (D16 to D35) and `--tie-bar` (D10 to D16) set the bar sizes that Windforma otherwise chooses. `--column-bars`, from 2 to 12, needs the options of the beam design. `--require-within-limit` exits with status 2 when a story exceeds the drift limit. The workspace stores the command output unchanged, so both routes give byte-identical records for the same inputs on the same computer. Between computers the last digits can differ, and each analysis repeats its checks wherever it runs.
 
 ## Assumptions and limits
 

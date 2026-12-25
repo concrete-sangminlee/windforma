@@ -136,7 +136,7 @@ class RecordedCombinationTests(unittest.TestCase):
         self.assertTrue(RECORD["checks"]["gravity_equilibrium"])
         self.assertLessEqual(RECORD["errors"]["gravity_equilibrium_relative"], GRAVITY_LIMIT)
         self.assertEqual({key: value for key, value in RECORD["tolerances"].items()
-                          if key not in (BEAM_ERROR, COLUMN_ERROR, JOINT_ERROR, "bar_layout_strength_relative")},
+                          if key not in (BEAM_ERROR, COLUMN_ERROR, JOINT_ERROR, "bar_layout_strength_relative", "bar_cutoff_moments_relative")},
                          {**LIMITS, "gravity_equilibrium_relative": GRAVITY_LIMIT})
         self.assertEqual((combos[MULTIPLIER], combos["live_load_factor"], loads["inputs"]),
                          (FRAME_COMBINATION[MULTIPLIER], 0.5, {key: FRAME_COMBINATION[key] for key in loads["inputs"]}))

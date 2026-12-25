@@ -278,7 +278,7 @@ def check_grid(report):
                       f'both axes. Largest relative difference {errors["member_equilibrium_relative"]:.1e}.'))
     items += [item for item in (check_item(report), workspace_beam_design.check_item(report),
                           workspace_column_design.check_item(report), workspace_joint_design.check_item(report),
-                          workspace_bar_layout.check_item(report)) if item]
+                          workspace_bar_layout.check_item(report), workspace_bar_layout.cutoff_item(report)) if item]
     cells = []
     for key, label, text in items:
         passed = bool(checks.get(key))

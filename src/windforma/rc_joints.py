@@ -69,10 +69,10 @@ def shear_from_equilibrium(pulls: list, section: dict, materials: dict, height_m
     for (force, face), sense in zip(pulls, (1.0, -1.0)):
         half, effective = sections[face]["depth_mm"] / 2.0, sections[face]["effective_depth_mm"]
         up = 1.0 if face == rc_beams.TOP else -1.0
-        loads.append((up * (effective - half), sense * force))
-        loads.append((-up * (half - block_depth(force, sections[face], materials) / 2.0), -sense * force))
-    support = share * sum(level * force for level, force in loads) / height_mm
-    return abs(sum(force for level, force in loads if level > 0) - support)
+        loads.append((up * (effective - half), sense * force, up > 0))
+        loads.append((-up * (half - block_depth(force, sections[face], materials) / 2.0), -sense * force, up < 0))
+    support = share * sum(level * force for level, force, _ in loads) / height_mm
+    return abs(sum(force for _, force, upper in loads if upper) - support)
 
 
 def confined_faces(model: dict, directions: dict) -> dict:

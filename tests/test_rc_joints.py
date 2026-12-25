@@ -472,7 +472,7 @@ class RecordedJointCheckTests(unittest.TestCase):
             block, wind = report[KEY], name == "wind"
             with self.subTest(record=name):
                 self.assertTrue(report["verified"] and report["checks"][CHECK] and block["adequate"])
-                self.assertEqual(list(report["checks"])[-2], CHECK)
+                self.assertEqual(list(report["checks"])[-3], CHECK)
                 self.assertEqual((report["errors"][ERROR], report["tolerances"][ERROR]), (block["strength_relative"], STRENGTH_LIMIT))
                 self.assertLessEqual(block["strength_relative"], 1e-9)
                 self.assertEqual(block["inputs"], report[rc_beams.KEY]["inputs"])

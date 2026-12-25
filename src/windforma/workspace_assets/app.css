@@ -791,6 +791,10 @@ a.card:hover { border-color: var(--accent); box-shadow: var(--shadow-2); transfo
 .layout-figure .layout-bar { fill: var(--series-1); }
 .layout-figure text { font-size: 12.5px; fill: var(--text); font-weight: 600; font-variant-numeric: tabular-nums; }
 .layout-figure .layout-title { fill: var(--text-2); font-weight: 400; }
+.layout-figure .layout-column { fill: var(--surface-3); stroke: var(--border-strong); stroke-width: 1; }
+.layout-figure .layout-run { stroke: var(--series-1); stroke-width: 2.6; stroke-linecap: round; }
+.layout-figure .layout-length { font-size: 11.5px; font-weight: 500; }
+.layout-side { margin: 0 0 1rem; }
 .bar-layout h3 { margin: 1.2rem 0 .5rem; }
 .bar-layout th small { display: block; font-weight: 400; }
 .joint-figure .joint-total { fill: var(--text); font-weight: 650; }

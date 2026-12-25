@@ -43,9 +43,11 @@ HIGH_YIELD_MPA = 550.0
 BISECTIONS = 120
 SECANT_STEPS = 200
 ROUNDS = 400
+CUT_ROUNDS = 60
 STRENGTH, CORNERS, CRACK = "strength", "two_corner_bars", "crack_spacing"
 CONTINUOUS, QUARTER, RUN_ON = "continuous_top_bars", "quarter_of_midspan", "midspan_bars_run_on"
 THROUGH, DEPTH = "bars_through_the_joint", "second_layer_depth"
+SPAN_MOMENT, NOT_CUT = "moment_beside_midspan", "no_place_to_end"
 THIRD, FIFTH = rc_beams.THIRD_OF_TOP, rc_beams.FIFTH_OF_LARGEST
 DOES_NOT_FIT, TOO_FAR_APART, TOO_MUCH_STEEL, TOO_WEAK = "does_not_fit", "too_far_apart", "too_much_steel", "too_weak"
 SMALLEST_IN_ONE_LAYER, FEWEST_SECOND_LAYERS, ENTERED = "smallest_in_one_layer", "fewest_second_layers", "entered"
@@ -221,7 +223,7 @@ def strength_floors(nominal: dict, rules) -> dict:
     return floors
 
 
-def arrange(block: dict, groups: list, geometry: dict, rules) -> tuple:
+def arrange(block: dict, groups: list, geometry: dict, rules, span=None, more=None) -> tuple:
     section, materials, area = block["section"], block["inputs"], geometry["area_mm2"]
     cap, table = LAYERS * geometry["bars_per_layer"], {}
     limits = rc_sections.strain_limits(materials["rebar_yield_mpa"])
@@ -253,6 +255,13 @@ def arrange(block: dict, groups: list, geometry: dict, rules) -> tuple:
                 if entry["design_moment_nm"] > 0 and geometry["crack_bars"]:
                     lift(key, geometry["crack_bars"], CRACK)
         lift((index, "midspan", TOP), needed(CONTINUOUS_TOP_SHARE * max(flexure[end][TOP]["steel_mm2"] for end in ENDS)), CONTINUOUS)
+        if span is not None:
+            largest = float(span["demand_nm"][BOTTOM][index].max()) * 1000.0
+            while counts[index, "midspan", BOTTOM] < cap and at(counts[index, "midspan", BOTTOM])["strength_nmm"] < largest * (
+                    1 - TIE_RELATIVE):
+                lift((index, "midspan", BOTTOM), counts[index, "midspan", BOTTOM] + 1, SPAN_MOMENT)
+        for (location, face), count in (more or {}).get(index, {}).items():
+            lift((index, location, face), count, NOT_CUT)
         for end in ENDS:
             lift((index, end, BOTTOM), needed(CONTINUOUS_BOTTOM_SHARE * flexure["midspan"][BOTTOM]["steel_mm2"]), QUARTER)
     if cap >= LEAST_BARS:
@@ -359,7 +368,37 @@ def hook_limit_mm(joint_block: dict):
     return None if None in bars else min(BARS[name][0] for name in bars)
 
 
-def beam_layout(beams: list, columns: list, block: dict, joint_block: dict, choices: dict) -> tuple:
+def with_stirrups(rows: list, block: dict, geometry: dict) -> list:
+    for row, design in zip(rows, block["beams"], strict=True):
+        if row is not None:
+            row["stirrups"] = beam_stirrups(design, row["faces"], block, geometry)
+    return rows
+
+
+def cut_rows(best: dict, block: dict, groups: list, rules, span: dict) -> dict:
+    from . import rc_cutoffs
+
+    geometry, known, more, rows = best["geometry"], {}, {}, best["rows"]
+    if geometry["bars_per_layer"] < LEAST_BARS:
+        return best
+    for _ in range(CUT_ROUNDS):
+        anchorage, moved = beam_anchorage(geometry, block, rows), False
+        for index, row in enumerate(rows):
+            if row is None:
+                continue
+            beam = rc_cutoffs.Beam(span, index, block, geometry, row["stirrups"], known)
+            row["cutoffs"] = rc_cutoffs.cut(beam, row["faces"], anchorage)
+            for place, count in rc_cutoffs.lifts(beam, row["faces"], row["cutoffs"], anchorage).items():
+                if count <= LAYERS * geometry["bars_per_layer"] and count > more.get(index, {}).get(place, 0):
+                    more.setdefault(index, {})[place], moved = count, True
+        if not moved:
+            break
+        rows, worst = arrange(block, groups, geometry, rules, span, more)
+        best = {**best, "rows": with_stirrups(rows, block, geometry), "worst": worst, "score": beam_score(rows)}
+    return best
+
+
+def beam_layout(beams: list, columns: list, block: dict, joint_block: dict, choices: dict, span=None) -> tuple:
     section, materials, rules = block["section"], block["inputs"], block.get(rc_beams.RULES_KEY)
     groups, hook = joint_groups(columns, beams), hook_limit_mm(joint_block)
     best = None
@@ -370,18 +409,18 @@ def beam_layout(beams: list, columns: list, block: dict, joint_block: dict, choi
             hooked = hook is not None and geometry["diameter_mm"] <= hook
             if not choices["beam_bar"] and not (geometry["cover_adequate"] and hooked):
                 continue
-            rows, worst = arrange(block, groups, geometry, rules)
+            rows, worst = arrange(block, groups, geometry, rules, span)
             score = beam_score(rows)
             if found is None or score < found["score"]:
                 found = {"geometry": geometry, "rows": rows, "worst": worst, "score": score, "hook_fits": hooked}
         if found is None:
             geometry = beam_geometry(section, materials, MAIN_SIZES[0], stirrup)
-            rows, worst = arrange(block, groups, geometry, rules)
+            rows, worst = arrange(block, groups, geometry, rules, span)
             found = {"geometry": geometry, "rows": rows, "worst": worst, "score": beam_score(rows),
                      "hook_fits": hook is not None and geometry["diameter_mm"] <= hook}
-        for row, design in zip(found["rows"], block["beams"], strict=True):
-            if row is not None:
-                row["stirrups"] = beam_stirrups(design, row["faces"], block, found["geometry"])
+        with_stirrups(found["rows"], block, found["geometry"])
+        if span is not None:
+            found = cut_rows(found, block, groups, rules, span)
         found["stirrups_adequate"] = all(wide_enough(row["stirrups"]) for row in found["rows"] if row is not None)
         best = found
         if found["stirrups_adequate"]:
@@ -409,14 +448,18 @@ def beam_anchorage(geometry: dict, block: dict, rows: list) -> dict:
             "conditions_above_550_mpa_not_checked": materials["rebar_yield_mpa"] > HIGH_YIELD_MPA}
 
 
-def beam_part(beams: list, columns: list, block: dict, joint_block: dict, choices: dict) -> tuple:
-    best, chosen = beam_layout(beams, columns, block, joint_block, choices)
+def beam_part(beams: list, columns: list, block: dict, joint_block: dict, choices: dict, span=None) -> tuple:
+    from . import rc_cutoffs
+
+    best, chosen = beam_layout(beams, columns, block, joint_block, choices, span)
     geometry, rows = best["geometry"], best["rows"]
-    section, rules = block["section"], block.get(rc_beams.RULES_KEY)
+    section, rules, anchorage = block["section"], block.get(rc_beams.RULES_KEY), beam_anchorage(geometry, block, rows)
+    whole = span is not None and geometry["bars_per_layer"] >= LEAST_BARS
+    summary = rc_cutoffs.finish(span, block, geometry, rows, anchorage, {}) if whole else None
     for row in rows:
         if row is not None:
-            row["adequate"] = all(face["adequate"] for sides in row["faces"].values() for face in sides.values()) and stirrups_adequate(
-                row["stirrups"])
+            row["adequate"] = (all(face["adequate"] for sides in row["faces"].values() for face in sides.values())
+                               and stirrups_adequate(row["stirrups"]) and (not whole or row["cutoffs"]["adequate"]))
     stories = []
     for story in dict.fromkeys(beam["level"] for beam in beams):
         places = [index for index, beam in enumerate(beams) if beam["level"] == story and rows[index] is not None]
@@ -439,6 +482,10 @@ def beam_part(beams: list, columns: list, block: dict, joint_block: dict, choice
                 spacing, index = min(found)
                 entry[f"stirrups_{zone}"] = {"spacing_mm": spacing, "member": index,
                                              "governed_by": rows[index]["stirrups"][zone]["governed_by"]}
+        if whole:
+            entry["top_lengths_mm"] = rc_cutoffs.longest_of(rows, places, TOP)
+            entry["bottom_lengths_mm"] = rc_cutoffs.longest_of(rows, places, BOTTOM)
+            entry["short_bottom_bars"] = sum(1 for index in places if rc_cutoffs.starts_inside(rows[index]["cutoffs"]))
         stories.append(entry)
     known = [row for row in rows if row is not None]
     part = {
@@ -448,7 +495,7 @@ def beam_part(beams: list, columns: list, block: dict, joint_block: dict, choice
                                                     "crack_spacing_limit_mm", "crack_bars")},
         "cover_adequate": geometry["cover_adequate"], "hook_fits": best["hook_fits"],
         "hoop_zone_mm": rules["hoop_zone_length_mm"] if rules else None, "skin_bars_needed": section["depth_mm"] > SKIN_DEPTH_MM,
-        "anchorage": beam_anchorage(geometry, block, rows),
+        "anchorage": anchorage, **({"cutoffs": summary} if whole else {}),
         "counts": {"beams": len(rows), "not_arranged": len(rows) - len(known),
                    "two_layers": sum(1 for row in known if any(len(face["layers"]) > 1 for sides in row["faces"].values()
                                                                for face in sides.values())),
@@ -656,10 +703,10 @@ def column_rows(columns: list, block: dict, state: dict, joint_block: dict, weak
 
 
 def design(columns: list, beams: list, model: dict, beam_block: dict, joint_block: dict, heights: list, column_block=None,
-           axial=None, shaken=None, choices=None) -> dict:
+           axial=None, shaken=None, choices=None, span=None) -> dict:
     choices = read_choices(choices)
     materials = beam_block["inputs"]
-    beam, worst = beam_part(beams, columns, beam_block, joint_block, choices)
+    beam, worst = beam_part(beams, columns, beam_block, joint_block, choices, span)
     result = {"code": rc_sections.CODE, "detail_code": DETAIL_CODE, "anchorage_code": ANCHORAGE_CODE, "inputs": choices,
               "assumptions": {"aggregate_mm": AGGREGATE_MM, "least_cover_mm": least_cover_mm(materials["concrete_strength_mpa"]),
                               "crack_factor": CRACK_FACTOR, "crack_stress_share": CRACK_STRESS_SHARE,
@@ -764,9 +811,13 @@ def column_csv(columns: list, design: dict, block: dict) -> str:
     return buffer.getvalue()
 
 
-def add_to(report: dict, block: dict) -> None:
+def add_to(report: dict, block: dict, span=None) -> None:
+    from . import rc_cutoffs
+
     report["errors"][ERROR] = block["strength_relative"]
     report["checks"][CHECK] = block["strength_relative"] <= STRENGTH_LIMIT
     report["verified"] = all(report["checks"].values())
     report["tolerances"] = {**report["tolerances"], ERROR: STRENGTH_LIMIT}
+    if span is not None:
+        rc_cutoffs.add_to(report, span)
     report[KEY] = block
