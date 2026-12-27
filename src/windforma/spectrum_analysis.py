@@ -176,7 +176,7 @@ def analyze_response_spectrum(model_raw: bytes, spectrum, combination=CQC, drift
             raise ValueError("Load combinations need the design values: choose the structural system and the seismic class")
         gravity_loads = load_combinations.read_gravity(gravity_loads)
     if beam_materials is not None:
-        beam_materials = read_beam_materials(model, design, gravity_loads, beam_materials)
+        beam_materials = read_beam_materials(model, design, gravity_loads, beam_materials, column_bars)
     if column_bars is not None:
         column_bars = rc_columns.read_inputs(model, beam_materials, column_bars)
     bar_sizes = rc_bars.read_inputs(bar_sizes, beam_materials, column_bars)

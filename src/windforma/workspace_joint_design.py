@@ -6,6 +6,7 @@ from . import workspace_beam_design, workspace_column_design
 from .load_combinations import DESIGN_KEY
 from .rc_bars import KEY as BARS_KEY
 from .rc_joints import AXES, CHECK, ERROR, FILE, KEY, NO_BEAM_STEEL, NO_COLUMN_HEIGHT, SWAYS_TOO_FAR
+from .rc_beams import SPECIAL
 from .rc_sections import PHI_SHEAR, ROOT_LIMIT_MPA
 
 
@@ -45,6 +46,10 @@ def by_axis(values):
     return " · ".join(f"{values[axis]} along {axis.upper()}" for axis in AXES)
 
 
+def special(block):
+    return block["system"] == SPECIAL
+
+
 def compared(block):
     return "weaker_columns" in block["counts"]
 
@@ -62,6 +67,8 @@ def verdict(block):
     if block["system"]:
         if not compared(block):
             notes.append('<span class="status review">Columns and beams not compared</span>')
+        elif counts["weaker_columns"] and special(block):
+            notes.append(f'<span class="status exceeded">Columns not strong enough against the beams at {counts["weaker_columns"]}</span>')
         elif counts["weaker_columns"]:
             notes.append(f'<span class="status review">Columns not stronger than the beams at {counts["weaker_columns"]}</span>')
         elif not counts["not_compared"]:
@@ -109,7 +116,8 @@ def ratio_sentence(report, block):
     text = ""
     if counts["weaker_columns"]:
         text = (f' At <strong>{plural(counts["weaker_columns"], "joint", "joints")}</strong> the columns are not stronger than the '
-                'beams, so the columns that meet there need the closer ties described below.')
+                'beams, so the columns that meet there need the closer ties described below.' if not special(block) else
+                'beams by the margin the code asks for: make the columns larger or give them more or thicker bars.')
     if found:
         value, story, entry = found
         text += (f' Columns against beams, the lowest ratio of bending strengths is <strong>{value:.2f}</strong>, on top of '
@@ -132,7 +140,9 @@ def reading(report, block):
     counts = block["counts"]
     parts = []
     if counts["inadequate"]:
-        parts.append(f'<strong>{counts["inadequate"]} of {counts["joints"]} joints would crack in shear</strong> before the beams '
+        reason = ("would crack in shear</strong> or have columns that are not strong enough" if special(block) and counts.get("weaker_columns")
+                  else "would crack in shear</strong>")
+        parts.append(f'<strong>{counts["inadequate"]} of {counts["joints"]} joints {reason} before the beams '
                      'reach the strength of their steel. Make the columns larger, make the beams deeper so that they need less '
                      'steel, or raise the concrete strength, and run again.')
     for reason, text in REASONS.items():
@@ -247,7 +257,7 @@ def basis(block):
         ("Materials", f'f<sub>ck</sub> {inputs["concrete_strength_mpa"]:g} MPa · f<sub>y</sub> {inputs["rebar_yield_mpa"]:g} MPa · '
                       f'f<sub>yt</sub> {inputs["stirrup_yield_mpa"]:g} MPa'),
         ("Stress in the beam bars", f"{multiple}f<sub>y</sub> = {stress:g} MPa"),
-        ("Ties inside the joint, at least", by_axis({axis: f"{hoops[axis]:,.0f} mm²/m" for axis in AXES})),
+        *(() if special(block) else (("Ties inside the joint, at least", by_axis({axis: f"{hoops[axis]:,.0f} mm²/m" for axis in AXES})),)),
         ("Hooked beam bars at edge columns", hook_fact(block)),
     )
     return '<dl class="fact-grid">' + "".join(f"<div><dt>{label}</dt><dd>{value}</dd></div>" for label, value in facts) + "</dl>"
@@ -255,6 +265,10 @@ def basis(block):
 
 def tie_text(block):
     hoops, inputs = block["hoops"], block["inputs"]
+    if special(block):
+        return '''<p><strong>Ties inside the joint.</strong> The close ties of the column ends run on through the joint (KDS 14 20 80, 4.6.2
+      (1)). The code allows half of them where beams cover all four sides; Windforma keeps them all. The bar arrangement below gives
+      their size and spacing.</p>'''
     more = ("" if hoops["never_below_mm"] is None else f' (that last limit need not go below {hoops["never_below_mm"]:g} mm)')
     source = ('the spacing of the column ends, which is Windforma’s safe reading of “the same detail as the column end” in '
               f'{hoops["spacing_code"]}, {hoops["spacing_clause"]}; KDS 14 20 80, 4.3.5 (5) itself gives only the least area'
@@ -270,21 +284,26 @@ def tie_text(block):
 
 def hook_text(block):
     inputs, rules = block["inputs"], block["system"]
-    fits = {}
+    fits, source = {}, "KDS 14 20 80, 4.6.4 (1) and KDS 14 20 52, 4.1.3" if special(block) else (
+        "KDS 14 20 52, 4.1.5" + (" and KDS 41 17 00, 9.5.4" if rules else ""))
     for axis in AXES:
         hook = block["hooks"][axis]
         fits[axis] = (f'up to <strong>{hook["largest_bar"]}</strong>, which needs {hook["length_mm"]:,.0f} of the '
                       f'{hook["available_mm"]:,.0f} mm available' if hook["largest_bar"] else
                       f'<strong>no bar</strong> in the {hook["available_mm"]:,.0f} mm available')
     text = f'''<p><strong>Beam bars that end at an edge column.</strong> They turn into a 90° hook inside the column, and the
-      hook needs length to hold: {by_axis(fits)} (KDS 14 20 52, 4.1.5{" and KDS 41 17 00, 9.5.4" if rules else ""}).'''
+      hook needs length to hold: {by_axis(fits)} ({source}).'''
     close = {axis: block["hooks"][axis]["roof_ties_mm"] for axis in AXES if block["hooks"][axis]["roof_ties_mm"]}
     ties = [f"{spacing:.0f} mm along {axis.upper()}" for axis, spacing in close.items()]
     if ties:
         text += (f' At the roof the concrete around that hook is thinner than 70 mm at the sides and the top, so it needs ties no '
                  f'further apart than 3 bar diameters over its whole length: {" and ".join(ties)} for the bar above '
                  '(KDS 14 20 52, 4.1.5 (5)).')
-    if rules:
+    if special(block):
+        through = by_axis({axis: block["hooks"][axis]["through_bar"] or "no bar" for axis in AXES})
+        text += (f' Beam bars that run through an inner joint may be at most a {block["hooks"]["x"]["through_depths"]:g}th of the column '
+                 f'depth thick, here {through} (KDS 14 20 80, 4.6.1 (4)).')
+    elif rules:
         through = by_axis({axis: block["hooks"][axis]["through_bar"] or "no bar" for axis in AXES})
         text += (f' Bars that run through an inner joint slip less when they are thin: for special moment frames KDS 14 20 80, '
                  f'4.6.1 (4) asks for a column at least {block["hooks"]["x"]["through_depths"]:g} bar diameters deep, which here means '
@@ -299,6 +318,12 @@ def hook_text(block):
 def strength_rule(report, block):
     if not block["system"]:
         return ""
+    if special(block):
+        return '''<p><strong>Columns stronger than beams.</strong> In an earthquake the beams should give way before the columns, because a
+      column that fails can bring a story down. KDS 14 20 80, 4.5.2 (2) asks that the bending strengths of the columns above and
+      below a joint add up to at least 1.2 times those of the beams, wherever a column there carries more than a tenth of
+      A<sub>g</sub> f<sub>ck</sub>. Where the columns carry less, as near the roof, they only have to be the stronger
+      (KDS 41 17 00, 9.5.1). The bar arrangement below compares them again with the bars as placed.</p>'''
     rule = block["hoops"]["weak_column_rule"]
     weaker = block["counts"].get("weaker_columns")
     lead = ("Where the table shows a ratio that is not above 1, the columns on both sides of that joint must have" if weaker else
@@ -316,7 +341,10 @@ def strength_rule(report, block):
 
 
 def scope(report, block):
-    if block["system"]:
+    if special(block):
+        demand = ('KDS 14 20 80, 4.6.1 (1) asks for the joint shear with the beam bars at 1.25 f<sub>y</sub>. Main bars must be of the seismic '
+                  'grade S of KS D 3504 or be shown by test to match it (4.1.5).')
+    elif block["system"]:
         demand = ('KDS 41 17 00, 9.5.3 asks for the shear at the actual bending strength of the beams or the columns. Windforma uses '
                   f'the beams, with the required steel at {block["overstrength"]:g} f<sub>y</sub>, the assumption KDS 14 20 80, 4.6.1 (1) '
                   'makes for special frames; it is not an upper limit. Main bars of an intermediate moment frame must be of a '
@@ -332,6 +360,14 @@ def scope(report, block):
                if block["system"] and compared(block) else "")
     wind = "" if DESIGN_KEY not in report else " The seismic detailing of KDS 14 20 80 is not included."
     return demand, seismic + wind + " The limits of the load combinations and of the beam reinforcement above apply here too."
+
+
+def proof(block):
+    if special(block):
+        return "That clause is written for special moment frames such as this one, together with the ties of 4.5.4."
+    return (f'<strong>That clause is written for special moment frames, whose joints also carry far more hoops ({block["strength_code"]}, '
+            '4.5.4), often 5 to 10 times the least area shown here.</strong> The code gives no joint strength for this frame, so read the '
+            'result as a first check, not as proof. The ties are the least amount only: they are not sized for the joint shear.')
 
 
 def design_section(report):
@@ -368,10 +404,7 @@ def design_section(report):
       analysis: if the foundation can turn, the shear at the first floor can be 10 to 15 % higher. The strength is that of
       {block["strength_code"]}, {block["strength_clause"]}, φ {PHI_SHEAR:g}, with √f<sub>ck</sub> held to {ROOT_LIMIT_MPA:g} MPa:
       1.7, 1.25 or 1.0 √f<sub>ck</sub> times the joint area for beams that cover at least three quarters of four faces, of three or
-      two opposite faces, or fewer. <strong>That clause is written for special moment frames, whose joints also carry far more hoops
-      ({block["strength_code"]}, 4.5.4), often 5 to 10 times the least area shown here.</strong> The code gives no joint strength for this
-      frame, so read the result as a first check, not as proof. The ties are the least amount only: they are not sized for the
-      joint shear. Not included: bars placed beyond the required area, slab bars, joints at the foundation, shear along X and Y at
+      two opposite faces, or fewer. {proof(block)} Not included: bars placed beyond the required area, slab bars, joints at the foundation, shear along X and Y at
       once, and beams set off the column centre.{rest}</p></section>'''
 
 

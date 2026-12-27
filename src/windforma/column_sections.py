@@ -31,14 +31,15 @@ def read_bars(value) -> int:
 
 
 class Section:
-    def __init__(self, width: float, depth: float, bar_centre: float, bars: int, concrete: float, rebar: float):
+    def __init__(self, width: float, depth: float, bar_centre: float, bars: int, concrete: float, rebar: float, nominal: bool = False,
+                 most_ratio: float = STEEL_RATIO[1]):
         import numpy as np
 
         if not 0 < bar_centre < min(width, depth) / 2 or not all(map(isfinite, (width, depth))):
             raise ValueError(f"The distance from the face to the bar centre must be above 0 and below half the smaller column "
                              f"width, {min(width, depth) / 2:g} mm")
         self.width, self.depth, self.bar_centre, self.bars = width, depth, bar_centre, bars
-        self.concrete, self.rebar = concrete, rebar
+        self.concrete, self.rebar, self.nominal, self.ratios = concrete, rebar, nominal, (STEEL_RATIO[0], most_ratio)
         self.block, self.limits = rc_sections.stress_block(concrete), rc_sections.strain_limits(rebar)
         self.gross = width * depth
         steps = np.linspace(-1.0, 1.0, bars)
@@ -76,6 +77,8 @@ class Section:
         low, high = self.limits["compression_controlled"], self.limits["tension_controlled"]
         share = np.clip((tension - low) / (high - low), 0.0, 1.0)
         factor = rc_sections.PHI_COMPRESSION + (rc_sections.PHI_TENSION - rc_sections.PHI_COMPRESSION) * share
+        if self.nominal:
+            factor = np.ones_like(factor)
         concrete = [self.stress * value for value in (area, first_x, first_y)]
         steel = [stress.sum(axis=-1), (stress * self.places[:, 0]).sum(axis=-1), (stress * self.places[:, 1]).sum(axis=-1)]
         return concrete, steel, factor, tension
@@ -181,7 +184,7 @@ class Section:
     def quick_rank(self, axial, moment, direction):
         import numpy as np
 
-        ratios = np.linspace(*STEEL_RATIO, RATIO_STEPS)
+        ratios = np.linspace(*self.ratios, RATIO_STEPS)
         bound = self.least_steel(axial) / self.gross
         use = []
         for ratio in ratios:
@@ -202,7 +205,7 @@ class Section:
         import numpy as np
 
         axial, moment, direction = (np.asarray(value, dtype=float) for value in (axial, moment, direction))
-        least, most = (ratio * self.gross for ratio in STEEL_RATIO)
+        least, most = (ratio * self.gross for ratio in self.ratios)
         bound = self.least_steel(axial)
         low = np.maximum(bound, least)
         feasible = low < most
@@ -263,5 +266,5 @@ def polygon_strength(section: Section, angle: float, axis: float, steel: float):
         force = (max(stress - section.stress, 0.0) if stress > 0 else stress) * steel / section.count
         largest = max(largest, -strain)
         totals = [totals[0] + force, totals[1] + force * x, totals[2] + force * y]
-    factor = rc_sections.reduction_factor(largest, section.limits)
+    factor = 1.0 if section.nominal else rc_sections.reduction_factor(largest, section.limits)
     return tuple(factor * value for value in totals)

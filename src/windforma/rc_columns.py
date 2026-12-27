@@ -22,6 +22,7 @@ SHEARS = [COLUMN_FORCES.index(f"shear_{axis}_n") for axis in AXES]
 MINIMUM, STRENGTH, AXIAL_LIMIT, TIES, NONE = "minimum", "strength", "axial_limit", "minimum", "none"
 CANDIDATES = 4
 SLENDER_LIMIT = 22.0
+SPECIAL_STEEL_RATIO = 0.06
 SWAY_LIMIT = 0.05
 RADIUS_SHARE = 0.3
 CRACKED_COLUMN, CRACKED_BEAM = 0.7, 0.35
@@ -342,12 +343,24 @@ def hoop_limit_mm(least_width_mm: float) -> float:
     return min(HOOP_SPACING["width_share"] * least_width_mm, HOOP_SPACING["limit_mm"])
 
 
+def special_rules(least: float, zone: float) -> dict:
+    from . import rc_special
+
+    return {"code": rc_beams.SEISMIC_CODE, "system": rc_beams.SPECIAL, "shear_clause": "4.5.5", "seismic_shear_multiple": 1.0,
+            "hoop_clause": "4.5.4 (2)", "hoop_spacing_limit_mm": rc_special.HOOP_WIDTH_SHARE * least,
+            "hoop_spacing_bar_diameters": rc_special.HOOP_BAR_DIAMETERS, "hoop_spacing_tie_diameters": TIE_SPACING["tie_diameters"],
+            "hoop_zone_length_mm": zone}
+
+
 def tie_rules(section, clear_lengths, rules) -> dict:
     least = min(section.width, section.depth)
     block = {"code": "KDS 41 20 00", "clause": "4.3.1", "spacing_bar_diameters": TIE_SPACING["bar_diameters"],
              "spacing_tie_diameters": TIE_SPACING["tie_diameters"], "spacing_limit_mm": TIE_SPACING["width_share"] * least,
              "never_below_mm": TIE_SPACING["never_below_mm"]}
-    if rules is not None:
+    if rules == rc_beams.SPECIAL:
+        block["frame_rules"] = special_rules(least, max(HOOP_ZONE["clear_length_share"] * max(clear_lengths) * 1000.0, section.width,
+                                                        section.depth, HOOP_ZONE["least_mm"]))
+    elif rules is not None:
         block["frame_rules"] = {
             "code": rc_beams.SEISMIC_CODE, "system": rules, "shear_clause": "4.3.3 (3)", "seismic_shear_multiple": rc_beams.SHEAR_MULTIPLE,
             "hoop_clause": "4.3.5 (2)", "hoop_spacing_limit_mm": hoop_limit_mm(least),
@@ -414,7 +427,8 @@ def design(columns: list, model: dict, materials: dict, bars: int, cases: dict, 
 
     concrete, rebar = materials["concrete_strength_mpa"], materials["rebar_yield_mpa"]
     section = column_sections.Section(model["column_width_x_m"] * 1000.0, model["column_depth_y_m"] * 1000.0,
-                                      materials["bar_centre_mm"], bars, concrete, rebar)
+                                      materials["bar_centre_mm"], bars, concrete, rebar,
+                                      most_ratio=SPECIAL_STEEL_RATIO if rules == rc_beams.SPECIAL else column_sections.STEEL_RATIO[1])
     lateral_sets = [(label, np.abs(np.asarray(values, dtype=float))) for label, values in lateral_sets]
     clear = [height - model["beam_depth_m"] for height in frame_state["heights_m"]]
     if min(clear) <= 0:
@@ -425,8 +439,8 @@ def design(columns: list, model: dict, materials: dict, bars: int, cases: dict, 
     bending, worst = flexure_rows(section, table, axial, moments)
     sheared, multiples = table, None
     if rules is not None:
-        sheared = cases_of(cases, combos, lateral_sets, rc_beams.SHEAR_MULTIPLE)
-        multiples = {name: rc_beams.SHEAR_MULTIPLE if SEISMIC in terms else 1.0 for name, terms in combos}
+        sheared = cases_of(cases, combos, lateral_sets, rc_beams.SHEAR_MULTIPLES[rules])
+        multiples = {name: rc_beams.SHEAR_MULTIPLES[rules] if SEISMIC in terms else 1.0 for name, terms in combos}
     shears = shear_rows(section, sheared, compression(sheared), materials, multiples)
     stable = moments["stable"].all(axis=0)
     rows = []
@@ -438,7 +452,7 @@ def design(columns: list, model: dict, materials: dict, bars: int, cases: dict, 
                        for k, axis in enumerate(AXES)}
         rows.append({"flexure": entry, "slenderness": slenderness, "stable": bool(stable[column]), "shear": shear,
                      "adequate": entry["adequate"] and bool(stable[column]) and all(part["adequate"] for part in shear.values())})
-    least, most = (ratio * section.gross for ratio in column_sections.STEEL_RATIO)
+    least, most = (ratio * section.gross for ratio in section.ratios)
     if not isfinite(worst):
         raise ValueError("The strength of a column could not be found")
     return {

@@ -4,6 +4,7 @@ from html import escape
 
 from . import workspace_beam_design
 from .column_sections import AXIAL_SHARE, BARS_RANGE, SPLICE_RATIO, STEEL_RATIO
+from .rc_beams import SPECIAL
 from .load_combinations import DESIGN_KEY
 from .member_forces import KEY as MEMBERS_KEY
 from .rc_beams import JOINTS_KEY, KEY as BEAMS_KEY
@@ -102,14 +103,18 @@ def slender_sentence(block):
             f'<strong>{raised:.2f}</strong>.')
 
 
+def special(block):
+    return block["ties"].get("frame_rules", {}).get("system") == SPECIAL
+
+
 def reading(report, block):
-    counts = block["counts"]
+    counts, most = block["counts"], round(block["values"]["most_steel_mm2"] / block["section"]["gross_mm2"] * 100, 6)
     weak = sum(1 for row in block["columns"] if not row["adequate"])
     if weak:
         parts = []
         if counts["flexure_inadequate"]:
-            parts.append(f'{counts["flexure_inadequate"]} would need more than {STEEL_RATIO[1] * 100:g} % of main steel, the most '
-                         'KDS 14 20 20, 4.3.2 (1) allows')
+            parts.append(f'{counts["flexure_inadequate"]} would need more than {most:g} % of main steel, the most '
+                         f'{"KDS 14 20 80, 4.5.3 (1)" if special(block) else "KDS 14 20 20, 4.3.2 (1)"} allows')
         if counts["shear_inadequate"]:
             parts.append(f'{counts["shear_inadequate"]} would need ties that carry more shear than KDS 14 20 22, 4.3.4 (9) allows')
         if counts["unstable"]:
@@ -192,6 +197,9 @@ def seismic_facts(block):
     rules = block["ties"].get("frame_rules")
     if not rules:
         return ()
+    if special(block):
+        return (("Special moment frame", f'{rules["code"]}, 4.5 · at most 6 % of steel · hoops no further apart than '
+                                         f'{rules["hoop_spacing_limit_mm"]:g} mm over {rules["hoop_zone_length_mm"]:,.0f} mm at each end'),)
     return (("Intermediate moment frame", f'{rules["code"]}, 4.3 · shear with {rules["seismic_shear_multiple"]:.1f}E · hoops no '
                                           f'further apart than {rules["hoop_spacing_limit_mm"]:g} mm over '
                                           f'{rules["hoop_zone_length_mm"]:,.0f} mm at each end'),)
@@ -205,6 +213,10 @@ def tie_rules(block):
       or {ties["spacing_limit_mm"]:g} mm, half the smaller column width (that last limit need not go below
       {ties["never_below_mm"]:g} mm), whichever is least. Where the table asks for ties in shear, they also stay within half
       the effective depth.</p>'''
+    if special(block):
+        return text + f'''<p><strong>Special moment frame.</strong> The ties above are for the forces of the analysis and are only the
+      first step. {rules["code"]}, 4.5 asks for far more: ties for the shear when the columns or beams reach the strength of their
+      bars, and enough of them to hold the concrete core together. The bar arrangement below gives the ties to build.</p>'''
     if rules:
         text += f'''<p><strong>Intermediate moment frame.</strong> {rules["code"]}, 4.3 asks two more things of these columns.
       <strong>Shear</strong> is taken with the earthquake load doubled ({rules["shear_clause"]}). <strong>Hoops</strong>:

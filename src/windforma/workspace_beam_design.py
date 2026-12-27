@@ -4,7 +4,10 @@ from html import escape
 
 from .load_combinations import DESIGN_KEY, KEY as GRAVITY_KEY, SEISMIC, formula
 from .member_forces import KEY as MEMBERS_KEY
-from .rc_beams import BOTTOM, CHECK, ERROR, FIFTH_OF_LARGEST, FILE, JOINTS_KEY, KEY, RULES_KEY, THIRD_OF_TOP, TOP
+from .rc_beams import (
+    BOTTOM, CHECK, ERROR, FIFTH_OF_LARGEST, FILE, FLOOR_NAMES, HALF_OF_TOP, JOINTS_KEY, KEY, QUARTER_OF_LARGEST, RULES_KEY, SPECIAL,
+    THIRD_OF_TOP, TOP,
+)
 from .rc_columns import KEY as COLUMNS_KEY, SWAY_LIMIT
 from .rc_joints import KEY as JOINT_CHECK_KEY
 from .rc_bars import KEY as BARS_KEY
@@ -23,7 +26,9 @@ FIELDS = (
 )
 NAMES = tuple(row[0] for row in FIELDS)
 OPTIONS = ("--concrete-strength", "--rebar-yield", "--stirrup-yield", "--bar-centre")
-FLOORS = {THIRD_OF_TOP: "⅓ of the top strength here", FIFTH_OF_LARGEST: "⅕ of the largest strength at a column"}
+FLOORS = {THIRD_OF_TOP: "⅓ of the top strength here", FIFTH_OF_LARGEST: "⅕ of the largest strength at a column",
+          HALF_OF_TOP: "½ of the top strength here", QUARTER_OF_LARGEST: "¼ of the largest strength at a column"}
+WORDS = {1.0 / 2.0: "half", 1.0 / 3.0: "a third", 1.0 / 4.0: "a quarter", 1.0 / 5.0: "a fifth"}
 FACE_OF = {"top_steel_mm2": TOP, "bottom_steel_mm2": BOTTOM}
 
 
@@ -123,16 +128,22 @@ def stirrup_sentence(report, block):
             f'{escape(shear_formulas(report)[entry["combination"]])}; the minimum is {minimum:,.0f} mm²/m.')
 
 
+def system_name(block):
+    return "special moment frame" if block[RULES_KEY]["system"] == SPECIAL else "intermediate moment frame"
+
+
 def floors_sentence(block):
     if RULES_KEY not in block:
         return ""
     rules = [entry["governed_by"] for row in block["beams"] for faces in row["flexure"].values() for entry in faces.values()]
-    third, fifth = rules.count(THIRD_OF_TOP), rules.count(FIFTH_OF_LARGEST)
+    chosen = block[RULES_KEY]
+    third, fifth = (rules.count(name) for name in FLOOR_NAMES[chosen["system"]])
+    at_column, everywhere = (WORDS[chosen[key]] for key in ("bottom_share_at_joint", "share_anywhere"))
     if not third + fifth:
-        return " The strength floors of the intermediate moment frame raise no steel area here."
-    return (f' The strength floors of the intermediate moment frame set the steel at {third + fifth} of the {len(rules)} '
-            f'checked faces: at {third} the bottom steel at a column is a third of the strength of the top steel there, and '
-            f'at {fifth} the steel is a fifth of the largest strength at either column.')
+        return f" The strength floors of the {system_name(block)} raise no steel area here."
+    return (f' The strength floors of the {system_name(block)} set the steel at {third + fifth} of the {len(rules)} '
+            f'checked faces: at {third} the bottom steel at a column is {at_column} of the strength of the top steel there, and '
+            f'at {fifth} the steel is {everywhere} of the largest strength at either column.')
 
 
 def swaying(block):
@@ -293,6 +304,9 @@ def seismic_facts(block):
     rules = block.get(RULES_KEY)
     if not rules:
         return ()
+    if rules["system"] == SPECIAL:
+        return (("Special moment frame", f'{rules["code"]}, 4.4 · hoops no further apart than {rules["hoop_spacing_limit_mm"]:g} mm over '
+                                         f'{rules["hoop_zone_length_mm"]:,.0f} mm from each column face · shear follows from the bars'),)
     return (("Intermediate moment frame", f'{rules["code"]}, 4.3 · shear with {rules["seismic_shear_multiple"]:.1f}E · hoops '
                                           f'no further apart than {rules["hoop_spacing_limit_mm"]:g} mm over '
                                           f'{rules["hoop_zone_length_mm"]:,.0f} mm from each column face'),)
@@ -302,6 +316,13 @@ def frame_rules(block):
     rules = block.get(RULES_KEY)
     if not rules:
         return ""
+    if rules["system"] == SPECIAL:
+        return f'''<p><strong>Special moment frame.</strong> In a strong earthquake the beams of this system are meant to bend beyond the
+      strength of their steel without breaking. {rules["code"]}, 4.4 therefore designs their shear for the strength of the bars placed in
+      them, not for the forces of the analysis. <strong>The stirrups above are only the first step</strong>: they are for the
+      analysed forces, and the bar arrangement below gives the ones to build. The steel areas already keep the bottom strength at
+      each column at half of the top strength there, and every section at a quarter of the largest strength at either column
+      ({rules["strength_clause"]}).</p>'''
     return f'''<p><strong>Intermediate moment frame.</strong> {rules["code"]}, 4.3 asks three more things of the beams of
       this system, and Windforma applies them. <strong>Shear</strong> is the largest of the combinations with the
       earthquake load doubled ({rules["shear_clause"]}), so the combination under a stirrup value shows
@@ -319,14 +340,18 @@ def frame_rules(block):
 
 
 def named(block):
-    return ", or the strength floor of the intermediate moment frame that sets it" if RULES_KEY in block else ""
+    return f", or the strength floor of the {system_name(block)} that sets it" if RULES_KEY in block else ""
 
 
 def scope(report, block):
     if DESIGN_KEY in report:
         return (', and the seismic detailing of KDS 14 20 80. The limits of the load combinations above apply here too: one '
                 f'wind direction, no pattern live loads, and {dead_load(report)}')
-    if RULES_KEY in block:
+    if RULES_KEY in block and block[RULES_KEY]["system"] == SPECIAL:
+        rest = ('. The columns, the joints and the shear at the strength of the bars follow below. The grade of the main bars (KDS 14 20 80, '
+                '4.1.5) is not checked: they must be of the seismic grade S of KS D 3504, or be shown by test to match it. Whether the '
+                'height of the building is allowed is not checked either.')
+    elif RULES_KEY in block:
         left_out = ["the grade of the main bars (4.1.5)", *(() if COLUMNS_KEY in report else ("the columns",)),
                     *(() if JOINT_CHECK_KEY in report else ("the joints (4.3.5)",))]
         rest = (f', and of KDS 14 20 80 {", ".join(left_out)} and the shear from the flexural strength of the bars '

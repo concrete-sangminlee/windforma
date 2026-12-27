@@ -282,8 +282,8 @@ def setup_form(token, values=None, error=""):
         combinations, by KDS 14 20 20 and KDS 14 20 22: the main bars at the top and the bottom, and the stirrups. For
         the intermediate moment frame it adds the beam rules of KDS 14 20 80, 4.3. Enter the strengths from your drawings
         or your specification, and how far the centre of the main bars lies inside the concrete face: the cover, plus the
-        stirrup, plus half a main bar. Needs the live load above. Not for the special moment frame, whose beams are
-        designed from the bars placed in them, or for a steel frame. Leave all four empty to skip. To size the columns as
+        stirrup, plus half a main bar. Needs the live load above. For the special moment frame it
+        designs the shear from the bars placed (4.4 to 4.6), and needs the bars of the columns too. Not for a steel frame. Leave all four empty to skip. To size the columns as
         well, enter how many main bars stand along each face of a column, for example 4 for twelve bars in all.
         Windforma then places real bars; you can choose their sizes.</p>
         <div class="setup-fields">{beams}</div></details></fieldset>

@@ -21,6 +21,8 @@ CONFINED_SHARE = 0.75
 SHEAR_MULTIPLES = {"four_faces": 1.7, "three_or_two_opposite_faces": 1.25, "other": 1.0}
 BARS_MM = {name: size[0] for name, size in rc_sections.BARS.items()}
 BEND_RADIUS = ((25.4, 3.0), (34.9, 4.0))
+SPECIAL_HOOK_FACTOR = 1.0 / 5.4
+STRONGER, SPECIAL_AXIAL_SHARE = 6.0 / 5.0, 0.1
 HOOK_FACTOR, HOOK_DIAMETERS, HOOK_LEAST_MM = 0.24, 8.0, 150.0
 COMPRESSION_FACTOR, COMPRESSION_SHARE, COMPRESSION_LEAST_MM = 0.25, 0.043, 200.0
 COLUMN_BAR_ALLOWANCE_MM = 20.0
@@ -90,9 +92,9 @@ def joint_section(model: dict, axis: str) -> dict:
     return {"depth_mm": depth, "width_mm": min(model["beam_width_m"] * 1000.0 + depth, width), "column_width_mm": width}
 
 
-def hook_lengths(diameter: float, materials: dict) -> tuple:
+def hook_lengths(diameter: float, materials: dict, rules=None) -> tuple:
     root, rebar = rc_sections.shear_root_mpa(materials["concrete_strength_mpa"]), materials["rebar_yield_mpa"]
-    hook = max(HOOK_FACTOR * diameter * rebar / root, HOOK_DIAMETERS * diameter, HOOK_LEAST_MM)
+    hook = max((SPECIAL_HOOK_FACTOR if rules == rc_beams.SPECIAL else HOOK_FACTOR) * diameter * rebar / root, HOOK_DIAMETERS * diameter, HOOK_LEAST_MM)
     straight = max(COMPRESSION_FACTOR * diameter * rebar / root, COMPRESSION_SHARE * diameter * rebar, COMPRESSION_LEAST_MM)
     bend = next(multiple for largest, multiple in BEND_RADIUS if diameter <= largest) * diameter
     return hook, straight + bend + diameter
@@ -103,7 +105,7 @@ def hooks(shape: dict, beam_width: float, materials: dict, rules) -> dict:
     space = depth - materials["bar_centre_mm"] - COLUMN_BAR_ALLOWANCE_MM
     fits, needed = None, None
     for name, diameter in BARS_MM.items():
-        hook, straight = hook_lengths(diameter, materials)
+        hook, straight = hook_lengths(diameter, materials, rules)
         length = max(hook, straight) if rules else hook
         if length > space:
             break
@@ -266,6 +268,12 @@ def column_strengths(columns: list, model: dict, materials: dict, column_block: 
     return [[None if np.isnan(value) else float(value) for value in row] for row in least], worst
 
 
+def strength_asked(rules, axial: list, model: dict, materials: dict) -> float:
+    gross = model["column_width_x_m"] * model["column_depth_y_m"] * 1e6
+    pressed = max(float(value) for value in axial) > SPECIAL_AXIAL_SHARE * gross * materials["concrete_strength_mpa"]
+    return STRONGER if rules == rc_beams.SPECIAL and pressed else 1.0
+
+
 def design(columns: list, beams: list, model: dict, beam_block: dict, heights: list, column_block=None, axial=None,
            shaken=None) -> dict:
     materials, section, heights = beam_block["inputs"], beam_block["section"], [float(height) for height in heights]
@@ -313,9 +321,14 @@ def design(columns: list, beams: list, model: dict, beam_block: dict, heights: l
                     beam_sum, error = beam_strengths(steel, count, placed, materials)
                     worst, column_sum = max(worst, error), sum(held)
                     slope = rc_sections.PHI_TENSION * materials["rebar_yield_mpa"] * section["effective_depth_mm"] / 1000.0
-                    part.update({"columns_nm": column_sum, "beams_nm": beam_sum, "columns_stronger": column_sum > beam_sum,
+                    asked = strength_asked(rules, [axial[1][place] for place in (index, upper) if place is not None], model, materials)
+                    part.update({"columns_nm": column_sum, "beams_nm": beam_sum,
+                                 "columns_stronger": bool(column_sum >= asked * beam_sum if asked > 1 else column_sum > beam_sum),
                                  "strength_ratio": column_sum / beam_sum if beam_sum else None,
-                                 "spare_beam_steel_mm2": max(column_sum - beam_sum, 0.0) / slope})
+                                 "spare_beam_steel_mm2": max(column_sum / asked - beam_sum, 0.0) / slope,
+                                 **({"asked_ratio": asked} if rules == rc_beams.SPECIAL else {})})
+                    if asked > 1 and not part["columns_stronger"]:
+                        part["adequate"] = False
             row[axis] = part
         rows.append({**row, "adequate": all(row[axis]["adequate"] for axis in AXES)})
     beam_width = section["width_mm"]

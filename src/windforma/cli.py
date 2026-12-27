@@ -760,8 +760,8 @@ def main(argv=None) -> int:
                               help="roof live load in kN/m² (default: 0 when --live-load is given)")
         combined.add_argument("--parking-or-assembly", action="store_true",
                               help="the floors are parking or public assembly, so the live load factor is not reduced to 0.5")
-        add_beam_options(combined, "; for the intermediate moment frame also by KDS 14 20 80 4.3, and not for the special "
-                                   "moment frame or a steel frame")
+        add_beam_options(combined, "; for the intermediate moment frame also by KDS 14 20 80 4.3, for the special moment "
+                                   "frame by 4.4 to 4.6, with --column-bars; not for a steel frame")
     modal.add_argument("--format", choices=("json", "story-csv", "modes-csv", "design-csv", "members-csv", "combinations-csv",
                                             "beams-csv", "columns-csv", "joints-csv", "beam-bars-csv", "column-bars-csv", "beam-cutoffs-csv"),
                        default="json",

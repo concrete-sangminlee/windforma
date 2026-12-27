@@ -4,7 +4,7 @@ import csv
 from io import StringIO
 from math import ceil, floor
 
-from . import column_sections, joint_moments, rc_beams, rc_columns, rc_joints, rc_sections
+from . import column_sections, joint_moments, rc_beams, rc_columns, rc_joints, rc_sections, rc_special
 from .member_forces import TIE_RELATIVE, first_largest, member_place
 from .rc_beams import BOTTOM, ENDS, FACES, LOCATIONS, TOP
 from .rc_columns import AXES
@@ -48,11 +48,11 @@ STRENGTH, CORNERS, CRACK = "strength", "two_corner_bars", "crack_spacing"
 CONTINUOUS, QUARTER, RUN_ON = "continuous_top_bars", "quarter_of_midspan", "midspan_bars_run_on"
 THROUGH, DEPTH = "bars_through_the_joint", "second_layer_depth"
 SPAN_MOMENT, NOT_CUT = "moment_beside_midspan", "no_place_to_end"
-THIRD, FIFTH = rc_beams.THIRD_OF_TOP, rc_beams.FIFTH_OF_LARGEST
 DOES_NOT_FIT, TOO_FAR_APART, TOO_MUCH_STEEL, TOO_WEAK = "does_not_fit", "too_far_apart", "too_much_steel", "too_weak"
 SMALLEST_IN_ONE_LAYER, FEWEST_SECOND_LAYERS, ENTERED = "smallest_in_one_layer", "fewest_second_layers", "entered"
 SMALLEST_THAT_COVERS, LARGEST_THAT_FITS = "smallest_that_covers_the_required_steel", "largest_that_fits"
 SPACING_STRENGTH, SPACING_LIMIT, SPACING_MAIN, SPACING_TIE = "strength", "spacing_limit", "main_bar_diameters", "tie_diameters"
+SPACING_CORE, SPACING_LEGS, LEAST_STEEL = "confinement", "leg_distance", "least_steel"
 SPACING_WIDTH, SPACING_NOMINAL, SPACING_WEAK, SPACING_AREA = "member_width", "nominal", "weaker_than_beams", "least_area"
 
 
@@ -216,10 +216,11 @@ def joint_groups(columns: list, beams: list) -> list:
 
 
 def strength_floors(nominal: dict, rules) -> dict:
-    anywhere = rc_beams.ANYWHERE_SHARE * max(nominal.values()) if rules else 0.0
+    at_column, everywhere = (rules["bottom_share_at_joint"], rules["share_anywhere"]) if rules else (0.0, 0.0)
+    anywhere = everywhere * max(nominal.values())
     floors = {(location, face): anywhere for location in LOCATIONS for face in FACES}
     for end in ENDS if rules else ():
-        floors[end, BOTTOM] = max(anywhere, rc_beams.BOTTOM_SHARE * nominal[end, TOP])
+        floors[end, BOTTOM] = max(anywhere, at_column * nominal[end, TOP])
     return floors
 
 
@@ -230,6 +231,8 @@ def arrange(block: dict, groups: list, geometry: dict, rules, span=None, more=No
     known = [index for index, row in enumerate(block["beams"])
              if all(row["flexure"][location][face]["steel_mm2"] is not None for location in LOCATIONS for face in FACES)]
     counts, reasons = {}, {}
+    special = rules is not None and rules["system"] == rc_beams.SPECIAL
+    cracking = rc_sections.cracking_moment_nmm(section["width_mm"], section["depth_mm"], materials["concrete_strength_mpa"])
 
     def at(count):
         if count not in table:
@@ -254,6 +257,10 @@ def arrange(block: dict, groups: list, geometry: dict, rules, span=None, more=No
                 lift(key, needed(entry["steel_mm2"]), STRENGTH)
                 if entry["design_moment_nm"] > 0 and geometry["crack_bars"]:
                     lift(key, geometry["crack_bars"], CRACK)
+                if special:
+                    lift(key, needed(rc_special.least_steel_mm2(section, materials)), LEAST_STEEL)
+                    while counts[key] < cap and at(counts[key])["strength_nmm"] < rc_sections.CRACKING_MULTIPLE * cracking:
+                        lift(key, counts[key] + 1, LEAST_STEEL)
         lift((index, "midspan", TOP), needed(CONTINUOUS_TOP_SHARE * max(flexure[end][TOP]["steel_mm2"] for end in ENDS)), CONTINUOUS)
         if span is not None:
             largest = float(span["demand_nm"][BOTTOM][index].max()) * 1000.0
@@ -285,7 +292,8 @@ def arrange(block: dict, groups: list, geometry: dict, rules, span=None, more=No
                                          rules)
                 for (location, face), floor_nmm in floors.items():
                     key = (index, location, face)
-                    reason = THIRD if location in ENDS and face == BOTTOM and floor_nmm > floors["midspan", BOTTOM] else FIFTH
+                    names = rc_beams.FLOOR_NAMES[rules["system"]]
+                    reason = names[0] if location in ENDS and face == BOTTOM and floor_nmm > floors["midspan", BOTTOM] else names[1]
                     while counts[key] < cap and at(counts[key])["nominal_nmm"] < floor_nmm * (1 - TIE_RELATIVE):
                         moved = lift(key, counts[key] + 1, reason)
             if not moved:
@@ -309,7 +317,8 @@ def arrange(block: dict, groups: list, geometry: dict, rules, span=None, more=No
                                         and found["centre_spacing_mm"] <= geometry["crack_spacing_limit_mm"] * (1 + TIE_RELATIVE))
                 fails = [name for name, passed in (
                     (DOES_NOT_FIT, found["fits"]), (TOO_FAR_APART, spaced),
-                    (TOO_MUCH_STEEL, not pulled or found["net_tensile_strain"] >= limits["flexural_minimum"] * (1 - TIE_RELATIVE)),
+                    (TOO_MUCH_STEEL, (not pulled or found["net_tensile_strain"] >= limits["flexural_minimum"] * (1 - TIE_RELATIVE)) and not (
+                        special and found["steel_mm2"] > rc_special.MOST_STEEL_RATIO * section["width_mm"] * found["effective_depth_mm"])),
                     (TOO_WEAK, strength >= moment * (1 - TIE_RELATIVE))) if not passed]
                 if TOO_WEAK not in fails and found["nominal_nmm"] < floors[location, face] * (1 - TIE_RELATIVE):
                     fails.append(TOO_WEAK)
@@ -331,7 +340,7 @@ def wide_enough(zones: dict, names=ZONES) -> bool:
     return all(zones[name]["spacing_mm"] >= LEAST_SPACING_MM for name in names)
 
 
-def beam_stirrups(row: dict, faces: dict, block: dict, geometry: dict) -> dict:
+def beam_stirrups(row: dict, faces: dict, block: dict, geometry: dict, special=None) -> dict:
     section, materials, rules = block["section"], block["inputs"], block.get(rc_beams.RULES_KEY)
     diameter, tie = geometry["diameter_mm"], geometry["stirrup_diameter_mm"]
     effective = {end: min(faces[end][face]["effective_depth_mm"] for face in FACES) for end in ENDS}
@@ -340,6 +349,8 @@ def beam_stirrups(row: dict, faces: dict, block: dict, geometry: dict) -> dict:
     required, least = max(part["stirrups_mm2_per_m"] for part in found), min(effective.values())
     half = min(least / 2.0, rc_sections.SPACING_LIMIT_MM)
     limits = [part["spacing_limit_mm"] for part in found if part["spacing_limit_mm"] is not None]
+    if special is not None:
+        return special_stirrups(faces, block, geometry, special, found, least)
     middle = [(SPACING_LIMIT, min([*limits, half]))] if limits or rules else [(SPACING_NOMINAL, half)]
     if required > 0:
         middle.insert(0, (SPACING_STRENGTH, LEGS * BARS[geometry["stirrup"]][1] * 1000.0 / required))
@@ -354,6 +365,27 @@ def beam_stirrups(row: dict, faces: dict, block: dict, geometry: dict) -> dict:
             "middle": spaced(middle)}
 
 
+def special_stirrups(faces: dict, block: dict, geometry: dict, special: dict, found: list, least: float) -> dict:
+    section, materials, rules = block["section"], block["inputs"], block[rc_beams.RULES_KEY]
+    capacity = rc_special.beam_shear(faces, special["gravity_shear_n"], section, materials, special["clear_m"], least)
+    outer = max(faces[end][face]["layers"][0] for end in ENDS for face in FACES)
+    legs, zones = rc_special.legs(outer, geometry["reach_mm"], geometry["diameter_mm"]), {}
+    analysed = max(part["stirrups_mm2_per_m"] for part in found)
+    for zone in ZONES:
+        required = max(capacity[zone]["mm2_per_m"], analysed)
+        limits = [(SPACING_STRENGTH, legs * BARS[geometry["stirrup"]][1] * 1000.0 / required),
+                  (SPACING_LIMIT, min(least / 2.0, rc_sections.SPACING_LIMIT_MM)),
+                  (SPACING_MAIN, rc_columns.TIE_SPACING["bar_diameters"] * geometry["diameter_mm"])]
+        if zone == "ends":
+            limits += [(SPACING_LIMIT, rc_beams.hoop_spacing_mm({"effective_depth_mm": least})),
+                       (SPACING_MAIN, rules["hoop_spacing_bar_diameters"] * geometry["diameter_mm"]),
+                       (SPACING_TIE, rules["hoop_spacing_hoop_diameters"] * geometry["stirrup_diameter_mm"])]
+        zones[zone] = spaced(limits)
+    return {"required_mm2_per_m": max(capacity["ends"]["mm2_per_m"], analysed),
+            "required_middle_mm2_per_m": max(capacity["middle"]["mm2_per_m"], analysed), "legs": legs, "capacity": capacity,
+            "carries_shear": all(part["adequate"] for part in found) and all(capacity[zone]["carries_shear"] for zone in ZONES), **zones}
+
+
 def stirrups_adequate(stirrups: dict) -> bool:
     return stirrups["carries_shear"] and wide_enough(stirrups)
 
@@ -365,13 +397,21 @@ def beam_score(rows: list) -> tuple:
 
 def hook_limit_mm(joint_block: dict):
     bars = [joint_block["hooks"][axis]["largest_bar"] for axis in AXES]
+    if joint_block["system"] == rc_beams.SPECIAL:
+        bars += [joint_block["hooks"][axis]["through_bar"] for axis in AXES]
     return None if None in bars else min(BARS[name][0] for name in bars)
 
 
-def with_stirrups(rows: list, block: dict, geometry: dict) -> list:
-    for row, design in zip(rows, block["beams"], strict=True):
+def with_stirrups(rows: list, block: dict, geometry: dict, span=None) -> list:
+    system = block[rc_beams.RULES_KEY]["system"] if rc_beams.RULES_KEY in block else None
+    if system == rc_beams.SPECIAL and span is None:
+        raise ValueError("The bars of a special moment frame need the loads along its beams")
+    for index, (row, design) in enumerate(zip(rows, block["beams"], strict=True)):
         if row is not None:
-            row["stirrups"] = beam_stirrups(design, row["faces"], block, geometry)
+            special = {"clear_m": float(span["clear_mm"][index]) / 1000.0,
+                       "gravity_shear_n": {zone: values[index].tolist() for zone, values in span["gravity_shear_n"].items()}
+                       } if system == rc_beams.SPECIAL else None
+            row["stirrups"] = beam_stirrups(design, row["faces"], block, geometry, special)
     return rows
 
 
@@ -394,7 +434,7 @@ def cut_rows(best: dict, block: dict, groups: list, rules, span: dict) -> dict:
         if not moved:
             break
         rows, worst = arrange(block, groups, geometry, rules, span, more)
-        best = {**best, "rows": with_stirrups(rows, block, geometry), "worst": worst, "score": beam_score(rows)}
+        best = {**best, "rows": with_stirrups(rows, block, geometry, span), "worst": worst, "score": beam_score(rows)}
     return best
 
 
@@ -418,7 +458,7 @@ def beam_layout(beams: list, columns: list, block: dict, joint_block: dict, choi
             rows, worst = arrange(block, groups, geometry, rules, span)
             found = {"geometry": geometry, "rows": rows, "worst": worst, "score": beam_score(rows),
                      "hook_fits": hook is not None and geometry["diameter_mm"] <= hook}
-        with_stirrups(found["rows"], block, found["geometry"])
+        with_stirrups(found["rows"], block, found["geometry"], span)
         if span is not None:
             found = cut_rows(found, block, groups, rules, span)
         found["stirrups_adequate"] = all(wide_enough(row["stirrups"]) for row in found["rows"] if row is not None)
@@ -437,10 +477,10 @@ def beam_anchorage(geometry: dict, block: dict, rows: list) -> dict:
     pitch = max(geometry["reach_mm"], 0.0) / max(most - 1, 1)
     confinement = min(centre, geometry["edge_mm"], max(pitch, diameter) / 2.0)
     top = section["depth_mm"] - centre - diameter / 2.0 > DEVELOPMENT["top_depth_mm"]
-    area = LEGS * BARS[geometry["stirrup"]][1] * 1000.0
-    tied = all(area / row["stirrups"][zone]["spacing_mm"] >= block["values"]["minimum_stirrups_mm2_per_m"] * (1 - TIE_RELATIVE)
+    area = BARS[geometry["stirrup"]][1] * 1000.0
+    tied = all(area * row["stirrups"].get("legs", LEGS) / row["stirrups"][zone]["spacing_mm"] >= block["values"]["minimum_stirrups_mm2_per_m"] * (1 - TIE_RELATIVE)
                for row in known for zone in ZONES if row["stirrups"][zone]["spacing_mm"])
-    hook, straight = rc_joints.hook_lengths(diameter, materials)
+    hook, straight = rc_joints.hook_lengths(diameter, materials, rules["system"] if rules else None)
     lengths = {name: development(diameter, materials, confinement, above, pitch - diameter, centre - diameter / 2.0, tied)
                for name, above in (("top", top), ("bottom", False))}
     return {"confinement_mm": confinement, "least_clear_spacing_mm": pitch - diameter, "top_bars_cast_above_300_mm": top, **lengths,
@@ -539,7 +579,7 @@ def least_tie(main: str, entered) -> str:
 
 
 def column_choice(section, needed, entered, tie_from: str, tie_entered, concrete: float) -> tuple:
-    most, found = column_sections.STEEL_RATIO[1] * section.gross, []
+    most, found = section.ratios[1] * section.gross, []
     for main in ([entered] if entered else MAIN_SIZES):
         tie = max(least_tie(main, tie_entered), tie_from, key=lambda name: BARS[name][0])
         geometry = column_geometry(section, main, tie, section.bars, concrete)
@@ -617,7 +657,8 @@ def column_part(columns: list, model: dict, block: dict, choices: dict, tie_from
     materials = {key: block["inputs"][key] for key in rc_sections.INPUTS}
     bars, concrete = block["inputs"]["bars_per_face"], materials["concrete_strength_mpa"]
     section = column_sections.Section(model["column_width_x_m"] * 1000.0, model["column_depth_y_m"] * 1000.0,
-                                      materials["bar_centre_mm"], bars, concrete, materials["rebar_yield_mpa"])
+                                      materials["bar_centre_mm"], bars, concrete, materials["rebar_yield_mpa"],
+                                      most_ratio=block["values"]["most_steel_mm2"] / block["section"]["gross_mm2"])
     stories, steel, picked = [], [0.0] * len(columns), {}
     for story in dict.fromkeys(column["story"] for column in columns):
         places = [index for index, column in enumerate(columns) if column["story"] == story]
@@ -653,9 +694,9 @@ def weaker_columns(columns: list, joints: dict) -> list:
     return weak
 
 
-def column_rows(columns: list, block: dict, state: dict, joint_block: dict, weak: list) -> tuple:
+def column_rows(columns: list, block: dict, state: dict, joint_block: dict, weak: list, special=None) -> tuple:
     section, materials, bars = state["section"], state["materials"], block["inputs"]["bars_per_face"]
-    most, splice = (ratio * section.gross for ratio in (column_sections.STEEL_RATIO[1], column_sections.SPLICE_RATIO))
+    most, splice = (ratio * section.gross for ratio in (section.ratios[1], column_sections.SPLICE_RATIO))
     rows, stories, raise_tie = [None] * len(columns), [], {}
     for story in state["stories"]:
         geometry, area, chosen, covers, places = state["picked"][story]
@@ -667,13 +708,17 @@ def column_rows(columns: list, block: dict, state: dict, joint_block: dict, weak
             design = block["columns"][index]
             ties = column_ties(design, geometry, block["ties"], joint_block["hoops"], bars, weak[index],
                                block["section"]["effective_depth_mm"])
+            if special is not None:
+                ties = rc_special.column_ties(special["shears"][index], float(special["low"][index]), geometry, section, materials,
+                                              block["ties"], bars, block["section"]["effective_depth_mm"])
             needed, used = design["flexure"]["steel_mm2"], state["used"][index]
             enough = needed is not None and area >= needed * (1 - TIE_RELATIVE)
             rows[index] = {
                 "bar": geometry["bar"], "steel_mm2": area, "utilization": used, "tie": geometry["tie"], "ties": ties,
-                "closer_ties": weak[index],
+                "closer_ties": weak[index], **({"capacity": special["shears"][index]} if special else {}),
                 "adequate": bool(enough and not (weak[index] and bars < WEAK_COLUMN_LEGS) and wide_enough(ties, COLUMN_ZONES)
                                  and geometry["fits"] and geometry["cover_adequate"]
+                                 and ties.get("carries_shear", True) and ties.get("legs_close", True)
                                  and area <= most * (1 + TIE_RELATIVE) and used is not None and used <= 1.0 + TIE_RELATIVE
                                  and design["stable"])}
         if not all(wide_enough(rows[index]["ties"], COLUMN_ZONES) for index in places):
@@ -714,6 +759,7 @@ def design(columns: list, beams: list, model: dict, beam_block: dict, joint_bloc
               "beams": beam}
     placed_beams = placed_beam_block(beam_block, beam["beams"])
     tie_from, column = {}, None
+    system = beam_block[rc_beams.RULES_KEY]["system"] if rc_beams.RULES_KEY in beam_block else None
     for _ in range(len(TIE_SIZES)):
         state, joints, error = None, None, 0.0
         if column_block is not None:
@@ -723,7 +769,14 @@ def design(columns: list, beams: list, model: dict, beam_block: dict, joint_bloc
         error = max(error, joints["strength_relative"])
         if state is None:
             break
-        rows, stories, raise_tie = column_rows(columns, column_block, state, joint_block, weaker_columns(columns, joints))
+        special = None
+        if system == rc_beams.SPECIAL:
+            most, wrong = rc_special.column_moments(columns, state["section"], state["steel"], axial)
+            error = max(error, wrong)
+            special = {"low": axial[0], "shears": rc_special.column_shears(
+                columns, most, rc_special.joint_moments(columns, beams, beam["beams"], beam_block),
+                [height - model["beam_depth_m"] for height in heights], column_block)}
+        rows, stories, raise_tie = column_rows(columns, column_block, state, joint_block, weaker_columns(columns, joints), special)
         section = state["section"]
         needs = [row["flexure"]["steel_mm2"] for row in column_block["columns"]]
         frame = column_block["ties"].get("frame_rules")
@@ -752,6 +805,10 @@ def design(columns: list, beams: list, model: dict, beam_block: dict, joint_bloc
         result["columns"] = column
     result["strength_relative"] = worst
     result["adequate"] = bool(beam["adequate"] and (column is None or column["adequate"]) and joints["adequate"])
+    if system == rc_beams.SPECIAL:
+        checks = rc_special.limits(model, beam_block, beams, state["section"])
+        result[rc_special.KEY] = {"code": rc_beams.SEISMIC_CODE, "limits": checks, "stronger_ratio": rc_joints.STRONGER}
+        result["adequate"] = bool(result["adequate"] and all(row["adequate"] for row in checks))
     return result
 
 
@@ -763,7 +820,7 @@ def beam_csv(beams: list, design: dict, block: dict) -> str:
     buffer = StringIO(newline="")
     writer = csv.writer(buffer, lineterminator="\n")
     part = block["beams"]
-    reach, diameter, area = part["geometry"]["reach_mm"], part["geometry"]["diameter_mm"], part["legs"] * BARS[part["stirrup"]][1]
+    reach, diameter, area = part["geometry"]["reach_mm"], part["geometry"]["diameter_mm"], BARS[part["stirrup"]][1]
     writer.writerow(("member", "story_id", "x_m", "y_m", "end_x_m", "end_y_m", "item", "location", "face", "bar", "bars", "layers",
                      "placed", "required", "unit", "effective_depth_mm", "design_moment_nm", "design_strength_nm", "utilization",
                      "net_tensile_strain", "clear_spacing_mm", "legs", "spacing_mm", "spacing_limit_mm", "governed_by", "adequate"))
@@ -782,10 +839,11 @@ def beam_csv(beams: list, design: dict, block: dict) -> str:
                                  entry["governed_by"],
                                  "yes" if entry["adequate"] else "no"))
         for zone in ZONES:
-            entry = row["stirrups"][zone]
+            entry, legs = row["stirrups"][zone], row["stirrups"].get("legs", part["legs"])
+            asked = row["stirrups"]["required_mm2_per_m" if zone == "ends" or "legs" not in row["stirrups"] else "required_middle_mm2_per_m"]
             writer.writerow((*place, "stirrups", zone, "", part["stirrup"], "", "",
-                             area * 1000.0 / entry["spacing_mm"] if entry["spacing_mm"] else "",
-                             row["stirrups"]["required_mm2_per_m"], "mm²/m", "", "", "", "", "", "", part["legs"], entry["spacing_mm"], entry["limit_mm"], entry["governed_by"],
+                             legs * area * 1000.0 / entry["spacing_mm"] if entry["spacing_mm"] else "",
+                             asked, "mm²/m", "", "", "", "", "", "", legs, entry["spacing_mm"], entry["limit_mm"], entry["governed_by"],
                              "yes" if entry["spacing_mm"] >= LEAST_SPACING_MM and row["stirrups"]["carries_shear"] else "no"))
     return buffer.getvalue()
 

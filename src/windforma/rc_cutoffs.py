@@ -4,7 +4,7 @@ import csv
 from io import StringIO
 from math import ceil
 
-from . import load_combinations, rc_bars, rc_beams, rc_sections
+from . import load_combinations, rc_bars, rc_beams, rc_sections, rc_special
 from .member_forces import TIE_RELATIVE, member_place
 from .rc_beams import BOTTOM, ENDS, FACES, TOP
 
@@ -119,7 +119,7 @@ class Beam:
     def shear_strength(self, place: float, effective: float) -> float:
         near = min(place, self.clear - place)
         spacing = self.stirrups["ends" if self.zone is not None and near < self.zone else "middle"]["spacing_mm"]
-        area = rc_bars.LEGS * rc_bars.BARS[self.geometry["stirrup"]][1]
+        area = self.stirrups.get("legs", rc_bars.LEGS) * rc_bars.BARS[self.geometry["stirrup"]][1]
         steel = min(area * self.materials["stirrup_yield_mpa"] * effective / max(spacing, STEP_MM),
                     rc_sections.shear_steel_limit_n(self.section["width_mm"], effective, self.materials["concrete_strength_mpa"]))
         return rc_sections.PHI_SHEAR * (rc_sections.concrete_shear_n(self.section["width_mm"], effective,
@@ -202,7 +202,9 @@ def span_state(inputs: dict, frame, loads: dict, beams: list, model: dict, block
     demand, shear, worst = envelope(inputs, beam_intensities(frame, loads), [beam["direction"] for beam in beams], spans,
                                     inside + width[:, None] / 2.0)
     cracking = block["values"]["cracking_moment_nm"]
-    return {"clear_mm": clear * 1000.0, "span_mm": spans * 1000.0, "places_mm": inside * 1000.0, "shear_n": shear, "error": worst,
+    zone = 2.0 * model["beam_depth_m"]
+    return {"gravity_shear_n": rc_special.gravity_shears(beam_intensities(frame, loads), inputs["combos"], spans, width, zone),
+            "clear_mm": clear * 1000.0, "span_mm": spans * 1000.0, "places_mm": inside * 1000.0, "shear_n": shear, "error": worst,
             "demand_nm": {face: required(values, cracking) for face, values in demand.items()}}
 
 
