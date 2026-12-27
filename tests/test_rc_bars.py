@@ -160,7 +160,7 @@ class BeamArrangementTests(unittest.TestCase):
             empty = beam_design(self.beams, {}, {}, rules, section=section)["beams"]
             block["beams"] = [row if index == only else empty[index] for index, row in enumerate(block["beams"])]
         geometry = rc_bars.beam_geometry(block["section"], MATERIALS, main, "D10")
-        return rc_bars.arrange(block, self.groups, geometry, rules)[0]
+        return rc_bars.arrange(block, self.groups, geometry, block.get(rc_beams.RULES_KEY))[0]
 
     def test_corners_required_area_and_cracks_set_the_bars(self):
         face = self.arranged()[0]["faces"]["midspan"]["top"]
@@ -208,8 +208,8 @@ class BeamArrangementTests(unittest.TestCase):
             return next(count for count in range(2, 20) if count * A25 * 400 * (635 - count * A25 * 400 / (2 * 0.85 * 40 * 900)) >= share)
 
         self.assertGreater(fewest(top / 3), fewest(top / 5))
-        self.assertEqual((faces["start"]["bottom"]["bars"], faces["start"]["bottom"]["governed_by"]), (fewest(top / 3), rc_bars.THIRD))
-        self.assertEqual((faces["midspan"]["bottom"]["bars"], faces["midspan"]["bottom"]["governed_by"]), (fewest(top / 5), rc_bars.FIFTH))
+        self.assertEqual((faces["start"]["bottom"]["bars"], faces["start"]["bottom"]["governed_by"]), (fewest(top / 3), rc_beams.THIRD_OF_TOP))
+        self.assertEqual((faces["midspan"]["bottom"]["bars"], faces["midspan"]["bottom"]["governed_by"]), (fewest(top / 5), rc_beams.FIFTH_OF_LARGEST))
 
     def test_places_that_do_not_work_say_why(self):
         rows = self.arranged({("midspan", "bottom"): 11 * A25})
@@ -224,7 +224,8 @@ class BeamArrangementTests(unittest.TestCase):
     def test_a_seismic_share_that_cannot_be_reached_fails(self):
         narrow = {**SECTION, "width_mm": 250.0}
         floors = rc_bars.strength_floors({(end, face): 9.0 if (end, face) == ("start", "top") else 1.0
-                                          for end in rc_beams.ENDS for face in rc_beams.FACES}, True)
+                                          for end in rc_beams.ENDS for face in rc_beams.FACES},
+                                         {"bottom_share_at_joint": 1 / 3, "share_anywhere": 0.2})
         self.assertEqual((floors["start", "bottom"], floors["end", "bottom"], floors["midspan", "top"]), (3.0, 1.8, 1.8))
         self.assertEqual(set(rc_bars.strength_floors({("start", "top"): 9.0}, None).values()), {0.0})
         self.assertGreater(rc_bars.beam_geometry(narrow, MATERIALS, "D25", "D10")["bars_per_layer"], 0)

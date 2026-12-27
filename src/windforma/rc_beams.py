@@ -25,12 +25,17 @@ SECTIONS = "column_centre_lines_and_midspan"
 SHAPE = "rectangular_singly_reinforced_without_the_slab"
 RULES_KEY = "frame_rules"
 JOINTS_KEY = "joint_moments"
-INTERMEDIATE = "intermediate_moment_frame"
+INTERMEDIATE, SPECIAL = "intermediate_moment_frame", "special_moment_frame"
 SEISMIC_CODE = "KDS 14 20 80"
 SHEAR_MULTIPLE = 2.0
 BOTTOM_SHARE = 1.0 / 3.0
 ANYWHERE_SHARE = 1.0 / 5.0
+STRENGTH_SHARES = {INTERMEDIATE: (BOTTOM_SHARE, ANYWHERE_SHARE), SPECIAL: (1.0 / 2.0, 1.0 / 4.0)}
+CLAUSES = {INTERMEDIATE: ("4.3.3 (3)", "4.3.4 (1)", "4.3.4 (2)", "4.3.4 (3)"), SPECIAL: ("4.4.4", "4.4.2 (2)", "4.4.3 (2)", "4.4.3 (4)")}
+SHEAR_MULTIPLES = {INTERMEDIATE: SHEAR_MULTIPLE, SPECIAL: 1.0}
 THIRD_OF_TOP, FIFTH_OF_LARGEST = "one_third_of_top_strength", "one_fifth_of_largest_end_strength"
+HALF_OF_TOP, QUARTER_OF_LARGEST = "half_of_top_strength", "one_quarter_of_largest_end_strength"
+FLOOR_NAMES = {INTERMEDIATE: (THIRD_OF_TOP, FIFTH_OF_LARGEST), SPECIAL: (HALF_OF_TOP, QUARTER_OF_LARGEST)}
 HOOP_ZONE_DEPTHS = 2.0
 HOOP_DEPTH_SHARE = 0.25
 HOOP_LIMIT_MM = 300.0
@@ -127,16 +132,17 @@ def nominal_strength(target: float, section: dict, materials: dict) -> float:
     return target / (result["reduction_factor"] if result["adequate"] else rc_sections.PHI_TENSION)
 
 
-def strength_floors(targets: dict, rules: dict, section: dict, materials: dict):
+def strength_floors(targets: dict, rules: dict, section: dict, materials: dict, system: str = INTERMEDIATE):
     nominal = {end: {face: nominal_strength(targets[end][face], section, materials) for face in FACES} for end in ENDS}
-    anywhere = ANYWHERE_SHARE * max(nominal[end][face] for end in ENDS for face in FACES)
+    at_column, everywhere = STRENGTH_SHARES[system]
+    anywhere = everywhere * max(nominal[end][face] for end in ENDS for face in FACES)
     raised, named = {}, {}
     for location in LOCATIONS:
         raised[location], named[location] = {}, {}
         for face in FACES:
-            share, rule = anywhere, FIFTH_OF_LARGEST
-            if location in ENDS and face == BOTTOM and BOTTOM_SHARE * nominal[location][TOP] > share:
-                share, rule = BOTTOM_SHARE * nominal[location][TOP], THIRD_OF_TOP
+            share, rule = anywhere, FLOOR_NAMES[system][1]
+            if location in ENDS and face == BOTTOM and at_column * nominal[location][TOP] > share:
+                share, rule = at_column * nominal[location][TOP], FLOOR_NAMES[system][0]
             floor, target = rc_sections.PHI_TENSION * share, targets[location][face]
             above = floor > target * (1.0 + member_forces.TIE_RELATIVE)
             raised[location][face] = floor if above else target
@@ -144,7 +150,7 @@ def strength_floors(targets: dict, rules: dict, section: dict, materials: dict):
     return raised, named
 
 
-def flexure(moments: dict, section: dict, materials: dict, cracking: float, floors: bool = False):
+def flexure(moments: dict, section: dict, materials: dict, cracking: float, floors=None):
     floor = ZERO_RELATIVE * cracking
     needed = {location: {face: moments[location][face][0] > floor for face in FACES} for location in LOCATIONS}
     by_cracking = {location: {face: max(moments[location][face][0], rc_sections.CRACKING_MULTIPLE * cracking)
@@ -165,7 +171,7 @@ def flexure(moments: dict, section: dict, materials: dict, cracking: float, floo
 
     rules = {location: {face: rule(location, face) for face in FACES} for location in LOCATIONS}
     if floors:
-        targets, rules = strength_floors(targets, rules, section, materials)
+        targets, rules = strength_floors(targets, rules, section, materials, floors)
     faces, adequate, worst = sized(moments, targets, rules, section, materials)
     return faces, ONE_THIRD if lighter else CRACKING, adequate, worst
 
@@ -188,15 +194,16 @@ def shear(forces: dict, section: dict, materials: dict, multiples=None) -> dict:
     return result
 
 
-def frame_rules(section: dict, values: dict) -> dict:
+def frame_rules(section: dict, values: dict, system: str = INTERMEDIATE) -> dict:
+    (at_column, everywhere), clauses = STRENGTH_SHARES[system], CLAUSES[system]
     effective = section["effective_depth_mm"]
     return {
-        "code": SEISMIC_CODE, "system": INTERMEDIATE, "shear_clause": "4.3.3 (3)", "seismic_shear_multiple": SHEAR_MULTIPLE,
-        "strength_clause": "4.3.4 (1)", "bottom_share_at_joint": BOTTOM_SHARE, "share_anywhere": ANYWHERE_SHARE,
-        "hoop_clause": "4.3.4 (2)", "hoop_zone_length_mm": HOOP_ZONE_DEPTHS * section["depth_mm"],
+        "code": SEISMIC_CODE, "system": system, "shear_clause": clauses[0], "seismic_shear_multiple": SHEAR_MULTIPLES[system],
+        "strength_clause": clauses[1], "bottom_share_at_joint": at_column, "share_anywhere": everywhere,
+        "hoop_clause": clauses[2], "hoop_zone_length_mm": HOOP_ZONE_DEPTHS * section["depth_mm"],
         "first_hoop_within_mm": FIRST_HOOP_MM, "hoop_spacing_limit_mm": hoop_spacing_mm(section),
         "hoop_spacing_bar_diameters": HOOP_BAR_DIAMETERS, "hoop_spacing_hoop_diameters": HOOP_TIE_DIAMETERS,
-        "stirrup_clause": "4.3.4 (3)", "stirrup_spacing_limit_mm": min(effective / 2.0, values["stirrup_spacing_limit_mm"]),
+        "stirrup_clause": clauses[3], "stirrup_spacing_limit_mm": min(effective / 2.0, values["stirrup_spacing_limit_mm"]),
     }
 
 
@@ -269,10 +276,10 @@ def design(beams: list, model: dict, materials, cases: dict, totals: dict, combo
            raises=None) -> dict:
     import numpy as np
 
-    if rules not in (None, INTERMEDIATE):
-        raise ValueError("The frame rules of a beam design are those of the intermediate moment frame, or none")
+    if rules not in (None, *STRENGTH_SHARES):
+        raise ValueError("The frame rules of a beam design are those of the intermediate or the special moment frame, or none")
     if rules is not None and seismic is None:
-        raise ValueError("The rules of the intermediate moment frame need the earthquake forces of the beams")
+        raise ValueError("The rules of a seismic moment frame need the earthquake forces of the beams")
     materials = rc_sections.read_materials(materials, model["beam_depth_m"] * 1000.0)
     section = section_values(model, materials)
     values = material_values(section, materials)
@@ -284,15 +291,15 @@ def design(beams: list, model: dict, materials, cases: dict, totals: dict, combo
     table = envelope(prepared, quake, combos, extra, directions)
     shears, multiples = table, None
     if rules is not None:
-        shears = envelope(prepared, quake, [(name, {case: factor * SHEAR_MULTIPLE if case == load_combinations.SEISMIC
+        shears = envelope(prepared, quake, [(name, {case: factor * SHEAR_MULTIPLES[rules] if case == load_combinations.SEISMIC
                                                     else factor for case, factor in terms.items()}) for name, terms in combos],
                           extra, directions)
-        multiples = {name: SHEAR_MULTIPLE if load_combinations.SEISMIC in terms else 1.0 for name, terms in combos}
+        multiples = {name: SHEAR_MULTIPLES[rules] if load_combinations.SEISMIC in terms else 1.0 for name, terms in combos}
     rows, worst = [], 0.0
     for index in range(len(beams)):
         demand = demands(table, shears, index)
         faces, rule, bending, error = flexure(demand["flexure"], section, materials, values["cracking_moment_nm"],
-                                              rules is not None)
+                                              rules)
         ends = shear(demand["shear"], section, materials, multiples)
         worst = max(worst, error)
         clear = clear_span_m(beams[index], model)
@@ -310,7 +317,7 @@ def design(beams: list, model: dict, materials, cases: dict, totals: dict, combo
         "counts": {"beams": len(rows), "flexure_inadequate": weak_bending, "shear_inadequate": weak_shear,
                    "deep": sum(1 for row in rows if row["deep"])},
         "beams": rows, "stories": story_rows(beams, rows),
-        **({} if rules is None else {RULES_KEY: frame_rules(section, values)}),
+        **({} if rules is None else {RULES_KEY: frame_rules(section, values, rules)}),
         **({} if raises is None else {JOINTS_KEY: raises["block"]}),
     }
 

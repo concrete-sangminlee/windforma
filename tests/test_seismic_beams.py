@@ -70,9 +70,7 @@ class RuleChoiceTests(unittest.TestCase):
     def test_each_system_names_the_beam_rules_it_brings(self):
         self.assertIsNone(beam_rules("rc_ordinary_moment_frame"))
         self.assertEqual(beam_rules("rc_intermediate_moment_frame"), INTERMEDIATE)
-        with self.assertRaisesRegex(ValueError, r"special moment frame are designed for the strength of the bars placed in "
-                                                r"them \(KDS 14 20 80, 4\.4\)"):
-            beam_rules("rc_special_moment_frame")
+        self.assertEqual(beam_rules("rc_special_moment_frame"), "special_moment_frame")
         steel = [system for system in SYSTEMS if system.startswith("steel")]
         self.assertEqual(len(steel), 3)
         for system in steel:

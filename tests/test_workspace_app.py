@@ -423,7 +423,7 @@ class ServerTests(unittest.TestCase):
                                      ({**BEAM_FORM, "design_system": "rc_intermediate_moment_frame", "seismic_class": "i"},
                                       "Choose the structural system and the seismic class and enter the live load"),
                                      ({**BEAM_FORM, "live_load": "2.5", "design_system": "rc_special_moment_frame",
-                                       "seismic_class": "i"}, "or leave the beam design out: clear its four entries."),
+                                       "seismic_class": "i"}, "give the number of main bars along each column face as well"),
                                      ({**BEAM_FORM, "live_load": "2.5", "design_system": "steel_special_moment_frame",
                                        "seismic_class": "i"}, "needs a reinforced concrete moment frame"),
                                      ({**BEAM_FORM, "bar_centre": "", "live_load": "2.5", "seismic_class": "i",
@@ -1461,7 +1461,7 @@ class TimeHistoryFormTests(unittest.TestCase):
         form = history.setup_form("token")
         for expected in ("For a reinforced concrete frame Windforma can also size the steel of every beam",
                          "For\n        the intermediate moment frame it adds the beam rules of KDS 14 20 80, 4.3.",
-                         "Not for the special moment frame", "Leave all four empty to skip.",
+                         "For the special moment frame it", "Not for a steel frame.", "Leave all four empty to skip.",
                          'name="concrete_strength" type="number" step="any" value=""', 'name="rebar_yield"',
                          'name="stirrup_yield"', 'name="bar_centre" type="number" step="any" value=""'):
             self.assertIn(expected, form)
@@ -2274,7 +2274,7 @@ class SeismicBeamPageTests(unittest.TestCase):
     def test_form_entries_become_options_only_for_a_system_the_beam_design_covers(self):
         loads = ["--concrete-strength", "40.0", "--rebar-yield", "500.0", "--stirrup-yield", "400.0", "--bar-centre", "60.0"]
         options = workspace_beam_design.options
-        for system in ("rc_ordinary_moment_frame", "rc_intermediate_moment_frame"):
+        for system in ("rc_ordinary_moment_frame", "rc_intermediate_moment_frame", "rc_special_moment_frame"):
             self.assertEqual(options(BEAM_FORM, True, system), loads)
         self.assertEqual(options({}, False, ""), [])
         self.assertEqual(options(dict.fromkeys(BEAM_FORM, "  "), True, "rc_special_moment_frame"), [])
@@ -2282,9 +2282,6 @@ class SeismicBeamPageTests(unittest.TestCase):
                 ((BEAM_FORM, False, ""), "Choose the structural system and the seismic class and enter the live load of the "
                                          "floors as well."),
                 ((BEAM_FORM, False, "rc_intermediate_moment_frame"), "Choose the structural system and the seismic class"),
-                ((BEAM_FORM, True, "rc_special_moment_frame"),
-                 r"which this beam design does not do\. Choose the intermediate or the ordinary reinforced concrete moment "
-                 r"frame, or leave the beam design out: clear its four entries\."),
                 ((BEAM_FORM, True, "steel_ordinary_moment_frame"),
                  r"needs a reinforced concrete moment frame\. Choose one, or leave the beam design out: clear its four entries\."),
                 (({**BEAM_FORM, "stirrup_yield": ""}, True, "rc_intermediate_moment_frame"), "Enter all four, or clear all four"),
@@ -2406,6 +2403,56 @@ class BarPageTests(unittest.TestCase):
                                                 (["x"], [], {"column_bar": "D25"}, "along each column face")):
             with self.assertRaisesRegex(ValueError, message):
                 workspace_bar_layout.options(values, beams, columns)
+
+
+class SpecialFramePageTests(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        from test_rc_special import designed
+
+        cls.report = json.loads(json.dumps(designed()[0]))
+
+    def shown(self, module, report=None):
+        return " ".join(module.design_section(report or self.report).split())
+
+    def test_every_section_speaks_of_the_special_frame(self):
+        for module, lines in (
+                (workspace_beam_design, ("<strong>The stirrups above are only the first step</strong>", "half of the top strength there",
+                                         "KDS 14 20 80, 4.4 · hoops", "seismic grade S of KS D 3504", "strength floors of the special moment frame")),
+                (workspace_column_design, ("at most 6 % of steel", "enough of them to hold the concrete core together")),
+                (workspace_joint_design, ("at least 1.2 times those of the beams", "may be at most a 20th of the column depth thick, here D35",
+                                          "KDS 14 20 80, 4.6.4 (1)", "The close ties of the column ends run on through the joint",
+                                          "written for special moment frames such as this one")),
+                (workspace_bar_layout, ('<h3>Special moment frame</h3>', "<small>3 legs</small>", "<td>D16 @ 100<small>3 legs each way</small></td>",
+                                        "<td>400 mm</td><td>at least 250 mm</td><td>4.4.1 (2)</td><td>Met</td>",
+                                        "Lap the column bars in the middle half of their height as tension laps", "at most 2.5 %",
+                                        "Stirrups have two legs, and more where bars between the corners must be held."))):
+            section = self.shown(module)
+            for expected in lines:
+                self.assertIn(expected, section)
+            self.assertNotIn("ntermediate moment frame", section)
+            self.assertNotIn("shorter lap in compression", section)
+        section = self.shown(workspace_bar_layout)
+        self.assertEqual(section.count('<th scope="row">L'), 4 * len(self.report["levels"]))
+        part = self.report[rc_bars.KEY]["beams"]
+        roof = [row["stirrups"]["capacity"]["ends"]["shear_n"] for beam, row in zip(self.report[MEMBERS_KEY]["beams"], part["beams"], strict=True)
+                if beam["level"] == "L10"]
+        self.assertIn(f'<th scope="row">L10</th><td>{max(roof) / 1000:,.0f}</td>', section)
+
+    def test_what_fails_is_named(self):
+        report = json.loads(json.dumps(self.report))
+        block = report[rc_bars.KEY]
+        block["adequate"] = False
+        block["beams"]["hook_fits"] = False
+        block["joints"]["counts"].update(inadequate=4, weaker_columns=3)
+        block["special_frame"]["limits"][3]["adequate"] = False
+        report[rc_joints.KEY]["counts"].update(inadequate=4, weaker_columns=3)
+        for expected in ("a D25 beam bar is too thick for the depth of the columns", "columns that are not strong enough against the beams (3)",
+                         "the size limits of a special moment frame are not met: width of the beams", "<strong>Not met</strong>"):
+            self.assertIn(expected, self.shown(workspace_bar_layout, report))
+        for expected in ("Columns not strong enough against the beams at 3", "or have columns that are not strong enough before the beams",
+                         "make the columns larger or give them more or thicker bars"):
+            self.assertIn(expected, self.shown(workspace_joint_design, report))
 
 
 class JointPageTests(unittest.TestCase):

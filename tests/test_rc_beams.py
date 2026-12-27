@@ -421,8 +421,8 @@ class FrameRuleTests(unittest.TestCase):
     def test_frame_rules_need_the_earthquake_and_a_known_name(self):
         with self.assertRaisesRegex(ValueError, "need the earthquake forces"):
             one("y", self.DEAD_FORCES, 120e3, rules=INTERMEDIATE)
-        with self.assertRaisesRegex(ValueError, "intermediate moment frame, or none"):
-            one("y", self.DEAD_FORCES, 120e3, self.QUAKE, seismic=[20e3, 260e3, 200e3, 30e3], rules="special_moment_frame")
+        with self.assertRaisesRegex(ValueError, "special moment frame, or none"):
+            one("y", self.DEAD_FORCES, 120e3, self.QUAKE, seismic=[20e3, 260e3, 200e3, 30e3], rules="braced_frame")
 
 
 @unittest.skipUnless(HAS_NUMPY, "requires numpy")

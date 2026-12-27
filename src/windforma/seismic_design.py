@@ -51,8 +51,8 @@ PERIOD_LIMITS = ((0.1, 1.7), (0.15, 1.6), (0.2, 1.5), (0.3, 1.4), (0.4, 1.4))
 CATEGORY_KEY = "seismic_design_category"
 CATEGORY_LIMITS_G = {"short_period": (0.17, 0.33, 0.50), "one_second": (0.07, 0.14, 0.20)}
 CATEGORIES = {"special": "ACDD", "i": "ABCD", "ii": "ABCD"}
-BEAM_RULES = {"rc_ordinary_moment_frame": None, "rc_intermediate_moment_frame": rc_beams.INTERMEDIATE}
-SPECIAL_FRAME = "rc_special_moment_frame"
+BEAM_RULES = {"rc_ordinary_moment_frame": None, "rc_intermediate_moment_frame": rc_beams.INTERMEDIATE,
+              "rc_special_moment_frame": rc_beams.SPECIAL}
 AMPLIFIED_CATEGORIES = ("C", "D")
 
 
@@ -67,10 +67,6 @@ def read_design(values) -> dict:
 
 
 def beam_rules(system: str):
-    if system == SPECIAL_FRAME:
-        raise ValueError("The beams of a special moment frame are designed for the strength of the bars placed in them "
-                         "(KDS 14 20 80, 4.4), which this beam design does not do. Choose the intermediate or the ordinary "
-                         "reinforced concrete moment frame, or leave the beam design out")
     if system not in BEAM_RULES:
         raise ValueError("The beam design sizes reinforcement, so it needs a reinforced concrete moment frame. Choose one, "
                          "or leave the beam design out")
@@ -98,11 +94,13 @@ def beam_design(report: dict, model: dict, materials, totals: dict, frame_state:
                            beam_rules(report[KEY]["system"]["key"]), inputs["raises"])
 
 
-def read_beam_materials(model: dict, design, gravity_loads, materials) -> dict:
+def read_beam_materials(model: dict, design, gravity_loads, materials, column_bars=None) -> dict:
     if design is None or gravity_loads is None:
         raise ValueError("A beam design needs the load combinations: choose the structural system and the seismic class, "
                          "and give the live load")
-    beam_rules(design["system"])
+    if beam_rules(design["system"]) == rc_beams.SPECIAL and column_bars is None:
+        raise ValueError("A special moment frame is designed as a whole, with columns stronger than its beams (KDS 14 20 80, 4.5.2): "
+                         "give the number of main bars along each column face as well")
     return rc_sections.read_materials(materials, model["beam_depth_m"] * 1000.0)
 
 

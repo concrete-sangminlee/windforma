@@ -3,7 +3,7 @@
 from html import escape
 from math import ceil
 
-from . import rc_bars, rc_cutoffs, workspace_beam_design
+from . import rc_bars, rc_cutoffs, rc_special, workspace_beam_design
 from .rc_bars import BARS, BEAM_FILE, CHECK, COLUMN_FILE, ERROR, KEY, MAIN_SIZES, TIE_SIZES
 from .rc_beams import BOTTOM, ENDS, KEY as BEAMS_KEY, TOP
 from .rc_columns import KEY as COLUMNS_KEY
@@ -16,6 +16,10 @@ FIELDS = (("beam_bar", "Size of the beam bars", MAIN_SIZES), ("column_bar", "Siz
           ("tie_bar", "Size of the stirrups and ties", TIE_SIZES))
 NAMES = tuple(row[0] for row in FIELDS)
 HEIGHT, MARGIN, GAP, LABELS = 210.0, 14.0, 46.0, 44.0
+LIMIT_NAMES = {"concrete_strength_mpa": ("Concrete strength", "MPa"), "clear_span_by_depth": ("Clear span ÷ effective depth of the beams", ""),
+               "beam_width_by_depth": ("Width ÷ depth of the beams", ""), "beam_width_mm": ("Width of the beams", "mm"),
+               "beam_width_by_column": ("Width of the beams against the column", "mm"), "column_width_mm": ("Smaller column width", "mm"),
+               "column_width_by_depth": ("Smaller ÷ larger column width", "")}
 SIDE_SPAN, SIDE_COLUMN, SIDE_TOP, SIDE_DEPTH = 640.0, 46.0, 40.0, 104.0
 
 
@@ -80,6 +84,10 @@ def count_of(number: int, one: str, many: str) -> str:
     return f"{number} {one if number == 1 else many}"
 
 
+def is_special(report: dict) -> bool:
+    return rc_special.KEY in report[KEY]
+
+
 def problems(report: dict) -> list:
     block = report[KEY]
     beams, columns, joints = block["beams"], block.get("columns"), block["joints"]["counts"]
@@ -88,7 +96,8 @@ def problems(report: dict) -> list:
         found.append(f'the cover of the beam stirrups is {geometry["cover_mm"]:.0f} mm and must be at least '
                      f'{geometry["least_cover_mm"]:g} mm: enter a larger distance to the bar centre or choose thinner bars')
     if not beams["hook_fits"]:
-        found.append(f'the hook of a {beams["bar"]} beam bar does not fit into the edge columns: choose thinner bars or deeper columns')
+        found.append(f'a {beams["bar"]} beam bar is too thick for the depth of the columns: choose thinner bars or deeper columns' if
+                     is_special(report) else f'the hook of a {beams["bar"]} beam bar does not fit into the edge columns: choose thinner bars or deeper columns')
     if counts["not_arranged"]:
         found.append(f'{count_of(counts["not_arranged"], "beam has", "beams have")} no bars, because the section is too small for the '
                      'moment')
@@ -124,7 +133,14 @@ def problems(report: dict) -> list:
         if others and not found:
             found.append(f'{count_of(others, "column does", "columns do")} not pass its own design above')
     if joints["inadequate"]:
-        found.append(f'{count_of(joints["inadequate"], "joint is", "joints are")} overloaded by the bars as placed')
+        weaker = joints.get("weaker_columns", 0) if is_special(report) else 0
+        found.append(f'{count_of(joints["inadequate"], "joint is", "joints are")} overloaded by the bars as placed' + (
+            f', or have columns that are not strong enough against the beams ({weaker}): choose thicker column bars or larger columns'
+            if weaker else ""))
+    if is_special(report):
+        short = [LIMIT_NAMES[row["name"]][0].lower() for row in report[KEY][rc_special.KEY]["limits"] if not row["adequate"]]
+        if short:
+            found.append(f'the size limits of a special moment frame are not met: {", ".join(short)}')
     unchecked = sum(joints[reason] for reason in (NO_BEAM_STEEL, SWAYS_TOO_FAR, NO_COLUMN_HEIGHT))
     if unchecked:
         found.append(f'{count_of(unchecked, "joint is", "joints are")} not checked with the bars as placed')
@@ -191,13 +207,19 @@ def band(x: float, y: float, width: float, height: float, radius: float, thickne
             f'stroke-width="{thickness:.1f}"/>')
 
 
-def beam_drawing(x: float, scale: float, section: dict, part: dict, centre: float, faces: dict, title: str) -> str:
+def beam_drawing(x: float, scale: float, section: dict, part: dict, centre: float, faces: dict, title: str,
+                 legs: int = 2) -> str:
     geometry = part["geometry"]
     width, depth = section["width_mm"] * scale, section["depth_mm"] * scale
     top, tie = MARGIN + 8, geometry["stirrup_diameter_mm"]
     inset = (geometry["cover_mm"] + tie / 2) * scale
     shapes = [f'<rect class="layout-concrete" x="{x:.1f}" y="{top:.1f}" width="{width:.1f}" height="{depth:.1f}"/>',
               band(x + inset, top + inset, width - 2 * inset, depth - 2 * inset, 3.5 * tie * scale, max(tie * scale, 1.2))]
+    outer = max(faces[face]["layers"][0] for face in (TOP, BOTTOM))
+    for place in held(outer, legs):
+        at = x + (geometry["edge_mm"] + geometry["reach_mm"] * place / (outer - 1)) * scale
+        shapes.append(f'<line class="layout-tie" x1="{at:.1f}" y1="{top + inset:.1f}" x2="{at:.1f}" y2="{top + depth - inset:.1f}" '
+                      f'stroke-width="{max(tie * scale, 1.2):.1f}"/>')
     for face in (TOP, BOTTOM):
         first = faces[face]["layers"][0]
         for layer, count in enumerate(faces[face]["layers"]):
@@ -278,7 +300,8 @@ def figure(report: dict) -> str:
         offsets.append(x + (drawn - width * scale) / 2)
         x += drawn + GAP
     total, tall = x - GAP + MARGIN, max(depth for _, depth in sizes) * scale + MARGIN + LABELS + 8
-    shapes = [beam_drawing(offsets[0], scale, section, part, centre, row["faces"][end], "Beam at the column"),
+    shapes = [beam_drawing(offsets[0], scale, section, part, centre, row["faces"][end], "Beam at the column",
+                           row["stirrups"].get("legs", 2)),
               beam_drawing(offsets[1], scale, section, part, centre, row["faces"]["midspan"], "Beam at midspan")]
     member = (report["members"] if "members" in report else report["member_forces"])["beams"][index]
     spoken = [f'at the column {row["faces"][end][TOP]["bars"]} top and {row["faces"][end][BOTTOM]["bars"]} bottom bars',
@@ -311,7 +334,9 @@ def beam_table(report: dict) -> str:
                                                                        "bottom_at_midspan"))
         for zone in ("ends", "middle"):
             entry = row[f"stirrups_{zone}"]
-            cells += f'<td>{part["stirrup"]} @ {entry["spacing_mm"]:.0f}</td>' if entry else "<td>Not placed</td>"
+            built = part["beams"][entry["member"]] if entry else None
+            legs = built["stirrups"].get("legs", 2) if built else 2
+            cells += f'<td>{part["stirrup"]} @ {entry["spacing_mm"]:.0f}{f"<small>{legs} legs</small>" if legs > 2 else ""}</td>' if entry else "<td>Not placed</td>"
         if flagged:
             cells += f'<td>{row["inadequate"] + row["not_arranged"] or "None"}</td>'
         rows.append(f'<tr><th scope="row">{escape(row["id"])}</th>{cells}</tr>')
@@ -363,7 +388,7 @@ def lengths(report: dict) -> str:
     kinds = {}
     for row in columns["stories"] if columns else ():
         kinds.setdefault(row["bar"], row)
-    rows += [(f"Column bars, {bar}", length(row["development_mm"]), length(row["lap_tension_mm"]), length(row["lap_compression_mm"]), "—")
+    rows += [(f"Column bars, {bar}", length(row["development_mm"]), length(row["lap_tension_mm"]), "—" if is_special(report) else length(row["lap_compression_mm"]), "—")
              for bar, row in kinds.items()]
     body = "".join(f'<tr><th scope="row">{name}</th>{"".join(f"<td>{value}</td>" for value in values)}</tr>' for name, *values in rows)
     return f'''<h3>How long the bars must run on</h3>
@@ -378,12 +403,16 @@ def lengths(report: dict) -> str:
 def lap_text(report: dict) -> str:
     columns, seismic = report[KEY].get("columns"), report[KEY]["beams"]["hoop_zone_mm"] is not None
     text = "Lap the top bars near midspan and the bottom bars near the columns (KDS 14 20 50, 4.7.1)."
-    if seismic:
+    if is_special(report):
+        text = ("Lap the beam bars outside the first twice the beam depth from a column, inside hoops no further apart than a quarter of the "
+                "effective depth and 100 mm (KDS 14 20 80, 4.4.2 (3)). Lap the column bars in the middle half of their height as tension laps, "
+                "with the close ties of the column ends around them (4.5.3 (2)).")
+    elif seismic:
         text = ("Lap the beam bars outside the hoops at the ends of the beams, and the column bars in the middle of their height: KDS "
                 "41 17 00, 9.3.2 (1) allows no lap where a member may yield.")
     if columns:
-        text += (" The shorter lap in compression is only for column bars that no loading pulls (KDS 14 20 52, 4.7)."
-                 " Where all column bars are lapped at one level, the steel may not exceed 4 % of the section (KDS 14 20 20, 4.3.2).")
+        text += ("" if is_special(report) else " The shorter lap in compression is only for column bars that no loading pulls (KDS 14 20 52, "
+                                               "4.7).") + (" Where all column bars are lapped at one level, the steel may not exceed 4 % of the section (KDS 14 20 20, 4.3.2).")
         if columns["counts"]["above_splice_ratio"]:
             text += f' <strong>{columns["counts"]["above_splice_ratio"]} columns are above that</strong>: use couplers there.'
         if any(not row["laps_fit"] for row in columns["stories"]):
@@ -509,9 +538,70 @@ def cutoff_scope(report: dict) -> str:
             'straight lines, which is on the safe side.')
 
 
+def legs_text(report: dict) -> str:
+    return ("Stirrups have two legs, and more where bars between the corners must be held." if is_special(report) else
+            "Stirrups have two legs.")
+
+
+def limit_rows(report: dict) -> str:
+    rows = []
+    for row in report[KEY][rc_special.KEY]["limits"]:
+        name, unit = LIMIT_NAMES[row["name"]]
+        shown = [f'{value:,.0f} {unit}' if unit else f"{value:.2f}" for value in (row["value"], row["limit"])]
+        rows.append(f'<tr><th scope="row">{name}</th><td>{shown[0]}</td><td>{"at least" if row["at_least"] else "at most"} {shown[1]}</td>'
+                    f'<td>{row["clause"]}</td><td>{"Met" if row["adequate"] else "<strong>Not met</strong>"}</td></tr>')
+    return "".join(rows)
+
+
+def special_rows(report: dict) -> str:
+    block, members, rows = report[KEY], report["member_forces"], []
+    for story in reversed(block["beams"]["stories"]):
+        beams = [row["stirrups"]["capacity"] for beam, row in zip(members["beams"], block["beams"]["beams"], strict=True)
+                 if beam["level"] == story["id"] and row]
+        columns = [row for column, row in zip(members["columns"], block["columns"]["columns"], strict=True)
+                   if column["story"] == story["id"]]
+        shears = [part for row in columns for part in row["capacity"].values()]
+        most = max(shears, key=lambda part: part["shear_n"])
+        ratio = next(row for row in block["joints"]["stories"] if row["id"] == story["id"]).get("strength_ratio")
+        beam = f'{max(row["ends"]["shear_n"] for row in beams) / 1000:,.0f}' if beams else "Not placed"
+        rows.append(f'<tr><th scope="row">{escape(story["id"])}</th><td>{beam}</td><td>{most["shear_n"] / 1000:,.0f}</td>'
+                    f'<td>{max(row["ties"]["leg_distance_mm"] for row in columns):,.0f}</td>'
+                    f'<td>{format(ratio["value"], ".2f") if ratio else "Not compared"}</td></tr>')
+    return "".join(rows)
+
+
+def special_section(report: dict) -> str:
+    if not is_special(report):
+        return ""
+    return f'''<h3>Special moment frame</h3>
+      <p>This system is meant to survive a strong earthquake by letting its beams bend beyond the strength of their steel, again and
+      again, without breaking. So the beams and columns must never fail in shear first. Windforma takes the bars as placed, lets them
+      reach 1.25 times their yield strength, and designs the hoops for the shear that goes with it (KDS 14 20 80, 4.4.4 and 4.5.5),
+      not for the smaller forces of the analysis.</p>
+      <div class="panel table-scroll" role="region" aria-label="Shear at the strength of the bars of every story" tabindex="0"><table><thead><tr>
+      <th scope="col">Story</th><th scope="col">Beam shear when its bars yield (kN)</th><th scope="col">Column shear (kN)</th>
+      <th scope="col">Column bars held every (mm)</th><th scope="col">Columns ÷ beams</th></tr></thead><tbody>{special_rows(report)}</tbody></table></div>
+      <p>The beam shear adds the factored weight on the beam. Near the columns the concrete counts for nothing where the earthquake makes up
+      at least half of it, and the hoops carry it all. The column shear takes both ends at the strength of the column over the axial
+      forces of the earthquake, but no more than the beams at that joint can pass on, and never less than the analysis gives. The column
+      ends also get enough ties to hold the concrete core, 0.09 or 0.3 (A<sub>g</sub> / A<sub>ch</sub> − 1) times s h<sub>c</sub> f<sub>ck</sub> /
+      f<sub>yh</sub> (4.5.4 (1)), no further apart than a quarter of the column width, 6 bar diameters and 100 to 150 mm by the distance of
+      the held bars (4.5.4 (2)). Between the ends they stay within 6 bar diameters and 150 mm (4.5.4 (6)).</p>
+      <div class="panel table-scroll" role="region" aria-label="Size limits of a special moment frame" tabindex="0"><table><thead><tr>
+      <th scope="col">Size limit</th><th scope="col">Here</th><th scope="col">Limit</th><th scope="col">KDS 14 20 80</th><th scope="col">Result</th></tr>
+      </thead><tbody>{limit_rows(report)}</tbody></table></div>
+      <p>Not worked out: slab bars, which make the beams stronger and raise their shear and the strength asked of the columns (4.5.2
+      (2)), columns that stand on walls (4.5.4 (5)), couplers and welds (4.1.6 and 4.1.7), and the ties at the foundation.</p>'''
+
+
 def seismic_scope(report: dict) -> str:
     if report[KEY]["beams"]["hoop_zone_mm"] is None:
         return " Seismic detailing is not included."
+    if is_special(report):
+        return (' Every section of a beam has at least 1.4 b d / f<sub>y</sub> of steel at the top and at the bottom and at most 2.5 % (KDS 14 20 80, '
+                '4.4.2 (1)); the bars as placed keep the bottom strength at a column at half of the top and every section at a quarter of the '
+                'strongest end (4.4.2 (2)). Stirrups and ties are closed, with 135° hooks. In the hoops of the beam ends every other bar is held '
+                'by a leg (4.4.3 (3)).')
     return (' Hoops at the member ends follow KDS 14 20 80, 4.3.4 and 4.3.5: the first within 50 mm of the column in beams and within half a '
             'spacing of the joint in columns, closed, with 135° hooks. The bars as placed also keep the bottom strength at a column at '
             'one third of the top and every section at one fifth of the strongest end (4.3.4 (1)).')
@@ -539,6 +629,7 @@ def design_section(report: dict) -> str:
       {cutoff_section(report)}
       {column_table(report)}
       {closer_ties(report)}
+      {special_section(report)}
       {lengths(report)}
       {lap_text(report)}
       <div class="panel padded">{basis(report)}</div>
@@ -547,7 +638,7 @@ def design_section(report: dict) -> str:
       columns (KDS 14 20 50, 4.7.1; KDS 14 20 52, 4.4.2 (1)), and beams in line get equal bars where they meet, so that the bars run
       through the joint. Clear gaps follow KDS 14 20 50, 4.2.2, cover 4.3.1 for members indoors, and the gap that keeps cracks fine
       KDS 14 20 20, 4.2.3 (4) for a dry room with two thirds of f<sub>y</sub> in the bars. <strong>Outdoors, in the ground or near the sea more
-      cover is needed.</strong> Stirrups have two legs. Column ties hold every corner bar and every other bar, or every bar where the gap
+      cover is needed.</strong> {legs_text(report)} Column ties hold every corner bar and every other bar, or every bar where the gap
       is 150 mm or more (KDS 14 20 50, 4.4.2 (3)). A column is judged at the loading that set its steel, with its
       corner bars at the entered distance from both faces. Anchorage takes the shorter of
       the two methods of KDS 14 20 52, 4.1.2, without counting stirrups in the general one.{seismic_scope(report)}{skin}{steep}{cutoff_scope(report)} Not

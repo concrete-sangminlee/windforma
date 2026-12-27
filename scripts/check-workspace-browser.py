@@ -1008,7 +1008,7 @@ def refuse_beam_design(page, message: str) -> None:
         page.get_by_role("button", name="Run analysis").click()
     assert refused.value.status == 422
     alert = page.get_by_role("alert").inner_text()
-    assert message in alert and "or leave the beam design out: clear its four entries." in alert, alert
+    assert message in alert, alert
     assert [page.get_by_label(label).input_value() for label in labels] == ["30", "500", "400", "60"]
     for label in labels:
         page.get_by_label(label).fill("")
@@ -1064,6 +1064,64 @@ def check_seismic_beam_run(page, output: Path, *, accessibility: bool) -> None:
     page.screenshot(path=output / "seismic-beams-mobile.png", full_page=True)
     print(json.dumps({"seismic_beams": report["beam_design"]["counts"], "seismic_joints": report["joint_design"]["counts"],
                       "seismic_beam_strength_relative": report["errors"]["beam_design_strength_relative"]}))
+
+
+def check_special_frame_run(page, output: Path, *, accessibility: bool) -> None:
+    page.goto(re.sub(r"/response-spectrum.*", "/time-history", page.url))
+    page.get_by_label("Record source").select_option("spectrum")
+    for label, value in (("Short-period design acceleration SDS (g)", "0.5"), ("Design acceleration at 1 s, SD1 (g)", "0.3"),
+                         ("Long-period transition TL (s)", "5")):
+        page.get_by_label(label).fill(value)
+    page.get_by_text("Design values to KDS 41 17 00 (optional)", exact=True).click()
+    page.get_by_label("Structural system").select_option("rc_special_moment_frame")
+    page.get_by_label("Seismic class").select_option("i")
+    for label, value in (("Live load of the floors (kN/m², optional)", "2.5"), ("Roof live load (kN/m²)", "1"),
+                         ("Concrete strength f_ck (MPa, optional)", "40"), ("Yield strength of the main bars f_y (MPa)", "400"),
+                         ("Yield strength of the stirrups f_yt (MPa)", "400"), ("Concrete face to centre of the main bars (mm)", "65"),
+                         ("Main bars along each column face, corners included (optional)", "4")):
+        page.get_by_label(label).fill(value)
+    page.get_by_role("button", name="Run analysis").click(no_wait_after=True)
+    page.wait_for_url(re.compile(r"/response-spectrum\?result=[0-9a-f]{64}$"), timeout=180000)
+    page.get_by_text("All verification checks passed", exact=True).wait_for()
+    files = download_files(page, output, "special-frame", (("Analysis record", "response-spectrum.json"), ("Building model", "building.json")))
+    report = json.loads(files["response-spectrum.json"].read_bytes())
+    ends, stood, cuts = download_bars(page)
+    args = [sys.executable, "-m", "windforma", "analyze-response-spectrum", "--model", files["building.json"], "--design-sds", "0.5",
+            "--design-sd1", "0.3", "--design-long-period", "5", "--drift-limit-pct", "1.5", "--design-system", "rc-special-moment-frame",
+            "--seismic-class", "i", "--live-load", "2.5", "--roof-live-load", "1", "--concrete-strength", "40", "--rebar-yield", "400",
+            "--stirrup-yield", "400", "--bar-centre", "65", "--column-bars", "4"]
+    assert subprocess.check_output([*args, "--format", "beam-bars-csv"]) == ends
+    check_cutoffs(page, report, cuts, ends)
+    block = report["bar_layout"]
+    assert block["adequate"] and all(row["adequate"] for row in block["special_frame"]["limits"])
+    shears, bars, member = {}, {}, ("member", "story_id", "x_m", "y_m", "end_x_m", "end_y_m")
+    for line in csv.DictReader(StringIO(ends.decode())):
+        place = tuple(line[key] for key in member)
+        if line["item"] == "main_bars":
+            bars.setdefault(place, {})[line["location"], line["face"]] = (float(line["placed"]), float(line["effective_depth_mm"]))
+        elif line["location"] == "ends":
+            sway = 0.0
+            for first, second in ((("start", "top"), ("end", "bottom")), (("start", "bottom"), ("end", "top"))):
+                sway = max(sway, sum(area * 500 * (deep - area * 500 / (1.7 * 40 * 400)) for area, deep in (bars[place][first],
+                                                                                                          bars[place][second])) / 5800)
+            deep = min(bars[place][end, face][1] for end in ("start", "end") for face in ("top", "bottom"))
+            assert 0.75 * float(line["placed"]) / 1000 * 400 * deep >= sway * (1 - 1e-9) and float(line["spacing_mm"]) <= deep / 4, line
+            shears[place[1]] = max(shears.get(place[1], 0.0), sway)
+    for line in csv.DictReader(StringIO(stood.decode())):
+        size = BAR_SIZES[line["bar"]][0]
+        assert float(line["tie_spacing_ends_mm"]) <= min(6 * size, 700 / 4, 150) and float(line["tie_spacing_middle_mm"]) <= 150, line
+        assert int(line["tie_legs_x"]) * BAR_SIZES[line["tie"]][1] / float(line["tie_spacing_ends_mm"]) >= 0.09 * 40 / 400 * 600, line
+    rows = page.get_by_role("region", name="Shear at the strength of the bars of every story").locator("tbody tr")
+    assert rows.count() == len(report["levels"])
+    for row in range(rows.count()):
+        story = rows.nth(row).locator("th").inner_text()
+        assert float(rows.nth(row).locator("td").first.inner_text().replace(",", "")) * 1000 >= shears[story]
+    assert page.get_by_role("region", name="Size limits of a special moment frame").locator("tbody tr").count() == 7
+    assert "ntermediate moment frame" not in page.locator(".bar-layout").inner_text()
+    assert page.evaluate("document.documentElement.scrollWidth === innerWidth")
+    if accessibility:
+        audit_accessibility(page, output, "special-frame-results")
+    print(json.dumps({"special_frame": block["joints"]["counts"], "stirrup": block["beams"]["stirrup"]}))
 
 
 def check_response_spectrum(page, url: str, output: Path, *, accessibility: bool) -> None:
@@ -1192,6 +1250,7 @@ def check_response_spectrum(page, url: str, output: Path, *, accessibility: bool
     page.get_by_role("heading", name="Saved response spectrum analyses").wait_for()
     assert page.get_by_role("link", name=re.compile(r"^5 stories · SDS 0\.5 g · SD1 0\.3 g · P-Δ · KDS design values")).count() == 1
     check_seismic_beam_run(page, output, accessibility=accessibility)
+    check_special_frame_run(page, output, accessibility=accessibility)
     print(json.dumps({"response_spectrum_seconds": seconds, "modal_static_relative": report["errors"]["modal_static_relative"],
                       "modal_completeness": report["errors"]["modal_completeness"]}))
 
@@ -1748,8 +1807,7 @@ def check_record_suite(page, url: str, output: Path, *, accessibility: bool) -> 
     page.get_by_label("Seismic class").select_option("special")
     page.get_by_label("Live load of the floors (kN/m², optional)").fill("2.5")
     page.get_by_label("Roof live load (kN/m²)").fill("1")
-    refuse_beam_design(page, "The beams of a special moment frame are designed for the strength of the bars placed in them "
-                             "(KDS 14 20 80, 4.4), which this beam design does not do.")
+    refuse_beam_design(page, "give the number of main bars along each column face as well")
     assert page.get_by_label("Record source").input_value() == "suite" and page.get_by_label("Number of stories").input_value() == "3"
     assert page.get_by_label("Directions of each record").input_value() == "both"
     assert page.get_by_label("Required level (% of design spectrum)").input_value() == "117"
