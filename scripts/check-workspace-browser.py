@@ -95,7 +95,7 @@ def check_printed_report(page, output: Path, stage: str, record: bytes, *, view:
     assert all(share > 0.01 and abs(stretch - 1) < 0.02 for share, stretch in printed["drawn"]), printed["drawn"]
     assert not view or re.fullmatch(legend, printed["legend"]), printed["legend"]
     pages = len(re.findall(rb"/Type\s*/Page\b", target.read_bytes()))
-    assert target.read_bytes().startswith(b"%PDF") and 2 <= pages <= 22, pages
+    assert target.read_bytes().startswith(b"%PDF") and 2 <= pages <= 24, pages
     after = page.evaluate(PRINT_STATE)
     assert (after["printing"], after["theme"], after["charts"], after["sheet"]) == (False, "dark", before["charts"], 0), after
     page.get_by_role("button", name="Switch to light theme").click()
@@ -968,6 +968,54 @@ def check_cutoffs(page, report, raw: bytes, placed: bytes) -> None:
         for cell, face in zip(cells, ("top", "bottom")):
             assert cell.split(" · ")[-1] == (f"{longest[story, face]:,.0f}" if (story, face) in longest else "None"), (story, cells)
     assert page.locator(".layout-side").get_by_role("img").bounding_box()["width"] > 250
+    check_drawings(page, placed)
+
+
+def check_drawings(page, placed: bytes) -> None:
+    with page.expect_download() as receipt:
+        page.get_by_role("region", name="Analysis files").get_by_role("link", name="Reinforcement drawings").click()
+    assert receipt.value.suggested_filename == "reinforcement.dxf"
+    lines = receipt.value.path().read_text(encoding="ascii").splitlines()
+    codes = list(zip(lines[::2], lines[1::2], strict=True))
+    assert codes[0] == ("0", "SECTION") and codes[-1] == ("0", "EOF")
+    bars = {}
+    for line in csv.DictReader(StringIO(placed.decode())):
+        if line["item"] == "main_bars":
+            place = (line["story_id"], *(float(line[key]) for key in ("x_m", "y_m", "end_x_m", "end_y_m")))
+            bars.setdefault(place, {})[line["location"], line["face"]] = int(line["bars"])
+    section = page.locator("[data-drawings]")
+    choice = section.get_by_label("Drawing").and_(section.locator("select"))
+    marks = section.locator("option").evaluate_all("items => items.map(item => [item.value, item.textContent])")
+    assert section.locator("[data-drawing]:visible").count() == 1 and choice.input_value() == "P1"
+    dots, drawn = 0, 0
+    for mark, label in marks:
+        choice.select_option(mark)
+        sheet = section.locator(f'[data-drawing="{mark}"]')
+        assert sheet.is_visible() and section.locator("[data-drawing]:visible").count() == 1
+        found = sheet.locator("svg").evaluate_all("items => items.reduce((sum, item) => sum + item.querySelectorAll('circle').length, 0)")
+        dots += found
+        if mark.startswith("B"):
+            drawn += int(re.search(r"(\d+) pieces?$", label).group(1))
+            texts = sheet.locator("svg").nth(1).locator("text").all_text_contents()
+            shown = [int(re.match(r"\d+", text).group()) for text in texts if re.fullmatch(r"\d+-D\d+", text)]
+            asked = [(place, face) for place in ("start", "midspan", "end") for face in ("top", "bottom")]
+            turned = [(place, face) for place in ("end", "midspan", "start") for face in ("top", "bottom")]
+            assert found == sum(shown) and any(shown in ([row[key] for key in asked], [row[key] for key in turned]) for row in bars.values()), mark
+    assert drawn == len(bars) and dots == codes.count(("0", "CIRCLE"))
+    choice.select_option("P1")
+    page.evaluate("addEventListener('beforeprint', () => { window.printedDrawings = [...document.querySelectorAll('[data-drawing]')]"
+                  ".filter(item => item.getClientRects().length).length; })")
+    for wanted in (False, True):
+        section.get_by_label("Include every drawing when printing this page").set_checked(wanted)
+        page.pdf(format="A4")
+        assert page.evaluate("window.printedDrawings") == (len(marks) if wanted else 1)
+    section.get_by_label("Include every drawing when printing this page").set_checked(False)
+    link = section.locator("[data-drawing-open^=B]:visible").first
+    target = link.get_attribute("data-drawing-open")
+    link.click()
+    assert choice.input_value() == target and section.locator(f'[data-drawing="{target}"]').is_visible()
+    assert section.locator(".is-beam-elevation:visible").bounding_box()["width"] > 700
+    choice.select_option("P1")
 
 
 def download_bars(page) -> tuple:

@@ -78,6 +78,12 @@ The required steel then becomes bars that can be ordered and placed. The page dr
 
 ![Bar arrangement of the bundled response spectrum analysis: beam and column cross-sections to scale with their bars, stirrups and ties, a side view of where the beam bars end, the bars and lengths of every story, and the anchorage and lap lengths](images/workspace-bar-layout.jpg)
 
+## Reinforcement drawings
+
+A plan marks every beam and column, and each mark opens a drawing to scale with its bars, stirrups, lengths and sections. All of them can be downloaded as one DXF file for a CAD program.
+
+![Reinforcement drawing of a beam of the bundled response spectrum analysis: the beam from the side with its stirrups, each group of main bars with its length, and three cross-sections](images/workspace-drawings.jpg)
+
 ## Design spectrum of a site in Korea
 
 On the time history form, choose the seismic zone and the site class in place of S<sub>DS</sub> and S<sub>D1</sub>. For seismic zone I on site class S4 the effective ground acceleration is 0.22 g, the site coefficients are 1.36 and 1.96, and the design accelerations 0.4987 g and 0.2875 g. The result page lists every step with its clause in KDS 41 17 00:2022 and KDS 17 10 00:2024. [Design spectrum of a site in Korea](time-history.md#design-spectrum-of-a-site-in-korea)

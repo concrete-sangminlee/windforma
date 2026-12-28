@@ -427,6 +427,23 @@ Where added bars from both columns would leave a gap shorter than a lap, one mor
 
 The page also states the weight of the main bars of all beams with these lengths, and what it would be if every bar ran from column to column. Hooks, laps and waste come on top.
 
+### Reinforcement drawings
+
+The bars are then drawn, the way a reinforcement drawing shows them. The page starts with a plan that gives every beam and column a mark, such as B3 or C1. Select a mark to open its drawing:
+
+- **A beam** from the side, with its columns, stirrups and bars. Above and below it every group of bars is drawn once more by itself, with how far it reaches from the face of the column. Bars run on into the next beam, or end in a hook at an edge column. Three sections show the bars at both ends and at midspan.
+- **A column** from floor to floor, with the spacing of the ties, the ties in the joint and the lap, and a section.
+
+![Reinforcement drawing of a beam of the bundled response spectrum analysis: the beam from the side with its stirrups, each group of main bars with its length, and three cross-sections](images/workspace-drawings.jpg)
+
+Beams with the same bars in the same places, the same clear span and the same ends share one mark, also when one is the mirror image of the other; the plan then adds an R. The 120 beams of the tower come down to 14 marks. All beams of a mark get the longest bars and the closest stirrups that any of them needs. The new places where bars end are checked again against KDS 14 20 52, 4.4 for every beam of the mark, and moved further out where the shear asks for it. This makes the bars of the bundled examples at most 0.2 % heavier. `beam-cutoffs.csv` keeps the shorter lengths of every single beam.
+
+The first stirrup and the first tie stand 50 mm from the face of the column, the floor or the beam. Laps of the column bars are drawn just above the floor, and in the middle of the height for an intermediate or special moment frame. Where no lap fits, the drawing asks for couplers. Tails of 90° hooks are 12 bar diameters long.
+
+`reinforcement.dxf` on the result page, or `--format drawings-dxf` from the command line, holds all drawings for a CAD program: DXF release 12, in millimetres at full size, with layers for concrete, main bars, ties, dimensions and text. To print them with the report, tick **Include every drawing when printing this page**.
+
+The drawings leave out laps of the beam bars, spacers, slab bars, foundation bars and clashes in the joints. The hooks of the column bars at the roof are drawn but not checked. A structural engineer has to check the drawings before anyone builds from them.
+
 ### The bars of the bundled example
 
 The tower gets D25 bars in one layer everywhere: two to five at the top over the columns and two in all other places, with D10 stirrups every 300 mm. Its columns get 12-D25, 1.24 % of the section, with ties of four legs every 350 mm. With these bars the hardest-worked joint uses 44 % of its strength instead of 35 %. The added top bars reach 1,300 mm into the span, and 1,950 mm where two groups end one after the other. The main bars of the beams weigh 12.9 t, 12 % less than without ending any.
@@ -437,11 +454,11 @@ A second check, **Moments along the beams**, carries the moments from one end of
 
 ### Bar files and limits
 
-`beam-bars.csv` and `column-bars.csv` on the result page, and `--format beam-bars-csv` and `--format column-bars-csv` from the command line, list the bars of every member: size, number, layers, steel placed and required, effective depth, strength and share used, and the stirrups or ties with what set their spacing. `beam-cutoffs.csv`, or `--format beam-cutoffs-csv`, lists every group of beam bars with where it begins and ends.
+`beam-bars.csv` and `column-bars.csv` on the result page, and `--format beam-bars-csv` and `--format column-bars-csv` from the command line, list the bars of every member: size, number, layers, steel placed and required, effective depth, strength and share used, and the stirrups or ties with what set their spacing. `beam-cutoffs.csv`, or `--format beam-cutoffs-csv`, lists every group of beam bars with where it begins and ends. `reinforcement.dxf` holds the [drawings](#reinforcement-drawings).
 
 What the arrangement does not include:
 
-- **The position of each lap.** The page gives the lengths and says where laps belong.
+- **The position of each lap in the beams.** The page gives the lengths and says where laps belong.
 - **Clashes** between beam bars, column bars and hooks in the joint.
 - **Cover outdoors, in the ground, near the sea or for fire**, which has to be larger.
 - **Skin bars** of beams deeper than 900 mm. The page says when they are needed.
@@ -461,7 +478,7 @@ windforma analyze-frame \
   --drift-limit-pct 0.25 > frame-response.json
 ```
 
-Run `windforma analyze-frame --live-load 2.5 --roof-live-load 1 --wind-load-multiplier 2 --concrete-strength 40 --rebar-yield 400 --bar-centre 65 --column-bars 4` to reproduce the bundled tower; without the last option it leaves the columns out, without the last four it runs the same frame without any member design, and without all seven without load combinations. `--live-load` and `--wind-load-multiplier` go together, `--roof-live-load` defaults to zero and `--parking-or-assembly` keeps the factor of L at 1.0. `--concrete-strength`, `--rebar-yield` and `--bar-centre` go together and need the load combinations; `--stirrup-yield` defaults to the yield strength of the main bars, and has to be given when that is above 500 MPa. `--format history-csv` writes floor histories, `--format member-csv` writes the end forces of every column and beam, `--format combinations-csv` writes their load combinations, `--format beams-csv` the required reinforcement of every beam, `--format columns-csv` that of every column `--format joints-csv` the check of every beam-column joint, `--format beam-bars-csv` and `--format column-bars-csv` the bars placed in them, and `--format beam-cutoffs-csv` where the beam bars end. `--beam-bar`, `--column-bar` (D16 to D35) and `--tie-bar` (D10 to D16) set the bar sizes that Windforma otherwise chooses. `--column-bars`, from 2 to 12, needs the options of the beam design. `--require-within-limit` exits with status 2 when a story exceeds the drift limit. The workspace stores the command output unchanged, so both routes give byte-identical records for the same inputs on the same computer. Between computers the last digits can differ, and each analysis repeats its checks wherever it runs.
+Run `windforma analyze-frame --live-load 2.5 --roof-live-load 1 --wind-load-multiplier 2 --concrete-strength 40 --rebar-yield 400 --bar-centre 65 --column-bars 4` to reproduce the bundled tower; without the last option it leaves the columns out, without the last four it runs the same frame without any member design, and without all seven without load combinations. `--live-load` and `--wind-load-multiplier` go together, `--roof-live-load` defaults to zero and `--parking-or-assembly` keeps the factor of L at 1.0. `--concrete-strength`, `--rebar-yield` and `--bar-centre` go together and need the load combinations; `--stirrup-yield` defaults to the yield strength of the main bars, and has to be given when that is above 500 MPa. `--format history-csv` writes floor histories, `--format member-csv` writes the end forces of every column and beam, `--format drawings-dxf` writes the reinforcement drawings, `--format combinations-csv` writes their load combinations, `--format beams-csv` the required reinforcement of every beam, `--format columns-csv` that of every column `--format joints-csv` the check of every beam-column joint, `--format beam-bars-csv` and `--format column-bars-csv` the bars placed in them, and `--format beam-cutoffs-csv` where the beam bars end. `--beam-bar`, `--column-bar` (D16 to D35) and `--tie-bar` (D10 to D16) set the bar sizes that Windforma otherwise chooses. `--column-bars`, from 2 to 12, needs the options of the beam design. `--require-within-limit` exits with status 2 when a story exceeds the drift limit. The workspace stores the command output unchanged, so both routes give byte-identical records for the same inputs on the same computer. Between computers the last digits can differ, and each analysis repeats its checks wherever it runs.
 
 ## Assumptions and limits
 

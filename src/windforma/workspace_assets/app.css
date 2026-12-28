@@ -795,6 +795,29 @@ a.card:hover { border-color: var(--accent); box-shadow: var(--shadow-2); transfo
 .layout-figure .layout-run { stroke: var(--series-1); stroke-width: 2.6; stroke-linecap: round; }
 .layout-figure .layout-length { font-size: 11.5px; font-weight: 500; }
 .layout-side { margin: 0 0 1rem; }
+.drawing-tools { display: flex; flex-wrap: wrap; align-items: end; gap: .8rem 1.5rem; margin: 0 0 1rem; }
+.drawing-tools > label:first-child { flex: 1 1 20rem; max-width: 34rem; }
+.drawing-tools select { width: 100%; }
+.drawing { margin: 0 0 1rem; }
+.drawing[hidden] { display: none; }
+.drawing figcaption { padding: .9rem 1.1rem 0; }
+.drawing ul { margin: 0; padding: .2rem 1.1rem 1rem 2.2rem; color: var(--text-2); font-size: .86rem; }
+.drawing-views { display: flex; flex-wrap: wrap; align-items: center; justify-content: safe center; gap: 1rem 2.5rem; padding: .8rem 1.1rem; }
+.drawing-views svg { display: block; flex: none; }
+.drawing-views .is-plan-plan { width: min(100%, 40rem); min-width: 30rem; }
+.drawing-views .is-beam-elevation { width: 100%; min-width: 48rem; }
+.drawing-views .is-beam-sections { width: min(100%, 44rem); min-width: 34rem; }
+.drawing-views .is-column-elevation { height: 40rem; }
+.drawing-views .is-column-section { width: 22rem; }
+.drawing-views text { fill: var(--text); font-weight: 500; font-variant-numeric: tabular-nums; }
+.drawing-views a text { fill: var(--accent); font-weight: 700; }
+.drawing-views a:hover text { text-decoration: underline; }
+.drawing-views line, .drawing-views polyline, .drawing-views polygon { fill: none; vector-effect: non-scaling-stroke; }
+.drawing-views .draw-concrete { stroke: var(--text-3); stroke-width: 1; }
+.drawing-views .draw-bar { stroke: var(--series-1); stroke-width: 2.2; }
+.drawing-views .draw-dot { fill: var(--series-1); }
+.drawing-views .draw-tie { stroke: var(--series-2); stroke-width: 1.3; }
+.drawing-views .draw-dimension { stroke: var(--text-2); stroke-width: 1; }
 .bar-layout h3 { margin: 1.2rem 0 .5rem; }
 .bar-layout th small { display: block; font-weight: 400; }
 .joint-figure .joint-total { fill: var(--text); font-weight: 650; }
@@ -1140,6 +1163,12 @@ button[aria-busy="true"] { opacity: .75; cursor: progress; }
   .joint-overview { grid-template-columns: 90mm minmax(0, 1fr); }
   .layout-overview { break-inside: avoid; }
   .layout-figure svg { max-height: 62mm; }
+  .drawings:has([data-drawing-print]:checked) .drawing[hidden] { display: block !important; }
+  .drawing-views svg { min-width: 0 !important; }
+  .drawing-views .is-plan-plan { width: 102mm; }
+  .drawing-views .is-beam-sections { width: 74mm; }
+  .drawing-views .is-column-elevation { height: 92mm; }
+  .drawing-views .is-column-section { width: 52mm; }
   .chart-card { margin: 0; padding: .7rem .8rem; }
   .chart-plot { height: 42mm; }
   .chart-plot.is-tall { height: 74mm; }

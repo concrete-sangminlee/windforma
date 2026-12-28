@@ -88,6 +88,7 @@ from .workspace_wind_record import record_form
 from .workspace_yplus import wall_range_form
 
 
+DOWNLOAD_TYPES = {"json": "application/json", "csv": "text/csv", "dxf": "image/vnd.dxf"}
 REPORTS = (
     ("stl-summary.json", "STL building"),
     ("abl-summary.json", "Empty atmospheric boundary layer"),
@@ -1929,12 +1930,12 @@ class WorkspaceHandler(BaseHTTPRequestHandler):
 
             data = design_csv(report["members"]["columns"], report[workspace_joint_design.KEY]).encode()
         elif workspace_bar_layout.holds(report, filename):
-            data = workspace_bar_layout.csv_of(report, filename).encode()
+            data = workspace_bar_layout.content_of(report, filename).encode()
         elif filename in workspace_frame.INPUT_HASHES:
             data = inputs(filename)
         else:
             raise ValueError("Unknown frame analysis file.")
-        mime = "text/csv" if filename.endswith(".csv") else "application/json"
+        mime = DOWNLOAD_TYPES[filename.rsplit(".", 1)[1]]
         self.send_content(data, mime + "; charset=utf-8", 200, attachment=filename)
 
     @staticmethod
@@ -2046,12 +2047,12 @@ class WorkspaceHandler(BaseHTTPRequestHandler):
             elif filename == workspace_joint_design.FILE and workspace_joint_design.present(summary):
                 data = joint_csv(summary).encode()
             elif workspace_bar_layout.holds(summary, filename):
-                data = workspace_bar_layout.csv_of(summary, filename).encode()
+                data = workspace_bar_layout.content_of(summary, filename).encode()
             else:
                 data = sources[filename].read_bytes()
                 if sha256(data).hexdigest() != summary["sha256"]["model"]:
                     raise ValueError("A saved suite file differs from its verification fingerprint.")
-            mime = {"json": "application/json", "csv": "text/csv"}[filename.rsplit(".", 1)[1]]
+            mime = DOWNLOAD_TYPES[filename.rsplit(".", 1)[1]]
             self.send_content(data, mime + "; charset=utf-8", 200, attachment=filename)
             return
         if query:
@@ -2243,14 +2244,14 @@ class WorkspaceHandler(BaseHTTPRequestHandler):
                 elif filename == workspace_joint_design.FILE and workspace_joint_design.present(report):
                     data = joint_csv(report).encode()
                 elif workspace_bar_layout.holds(report, filename):
-                    data = workspace_bar_layout.csv_of(report, filename).encode()
+                    data = workspace_bar_layout.content_of(report, filename).encode()
                 elif filename == spectrum.MODEL:
                     data = model.read_bytes()
                     if sha256(data).hexdigest() != report["sha256"]["model"]:
                         raise ValueError("A saved response spectrum file differs from its verification fingerprint.")
                 else:
                     raise ValueError("Unknown response spectrum file.")
-                mime = {"json": "application/json", "csv": "text/csv"}[filename.rsplit(".", 1)[1]]
+                mime = DOWNLOAD_TYPES[filename.rsplit(".", 1)[1]]
                 self.send_content(data, mime + "; charset=utf-8", 200, attachment=filename)
                 return
             if query:

@@ -489,7 +489,7 @@ def beam_anchorage(geometry: dict, block: dict, rows: list) -> dict:
 
 
 def beam_part(beams: list, columns: list, block: dict, joint_block: dict, choices: dict, span=None) -> tuple:
-    from . import rc_cutoffs
+    from . import rc_cutoffs, rc_marks
 
     best, chosen = beam_layout(beams, columns, block, joint_block, choices, span)
     geometry, rows = best["geometry"], best["rows"]
@@ -535,7 +535,8 @@ def beam_part(beams: list, columns: list, block: dict, joint_block: dict, choice
                                                     "crack_spacing_limit_mm", "crack_bars")},
         "cover_adequate": geometry["cover_adequate"], "hook_fits": best["hook_fits"],
         "hoop_zone_mm": rules["hoop_zone_length_mm"] if rules else None, "skin_bars_needed": section["depth_mm"] > SKIN_DEPTH_MM,
-        "anchorage": anchorage, **({"cutoffs": summary} if whole else {}),
+        "anchorage": anchorage, **({"cutoffs": summary, rc_marks.KEY: rc_marks.beam_marks(
+            span, block, geometry, rows, anchorage, joint_groups(columns, beams))} if whole else {}),
         "counts": {"beams": len(rows), "not_arranged": len(rows) - len(known),
                    "two_layers": sum(1 for row in known if any(len(face["layers"]) > 1 for sides in row["faces"].values()
                                                                for face in sides.values())),
@@ -749,6 +750,8 @@ def column_rows(columns: list, block: dict, state: dict, joint_block: dict, weak
 
 def design(columns: list, beams: list, model: dict, beam_block: dict, joint_block: dict, heights: list, column_block=None,
            axial=None, shaken=None, choices=None, span=None) -> dict:
+    from . import rc_marks
+
     choices = read_choices(choices)
     materials = beam_block["inputs"]
     beam, worst = beam_part(beams, columns, beam_block, joint_block, choices, span)
@@ -791,6 +794,7 @@ def design(columns: list, beams: list, model: dict, beam_block: dict, joint_bloc
                              "above_splice_ratio": sum(entry["above_splice_ratio"] * (len(rows) // len(stories)) for entry in stories),
                              "ties_too_close": sum(1 for row in rows if not wide_enough(row["ties"], COLUMN_ZONES))},
                   "columns": rows, "stories": stories, "adequate": all(row["adequate"] for row in rows)}
+        column[rc_marks.KEY] = rc_marks.column_marks(columns, column, heights, model["beam_depth_m"], system)
         if not raise_tie or choices["tie_bar"] or all(tie_from.get(story) == name for story, name in raise_tie.items()):
             break
         tie_from = {**tie_from, **raise_tie}
