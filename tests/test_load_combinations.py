@@ -140,8 +140,8 @@ class EnvelopeTests(unittest.TestCase):
         dead = {"columns": [[-100.0, 2.0]], "beams": [[30.0]]}
         nothing = {"columns": [[0.0, 0.0]], "beams": [[0.0]]}
         seismic = {"columns": np.array([[40.0, 5.0]]), "beams": np.array([[10.0]])}
-        old = envelopes({"cases": {DEAD: dead, LIVE: nothing, ROOF_LIVE: nothing}}, seismic, 0.5)
-        same = envelopes({"cases": {DEAD: dead, DEAD_STAGED: dead, LIVE: nothing, ROOF_LIVE: nothing}}, seismic, 0.5)
+        old = envelopes({"live_load_factor": 0.5, "cases": {DEAD: dead, LIVE: nothing, ROOF_LIVE: nothing}}, seismic)
+        same = envelopes({"live_load_factor": 0.5, "cases": {DEAD: dead, DEAD_STAGED: dead, LIVE: nothing, ROOF_LIVE: nothing}}, seismic)
         for kind in ("columns", "beams"):
             self.assertNotIn(DEAD_STAGED, old[kind]["cases"])
             np.testing.assert_array_equal(old[kind]["high"], same[kind]["high"])
@@ -157,7 +157,7 @@ class EnvelopeTests(unittest.TestCase):
                                LIVE: {"columns": np.zeros((2, 2)).tolist(), "beams": [[0.0]]},
                                ROOF_LIVE: {"columns": np.zeros((2, 2)).tolist(), "beams": [[0.0]]}}}
             seismic = {"columns": np.array([[40.0, 5.0], [40.0, 5.0]]), "beams": np.array([[0.0]])}
-            table = envelopes(block, seismic, 0.5)["columns"]
+            table = envelopes({"live_load_factor": 0.5, **block}, seismic)["columns"]
             names = ("axial_n", "shear_x_n")
             pushed = entry(table, names, [0, 1], ("axial_n",), "low")
             self.assertEqual((pushed["member"], pushed["combination"], pushed["sense"]), (0, "1.7-5", "smallest"))

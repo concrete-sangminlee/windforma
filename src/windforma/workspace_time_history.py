@@ -15,7 +15,7 @@ from tempfile import TemporaryDirectory
 from threading import Event, Thread, Timer
 from urllib.parse import urlencode
 
-from . import workspace_bar_layout, workspace_beam_design, workspace_column_design
+from . import workspace_bar_layout, workspace_beam_design, workspace_column_design, workspace_snow
 from .analysis_progress import GUST_STAGES, PROGRESS, ground_stages, suite_stages
 from .frame_analysis import MAX_LINES, element_count
 from .progress import PREFIX, VARIABLE
@@ -101,7 +101,7 @@ SITE_VARIANTS = {"s4-stiff": ("s4", STIFF_DEEP), "s5-unclear": ("s5", UNCLEAR_DE
 SITE_FIELDS = ("site_zone", "site_class", "site_map")
 FIELD_NAMES = tuple(key for key, *_ in (*BUILDING, *FRAME, *MOTION, *DESIGN)) + SITE_FIELDS + (
     "motion", "orientation", "suite_scaling", "design_system", "seismic_class", "damping", "gravity", "gravity_factor", "drift_limit",
-    "live_load", "roof_live_load", "parking_or_assembly", *workspace_beam_design.NAMES, *workspace_column_design.NAMES,
+    "live_load", "roof_live_load", "parking_or_assembly", *workspace_snow.NAMES, *workspace_beam_design.NAMES, *workspace_column_design.NAMES,
     *workspace_bar_layout.NAMES)
 DESIGN_REQUIRED = ("design_sds", "design_sd1", "design_long_period")
 RECORDS_ONLY = ("scaling_lower", "scaling_upper", "scaling_level", "damping")
@@ -278,6 +278,7 @@ def setup_form(token, values=None, error=""):
           {field(values, "roof_live_load", "Roof live load (kN/m²)", "", "optional")}
           <label class="check-row"><input type="checkbox" name="parking_or_assembly" value="yes"{parking}>Parking or
             public assembly</label></div>
+        {workspace_snow.fields(values)}
         <p class="path">For a reinforced concrete frame Windforma can also size the steel of every beam for these
         combinations, by KDS 14 20 20 and KDS 14 20 22: the main bars at the top and the bottom, and the stirrups. For
         the intermediate moment frame it adds the beam rules of KDS 14 20 80, 4.3. Enter the strengths from your drawings
@@ -525,6 +526,7 @@ def design_choice(values):
 
 
 def gravity_choice(values, design):
+    snow = workspace_snow.options(values, bool(values.get("live_load", "").strip()))
     live, roof = values.get("live_load", "").strip(), values.get("roof_live_load", "").strip()
     if not live:
         if roof or values.get("parking_or_assembly"):
@@ -537,7 +539,7 @@ def gravity_choice(values, design):
     options = ["--live-load", str(loads_number(values, "live_load", "live load"))]
     if roof:
         options += ["--roof-live-load", str(loads_number(values, "roof_live_load", "roof live load"))]
-    return options + (["--parking-or-assembly"] if values.get("parking_or_assembly") == "yes" else [])
+    return options + (["--parking-or-assembly"] if values.get("parking_or_assembly") == "yes" else []) + snow
 
 
 def loads_number(values, key, label):

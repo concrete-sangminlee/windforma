@@ -21,10 +21,10 @@ EQUATIONS = {"1.7-3W": "1.7-3"}
 
 
 def read_inputs(values) -> dict:
-    if not isinstance(values, dict) or set(values) != set(INPUTS):
+    if not isinstance(values, dict) or set(values) - {load_combinations.SNOW} != set(INPUTS):
         raise ValueError("Load combinations with wind need the live load, the roof live load, whether the floors are parking "
                          "or public assembly, and the multiplier that turns the CFD loads into the design wind load")
-    gravity = load_combinations.read_gravity({key: values[key] for key in load_combinations.INPUTS})
+    gravity = load_combinations.read_gravity({key: value for key, value in values.items() if key != MULTIPLIER})
     multiplier = values[MULTIPLIER]
     if type(multiplier) not in (int, float) or not isfinite(multiplier) or multiplier <= 0:
         raise ValueError("The multiplier of the CFD wind loads must be a finite number above zero")
@@ -48,8 +48,7 @@ def wind_forces(members: dict):
 def envelope(members: dict, gravity: dict, multiplier: float):
     columns, beams = wind_forces(members)
     wind = {"columns": multiplier * columns, "beams": multiplier * beams}
-    table = load_combinations.envelopes(gravity, dict.fromkeys(("columns", "beams")), gravity["live_load_factor"], COMBINATIONS,
-                                        {WIND: wind})
+    table = load_combinations.envelopes(gravity, dict.fromkeys(("columns", "beams")), COMBINATIONS, {WIND: wind})
     return wind, table
 
 
@@ -59,9 +58,7 @@ def design_block(members: dict, gravity: dict, multiplier: float) -> dict:
     return {
         "code": load_combinations.CODE, "clause": load_combinations.CLAUSE, "live_load_factor": live,
         "reduced_live_limit_kn_m2": load_combinations.REDUCED_LIVE_LIMIT_KN_M2, MULTIPLIER: multiplier, "wind": SOURCE,
-        "combinations": [{"equation": name, "clause_equation": EQUATIONS.get(name, name), "factors": terms,
-                          "formula": load_combinations.formula(terms)}
-                         for name, terms in load_combinations.factors(live, COMBINATIONS)],
+        "combinations": load_combinations.rows_of(load_combinations.combinations_of(gravity, COMBINATIONS), EQUATIONS),
         "stories": load_combinations.story_rows(members, table),
     }
 
@@ -74,7 +71,7 @@ def beam_inputs(members: dict, gravity: dict, multiplier: float, model: dict, to
     columns, beams = wind_forces(members)
     cases = {case: np.array(gravity["cases"][case]["beams"]) for case in load_combinations.STORED if case in gravity["cases"]}
     cases[WIND] = multiplier * beams
-    combos = load_combinations.factors(gravity["live_load_factor"], COMBINATIONS)
+    combos = load_combinations.combinations_of(gravity, COMBINATIONS)
     pressed = {case: np.array(gravity["cases"][case]["columns"]) for case in load_combinations.STORED if case in gravity["cases"]}
     pressed[WIND] = multiplier * columns
     return {"cases": cases, "totals": totals, "combos": combos, "seismic": None,
@@ -97,7 +94,7 @@ def column_design(members: dict, gravity: dict, multiplier: float, model: dict, 
     columns, _ = wind_forces(members)
     cases = {case: np.array(gravity["cases"][case]["columns"]) for case in load_combinations.STORED if case in gravity["cases"]}
     cases[WIND] = multiplier * columns
-    combos = load_combinations.factors(gravity["live_load_factor"], COMBINATIONS)
+    combos = load_combinations.combinations_of(gravity, COMBINATIONS)
     return rc_columns.design(members["columns"], model, materials, bars, cases, combos, frame_state)
 
 

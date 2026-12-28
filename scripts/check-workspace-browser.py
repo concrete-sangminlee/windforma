@@ -1114,6 +1114,23 @@ def check_seismic_beam_run(page, output: Path, *, accessibility: bool) -> None:
                       "seismic_beam_strength_relative": report["errors"]["beam_design_strength_relative"]}))
 
 
+def check_snow(page, path: Path) -> None:
+    load = 0.7 * 1.0 * 1.2 * 1.1 * 3
+    section = " ".join(page.get_by_role("region", name="Member forces with gravity loads").inner_text().split())
+    assert f"Snow S is {load:.2f} kN/m² on the roof" in section and "1.2D + 1.6S + 0.5L" in section and "1.2D + 1.0E + 0.5L + 0.2S" in section
+    with path.open(newline="") as handle:
+        for row in csv.DictReader(handle):
+            live, roof, snow, shaken = (float(row[key]) for key in ("live", "roof_live", "snow", "seismic_design"))
+            dead, staged = dead_range(row)
+            size = max(abs(dead), abs(staged), abs(live), abs(snow), shaken, 1.0)
+            assert abs(snow - load * roof) <= 1e-9 * size, row
+            for name, terms, push in (("1.7-2S", (1.6 * live, 0.5 * snow), 0.0), ("1.7-3S", (1.6 * snow, 0.5 * live), 0.0),
+                                      ("1.7-5", (0.5 * live, 0.2 * snow), shaken)):
+                high = 1.2 * dead + push + sum(max(term, 0.0) for term in terms)
+                low = 1.2 * staged - push + sum(min(term, 0.0) for term in terms)
+                assert abs(float(row[f"{name}_largest"]) - high) <= 1e-9 * size and abs(float(row[f"{name}_smallest"]) - low) <= 1e-9 * size, row
+
+
 def check_special_frame_run(page, output: Path, *, accessibility: bool) -> None:
     page.goto(re.sub(r"/response-spectrum.*", "/time-history", page.url))
     page.get_by_label("Record source").select_option("spectrum")
@@ -1126,18 +1143,28 @@ def check_special_frame_run(page, output: Path, *, accessibility: bool) -> None:
     for label, value in (("Live load of the floors (kN/m², optional)", "2.5"), ("Roof live load (kN/m²)", "1"),
                          ("Concrete strength f_ck (MPa, optional)", "40"), ("Yield strength of the main bars f_y (MPa)", "400"),
                          ("Yield strength of the stirrups f_yt (MPa)", "400"), ("Concrete face to centre of the main bars (mm)", "65"),
-                         ("Main bars along each column face, corners included (optional)", "4")):
+                         ("Main bars along each column face, corners included (optional)", "4"),
+                         ("Ground snow load (kN/m², optional)", "3")):
         page.get_by_label(label).fill(value)
+    with page.expect_response(lambda r: r.request.method == "POST" and r.url.endswith("/time-history")) as refused:
+        page.get_by_role("button", name="Run analysis").click()
+    assert refused.value.status == 422 and "Importance of the building: choose one" in page.get_by_role("alert").inner_text()
+    assert page.get_by_label("Ground snow load (kN/m², optional)").input_value() == "3"
+    page.get_by_label("Importance of the building").select_option("1")
+    page.get_by_label("Building below the roof").select_option("no")
     page.get_by_role("button", name="Run analysis").click(no_wait_after=True)
     page.wait_for_url(re.compile(r"/response-spectrum\?result=[0-9a-f]{64}$"), timeout=180000)
     page.get_by_text("All verification checks passed", exact=True).wait_for()
-    files = download_files(page, output, "special-frame", (("Analysis record", "response-spectrum.json"), ("Building model", "building.json")))
+    files = download_files(page, output, "special-frame", (
+        ("Analysis record", "response-spectrum.json"), ("Building model", "building.json"),
+        ("Member forces with gravity load combinations", "load-combinations.csv")))
+    check_snow(page, files["load-combinations.csv"])
     report = json.loads(files["response-spectrum.json"].read_bytes())
     ends, stood, cuts = download_bars(page)
     args = [sys.executable, "-m", "windforma", "analyze-response-spectrum", "--model", files["building.json"], "--design-sds", "0.5",
             "--design-sd1", "0.3", "--design-long-period", "5", "--drift-limit-pct", "1.5", "--design-system", "rc-special-moment-frame",
             "--seismic-class", "i", "--live-load", "2.5", "--roof-live-load", "1", "--concrete-strength", "40", "--rebar-yield", "400",
-            "--stirrup-yield", "400", "--bar-centre", "65", "--column-bars", "4"]
+            "--stirrup-yield", "400", "--bar-centre", "65", "--column-bars", "4", "--ground-snow", "3", "--importance", "1", "--unheated"]
     assert subprocess.check_output([*args, "--format", "beam-bars-csv"]) == ends
     check_cutoffs(page, report, cuts, ends)
     block = report["bar_layout"]

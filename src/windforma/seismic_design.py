@@ -81,7 +81,7 @@ def beam_inputs(report: dict, model: dict, totals: dict, frame_state: dict) -> d
     seismic, _ = load_combinations.seismic_forces(report, members["force_factor"], members["torsion"] == AMPLIFIED_PART,
                                                   members[CATEGORY_KEY])
     cases = {case: np.array(gravity["cases"][case]["beams"]) for case in load_combinations.STORED if case in gravity["cases"]}
-    combos = load_combinations.factors(design[load_combinations.DESIGN_KEY]["live_load_factor"])
+    combos = load_combinations.combinations_of(report[load_combinations.KEY])
     columns, lateral = column_forces(report)
     raises = joint_moments.raises(report[MEMBERS_KEY]["columns"], report[MEMBERS_KEY]["beams"], columns, combos, frame_state, model,
                                   lateral)
@@ -126,7 +126,7 @@ def column_forces(report: dict) -> tuple:
 def column_design(report: dict, model: dict, materials: dict, bars: int, frame_state: dict) -> dict:
     design = report[KEY]
     cases, lateral = column_forces(report)
-    combos = load_combinations.factors(design[load_combinations.DESIGN_KEY]["live_load_factor"])
+    combos = load_combinations.combinations_of(report[load_combinations.KEY])
     return rc_columns.design(report[MEMBERS_KEY]["columns"], model, materials, bars, cases, combos, frame_state,
                              lateral, beam_rules(design["system"]["key"]))
 
@@ -137,7 +137,7 @@ def add_column_design(report: dict, model: dict, materials: dict, bars: int, fra
 
 def joint_design(report: dict, model: dict, frame_state: dict) -> dict:
     cases, lateral = column_forces(report)
-    combos = load_combinations.factors(report[KEY][load_combinations.DESIGN_KEY]["live_load_factor"])
+    combos = load_combinations.combinations_of(report[load_combinations.KEY])
     members = report[MEMBERS_KEY]
     return rc_joints.design(members["columns"], members["beams"], model, report[rc_beams.KEY], frame_state["heights_m"],
                             report.get(rc_columns.KEY), rc_columns.axial_range(cases, combos, lateral), report[KEY]["directions"])
@@ -149,7 +149,7 @@ def add_joint_design(report: dict, model: dict, frame_state: dict) -> None:
 
 def bar_layout(report: dict, model: dict, frame_state: dict, choices, frame=None) -> tuple:
     cases, lateral = column_forces(report)
-    combos = load_combinations.factors(report[KEY][load_combinations.DESIGN_KEY]["live_load_factor"])
+    combos = load_combinations.combinations_of(report[load_combinations.KEY])
     members, span = report[MEMBERS_KEY], None
     if frame is not None:
         loads = report[load_combinations.KEY]["floor_load_n_m2"]

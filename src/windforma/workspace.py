@@ -1254,7 +1254,7 @@ class WorkspaceHandler(BaseHTTPRequestHandler):
             body = self.read_post_body(limit)
             if body is None:
                 return
-            fields = {"/building-response": project_response.MAX_NODES + 10, "/frame-analysis": project_response.MAX_NODES + 31, "/new": 24, "/new-tower": len(STL_SETUP_FIELDS) + 2, CLADDING_SETUP_PATH: FIELD_LIMIT, ROOF_SETUP_PATH: FIELD_LIMIT}.get(self.path, 16)
+            fields = {"/building-response": project_response.MAX_NODES + 10, "/frame-analysis": project_response.MAX_NODES + 35, "/new": 24, "/new-tower": len(STL_SETUP_FIELDS) + 2, CLADDING_SETUP_PATH: FIELD_LIMIT, ROOF_SETUP_PATH: FIELD_LIMIT}.get(self.path, 16)
             query = parse_qs(body.decode("utf-8"), errors="strict", max_num_fields=fields,
                              keep_blank_values=True)
             if any(len(items) != 1 for items in query.values()):

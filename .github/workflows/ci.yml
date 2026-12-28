@@ -408,6 +408,7 @@ jobs:
           python -m unittest discover -s tests -p test_rc_cutoffs.py -v
           python -m unittest discover -s tests -p test_rc_special.py -v
           python -m unittest discover -s tests -p test_rc_drawings.py -v
+          python -m unittest discover -s tests -p test_snow_load.py -v
       - name: Solve matched scenes and verify exported structural loads in OpenSees through the browser
         run: |
           python scripts/check-workspace-browser.py runs/ci-workspace \

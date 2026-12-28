@@ -4,7 +4,7 @@ import csv
 from io import StringIO
 from math import isfinite
 
-from . import member_forces
+from . import member_forces, snow_load
 from .member_forces import (
     BEAM_FORCES, BEAM_MOMENTS, COLUMN_FORCES, COLUMN_MOMENTS, COLUMN_SHEARS, TIE_RELATIVE, beam_length, first_largest,
     first_largest_along,
@@ -23,13 +23,15 @@ SEGMENTS = 16
 PATTERN = 7
 INPUTS = ("live_load_kn_m2", "roof_live_load_kn_m2", "parking_or_assembly")
 DEAD, LIVE, ROOF_LIVE, SEISMIC, WIND = "dead", "live", "roof_live", "seismic", "wind"
+SNOW = snow_load.KEY
 CASES = (DEAD, LIVE, ROOF_LIVE)
 DEAD_STAGED = "dead_staged"
-STORED = (DEAD, DEAD_STAGED, LIVE, ROOF_LIVE)
+STORED = (DEAD, DEAD_STAGED, LIVE, ROOF_LIVE, SNOW)
 STAGES = "dead_load_also_placed_floor_by_floor_on_the_frame_built_so_far"
 REDUCED_LIVE_LIMIT_KN_M2 = 5.0
 REDUCED_LIVE_FACTOR = 0.5
-REDUCIBLE = ("1.7-3", "1.7-4", "1.7-5")
+REDUCIBLE = ("1.7-3", "1.7-4", "1.7-5", "1.7-3S", "1.7-4S")
+SNOW_WITH_EARTHQUAKE = 0.2
 COMBINATIONS = (
     ("1.7-1", {DEAD: 1.4}),
     ("1.7-2", {DEAD: 1.2, LIVE: 1.6, ROOF_LIVE: 0.5}),
@@ -37,11 +39,11 @@ COMBINATIONS = (
     ("1.7-5", {DEAD: 1.2, SEISMIC: 1.0, LIVE: 1.0}),
     ("1.7-7", {DEAD: 0.9, SEISMIC: 1.0}),
 )
-SYMBOLS = {DEAD: "D", LIVE: "L", ROOF_LIVE: "Lr", SEISMIC: "E", WIND: "W"}
+SYMBOLS = {DEAD: "D", LIVE: "L", ROOF_LIVE: "Lr", SEISMIC: "E", WIND: "W", SNOW: "S"}
 
 
 def read_gravity(values) -> dict:
-    if not isinstance(values, dict) or set(values) != set(INPUTS):
+    if not isinstance(values, dict) or set(values) - {SNOW} != set(INPUTS):
         raise ValueError("Load combinations need the live load, the roof live load and whether the floors are parking or "
                          "public assembly")
     loads = [values[key] for key in INPUTS[:2]]
@@ -50,7 +52,8 @@ def read_gravity(values) -> dict:
     if type(values["parking_or_assembly"]) is not bool:
         raise ValueError("State whether the floors are parking or public assembly as true or false")
     return {"live_load_kn_m2": float(loads[0]), "roof_live_load_kn_m2": float(loads[1]),
-            "parking_or_assembly": values["parking_or_assembly"]}
+            "parking_or_assembly": values["parking_or_assembly"],
+            **({SNOW: snow_load.read_inputs(values[SNOW])} if SNOW in values else {})}
 
 
 def live_factor(gravity: dict) -> float:
@@ -63,6 +66,28 @@ def factors(live: float, combinations=COMBINATIONS) -> list:
             for name, terms in combinations]
 
 
+def with_snow(combinations) -> tuple:
+    result = []
+    for name, terms in combinations:
+        result.append((name, {**terms, SNOW: SNOW_WITH_EARTHQUAKE} if SEISMIC in terms and LIVE in terms else terms))
+        if ROOF_LIVE in terms:
+            result.append((f"{name}S", {SNOW if case == ROOF_LIVE else case: value for case, value in terms.items()}))
+    return tuple(result)
+
+
+def combinations_of(block: dict, combinations=COMBINATIONS) -> list:
+    return factors(block["live_load_factor"], with_snow(combinations) if SNOW in block["cases"] else combinations)
+
+
+def rows_of(combos: list, names: dict | None = None) -> list:
+    rows = []
+    for name, terms in combos:
+        source = (names or {}).get(name.removesuffix("S"), name.removesuffix("S"))
+        rows.append({"equation": name, **({"clause_equation": source} if names is not None or source != name else {}),
+                     "factors": terms, "formula": formula(terms)})
+    return rows
+
+
 def formula(terms: dict) -> str:
     return " + ".join(f"{factor:.1f}{SYMBOLS[case]}" for case, factor in terms.items())
 
@@ -70,10 +95,12 @@ def formula(terms: dict) -> str:
 def floor_loads(frame, gravity: dict) -> dict:
     area = frame.plan[0] * frame.plan[1]
     count = len(frame.zs)
+    snow = {} if SNOW not in gravity else {
+        SNOW: [0.0] * (count - 1) + [snow_load.flat_roof(gravity[SNOW])["roof_snow_kn_m2"] * 1000.0]}
     return {
         DEAD: [mass * GRAVITY_M_S2 / area for mass in frame.masses],
         LIVE: [gravity["live_load_kn_m2"] * 1000.0] * (count - 1) + [0.0],
-        ROOF_LIVE: [0.0] * (count - 1) + [gravity["roof_live_load_kn_m2"] * 1000.0],
+        ROOF_LIVE: [0.0] * (count - 1) + [gravity["roof_live_load_kn_m2"] * 1000.0], **snow,
     }
 
 
@@ -123,7 +150,7 @@ def beam_totals(frame, loads: dict) -> dict:
 
     depths = tributary(frame)
     step = np.array([beam_length(frame, i, j, direction) / SEGMENTS for _, _, i, j, direction in frame.beams])
-    totals = {case: intensities(frame, depths, loads[case]).sum(axis=1) * step for case in CASES}
+    totals = {case: intensities(frame, depths, loads[case]).sum(axis=1) * step for case in loads}
     return {**totals, DEAD_STAGED: totals[DEAD]}
 
 
@@ -213,7 +240,7 @@ def gravity_forces(ops, frame, gravity: dict) -> dict:
     loads = floor_loads(frame, gravity)
     cases, totals, worst = {}, {}, 0.0
     step = [beam_length(frame, i, j, direction) / SEGMENTS for _, _, i, j, direction in frame.beams]
-    for case in CASES:
+    for case in loads:
         intensity = intensities(frame, depths, loads[case])
         totals[case] = float(sum(row.sum() * length for row, length in zip(intensity, step, strict=True)))
         if totals[case] > 0:
@@ -231,7 +258,8 @@ def gravity_forces(ops, frame, gravity: dict) -> dict:
         "code": CODE, "clause": CLAUSE, "method": METHOD, "construction": STAGES, "slab_distribution": SLABS,
         "segments_per_beam": SEGMENTS,
         "inputs": gravity, "live_load_factor": live_factor(gravity),
-        "floor_load_n_m2": {case: [float(value) for value in loads[case]] for case in CASES},
+        **({"snow_load": snow_load.flat_roof(gravity[SNOW])} if SNOW in gravity else {}),
+        "floor_load_n_m2": {case: [float(value) for value in loads[case]] for case in loads},
         "total_load_n": totals, "cases": cases, "equilibrium_relative": worst,
     }
 
@@ -266,14 +294,14 @@ def extremes(cases: dict, seismic, terms: dict):
     return high, low
 
 
-def envelopes(block: dict, seismic: dict, live: float, combinations=COMBINATIONS, others=None) -> dict:
+def envelopes(block: dict, seismic: dict, combinations=COMBINATIONS, others=None) -> dict:
     import numpy as np
 
     table = {}
     for kind in ("columns", "beams"):
         cases = {case: np.array(block["cases"][case][kind]) for case in STORED if case in block["cases"]}
         cases.update({case: values[kind] for case, values in (others or {}).items()})
-        rows = [(name, *extremes(cases, seismic[kind], terms)) for name, terms in factors(live, combinations)]
+        rows = [(name, *extremes(cases, seismic[kind], terms)) for name, terms in combinations_of(block, combinations)]
         highs, lows = np.array([row[1] for row in rows]), np.array([row[2] for row in rows])
         table[kind] = {"cases": cases, "seismic": seismic[kind], "combinations": rows,
                        "high": highs.max(axis=0), "high_by": first_largest_along(highs),
@@ -328,11 +356,11 @@ def design_block(report: dict, design_factors: dict, amplified: bool, category: 
     block = report[KEY]
     seismic, rule = seismic_forces(report, design_factors, amplified, category)
     live = block["live_load_factor"]
-    table = envelopes(block, seismic, live)
+    table = envelopes(block, seismic)
     return {
         "code": CODE, "clause": CLAUSE, "required_by": SEISMIC_CLAUSE, "live_load_factor": live,
         "reduced_live_limit_kn_m2": REDUCED_LIVE_LIMIT_KN_M2, "seismic_rule": rule,
-        "combinations": [{"equation": name, "factors": terms, "formula": formula(terms)} for name, terms in factors(live)],
+        "combinations": rows_of(combinations_of(block)),
         "stories": story_rows(report[member_forces.KEY], table),
     }
 
@@ -363,6 +391,6 @@ def combination_csv(report: dict, design: dict) -> str:
     seismic, _ = seismic_forces(report, members_design["force_factor"],
                                 members_design["torsion"] == member_forces.AMPLIFIED_PART,
                                 members_design["seismic_design_category"])
-    table = envelopes(report[KEY], seismic, combos["live_load_factor"])
+    table = envelopes(report[KEY], seismic)
     return csv_text(report[member_forces.KEY], table, [row["equation"] for row in combos["combinations"]], "seismic_design",
                     seismic)

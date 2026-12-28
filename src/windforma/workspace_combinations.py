@@ -2,7 +2,8 @@
 
 from html import escape
 
-from .load_combinations import CASES, DEAD, DESIGN_KEY, KEY, LIVE, REDUCED_LIVE_FACTOR, ROOF_LIVE
+from . import workspace_snow
+from .load_combinations import DEAD, DESIGN_KEY, KEY, LIVE, REDUCED_LIVE_FACTOR, ROOF_LIVE, SNOW
 from .member_forces import KEY as MEMBERS_KEY
 from .seismic_design import KEY as SEISMIC_KEY
 
@@ -12,7 +13,7 @@ QUANTITIES = (("columns", "compression_n", "Column compression", "kN"), ("column
               ("columns", "moment_nm", "Column moment", "kN·m"), ("columns", "shear_n", "Column shear", "kN"),
               ("beams", "end_moment_nm", "Beam end moment", "kN·m"), ("beams", "midspan_moment_nm", "Beam midspan moment", "kN·m"),
               ("beams", "shear_n", "Beam shear", "kN"))
-CASE_NAMES = {DEAD: "Dead load D", LIVE: "Live load L", ROOF_LIVE: "Roof live load Lr"}
+CASE_NAMES = {DEAD: "Dead load D", LIVE: "Live load L", ROOF_LIVE: "Roof live load Lr", SNOW: "Snow S"}
 
 
 def block(report):
@@ -46,12 +47,16 @@ def governed(combos, equation):
             if any(row[kind][quantity] and row[kind][quantity]["combination"] == equation for row in combos["stories"])]
 
 
+def equation(combos, name):
+    return next(row.get("clause_equation", name) for row in combos["combinations"] if row["equation"] == name)
+
+
 def reading(report, combos):
     names = formulas(combos)
     value, story, entry = largest(combos, "columns", "compression_n")
     text = (f'<p>The largest column compression is <strong>{value / 1000:,.0f} kN</strong>, in story {escape(story)} at '
             f'{place(report, "columns", entry["member"])}, under {escape(names[entry["combination"]])} '
-            f'(KDS 41 12 00 Eq. {escape(entry["combination"])}).')
+            f'(KDS 41 12 00 Eq. {escape(equation(combos, entry["combination"]))}).')
     seismic = sorted({*governed(combos, "1.7-5"), *governed(combos, "1.7-7")})
     if seismic:
         text += (' The combinations with the earthquake govern somewhere for: ' + ", ".join(escape(name) for name in seismic)
@@ -82,7 +87,7 @@ def gravity_loads(report, combos, equations):
         factor = f'The live load keeps its full factor of 1.0 in Eq. {equations}.'
     return (f'Dead load D is the floor weight of the model spread over the plan, {dead_text} kN/m². Live load L is '
             f'{inputs["live_load_kn_m2"]:g} kN/m² on every floor below the roof and roof live load L<sub>r</sub> '
-            f'{inputs["roof_live_load_kn_m2"]:g} kN/m² on the roof. {factor}')
+            f'{inputs["roof_live_load_kn_m2"]:g} kN/m² on the roof.{workspace_snow.sentence(report)} {factor}')
 
 
 def combination_list(combos):
@@ -134,7 +139,7 @@ def combinations_section(report):
       {story_table(combos)}
       <p class="assumptions">KDS 41 17 00:2022 §8.1.2.1 sends the strength design combinations with the earthquake to the
       design loads of KDS 41 10 15, §1.5; its §14.4.2 names the same combinations as KDS 41 12 00, §1.7, which is the text
-      Windforma follows. {gravity_model(report)} Wind, snow, rain, earth pressure,
+      Windforma follows. {gravity_model(report)}{workspace_snow.scope(report)} Wind, {workspace_snow.left_out(report)}, earth pressure,
       temperature and construction loads are not combined, and nor are the allowable stress combinations of 1.7.2, the
       special seismic load of KDS 41 17 00 §8.1.2.3 or the vertical seismic force of §8.1.4. Pattern live loads that skip
       spans, which the concrete and steel design codes ask for, are not applied.</p></section>'''
@@ -176,14 +181,14 @@ def facts_row(report):
         return None
     inputs = gravity["inputs"]
     return ("Gravity loads", f'D floor weight · L {inputs["live_load_kn_m2"]:g} kN/m² · L<sub>r</sub> '
-                             f'{inputs["roof_live_load_kn_m2"]:g} kN/m² · factor on L {gravity["live_load_factor"]:g}')
+                             f'{inputs["roof_live_load_kn_m2"]:g} kN/m² · factor on L {gravity["live_load_factor"]:g}' + workspace_snow.fact(report))
 
 
 def check_item(report):
     if "gravity_equilibrium" not in report["checks"]:
         return None
     totals = report[KEY]["total_load_n"]
-    loads = " · ".join(f'{CASE_NAMES[case]} {totals[case] / 1000:,.0f} kN' for case in CASES)
+    loads = " · ".join(f'{CASE_NAMES[case]} {totals[case] / 1000:,.0f} kN' for case in totals)
     twice = ", and under the dead load placed floor by floor" if staged(report) else ""
     return ("gravity_equilibrium", "Gravity loads",
             f'Under each gravity load ({loads}){twice}, the columns of every story carry the floor loads above them, in '

@@ -20,13 +20,14 @@ CUT_SHARE = 0.5
 SHEAR_SHARE, DOUBLED_SHEAR_SHARE, DOUBLED_STEEL = 2.0 / 3.0, 0.75, 2.0
 PAST_INFLECTION_SHARE, SPAN_SHARE = 1.0 / 3.0, 1.0 / 16.0
 STEEL_DENSITY_KG_M3 = 7850.0
-LOADED = (load_combinations.DEAD, load_combinations.DEAD_STAGED, load_combinations.LIVE, load_combinations.ROOF_LIVE)
+LOADED = (load_combinations.DEAD, load_combinations.DEAD_STAGED, load_combinations.LIVE, load_combinations.ROOF_LIVE,
+          load_combinations.SNOW)
 TOO_WEAK, SMALL_BARS = "too_weak_between", "bars_too_thick_at_inflection"
 
 
 def beam_intensities(frame, loads: dict) -> dict:
     depths = load_combinations.tributary(frame)
-    found = {case: load_combinations.intensities(frame, depths, loads[case]) for case in load_combinations.CASES}
+    found = {case: load_combinations.intensities(frame, depths, loads[case]) for case in loads}
     return {**found, load_combinations.DEAD_STAGED: found[load_combinations.DEAD]}
 
 

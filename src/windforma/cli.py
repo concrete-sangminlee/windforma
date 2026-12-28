@@ -172,7 +172,35 @@ def design_target(args):
     return None if design[0] is None else {**dict(zip(TARGET_KEYS, design)), **scaling}
 
 
+def snow_choice(args):
+    chosen = (args.ground_snow, args.snow_exposure, args.importance)
+    if args.ground_snow is None:
+        if chosen != (None, None, None) or args.unheated:
+            raise ValueError("--snow-exposure, --unheated and --importance need --ground-snow")
+        return {}
+    if args.live_load is None:
+        raise ValueError("--ground-snow needs --live-load")
+    if args.importance is None:
+        raise ValueError("The snow load needs the importance of the building: give --importance")
+    return {"snow": {"ground_snow_kn_m2": args.ground_snow, "exposure": args.snow_exposure or "c", "heated": not args.unheated,
+                     "importance": args.importance}}
+
+
+def add_snow_options(parser):
+    from .snow_load import EXPOSURES, IMPORTANCES
+
+    parser.add_argument("--ground-snow", type=float,
+                        help="ground snow load of the site in kN/m² (KDS 41 12 00, Figure 4.2-1, at least 0.5); adds the snow on the flat "
+                             "roof to the load combinations")
+    parser.add_argument("--snow-exposure", choices=tuple(EXPOSURES),
+                        help="exposure of the roof to the wind by KDS 41 12 00, Table 4.3-1, from a (windswept) to e (dense conifers); "
+                             "default: c")
+    parser.add_argument("--unheated", action="store_true", help="the building is not heated, so the snow load is 1.2 times as large")
+    parser.add_argument("--importance", choices=tuple(IMPORTANCES), help="importance of the building by KDS 41 10 05, for the snow load")
+
+
 def gravity_choice(args):
+    snow = snow_choice(args)
     if args.live_load is None:
         if args.roof_live_load is not None or args.parking_or_assembly:
             raise ValueError("--roof-live-load and --parking-or-assembly need --live-load")
@@ -180,10 +208,11 @@ def gravity_choice(args):
             raise ValueError("--format combinations-csv requires --live-load")
         return None
     return {"live_load_kn_m2": args.live_load, "roof_live_load_kn_m2": args.roof_live_load or 0.0,
-            "parking_or_assembly": args.parking_or_assembly}
+            "parking_or_assembly": args.parking_or_assembly, **snow}
 
 
 def wind_combination_choice(args):
+    snow = snow_choice(args)
     if args.live_load is None or args.wind_load_multiplier is None:
         if (args.live_load, args.roof_live_load, args.wind_load_multiplier) != (None, None, None) or args.parking_or_assembly:
             raise ValueError("Load combinations with wind need both --live-load and --wind-load-multiplier")
@@ -191,7 +220,7 @@ def wind_combination_choice(args):
             raise ValueError("--format combinations-csv requires --live-load and --wind-load-multiplier")
         return None
     return {"live_load_kn_m2": args.live_load, "roof_live_load_kn_m2": args.roof_live_load or 0.0,
-            "parking_or_assembly": args.parking_or_assembly, "wind_load_multiplier": args.wind_load_multiplier}
+            "parking_or_assembly": args.parking_or_assembly, "wind_load_multiplier": args.wind_load_multiplier, **snow}
 
 
 def beam_material_choice(args, seismic=False):
@@ -687,6 +716,7 @@ def main(argv=None) -> int:
     frame.add_argument("--roof-live-load", type=float, help="roof live load in kN/m² (default: 0 when --live-load is given)")
     frame.add_argument("--parking-or-assembly", action="store_true",
                        help="the floors are parking or public assembly, so the live load factor is not reduced to 0.5")
+    add_snow_options(frame)
     frame.add_argument("--wind-load-multiplier", type=float,
                        help="design wind load W divided by the CFD story loads: the gust effect factor of your wind load "
                             "calculation, times the square of design speed over CFD reference speed where they differ")
@@ -768,6 +798,7 @@ def main(argv=None) -> int:
                               help="roof live load in kN/m² (default: 0 when --live-load is given)")
         combined.add_argument("--parking-or-assembly", action="store_true",
                               help="the floors are parking or public assembly, so the live load factor is not reduced to 0.5")
+        add_snow_options(combined)
         add_beam_options(combined, "; for the intermediate moment frame also by KDS 14 20 80 4.3, for the special moment "
                                    "frame by 4.4 to 4.6, with --column-bars; not for a steel frame")
     modal.add_argument("--format", choices=("json", "story-csv", "modes-csv", "design-csv", "members-csv", "combinations-csv",
