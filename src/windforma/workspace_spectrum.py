@@ -357,7 +357,7 @@ def downloads(base, report):
                if workspace_column_design.present(report) else ()),
              *(((workspace_joint_design.FILE, workspace_joint_design.FILE_LABEL, "CSV"),)
                if workspace_joint_design.present(report) else ()),
-             *((filename, label, "CSV") for filename, label in workspace_bar_layout.files(report)),
+             *((filename, label, filename.rsplit(".", 1)[1].upper()) for filename, label in workspace_bar_layout.files(report)),
              (MODEL, "Building model", "JSON"))
     return "".join(f'<li><a href="{escape(base + joiner + "file=" + filename)}">{label} <span>{kind}</span></a></li>'
                    for filename, label, kind in files)

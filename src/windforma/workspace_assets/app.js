@@ -235,6 +235,25 @@
     });
     refresh();
   }
+  for (const drawings of document.querySelectorAll("[data-drawings]")) {
+    const choice = drawings.querySelector("[data-drawing-choice]");
+    const sheets = [...drawings.querySelectorAll("[data-drawing]")];
+    const show = mark => {
+      if (!sheets.some(sheet => sheet.dataset.drawing === mark)) return;
+      choice.value = mark;
+      for (const sheet of sheets) sheet.hidden = sheet.dataset.drawing !== mark;
+    };
+    choice.addEventListener("change", () => show(choice.value));
+    drawings.addEventListener("click", event => {
+      const link = event.target.closest("[data-drawing-open]");
+      if (!link) return;
+      event.preventDefault();
+      show(link.dataset.drawingOpen);
+      choice.focus();
+    });
+    if (location.hash.startsWith("#drawing-")) show(location.hash.slice(9).toUpperCase());
+    else show(choice.value);
+  }
   for (const form of document.querySelectorAll("form[data-busy]")) {
     form.addEventListener("submit", event => {
       const button = form.querySelector('button[type="submit"]');

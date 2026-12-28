@@ -3,10 +3,11 @@
 from html import escape
 from math import ceil
 
-from . import rc_bars, rc_cutoffs, rc_special, workspace_beam_design
+from . import rc_bars, rc_cutoffs, rc_drawings, rc_special, workspace_beam_design, workspace_drawings
 from .rc_bars import BARS, BEAM_FILE, CHECK, COLUMN_FILE, ERROR, KEY, MAIN_SIZES, TIE_SIZES
 from .rc_beams import BOTTOM, ENDS, KEY as BEAMS_KEY, TOP
 from .rc_columns import KEY as COLUMNS_KEY
+from .rc_drawings import held, spread
 from .rc_joints import KEY as JOINTS_KEY, NO_BEAM_STEEL, NO_COLUMN_HEIGHT, SWAYS_TOO_FAR
 
 
@@ -60,14 +61,17 @@ def with_columns(report: dict) -> bool:
 
 def files(report: dict) -> tuple:
     return ((((BEAM_FILE, BEAM_LABEL),) if present(report) else ()) + (((COLUMN_FILE, COLUMN_LABEL),) if with_columns(report) else ())
-            + (((rc_cutoffs.FILE, CUT_LABEL),) if with_cutoffs(report) else ()))
+            + (((rc_cutoffs.FILE, CUT_LABEL),) if with_cutoffs(report) else ())
+            + (((rc_drawings.FILE, workspace_drawings.LABEL),) if present(report) and rc_drawings.present(report) else ()))
 
 
 def with_cutoffs(report: dict) -> bool:
     return present(report) and "cutoffs" in report[KEY]["beams"]
 
 
-def csv_of(report: dict, filename: str) -> str:
+def content_of(report: dict, filename: str) -> str:
+    if filename == rc_drawings.FILE:
+        return rc_drawings.dxf(report)
     members = report["members"] if "members" in report else report["member_forces"]
     if filename == BEAM_FILE:
         return rc_bars.beam_csv(members["beams"], report[BEAMS_KEY], report[KEY])
@@ -235,17 +239,6 @@ def beam_drawing(x: float, scale: float, section: dict, part: dict, centre: floa
                   f'{bars_text(faces[BOTTOM]["bars"], part["bar"])}</text>')
     shapes.append(f'<text class="layout-title" x="{middle:.1f}" y="{top + depth + 34:.1f}" text-anchor="middle">{title}</text>')
     return "".join(shapes)
-
-
-def spread(count: int, first: int) -> list:
-    order = [place for pair in zip(range(first), reversed(range(first))) for place in pair]
-    return list(dict.fromkeys(order))[:count]
-
-
-def held(bars: int, legs: int) -> list:
-    if legs - 2 >= bars - 2:
-        return list(range(1, bars - 1))
-    return list(range(2, bars - 1, 2))[:legs - 2] or ([(bars - 1) // 2] if legs > 2 and bars > 2 else [])
 
 
 def column_drawing(x: float, scale: float, section: dict, part: dict, story: dict, centre: float) -> str:
@@ -644,7 +637,8 @@ def design_section(report: dict) -> str:
       the two methods of KDS 14 20 52, 4.1.2, without counting stirrups in the general one.{seismic_scope(report)}{skin}{steep}{cutoff_scope(report)} Not
       included: clashes between beam and column bars, slab bars, torsion bars, column starter bars and
       foundations. <strong>This is a first arrangement for a structural engineer to check, not a construction drawing.</strong> Bar sizes
-      are those of KS D 3504. The limits of the designs above apply here too.</p></section>'''
+      are those of KS D 3504. The limits of the designs above apply here too.</p></section>
+      {workspace_drawings.section(report)}'''
 
 
 def facts_row(report: dict):

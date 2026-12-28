@@ -2355,7 +2355,8 @@ class BarPageTests(unittest.TestCase):
 
     def test_the_ends_of_the_bars_are_drawn_and_explained(self):
         report, block = self.changed()
-        self.assertEqual([name for name, _ in workspace_bar_layout.files(report)], ["beam-bars.csv", "column-bars.csv", "beam-cutoffs.csv"])
+        self.assertEqual([name for name, _ in workspace_bar_layout.files(report)], ["beam-bars.csv", "column-bars.csv", "beam-cutoffs.csv",
+                                                                                   "reinforcement.dxf"])
         self.assertIn("Moments along the beams", workspace_bar_layout.cutoff_item(report))
         cutoffs = block["beams"]["cutoffs"]
         cuts = block["beams"]["beams"][cutoffs["drawn"]["member"]]["cutoffs"]
@@ -2380,9 +2381,10 @@ class BarPageTests(unittest.TestCase):
         section = self.section(report)
         self.assertNotIn("<h3>Columns</h3>", section)
         self.assertNotIn("Column bars, ", section)
-        self.assertEqual([name for name, _ in workspace_bar_layout.files(report)], ["beam-bars.csv", "beam-cutoffs.csv"])
+        self.assertEqual([name for name, _ in workspace_bar_layout.files(report)], ["beam-bars.csv", "beam-cutoffs.csv", "reinforcement.dxf"])
         block["beams"]["cutoffs"]["drawn"] = None
         block["beams"]["beams"] = [None] * len(block["beams"]["beams"])
+        del block["beams"]["marks"]
         self.assertNotIn("<svg", self.section(report))
 
     def test_ties_are_drawn_at_the_bars_they_hold(self):
