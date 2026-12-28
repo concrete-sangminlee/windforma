@@ -2,10 +2,11 @@
 
 from html import escape
 
+from . import workspace_snow
 from .load_combinations import DESIGN_KEY, KEY, WIND
 from .wind_combinations import MULTIPLIER
 from .workspace_combinations import (
-    COMBINATION_FILE, QUANTITIES, combination_list, formulas, gravity_loads, gravity_model, largest, story_table, tension_note,
+    COMBINATION_FILE, QUANTITIES, combination_list, equation, formulas, gravity_loads, gravity_model, largest, story_table, tension_note,
 )
 
 
@@ -32,10 +33,6 @@ def governed(combos):
     names = with_wind(combos)
     return [label.lower() for kind, quantity, label, _ in QUANTITIES
             if any(row[kind][quantity] and row[kind][quantity]["combination"] in names for row in combos["stories"])]
-
-
-def equation(combos, name):
-    return next(row.get("clause_equation", name) for row in combos["combinations"] if row["equation"] == name)
 
 
 def reading(report, combos):
@@ -85,6 +82,6 @@ def combinations_section(report):
       the reference speed of the case where the two differ. The factors 1.0 and 0.5 on W in KDS 41 12 00, 1.7.1 belong
       to a wind load at strength level. Only this wind direction is combined: run the other directions and give each
       member the worst of them. Across-wind and torsional wind loads from vortex shedding are not in a mean field.
-      {gravity_model(report)} Earthquake, snow, rain, earth pressure, temperature and construction loads are not
+      {gravity_model(report)}{workspace_snow.scope(report)} Earthquake, {workspace_snow.left_out(report)}, earth pressure, temperature and construction loads are not
       combined here, and nor are the allowable stress combinations of 1.7.2. Pattern live loads that skip spans,
       which the concrete and steel design codes ask for, are not applied.</p></section>'''

@@ -391,7 +391,8 @@ def analyze_frame(case: Path, loads_raw: bytes, schedule_raw: bytes, model_raw: 
         gravity = None
         if combination is not None:
             ops.wipe()
-            gravity = load_combinations.gravity_forces(ops, frame, {key: combination[key] for key in load_combinations.INPUTS})
+            gravity = load_combinations.gravity_forces(ops, frame, {
+                key: value for key, value in combination.items() if key != wind_combinations.MULTIPLIER})
         frame_state = None
         if beam_materials is not None:
             ops.wipe()

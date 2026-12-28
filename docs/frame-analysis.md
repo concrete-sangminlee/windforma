@@ -81,7 +81,7 @@ with the second factor only when the two speeds differ. There is no default: the
 
 ### The combinations
 
-The combinations of 1.7.1 (1) that contain no earthquake, snow, rain or earth pressure:
+The combinations of 1.7.1 (1) that contain no earthquake, rain or earth pressure. The [snow on the roof](#snow-on-the-roof) adds more when you enter it:
 
 | Equation | Combination |
 | --- | --- |
@@ -95,6 +95,39 @@ The combinations of 1.7.1 (1) that contain no earthquake, snow, rain or earth pr
 Equation (1.7-3) takes either the live load or half the wind as its third load, so it appears twice; the record and the CSV name the second form `1.7-3W`. 1.7.1 (2) lets the factor of L in (1.7-3) and (1.7-4) drop to 0.5 for uses with a live load of no more than 5.0 kN/m², other than parking and public assembly. Windforma applies it when the live load is at most 5.0 kN/m² and the box is not ticked. 1.7 (2) asks for every load other than the dead load to be left off where that is worse, so each combination is worked out with each live load and the wind on or off.
 
 The wind keeps its sign. An earthquake shakes both ways, so its force is added in whichever sense is worse; the wind of one CFD case blows from one direction, so its member force acts with the sign the frame gives it, or not at all. The table on the page lists, for every story, the largest column compression, the column tension where a column pulls up, and the largest column moment, column shear, beam end moment, beam midspan moment and beam shear, each with the combination that gives it.
+
+### Snow on the roof
+
+Snow is optional, in this analysis and in the [earthquake analyses](time-history.md#member-forces-with-gravity-loads). Enter the ground snow load of your town from the map in KDS 41 12 00, Figure 4.2-1. The map is not part of Windforma. The code takes at least 0.5 kN/m², and 1.5 times the map value in mountains and highlands where the map gives 3.0 kN/m² or less (4.2.1). Windforma then works out the load on the flat roof:
+
+| Step | Rule | KDS 41 12 00 |
+| --- | --- | --- |
+| Snow on a flat roof | S<sub>f</sub> = 0.7 × C<sub>e</sub> × C<sub>t</sub> × I<sub>s</sub> × S<sub>g</sub> | (4.3-1) |
+| Wind on the roof, C<sub>e</sub> | A 0.8, B 0.9, C 1.0, D 1.1, E 1.2. C is preselected | Table 4.3-1 |
+| Heating, C<sub>t</sub> | Heated 1.0, not heated 1.2 | Table 4.3-2 |
+| Importance, I<sub>s</sub> | Special 1.2, (1) 1.1, (2) 1.0, (3) 0.8 | Table 4.3-3 |
+| Rain on the snow | + 0.25 kN/m² where the ground snow is at most 1.0 kN/m² | 4.7.1 |
+| Never less than | I<sub>s</sub> × S<sub>g</sub> and 1.0 kN/m² where the ground snow is at most 1.0 kN/m², otherwise 1.0 × I<sub>s</sub> | 4.3.5 |
+
+With 3 kN/m² on the ground, a heated building of importance (1) and exposure C, the roof carries 0.7 × 1.0 × 1.0 × 1.1 × 3 = 2.31 kN/m².
+
+The code writes "L<sub>r</sub> or S or R", so snow never acts together with the roof live load. Every combination with L<sub>r</sub> is worked out a second time with S in its place, and the earthquake combination takes 0.2 S:
+
+| Name in the files | Equation | Combination |
+| --- | --- | --- |
+| `1.7-2S` | (1.7-2) | 1.2D + 1.6L + 0.5S |
+| `1.7-3S` | (1.7-3) | 1.2D + 1.6S + 1.0L |
+| `1.7-3WS` | (1.7-3) | 1.2D + 1.6S + 0.5W |
+| `1.7-4S` | (1.7-4) | 1.2D + 1.0W + 1.0L + 0.5S |
+| `1.7-5` | (1.7-5) | 1.2D + 1.0E + 1.0L + 0.2S |
+
+The beams, columns, joints, bars and drawings are then designed for these combinations as well. In the ten-story example under an earthquake, 2.31 kN/m² of snow raises the largest midspan moment of the roof beams from 155 to 169 kN·m and hardly changes the floors below.
+
+**Snow as mass in an earthquake.** Where the flat roof snow is above 1.5 kN/m², KDS 41 17 00, 7.2.1 counts 20 % of it as weight of the building. Windforma does not add it by itself: the page says how many kg/m² to add to the roof mass.
+
+**Not included.** Snow that drifts against a parapet, a stair tower or a higher building (4.6), overhanging eaves (4.6.4), sloped roofs (4.4 and 4.5), water that ponds on the roof (4.7.2), and rain as a load of its own. The clauses were read from the same third-party copy as those of the combinations.
+
+**Verification.** The snow is solved as a load case of its own and has to balance on every story like the other loads. The tests work out seven roofs by hand and rebuild every combination with snow from the values of the CSV file.
 
 ### The dead load, placed twice
 
@@ -136,14 +169,14 @@ The wind pushes one corner column down, and there (1.7-4) passes the gravity com
 
 ### Files and limits
 
-`load-combinations.csv` on the result page, and `--format combinations-csv` from the command line, list every force of every column and beam: the dead, live and roof live values with their sign, the design wind value, the largest and smallest result of each combination, and the overall largest and smallest with the combination that gives them.
+`load-combinations.csv` on the result page, and `--format combinations-csv` from the command line, list every force of every column and beam: the dead, live, roof live and snow values with their sign, the design wind value, the largest and smallest result of each combination, and the overall largest and smallest with the combination that gives them.
 
 What the combinations do not include:
 
 - **Gusts and resonance.** They enter only through your multiplier. Windforma does not compute a gust effect factor.
 - **Other wind directions.** One analysis combines the wind of one CFD case. Run the other directions and give each member the worst of them.
 - **Across-wind and torsional wind loads** from vortex shedding, which a mean field does not hold, and the minimum design wind loads of the wind load code.
-- Earthquake, snow, rain, earth pressure, temperature and construction loads, and the allowable stress combinations of 1.7.2. The earthquake combinations are part of the [seismic design values](time-history.md#member-forces-with-gravity-loads).
+- Earthquake, rain, drifting snow, earth pressure, temperature and construction loads, and the allowable stress combinations of 1.7.2. The earthquake combinations are part of the [seismic design values](time-history.md#member-forces-with-gravity-loads).
 - Pattern live loads that skip spans, which the concrete and steel design codes ask for; member P-δ and the P-Δ effect of the gravity loads, which are solved first-order.
 - **Creep, shrinkage and shoring.** The dead load is the worse of [two elastic analyses](#the-dead-load-placed-twice), in one step and floor by floor. The slow shortening of concrete columns over the years and the shores that load the floors below a fresh one are not modelled.
 - Member design, apart from the [reinforcement of concrete beams](#beam-reinforcement) and [concrete columns](#column-reinforcement). Steel members, connections and foundations stay with you.
@@ -478,7 +511,7 @@ windforma analyze-frame \
   --drift-limit-pct 0.25 > frame-response.json
 ```
 
-Run `windforma analyze-frame --live-load 2.5 --roof-live-load 1 --wind-load-multiplier 2 --concrete-strength 40 --rebar-yield 400 --bar-centre 65 --column-bars 4` to reproduce the bundled tower; without the last option it leaves the columns out, without the last four it runs the same frame without any member design, and without all seven without load combinations. `--live-load` and `--wind-load-multiplier` go together, `--roof-live-load` defaults to zero and `--parking-or-assembly` keeps the factor of L at 1.0. `--concrete-strength`, `--rebar-yield` and `--bar-centre` go together and need the load combinations; `--stirrup-yield` defaults to the yield strength of the main bars, and has to be given when that is above 500 MPa. `--format history-csv` writes floor histories, `--format member-csv` writes the end forces of every column and beam, `--format drawings-dxf` writes the reinforcement drawings, `--format combinations-csv` writes their load combinations, `--format beams-csv` the required reinforcement of every beam, `--format columns-csv` that of every column `--format joints-csv` the check of every beam-column joint, `--format beam-bars-csv` and `--format column-bars-csv` the bars placed in them, and `--format beam-cutoffs-csv` where the beam bars end. `--beam-bar`, `--column-bar` (D16 to D35) and `--tie-bar` (D10 to D16) set the bar sizes that Windforma otherwise chooses. `--column-bars`, from 2 to 12, needs the options of the beam design. `--require-within-limit` exits with status 2 when a story exceeds the drift limit. The workspace stores the command output unchanged, so both routes give byte-identical records for the same inputs on the same computer. Between computers the last digits can differ, and each analysis repeats its checks wherever it runs.
+Run `windforma analyze-frame --live-load 2.5 --roof-live-load 1 --wind-load-multiplier 2 --concrete-strength 40 --rebar-yield 400 --bar-centre 65 --column-bars 4` to reproduce the bundled tower; without the last option it leaves the columns out, without the last four it runs the same frame without any member design, and without all seven without load combinations. `--live-load` and `--wind-load-multiplier` go together, `--roof-live-load` defaults to zero and `--parking-or-assembly` keeps the factor of L at 1.0. `--ground-snow 3 --importance 1` adds the [snow](#snow-on-the-roof), with `--snow-exposure` and `--unheated` where they apply. `--concrete-strength`, `--rebar-yield` and `--bar-centre` go together and need the load combinations; `--stirrup-yield` defaults to the yield strength of the main bars, and has to be given when that is above 500 MPa. `--format history-csv` writes floor histories, `--format member-csv` writes the end forces of every column and beam, `--format drawings-dxf` writes the reinforcement drawings, `--format combinations-csv` writes their load combinations, `--format beams-csv` the required reinforcement of every beam, `--format columns-csv` that of every column `--format joints-csv` the check of every beam-column joint, `--format beam-bars-csv` and `--format column-bars-csv` the bars placed in them, and `--format beam-cutoffs-csv` where the beam bars end. `--beam-bar`, `--column-bar` (D16 to D35) and `--tie-bar` (D10 to D16) set the bar sizes that Windforma otherwise chooses. `--column-bars`, from 2 to 12, needs the options of the beam design. `--require-within-limit` exits with status 2 when a story exceeds the drift limit. The workspace stores the command output unchanged, so both routes give byte-identical records for the same inputs on the same computer. Between computers the last digits can differ, and each analysis repeats its checks wherever it runs.
 
 ## Assumptions and limits
 

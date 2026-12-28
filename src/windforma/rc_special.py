@@ -50,7 +50,7 @@ def gravity_shears(intensities: dict, combos: list, spans, column_m, zone_m: flo
         for _, terms in combos:
             if load_combinations.SEISMIC not in terms:
                 continue
-            load = sum(terms[case] * intensities[case] for case in (load_combinations.DEAD, load_combinations.LIVE, load_combinations.ROOF_LIVE)
+            load = sum(terms[case] * intensities[case] for case in (load_combinations.DEAD, load_combinations.LIVE, load_combinations.ROOF_LIVE, load_combinations.SNOW)
                        if case in terms)
             step = spans / load.shape[1]
             edges = np.arange(load.shape[1] + 1)[None] * step[:, None] - column_m[:, None] / 2.0

@@ -13,7 +13,7 @@ from tempfile import TemporaryDirectory
 from urllib.parse import urlencode
 
 from .frame_analysis import MAX_LINES, element_count, read_frame_model
-from . import workspace_bar_layout, workspace_beam_design, workspace_column_design, workspace_joint_design
+from . import workspace_bar_layout, workspace_beam_design, workspace_column_design, workspace_joint_design, workspace_snow
 from .workspace_combinations import check_item, facts_row
 from .workspace_wind_combinations import COMBINATION_FILE, FILE_LABEL, combinations_section, present
 from .workspace_shell import icon, report_actions, report_sheet
@@ -126,7 +126,8 @@ def setup_form(name, key, token, stories, values=None, error="", *, embedded=Fal
       from the design load code. Leave both empty to skip.</p>
       <div class="setup-fields">{"".join(field(*f) for f in COMBINATION)}
         <label class="check-row"><input type="checkbox" name="parking_or_assembly" value="yes"{parking}>Parking or
-          public assembly</label></div></fieldset>
+          public assembly</label></div>
+      {workspace_snow.fields(values)}</fieldset>
     <fieldset><legend>Beam and column reinforcement (optional)</legend>
       <p class="path">For a reinforced concrete frame Windforma can size the steel of every beam for the load
       combinations above, by KDS 14 20 20 and KDS 14 20 22: the main bars at the top and the bottom, and the
@@ -198,6 +199,7 @@ def loads_number(values, key, label):
 
 def combination_options(values):
     live, roof, wind = (values.get(key, "").strip() for key in LOADS_FIELDS)
+    snow = workspace_snow.options(values, bool(live))
     if not live and not wind:
         if roof or values.get("parking_or_assembly"):
             raise ValueError("Enter the live load of the floors and the multiplier of the wind loads to combine the member "
@@ -216,7 +218,7 @@ def combination_options(values):
     if not isfinite(multiplier) or multiplier <= 0:
         raise ValueError("The multiplier of the wind loads must be above zero.")
     options += ["--wind-load-multiplier", str(multiplier)]
-    return options + (["--parking-or-assembly"] if values.get("parking_or_assembly") == "yes" else [])
+    return options + (["--parking-or-assembly"] if values.get("parking_or_assembly") == "yes" else []) + snow
 
 
 def analysis_options(values):

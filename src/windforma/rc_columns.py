@@ -5,7 +5,7 @@ from io import StringIO
 from math import isfinite, pi, tan
 
 from . import column_sections, load_combinations, member_forces, rc_beams, rc_sections
-from .load_combinations import DEAD, DEAD_STAGED, LIVE, ROOF_LIVE, SEISMIC, WIND
+from .load_combinations import DEAD, DEAD_STAGED, LIVE, ROOF_LIVE, SEISMIC, SNOW, WIND
 from .member_forces import COLUMN_FORCES, first_largest
 
 
@@ -140,7 +140,7 @@ def cases_of(cases: dict, combos: list, lateral_sets, multiple: float = 1.0) -> 
     size = np.zeros_like(cases[DEAD])
     dead = [cases[key] for key in (DEAD, DEAD_STAGED) if key in cases]
     for name, terms in combos:
-        optional = [terms[case] * cases[case] for case in (LIVE, ROOF_LIVE) if case in terms and cases[case].any()]
+        optional = [terms[case] * cases[case] for case in (LIVE, ROOF_LIVE, SNOW) if case in terms and cases[case].any()]
         added = [size]
         for value in optional:
             added = [part + extra for part in added for extra in (size, value)]
