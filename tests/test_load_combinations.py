@@ -47,19 +47,27 @@ def dead_range(row):
     return max(values), min(values)
 
 
+def live_range(row, name):
+    sides = [float(row[key]) for key in (name, f"{name}_largest", f"{name}_smallest") if key in row]
+    if len(sides) == 3:
+        assert sides[2] <= sides[0] <= sides[1], (name, sides)
+    return max(*sides, 0.0), min(*sides, 0.0)
+
+
 def check_rows(case, rows):
     for row in rows:
-        live, roof, seismic = (float(row[key]) for key in ("live", "roof_live", "seismic_design"))
+        seismic = float(row["seismic_design"])
+        live, roof = (live_range(row, key) for key in ("live", "roof_live"))
         most, least = dead_range(row)
         case.assertGreaterEqual(seismic, 0.0)
         expected = {
             "1.7-1": (1.4 * most, 1.4 * least),
-            "1.7-2": (1.2 * most + max(1.6 * live, 0) + max(0.5 * roof, 0), 1.2 * least + min(1.6 * live, 0) + min(0.5 * roof, 0)),
-            "1.7-3": (1.2 * most + max(1.6 * roof, 0) + max(0.5 * live, 0), 1.2 * least + min(1.6 * roof, 0) + min(0.5 * live, 0)),
-            "1.7-5": (1.2 * most + seismic + max(0.5 * live, 0), 1.2 * least - seismic + min(0.5 * live, 0)),
+            "1.7-2": (1.2 * most + 1.6 * live[0] + 0.5 * roof[0], 1.2 * least + 1.6 * live[1] + 0.5 * roof[1]),
+            "1.7-3": (1.2 * most + 1.6 * roof[0] + 0.5 * live[0], 1.2 * least + 1.6 * roof[1] + 0.5 * live[1]),
+            "1.7-5": (1.2 * most + seismic + 0.5 * live[0], 1.2 * least - seismic + 0.5 * live[1]),
             "1.7-7": (0.9 * most + seismic, 0.9 * least - seismic),
         }
-        size = max(abs(most), abs(least), abs(live), abs(roof), seismic, 1.0)
+        size = max(abs(most), abs(least), *map(abs, live), *map(abs, roof), seismic, 1.0)
         for name, (high, low) in expected.items():
             case.assertAlmostEqual(float(row[f"{name}_largest"]), high, delta=1e-9 * size)
             case.assertAlmostEqual(float(row[f"{name}_smallest"]), low, delta=1e-9 * size)
@@ -297,7 +305,8 @@ class BundledRecordTests(unittest.TestCase):
         self.assertEqual(len(combos["stories"]), len(RECORD["levels"]))
         self.assertEqual(RECORD[KEY]["segments_per_beam"], SEGMENTS)
         self.assertEqual(RECORD[KEY]["construction"], STAGES)
-        self.assertEqual(sorted(RECORD[KEY]["cases"]), sorted((DEAD, DEAD_STAGED, LIVE, ROOF_LIVE)))
+        self.assertEqual(sorted(RECORD[KEY]["cases"]), sorted((DEAD, DEAD_STAGED, LIVE, ROOF_LIVE, *(
+            f"{case}@{axis}_alternate_{first}" for case in (LIVE, ROOF_LIVE) for axis in "xy" for first in (1, 2)))))
 
 
 if __name__ == "__main__":

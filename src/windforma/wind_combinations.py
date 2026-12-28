@@ -69,10 +69,10 @@ def beam_inputs(members: dict, gravity: dict, multiplier: float, model: dict, to
     from . import joint_moments
 
     columns, beams = wind_forces(members)
-    cases = {case: np.array(gravity["cases"][case]["beams"]) for case in load_combinations.STORED if case in gravity["cases"]}
+    cases = {case: np.array(gravity["cases"][case]["beams"]) for case in load_combinations.stored(gravity["cases"])}
     cases[WIND] = multiplier * beams
     combos = load_combinations.combinations_of(gravity, COMBINATIONS)
-    pressed = {case: np.array(gravity["cases"][case]["columns"]) for case in load_combinations.STORED if case in gravity["cases"]}
+    pressed = {case: np.array(gravity["cases"][case]["columns"]) for case in load_combinations.stored(gravity["cases"])}
     pressed[WIND] = multiplier * columns
     return {"cases": cases, "totals": totals, "combos": combos, "seismic": None,
             "raises": joint_moments.raises(members["columns"], members["beams"], pressed, combos, frame_state, model)}
@@ -92,7 +92,7 @@ def column_design(members: dict, gravity: dict, multiplier: float, model: dict, 
     from . import rc_columns
 
     columns, _ = wind_forces(members)
-    cases = {case: np.array(gravity["cases"][case]["columns"]) for case in load_combinations.STORED if case in gravity["cases"]}
+    cases = {case: np.array(gravity["cases"][case]["columns"]) for case in load_combinations.stored(gravity["cases"])}
     cases[WIND] = multiplier * columns
     combos = load_combinations.combinations_of(gravity, COMBINATIONS)
     return rc_columns.design(members["columns"], model, materials, bars, cases, combos, frame_state)

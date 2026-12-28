@@ -114,10 +114,12 @@ def worst_moments(report, raises, index):
             terms, name = combo["factors"], combo["equation"]
             extra = raises[name][index][pick]
             values = []
-            for dead, live, roof, push in product((DEAD, DEAD_STAGED), (0, 1), (0, 1), (-1, 0, 1)):
+            crowds = [[None, *(name for name in gravity if name.split("@")[0] == case)] if case in terms else [None]
+                      for case in (LIVE, ROOF_LIVE)]
+            for dead, live, roof, push in product((DEAD, DEAD_STAGED), *crowds, (-1, 0, 1)):
                 value = terms[DEAD] * gravity[dead]["beams"][index][pick]
-                value += live * terms.get(LIVE, 0.0) * gravity[LIVE]["beams"][index][pick]
-                value += roof * terms.get(ROOF_LIVE, 0.0) * gravity[ROOF_LIVE]["beams"][index][pick]
+                value += terms[LIVE] * gravity[live]["beams"][index][pick] if live else 0.0
+                value += terms[ROOF_LIVE] * gravity[roof]["beams"][index][pick] if roof else 0.0
                 if SEISMIC in terms:
                     value += push * terms[SEISMIC] * (float(pushed[index][pick]) + extra)
                 elif WIND in terms:

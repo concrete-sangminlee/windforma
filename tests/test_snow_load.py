@@ -10,6 +10,7 @@ from windforma.member_forces import KEY as MEMBERS_KEY
 from windforma.seismic_design import KEY as SEISMIC_KEY
 
 import test_rc_bars
+from test_load_combinations import live_range
 from test_rc_columns import HAS_NUMPY, HAS_OPENSEES, OPTIONS
 
 
@@ -135,10 +136,11 @@ class SnowyFrameTests(unittest.TestCase):
         report = self.reports["wind"]
         rows = list(csv.DictReader(StringIO(wind_combinations.combination_csv(report))))
         for row in rows[::7]:
-            dead, staged, live, roof, snow, wind = (float(row[key]) for key in ("dead", "dead_staged", "live", "roof_live", "snow", "wind_design"))
-            size = max(map(abs, (dead, live, snow, wind, 1.0)))
-            for equation, share, terms in (("1.7-2S", 1.2, (1.6 * live, 0.5 * snow)), ("1.7-3S", 1.2, (1.6 * snow, 0.5 * live)),
-                                           ("1.7-3WS", 1.2, (1.6 * snow, 0.5 * wind)), ("1.7-4S", 1.2, (wind, 0.5 * live, 0.5 * snow))):
+            dead, staged, snow, wind = (float(row[key]) for key in ("dead", "dead_staged", "snow", "wind_design"))
+            live = live_range(row, "live")
+            size = max(map(abs, (dead, *live, snow, wind, 1.0)))
+            for equation, share, terms in (("1.7-2S", 1.2, (1.6 * live[0], 1.6 * live[1], 0.5 * snow)), ("1.7-3S", 1.2, (1.6 * snow, 0.5 * live[0], 0.5 * live[1])),
+                                           ("1.7-3WS", 1.2, (1.6 * snow, 0.5 * wind)), ("1.7-4S", 1.2, (wind, 0.5 * live[0], 0.5 * live[1], 0.5 * snow))):
                 self.assertAlmostEqual(float(row[f"{equation}_largest"]), share * max(dead, staged) + sum(max(term, 0) for term in terms),
                                        delta=1e-9 * size)
                 self.assertAlmostEqual(float(row[f"{equation}_smallest"]), share * min(dead, staged) + sum(min(term, 0) for term in terms),

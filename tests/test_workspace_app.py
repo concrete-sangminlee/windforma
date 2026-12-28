@@ -1871,7 +1871,7 @@ class FrameFormTests(unittest.TestCase):
                 "The dead load is analysed twice: placed on the finished frame in one step, and placed floor by floor",
                 "Every combination takes, for each force, the worse of the two.",
                 "Under each gravity load (Dead load D 21,182 kN · Live load L 3,510 kN · Roof live load Lr 156 kN), and under "
-                "the dead load placed floor by floor, the columns of every story",
+                "the dead load placed floor by floor, and under the live loads in each of 4 arrangements, the columns of every story",
                 "in story L01 at the column at x -3 m, y 0 m, under 1.2D + 1.6L + 0.5Lr (KDS 41 12 00 Eq. 1.7-2)",
                 "The combinations with the wind govern somewhere for: column moment, column shear, beam end moment.",
                 "No column goes into tension, not even under the lightest gravity with the wind, 0.9D + 1.0W.",
@@ -1926,7 +1926,7 @@ class FrameFormTests(unittest.TestCase):
                 f'Every one of the {len(block["beams"])} beams carries its bending and its shear with tension steel and stirrups alone.',
                 f'The most top steel is <strong>{top["top_steel_mm2"]["value"]:,.0f} mm²</strong> (0.81 % of b·d), in story '
                 f'{top["id"]} at the Y beam from (-3, -6.5) to (-3, 0) m, at its start, under 1.2D + 1.6L + 0.5Lr.',
-                "The most bottom steel is <strong>912 mm²</strong> (0.36 % of b·d), in story L06",
+                "The most bottom steel is <strong>918 mm²</strong> (0.36 % of b·d), in story L09",
                 "a dead load that is the worse of two elastic analyses, with no creep or shrinkage of the columns.",
                 "at midspan, under 1.2D + 1.6L + 0.5Lr.",
                 "No beam needs more stirrups than the minimum of <strong>395 mm²/m</strong>",
@@ -1958,6 +1958,9 @@ class FrameFormTests(unittest.TestCase):
         earlier = json.loads(json.dumps(RECORD))
         del earlier["gravity_member_forces"]["construction"]
         del earlier["gravity_member_forces"]["cases"]["dead_staged"]
+        del earlier["gravity_member_forces"]["live_arrangements"]
+        for name in [name for name in earlier["gravity_member_forces"]["cases"] if "@" in name]:
+            del earlier["gravity_member_forces"]["cases"][name]
         saved = render(earlier)
         self.assertEqual(saved.count("This result was saved before Windforma also placed the dead load floor by floor: analyse "
                                      "again to allow for it."), 2)
@@ -2094,7 +2097,7 @@ class SeismicBeamPageTests(unittest.TestCase):
         "response spectrum": (SPECTRUM_RECORD, "/example/response-spectrum", (
             "The most top steel is <strong>2,992 mm²</strong> (1.18 % of b·d), in story L03 at the Y beam from (0, -6.5) to "
             "(0, 0) m, at its start, under 1.2D + 1.0E + 0.5L.",
-            "The most bottom steel is <strong>1,259 mm²</strong> (0.50 % of b·d), in story L03 at the X beam from (-6, -6.5) to "
+            "The most bottom steel is <strong>1,262 mm²</strong> (0.50 % of b·d), in story L03 at the X beam from (-6, -6.5) to "
             "(0, -6.5) m, at its end, under 1.2D + 1.0E + 0.5L.",
             "The most stirrup steel is <strong>968 mm²/m</strong>, in story L03 at the Y beam from (0, -6.5) to (0, 0) m, at its "
             "start, under 1.2D + 2.0E + 0.5L; the minimum is 395 mm²/m.",
@@ -2105,13 +2108,13 @@ class SeismicBeamPageTests(unittest.TestCase):
         "record suite": (SUITE_RECORD, "/example/time-history-suite", (
             "The most top steel is <strong>3,126 mm²</strong> (1.23 % of b·d), in story L03 at the X beam from (-6, 0) to "
             "(0, 0) m, at its start, under 1.2D + 1.0E + 0.5L.",
-            "The most bottom steel is <strong>1,577 mm²</strong> (0.62 % of b·d), in story L02 at the X beam from (-6, -6.5) to "
+            "The most bottom steel is <strong>1,579 mm²</strong> (0.62 % of b·d), in story L02 at the X beam from (-6, -6.5) to "
             "(0, -6.5) m, at its end, under 1.2D + 1.0E + 0.5L.",
             "The most stirrup steel is <strong>1,187 mm²/m</strong>, in story L02 at the X beam from (-6, 0) to (0, 0) m, at its "
             "start, under 1.2D + 2.0E + 0.5L; the minimum is 395 mm²/m.",
-            "set the steel at 162 of the 720 checked faces: at 42 the bottom steel at a column is a third of the strength of the "
+            "set the steel at 164 of the 720 checked faces: at 44 the bottom steel at a column is a third of the strength of the "
             "top steel there, and at 120 the steel is a fifth of the largest strength at either column.",
-            '<tr><th scope="row">L02</th><td>3,123<small>1.2D + 1.0E + 0.5L</small></td><td>1,577<small>1.2D + 1.0E + 0.5L</small></td>'
+            '<tr><th scope="row">L02</th><td>3,123<small>1.2D + 1.0E + 0.5L</small></td><td>1,579<small>1.2D + 1.0E + 0.5L</small></td>'
             "<td>1,187<small>1.2D + 2.0E + 0.5L</small></td></tr>")),
     }
 
@@ -2160,7 +2163,7 @@ class SeismicBeamPageTests(unittest.TestCase):
                         "Whether an intermediate moment frame may be used for this building is not checked: KDS 14 20 80, "
                         "4.1.1 (4) asks for a special moment frame where the seismic risk is high, and KDS 41 17 00 limits each "
                         "system by seismic design category and height.",
-                        "no pattern live loads, and a dead load that is the worse of two elastic analyses"):
+                        "a dead load that is the worse of two elastic analyses"):
                     self.assertIn(expected, beams)
                 for missing in ("Beams to review", "one wind direction", "no beam rules for an ordinary moment frame", ' style="'):
                     self.assertNotIn(missing, beams)
@@ -2306,7 +2309,7 @@ class BarPageTests(unittest.TestCase):
         lines = {"wind": ("the thinnest that keeps every beam in one layer", "Lap the top bars near midspan", "2-D25 all the way", "+2-D25, 1,300", "12.9 t</strong> with these lengths, 12 % less",
                           "<td>1,300 · 1,950</td><td>None</td></tr>", "Seismic detailing is not included."),
                  "spectrum": ("Two layers of bars in 22 of 120 beams", "<small>in layers of 5 + 1</small>", "first 1,400 mm", "first 700 mm",
-                              "now uses <strong>74 %</strong> of its strength instead of 60 %", "is <strong>1.35</strong> in story L10",
+                              "now uses <strong>74 %</strong> of its strength instead of 61 %", "is <strong>1.35</strong> in story L10",
                               "allows no lap where a member may yield", "<td>D10 @ 125</td>",
                               "15.8 t</strong> with these lengths, 22 % less", "Beams with one-sided bottom bars", "3-D25 all the way"),
                  "suite": ("Two layers of bars in 36 of 120 beams", "now uses <strong>84 %</strong>", "<td>D10 @ 100</td>")}
@@ -2476,11 +2479,11 @@ class JointPageTests(unittest.TestCase):
                      "KDS 14 20 22, 4.10 (1) asks that the column ties be designed for the shear from the moments passed on at a joint",
                      "no further apart than 16 main bar diameters, 48 tie diameters or 350 mm (that last limit need not go below 200 mm)",
                      "The seismic detailing of KDS 14 20 80 is not included."),
-            "spectrum": ("The hardest-worked joint is on top of the column at (0, 0) m in story L02, along Y: a shear of <strong>1,404 "
-                         "kN</strong> against a design strength of 2,324 kN, <strong>60 %</strong>.",
-                         "room for at least <strong>1,840 mm²</strong> more beam steel", "less what the column above takes away",
-                         "the lowest ratio of bending strengths is <strong>1.75</strong>", "Top bars 1,250 kN", "Bottom bars 400 kN",
-                         "Column 246 kN", "<dd>1.25 f<sub>y</sub> = 500 MPa</dd>", "<dd>up to D25, both ways</dd>"),
+            "spectrum": ("The hardest-worked joint is on top of the column at (0, 0) m in story L02, along Y: a shear of <strong>1,407 "
+                         "kN</strong> against a design strength of 2,324 kN, <strong>61 %</strong>.",
+                         "room for at least <strong>1,834 mm²</strong> more beam steel", "less what the column above takes away",
+                         "the lowest ratio of bending strengths is <strong>1.75</strong>", "Top bars 1,253 kN", "Bottom bars 401 kN",
+                         "Column 247 kN", "<dd>1.25 f<sub>y</sub> = 500 MPa</dd>", "<dd>up to D25, both ways</dd>"),
             "suite": ("less what the column above takes away", "Columns stronger than the beams</span>")}
         for name, report in self.RECORDS.items():
             section = self.section(report)

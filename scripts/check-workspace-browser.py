@@ -450,6 +450,12 @@ def check_combination_table(page, report, combos=None) -> None:
         assert cells == expected, (story["id"], cells, expected)
 
 
+def live_range(row, case: str) -> tuple:
+    whole, high, low = (float(row[name]) for name in (case, f"{case}_largest", f"{case}_smallest"))
+    assert low <= whole <= high, row
+    return max(high, 0.0), min(low, 0.0)
+
+
 def dead_range(row) -> tuple:
     once, staged = float(row["dead"]), float(row["dead_staged"])
     return max(once, staged), min(once, staged)
@@ -475,15 +481,15 @@ def check_combination_values(report, path: Path, members_path: Path, live: float
     for row, earthquake in zip(rows, seismic, strict=True):
         assert [row[key] for key in ("member", "story_id", "x_m", "y_m", "force")] == [
             earthquake[key] for key in ("member", "story_id", "x_m", "y_m", "force")]
-        l, r, e = (float(row[key]) for key in ("live", "roof_live", "seismic_design"))
+        (l, m), (r, q), e = live_range(row, "live"), live_range(row, "roof_live"), float(row["seismic_design"])
         d, s = dead_range(row)
         assert abs(e - float(earthquake.get("governing_value") or earthquake["design_value"])) <= 1e-9 * max(e, 1)
         sums = {"1.7-1": (1.4 * d, 1.4 * s),
-                "1.7-2": (1.2 * d + max(1.6 * l, 0) + max(0.5 * r, 0), 1.2 * s + min(1.6 * l, 0) + min(0.5 * r, 0)),
-                "1.7-3": (1.2 * d + max(1.6 * r, 0) + max(factor * l, 0), 1.2 * s + min(1.6 * r, 0) + min(factor * l, 0)),
-                "1.7-5": (1.2 * d + e + max(factor * l, 0), 1.2 * s - e + min(factor * l, 0)),
+                "1.7-2": (1.2 * d + 1.6 * l + 0.5 * r, 1.2 * s + 1.6 * m + 0.5 * q),
+                "1.7-3": (1.2 * d + 1.6 * r + factor * l, 1.2 * s + 1.6 * q + factor * m),
+                "1.7-5": (1.2 * d + e + factor * l, 1.2 * s - e + factor * m),
                 "1.7-7": (0.9 * d + e, 0.9 * s - e)}
-        size = max(abs(d), abs(s), abs(l), abs(r), e, 1.0)
+        size = max(abs(d), abs(s), l, -m, r, -q, e, 1.0)
         for name, (high, low) in sums.items():
             assert abs(float(row[f"{name}_largest"]) - high) <= 1e-9 * size, (row, name)
             assert abs(float(row[f"{name}_smallest"]) - low) <= 1e-9 * size, (row, name)
@@ -509,7 +515,7 @@ def check_wind_combination_values(report, raw: bytes, members: bytes, live: floa
     names = [row["equation"] for row in combos["combinations"]]
     assert names == ["1.7-1", "1.7-2", "1.7-3", "1.7-3W", "1.7-4", "1.7-6"]
     for row in rows:
-        l, r, w = (float(row[key]) for key in ("live", "roof_live", "wind_design"))
+        (l, m), (r, q), w = live_range(row, "live"), live_range(row, "roof_live"), float(row["wind_design"])
         d, s = dead_range(row)
         if row["member"] == "column" and row["force"] in ("axial_n", "shear_x_n", "shear_y_n", "torsion_nm"):
             source = float(listed[(row["x_m"], row["y_m"], row["story_id"])][row["force"]])
@@ -518,10 +524,10 @@ def check_wind_combination_values(report, raw: bytes, members: bytes, live: floa
         def worst(share, *terms):
             return share * d + sum(max(term, 0.0) for term in terms), share * s + sum(min(term, 0.0) for term in terms)
 
-        sums = {"1.7-1": worst(1.4), "1.7-2": worst(1.2, 1.6 * l, 0.5 * r),
-                "1.7-3": worst(1.2, 1.6 * r, factor * l), "1.7-3W": worst(1.2, 1.6 * r, 0.5 * w),
-                "1.7-4": worst(1.2, w, factor * l, 0.5 * r), "1.7-6": worst(0.9, w)}
-        size = max(abs(d), abs(s), abs(l), abs(r), abs(w), 1.0)
+        sums = {"1.7-1": worst(1.4), "1.7-2": worst(1.2, 1.6 * l, 1.6 * m, 0.5 * r, 0.5 * q),
+                "1.7-3": worst(1.2, 1.6 * r, 1.6 * q, factor * l, factor * m), "1.7-3W": worst(1.2, 1.6 * r, 1.6 * q, 0.5 * w),
+                "1.7-4": worst(1.2, w, factor * l, factor * m, 0.5 * r, 0.5 * q), "1.7-6": worst(0.9, w)}
+        size = max(abs(d), abs(s), l, -m, r, -q, abs(w), 1.0)
         for name, (high, low) in sums.items():
             assert abs(float(row[f"{name}_largest"]) - high) <= 1e-9 * size, (row, name)
             assert abs(float(row[f"{name}_smallest"]) - low) <= 1e-9 * size, (row, name)
@@ -1120,12 +1126,12 @@ def check_snow(page, path: Path) -> None:
     assert f"Snow S is {load:.2f} kN/m² on the roof" in section and "1.2D + 1.6S + 0.5L" in section and "1.2D + 1.0E + 0.5L + 0.2S" in section
     with path.open(newline="") as handle:
         for row in csv.DictReader(handle):
-            live, roof, snow, shaken = (float(row[key]) for key in ("live", "roof_live", "snow", "seismic_design"))
+            (most, few), (roof, snow, shaken) = live_range(row, "live"), (float(row[key]) for key in ("roof_live", "snow", "seismic_design"))
             dead, staged = dead_range(row)
-            size = max(abs(dead), abs(staged), abs(live), abs(snow), shaken, 1.0)
+            size = max(abs(dead), abs(staged), most, -few, abs(snow), shaken, 1.0)
             assert abs(snow - load * roof) <= 1e-9 * size, row
-            for name, terms, push in (("1.7-2S", (1.6 * live, 0.5 * snow), 0.0), ("1.7-3S", (1.6 * snow, 0.5 * live), 0.0),
-                                      ("1.7-5", (0.5 * live, 0.2 * snow), shaken)):
+            for name, terms, push in (("1.7-2S", (1.6 * most, 1.6 * few, 0.5 * snow), 0.0), ("1.7-3S", (1.6 * snow, 0.5 * most, 0.5 * few), 0.0),
+                                      ("1.7-5", (0.5 * most, 0.5 * few, 0.2 * snow), shaken)):
                 high = 1.2 * dead + push + sum(max(term, 0.0) for term in terms)
                 low = 1.2 * staged - push + sum(min(term, 0.0) for term in terms)
                 assert abs(float(row[f"{name}_largest"]) - high) <= 1e-9 * size and abs(float(row[f"{name}_smallest"]) - low) <= 1e-9 * size, row

@@ -483,13 +483,16 @@ class RecordedDesignTests(unittest.TestCase):
             stored = ("dead", "dead_staged", "live", "roof_live")
             self.assertEqual(float(totals["dead_staged"][index]), float(totals["dead"][index]))
             once, staged, live, roof = (float(totals[case][index]) - float(own["shear_n"][case]) for case in stored)
+            recorded = RECORD[load_combinations.KEY]["cases"]
+            live, roof = ([float(totals[name][index]) - recorded[name]["beams"][index][0] for name in recorded if name.split("@")[0] == case]
+                          for case in ("live", "roof_live"))
             most, least = max(once, staged), min(once, staged)
             wind = -float(own["shear_n"]["wind_design"])
             reduced = RECORD[load_combinations.DESIGN_KEY]["live_load_factor"]
-            sets = [(1.2, (1.6 * live, 0.5 * roof)), (1.2, (1.6 * roof, reduced * live)), (1.2, (1.6 * roof, 0.5 * wind)),
-                    (1.2, (wind, reduced * live, 0.5 * roof)), (0.9, (wind,)), (1.4, ())]
-            start = max(max(factor * most + sum(max(term, 0.0) for term in terms) for factor, terms in sets),
-                        -min(factor * least + sum(min(term, 0.0) for term in terms) for factor, terms in sets))
+            sets = [(1.2, ((1.6, live), (0.5, roof))), (1.2, ((1.6, roof), (reduced, live))), (1.2, ((1.6, roof), (0.5, [wind]))),
+                    (1.2, ((1.0, [wind]), (reduced, live), (0.5, roof))), (0.9, ((1.0, [wind]),)), (1.4, ())]
+            start = max(max(factor * most + sum(share * max(*term, 0.0) for share, term in terms) for factor, terms in sets),
+                        -min(factor * least + sum(share * min(*term, 0.0) for share, term in terms) for factor, terms in sets))
             self.assertAlmostEqual(row["shear"]["start"]["shear_n"], start, delta=1e-6 * start)
         self.assertGreater(raised, 0)
 
