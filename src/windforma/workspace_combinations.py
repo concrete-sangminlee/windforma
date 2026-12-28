@@ -137,12 +137,32 @@ def combinations_section(report):
       KDS 41 12 00 1.7 (2) asks, and the earthquake acts in whichever sense is worse. A column moment is the larger end
       moment about either axis; a beam end moment the larger of its two ends.{tension_note(combos)}</p>
       {story_table(combos)}
+      {placement(report)}
       <p class="assumptions">KDS 41 17 00:2022 §8.1.2.1 sends the strength design combinations with the earthquake to the
       design loads of KDS 41 10 15, §1.5; its §14.4.2 names the same combinations as KDS 41 12 00, §1.7, which is the text
       Windforma follows. {gravity_model(report)}{workspace_snow.scope(report)} Wind, {workspace_snow.left_out(report)}, earth pressure,
       temperature and construction loads are not combined, and nor are the allowable stress combinations of 1.7.2, the
-      special seismic load of KDS 41 17 00 §8.1.2.3 or the vertical seismic force of §8.1.4. Pattern live loads that skip
-      spans, which the concrete and steel design codes ask for, are not applied.</p></section>'''
+      special seismic load of KDS 41 17 00 §8.1.2.3 or the vertical seismic force of §8.1.4.</p></section>'''
+
+
+def placed(report):
+    return "live_arrangements" in report[KEY]
+
+
+def one_bay(report):
+    return all(len(report["frame"][f"column_lines_{axis}_m"]) < 3 for axis in "xy")
+
+
+def placement(report):
+    if placed(report):
+        return ('<p><strong>Live load on part of the floor.</strong> People and furniture do not fill every bay at once, and a loaded bay '
+                'beside an empty one can bend a beam at midspan or a column more than a full floor does. Every combination therefore also '
+                'runs with the live loads on every second bay and on any two bays side by side, along X and along Y, as KDS 14 20 10, 4.3.9 '
+                '(2) sets out, and takes the worst for every force.</p>')
+    if any(report[KEY]["total_load_n"][case] > 0 for case in (LIVE, ROOF_LIVE)) and not one_bay(report):
+        return ('<p><strong>This result was saved before Windforma placed the live load on part of the floor</strong> (KDS 14 20 10, 4.3.9): '
+                'analyse again to allow for it.</p>')
+    return ""
 
 
 def staged(report):
@@ -164,7 +184,7 @@ def construction(report):
 def gravity_model(report):
     return (f'The slabs are not modelled: the load of every floor panel reaches its four edge beams by the 45° rule, as '
             f'triangles and trapezoids applied in {report[KEY]["segments_per_beam"]} uniform pieces per beam. The gravity '
-            f'analysis is linear and first-order and every live load covers a whole floor. {construction(report)} The whole '
+            f'analysis is linear and first-order{"; the same bays are loaded on every floor at once" if placed(report) else " and every live load covers a whole floor"}. {construction(report)} The whole '
             'floor weight of the model is spread over the plan, including the part that belongs to the beams and columns, '
             'so their self-weight is not added a second time.')
 
@@ -190,6 +210,8 @@ def check_item(report):
     totals = report[KEY]["total_load_n"]
     loads = " · ".join(f'{CASE_NAMES[case]} {totals[case] / 1000:,.0f} kN' for case in totals)
     twice = ", and under the dead load placed floor by floor" if staged(report) else ""
+    if placed(report):
+        twice += f', and under the live loads in each of {len(report[KEY]["live_arrangements"]["sets"])} arrangements'
     return ("gravity_equilibrium", "Gravity loads",
             f'Under each gravity load ({loads}){twice}, the columns of every story carry the floor loads above them, in '
             'force and in moment about both axes, and the two ends of every beam carry the load on it. Largest relative '

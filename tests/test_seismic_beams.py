@@ -61,7 +61,8 @@ def worst_shear(report, index, end, multiple, raises):
             elif case == DEAD:
                 up, down = up + factor * max(at(DEAD), at(DEAD_STAGED)), down + factor * min(at(DEAD), at(DEAD_STAGED))
             else:
-                up, down = up + max(factor * at(case), 0.0), down + min(factor * at(case), 0.0)
+                placed = [factor * at(name) for name in gravity["cases"] if name.split("@")[0] == case]
+                up, down = up + max(*placed, 0.0), down + min(*placed, 0.0)
         found[row["equation"]] = max(up, -down)
     return found
 
@@ -209,25 +210,25 @@ class BundledRecordTests(unittest.TestCase):
         rules = [face["governed_by"] for row in block["beams"] for both in row["flexure"].values() for face in both.values()]
         ends = [row["shear"][at]["governed_by"] for row in block["beams"] for at in ENDS]
         self.assertEqual([rules.count(name) for name in ("strength", "cracking_moment", THIRD_OF_TOP, FIFTH_OF_LARGEST)],
-                         [346, 202, 52, 120])
+                         [352, 196, 52, 120])
         self.assertEqual(([ends.count(name) for name in ("strength", "minimum", "none")], len(rules), len(ends)),
                          ([98, 138, 4], 720, 240))
         bare = [index for index, row in enumerate(block["beams"]) if "none" in (row["shear"][at]["governed_by"] for at in ENDS)]
         self.assertEqual({report[member_forces.KEY]["beams"][index]["level"] for index in bare}, {"L10"})
         self.assertEqual([[round(row[name]["value"]) for name in ("top_steel_mm2", "bottom_steel_mm2", "stirrups_mm2_per_m")]
                           for row in reversed(block["stories"])],
-                         [[1518, 736, 395], [2234, 908, 409], [2406, 909, 535], [2590, 911, 652], [2716, 937, 741],
-                          [2850, 1058, 836], [2956, 1185, 920], [2992, 1259, 968], [2935, 1248, 962], [2501, 1005, 749]])
+                         [[1518, 736, 395], [2234, 918, 409], [2406, 915, 535], [2590, 917, 652], [2716, 937, 741],
+                          [2850, 1060, 836], [2956, 1190, 920], [2992, 1262, 968], [2935, 1250, 962], [2501, 1005, 749]])
         self.assertEqual(f'{report["errors"][ERROR]:.0e}', "7e-15")
         suite = RECORDS["record suite"]
         stories = {row["id"]: row for row in suite[KEY]["stories"]}
         self.assertEqual((round(stories["L03"]["top_steel_mm2"]["value"]), round(stories["L02"]["bottom_steel_mm2"]["value"]),
-                          round(stories["L02"]["stirrups_mm2_per_m"]["value"])), (3126, 1577, 1187))
+                          round(stories["L02"]["stirrups_mm2_per_m"]["value"])), (3126, 1579, 1187))
         for name, expected in (("top_steel_mm2", "L03"), ("bottom_steel_mm2", "L02"), ("stirrups_mm2_per_m", "L02")):
             self.assertEqual(max(suite[KEY]["stories"], key=lambda row: row[name]["value"])["id"], expected)
         rules = [face["governed_by"] for row in suite[KEY]["beams"] for both in row["flexure"].values() for face in both.values()]
         ends = [row["shear"][at]["governed_by"] for row in suite[KEY]["beams"] for at in ENDS]
-        self.assertEqual((rules.count(THIRD_OF_TOP) + rules.count(FIFTH_OF_LARGEST), ends.count("strength")), (162, 124))
+        self.assertEqual((rules.count(THIRD_OF_TOP) + rules.count(FIFTH_OF_LARGEST), ends.count("strength")), (164, 124))
         self.assertEqual(f'{suite["errors"][ERROR]:.0e}', "1e-14")
 
     def test_table_of_a_record_lists_every_beam_with_the_earthquake_multiple(self):

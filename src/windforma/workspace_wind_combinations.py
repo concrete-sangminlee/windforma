@@ -6,7 +6,7 @@ from . import workspace_snow
 from .load_combinations import DESIGN_KEY, KEY, WIND
 from .wind_combinations import MULTIPLIER
 from .workspace_combinations import (
-    COMBINATION_FILE, QUANTITIES, combination_list, equation, formulas, gravity_loads, gravity_model, largest, story_table, tension_note,
+    COMBINATION_FILE, QUANTITIES, combination_list, equation, formulas, gravity_loads, gravity_model, largest, placement, story_table, tension_note,
 )
 
 
@@ -76,6 +76,7 @@ def combinations_section(report):
       KDS 41 12 00 1.7 (2) asks: the wind acts in its one direction or not at all. A column moment is the larger end
       moment about either axis; a beam end moment the larger of its two ends.{tension_note(combos)}</p>
       {story_table(combos)}
+      {placement(report)}
       <p class="assumptions">The CFD story loads are mean loads of one steady field at the reference speed of the case.
       A design wind load also holds the gusts and belongs to the design wind speed, so the multiplier is yours to
       justify: the gust effect factor of your wind load calculation, times the square of the design wind speed over
@@ -83,5 +84,4 @@ def combinations_section(report):
       to a wind load at strength level. Only this wind direction is combined: run the other directions and give each
       member the worst of them. Across-wind and torsional wind loads from vortex shedding are not in a mean field.
       {gravity_model(report)}{workspace_snow.scope(report)} Earthquake, {workspace_snow.left_out(report)}, earth pressure, temperature and construction loads are not
-      combined here, and nor are the allowable stress combinations of 1.7.2. Pattern live loads that skip spans,
-      which the concrete and steel design codes ask for, are not applied.</p></section>'''
+      combined here, and nor are the allowable stress combinations of 1.7.2.</p></section>'''

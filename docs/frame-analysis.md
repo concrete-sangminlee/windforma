@@ -92,9 +92,26 @@ The combinations of 1.7.1 (1) that contain no earthquake, rain or earth pressure
 | (1.7-4) | 1.2D + 1.0W + 1.0L + 0.5L<sub>r</sub> |
 | (1.7-6) | 0.9D + 1.0W |
 
-Equation (1.7-3) takes either the live load or half the wind as its third load, so it appears twice; the record and the CSV name the second form `1.7-3W`. 1.7.1 (2) lets the factor of L in (1.7-3) and (1.7-4) drop to 0.5 for uses with a live load of no more than 5.0 kN/m², other than parking and public assembly. Windforma applies it when the live load is at most 5.0 kN/m² and the box is not ticked. 1.7 (2) asks for every load other than the dead load to be left off where that is worse, so each combination is worked out with each live load and the wind on or off.
+Equation (1.7-3) takes either the live load or half the wind as its third load, so it appears twice; the record and the CSV name the second form `1.7-3W`. 1.7.1 (2) lets the factor of L in (1.7-3) and (1.7-4) drop to 0.5 for uses with a live load of no more than 5.0 kN/m², other than parking and public assembly. Windforma applies it when the live load is at most 5.0 kN/m² and the box is not ticked. 1.7 (2) asks for every load other than the dead load to be left off where that is worse, so each combination is worked out with each live load and the wind on or off, and with each live load on [part of the floor](#live-load-on-part-of-the-floor).
 
 The wind keeps its sign. An earthquake shakes both ways, so its force is added in whichever sense is worse; the wind of one CFD case blows from one direction, so its member force acts with the sign the frame gives it, or not at all. The table on the page lists, for every story, the largest column compression, the column tension where a column pulls up, and the largest column moment, column shear, beam end moment, beam midspan moment and beam shear, each with the combination that gives it.
+
+### Live load on part of the floor
+
+People, furniture and goods do not fill every bay at once. A loaded bay with empty neighbours sags more at midspan than the same bay on a full floor, because nothing holds its ends down, and a column between a loaded and an empty bay is bent to one side. KDS 14 20 10 sets out both:
+
+| Rule | What Windforma places | Clause |
+| --- | --- | --- |
+| Beams: every second bay loaded | Bays 1, 3, 5 … and then bays 2, 4, 6 …, along X and along Y | 4.3.9 (2) ② |
+| Beams: two bays side by side loaded | Every pair of neighbours, along X and along Y, where there are more than two bays | 4.3.9 (2) ① |
+| Columns: axial force of all floors with the moment of one loaded side | The moments and shears of every second bay with the axial force of the full live load | 4.3.8 (1) |
+| Columns: the largest moment for its axial force | Every second bay as it is, with its own smaller axial force | 4.3.8 (1) |
+
+A loaded bay is loaded across the whole width of the building, on every floor at once. The code would allow a floor by itself with the far ends of its columns held; the whole frame with all its floors bends the columns more, so this is on the safe side. The live load L and the roof live load are placed the same way; snow lies on the whole roof. The dead load always covers everything. Each combination takes the worst of the full floor, the arrangements and no live load, for every force of every member. With one bay in a direction there is nothing to arrange in it.
+
+How much it matters depends on the live load against the dead load, and on how stiff the columns are. The bundled frames carry 2.5 kN/m² beside 13.8 kN/m² of dead load on 700 mm columns: their largest midspan moments grow by 1 %, and their bars stay the same but for a few in the suite. In a four-story storage building with 12 kN/m² on spans of 8 and 6 m and 500 mm columns, midspan moments grow by 10 % on average and 22 % at most, and the steel of the columns by up to 16 %.
+
+**Verification.** Every arrangement is a load case of its own that has to balance on every story. The tests add the two halves of a floor, bays 1, 3, 5 and bays 2, 4, 6, and get the forces of the full floor in every member; they work the loaded areas out by hand; and they find the worst moment, shear and column load of the bundled records again by trying every arrangement one by one.
 
 ### Snow on the roof
 
@@ -169,7 +186,7 @@ The wind pushes one corner column down, and there (1.7-4) passes the gravity com
 
 ### Files and limits
 
-`load-combinations.csv` on the result page, and `--format combinations-csv` from the command line, list every force of every column and beam: the dead, live, roof live and snow values with their sign, the design wind value, the largest and smallest result of each combination, and the overall largest and smallest with the combination that gives them.
+`load-combinations.csv` on the result page, and `--format combinations-csv` from the command line, list every force of every column and beam: the dead, live, roof live and snow values with their sign, the largest and smallest value of each live load over all its arrangements (`live_largest`, `live_smallest`), the design wind value, the largest and smallest result of each combination, and the overall largest and smallest with the combination that gives them.
 
 What the combinations do not include:
 
@@ -177,7 +194,7 @@ What the combinations do not include:
 - **Other wind directions.** One analysis combines the wind of one CFD case. Run the other directions and give each member the worst of them.
 - **Across-wind and torsional wind loads** from vortex shedding, which a mean field does not hold, and the minimum design wind loads of the wind load code.
 - Earthquake, rain, drifting snow, earth pressure, temperature and construction loads, and the allowable stress combinations of 1.7.2. The earthquake combinations are part of the [seismic design values](time-history.md#member-forces-with-gravity-loads).
-- Pattern live loads that skip spans, which the concrete and steel design codes ask for; member P-δ and the P-Δ effect of the gravity loads, which are solved first-order.
+- Live loads on single panels or on some floors only; member P-δ and the P-Δ effect of the gravity loads, which are solved first-order.
 - **Creep, shrinkage and shoring.** The dead load is the worse of [two elastic analyses](#the-dead-load-placed-twice), in one step and floor by floor. The slow shortening of concrete columns over the years and the shores that load the floors below a fresh one are not modelled.
 - Member design, apart from the [reinforcement of concrete beams](#beam-reinforcement) and [concrete columns](#column-reinforcement). Steel members, connections and foundations stay with you.
 
@@ -249,7 +266,7 @@ The most top steel of the building is in the ninth story, on the frame along x =
 
 At the same end the shear is V<sub>u</sub> = 259.9 kN. The concrete carries V<sub>c</sub> = (√40 / 6) × 400 × 635 = 267.7 kN, so φV<sub>c</sub> = 200.8 kN and the stirrups must carry V<sub>s</sub> = 259.9 / 0.75 − 267.7 = 78.8 kN. That needs 78,800 / (400 × 635) = 0.310 mm²/mm, or 310 mm²/m. The least stirrups are 0.0625 × √40 × 400 / 400 = 0.395 mm²/mm, or **395 mm²/m**, so the minimum governs, here and at every other beam end of the example.
 
-Of the 720 places checked for bending, 318 need no steel from the analysis, 172 are sized by their moment and 230 by the least steel: M<sub>cr</sub> = 0.63 × √40 × 400 × 700² / 6 = 130.2 kN·m, so 1.2 M<sub>cr</sub> = 156.2 kN·m and 736 mm². Forty-two beam ends get bottom steel at a column, where the moment is usually hogging, because the wind reverses it under 0.9D + 1.0W. The largest such moment is 85.8 kN·m, so the least steel covers all forty-two. Of the 240 beam ends, 62 need no stirrups and 178 the minimum. No beam is too small and none is deep.
+Of the 720 places checked for bending, 318 need no steel from the analysis, 180 are sized by their moment and 222 by the least steel: M<sub>cr</sub> = 0.63 × √40 × 400 × 700² / 6 = 130.2 kN·m, so 1.2 M<sub>cr</sub> = 156.2 kN·m and 736 mm². Forty-two beam ends get bottom steel at a column, where the moment is usually hogging, because the wind reverses it under 0.9D + 1.0W. The largest such moment is 85.8 kN·m, so the least steel covers all forty-two. Of the 240 beam ends, 62 need no stirrups and 178 the minimum. No beam is too small and none is deep.
 
 ### Beams at columns that sway
 
@@ -289,7 +306,7 @@ What the beam design does not include:
 - **Torsion.** The largest sagging moment where it lies to one side of midspan is not in this table; the [bar arrangement](#bar-arrangement) covers it.
 - **Seismic detailing.** This analysis has wind and gravity only. A response spectrum analysis or a suite of records sizes the beams for the earthquake, with the [beam rules of KDS 14 20 80 for an intermediate moment frame](time-history.md#beam-reinforcement).
 - **Slabs and foundations.** Columns have a [design of their own](#column-reinforcement), and the joints a [check](#beam-column-joints).
-- Everything the [load combinations](#files-and-limits) leave out: other wind directions, pattern live loads, and the creep and shrinkage of the columns.
+- Everything the [load combinations](#files-and-limits) leave out: other wind directions, and the creep and shrinkage of the columns.
 
 The clauses were read from an online copy of the design standards kept by a third party, not from the official publisher: KDS 14 20 01 (2022), KDS 14 20 10 (2021), KDS 14 20 20 (2022), KDS 14 20 22 (2022) and KDS 14 20 30 (2021), by the years that copy gives. Check the rules against the edition you design to. The result is a check of required steel areas for one wind direction. It is not a set of drawings, and a licensed engineer has to review it before anything is built from it.
 

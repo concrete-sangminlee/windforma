@@ -27,6 +27,10 @@ SNOW = snow_load.KEY
 CASES = (DEAD, LIVE, ROOF_LIVE)
 DEAD_STAGED = "dead_staged"
 STORED = (DEAD, DEAD_STAGED, LIVE, ROOF_LIVE, SNOW)
+ARRANGED = "@"
+ALTERNATE, ADJACENT = "alternate", "adjacent"
+ARRANGEMENT_CODE, ARRANGEMENT_CLAUSES = "KDS 14 20 10", ("4.3.8 (1)", "4.3.9 (2)")
+PLACED_LIVE = (LIVE, ROOF_LIVE)
 STAGES = "dead_load_also_placed_floor_by_floor_on_the_frame_built_so_far"
 REDUCED_LIVE_LIMIT_KN_M2 = 5.0
 REDUCED_LIVE_FACTOR = 0.5
@@ -111,15 +115,47 @@ def depth_average(start, end, length, half_width):
     return area / (end - start)
 
 
-def tributary(frame):
+def arrangements(frame) -> list:
+    rows = []
+    for direction, lines in (("x", frame.xs), ("y", frame.ys)):
+        count = len(lines) - 1
+        if count < 2:
+            continue
+        sets = [(ALTERNATE, tuple(range(first, count, 2))) for first in (0, 1)]
+        sets += [(ADJACENT, (bay, bay + 1)) for bay in range(count - 1)] if count > 2 else []
+        rows += [{"name": f"{direction}_{kind}_{spans[0] + 1}", "direction": direction, "kind": kind, "spans": list(spans)}
+                 for kind, spans in sets]
+    return rows
+
+
+def arranged_name(case: str, arrangement: dict) -> str:
+    return f'{case}{ARRANGED}{arrangement["name"]}'
+
+
+def variants(cases: dict, case: str) -> list:
+    return [cases[case], *(values for name, values in cases.items() if name.startswith(case + ARRANGED))]
+
+
+def stored(cases: dict) -> list:
+    known = [case for case in STORED if case in cases]
+    return known + [name for name in cases if ARRANGED in name]
+
+
+def tributary(frame, arrangement=None):
     import numpy as np
+
+    def loaded(across, along):
+        bay = across if arrangement["direction"] == "x" else along
+        return bay in arrangement["spans"]
 
     depths = np.zeros((len(frame.beams), SEGMENTS))
     for row, (_, _, i, j, direction) in enumerate(frame.beams):
         length = beam_length(frame, i, j, direction)
         lines, index = (frame.ys, j) if direction == "x" else (frame.xs, i)
-        widths = [lines[index] - lines[index - 1]] if index > 0 else []
-        widths += [lines[index + 1] - lines[index]] if index < len(lines) - 1 else []
+        sides = [side for side in (index - 1, index) if 0 <= side < len(lines) - 1]
+        if arrangement is not None:
+            sides = [side for side in sides if loaded(*((i, side) if direction == "x" else (side, j)))]
+        widths = [lines[side + 1] - lines[side] for side in sides]
         step = length / SEGMENTS
         for k in range(SEGMENTS):
             depths[row, k] = sum(depth_average(k * step, (k + 1) * step, length, width / 2) for width in widths)
@@ -145,12 +181,22 @@ def intensities(frame, depths, loads):
     return depths * level[:, None]
 
 
+def every_intensity(frame, loads: dict) -> dict:
+    depths = tributary(frame)
+    found = {case: intensities(frame, depths, loads[case]) for case in loads}
+    for arrangement in arrangements(frame):
+        depths = tributary(frame, arrangement)
+        for case in PLACED_LIVE:
+            if case in loads and any(loads[case]):
+                found[arranged_name(case, arrangement)] = intensities(frame, depths, loads[case])
+    return found
+
+
 def beam_totals(frame, loads: dict) -> dict:
     import numpy as np
 
-    depths = tributary(frame)
     step = np.array([beam_length(frame, i, j, direction) / SEGMENTS for _, _, i, j, direction in frame.beams])
-    totals = {case: intensities(frame, depths, loads[case]).sum(axis=1) * step for case in loads}
+    totals = {case: intensity.sum(axis=1) * step for case, intensity in every_intensity(frame, loads).items()}
     return {**totals, DEAD_STAGED: totals[DEAD]}
 
 
@@ -236,12 +282,12 @@ def staged_case(ops, frame, intensity):
 
 
 def gravity_forces(ops, frame, gravity: dict) -> dict:
-    depths = tributary(frame)
     loads = floor_loads(frame, gravity)
+    applied = every_intensity(frame, loads)
     cases, totals, worst = {}, {}, 0.0
     step = [beam_length(frame, i, j, direction) / SEGMENTS for _, _, i, j, direction in frame.beams]
     for case in loads:
-        intensity = intensities(frame, depths, loads[case])
+        intensity = applied[case]
         totals[case] = float(sum(row.sum() * length for row, length in zip(intensity, step, strict=True)))
         if totals[case] > 0:
             columns, beams, error = gravity_case(ops, frame, intensity)
@@ -251,14 +297,21 @@ def gravity_forces(ops, frame, gravity: dict) -> dict:
             columns, beams, error = np.zeros((len(frame.columns), len(COLUMN_FORCES))), np.zeros((len(frame.beams), len(BEAM_FORCES))), 0.0
         worst = max(worst, error)
         cases[case] = {"columns": member_forces.listed(columns), "beams": member_forces.listed(beams)}
-    columns, beams, error = staged_case(ops, frame, intensities(frame, depths, loads[DEAD]))
+    columns, beams, error = staged_case(ops, frame, applied[DEAD])
     worst = max(worst, error)
     cases[DEAD_STAGED] = {"columns": member_forces.listed(columns), "beams": member_forces.listed(beams)}
+    partial = [name for name in applied if ARRANGED in name]
+    for name in partial:
+        columns, beams, error = gravity_case(ops, frame, applied[name])
+        worst = max(worst, error)
+        cases[name] = {"columns": member_forces.listed(columns), "beams": member_forces.listed(beams)}
     return {
         "code": CODE, "clause": CLAUSE, "method": METHOD, "construction": STAGES, "slab_distribution": SLABS,
         "segments_per_beam": SEGMENTS,
         "inputs": gravity, "live_load_factor": live_factor(gravity),
         **({"snow_load": snow_load.flat_roof(gravity[SNOW])} if SNOW in gravity else {}),
+        **({"live_arrangements": {"code": ARRANGEMENT_CODE, "clauses": list(ARRANGEMENT_CLAUSES), "sets": arrangements(frame)}}
+           if partial else {}),
         "floor_load_n_m2": {case: [float(value) for value in loads[case]] for case in loads},
         "total_load_n": totals, "cases": cases, "equilibrium_relative": worst,
     }
@@ -289,8 +342,8 @@ def extremes(cases: dict, seismic, terms: dict):
             most, least = dead_range(cases)
             high, low = high + factor * most, low + factor * least
         else:
-            value = factor * cases[case]
-            high, low = high + np.maximum(value, 0.0), low + np.minimum(value, 0.0)
+            values = factor * np.array(variants(cases, case))
+            high, low = high + np.maximum(values.max(axis=0), 0.0), low + np.minimum(values.min(axis=0), 0.0)
     return high, low
 
 
@@ -299,7 +352,7 @@ def envelopes(block: dict, seismic: dict, combinations=COMBINATIONS, others=None
 
     table = {}
     for kind in ("columns", "beams"):
-        cases = {case: np.array(block["cases"][case][kind]) for case in STORED if case in block["cases"]}
+        cases = {case: np.array(block["cases"][case][kind]) for case in stored(block["cases"])}
         cases.update({case: values[kind] for case, values in (others or {}).items()})
         rows = [(name, *extremes(cases, seismic[kind], terms)) for name, terms in combinations_of(block, combinations)]
         highs, lows = np.array([row[1] for row in rows]), np.array([row[2] for row in rows])
@@ -366,19 +419,28 @@ def design_block(report: dict, design_factors: dict, amplified: bool, category: 
 
 
 def csv_text(members: dict, table: dict, names: list, lateral_name: str, lateral: dict) -> str:
+    import numpy as np
+
     buffer = StringIO(newline="")
     writer = csv.writer(buffer, lineterminator="\n")
-    listed = [case for case in STORED if case in table["columns"]["cases"]]
-    writer.writerow(("member", "story_id", "x_m", "y_m", "end_x_m", "end_y_m", "force", *listed,
+    known = table["columns"]["cases"]
+    listed = [(case, None) for case in STORED if case in known]
+    for case in PLACED_LIVE:
+        if case in known and len(variants(known, case)) > 1:
+            at = listed.index((case, None)) + 1
+            listed[at:at] = [(case, "largest"), (case, "smallest")]
+    writer.writerow(("member", "story_id", "x_m", "y_m", "end_x_m", "end_y_m", "force", *(case if side is None else f"{case}_{side}" for case, side in listed),
                      lateral_name, *(f"{name}_{side}" for name in names for side in ("largest", "smallest")),
                      "largest", "largest_by", "smallest", "smallest_by"))
     for kind, forces in (("columns", COLUMN_FORCES), ("beams", BEAM_FORCES)):
         rows = table[kind]
+        shown = [rows["cases"][case] if side is None else
+                 (np.max if side == "largest" else np.min)(variants(rows["cases"], case), axis=0) for case, side in listed]
         for index, member in enumerate(members[kind]):
             place = member_forces.member_place(kind, member)
             for component, name in enumerate(forces):
                 values = [value for _, high, low in rows["combinations"] for value in (high[index, component], low[index, component])]
-                writer.writerow((*place, name, *(rows["cases"][case][index, component] for case in listed),
+                writer.writerow((*place, name, *(values[index, component] for values in shown),
                                  lateral[kind][index, component], *values,
                                  rows["high"][index, component], names[rows["high_by"][index, component]],
                                  rows["low"][index, component], names[rows["low_by"][index, component]]))

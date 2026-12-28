@@ -17,6 +17,7 @@ from windforma.wind_combinations import (
 )
 from windforma.workspace_example import FRAME_COMBINATION, FRAME_LOADS, FRAME_MODEL, FRAME_RECORD, FRAME_SCHEDULE, TOWER
 
+from test_load_combinations import live_range
 from test_frame_analysis import SMALL, STORIES
 
 
@@ -46,19 +47,22 @@ def gravity(dead, live, roof, live_factor=0.5):
 
 def check_rows(case, rows, live_factor):
     for row in rows:
-        live, roof, wind = (float(row[key]) for key in ("live", "roof_live", "wind_design"))
+        wind = float(row["wind_design"])
+        live, roof = (live_range(row, key) for key in ("live", "roof_live"))
         dead = [float(row[key]) for key in ("dead", "dead_staged") if key in row]
         most, least = max(dead), min(dead)
 
         def worst(*terms):
-            return (1.2 * most + sum(max(term, 0.0) for term in terms), 1.2 * least + sum(min(term, 0.0) for term in terms))
+            return (1.2 * most + sum(factor * high for factor, (high, _) in terms), 1.2 * least + sum(factor * low for factor, (_, low) in terms))
+
+        blown = max(wind, 0.0), min(wind, 0.0)
 
         expected = {
-            "1.7-1": (1.4 * most, 1.4 * least), "1.7-2": worst(1.6 * live, 0.5 * roof),
-            "1.7-3": worst(1.6 * roof, live_factor * live), "1.7-3W": worst(1.6 * roof, 0.5 * wind),
-            "1.7-4": worst(wind, live_factor * live, 0.5 * roof), "1.7-6": (0.9 * most + max(wind, 0.0), 0.9 * least + min(wind, 0.0)),
+            "1.7-1": (1.4 * most, 1.4 * least), "1.7-2": worst((1.6, live), (0.5, roof)),
+            "1.7-3": worst((1.6, roof), (live_factor, live)), "1.7-3W": worst((1.6, roof), (0.5, blown)),
+            "1.7-4": worst((1.0, blown), (live_factor, live), (0.5, roof)), "1.7-6": (0.9 * most + max(wind, 0.0), 0.9 * least + min(wind, 0.0)),
         }
-        size = max(abs(most), abs(least), abs(live), abs(roof), abs(wind), 1.0)
+        size = max(abs(most), abs(least), *map(abs, live), *map(abs, roof), abs(wind), 1.0)
         for name, (high, low) in expected.items():
             case.assertAlmostEqual(float(row[f"{name}_largest"]), high, delta=1e-9 * size)
             case.assertAlmostEqual(float(row[f"{name}_smallest"]), low, delta=1e-9 * size)

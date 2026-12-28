@@ -361,7 +361,7 @@ jobs:
   openfoam-workspace:
     name: OpenFOAM browser workflow
     runs-on: ubuntu-24.04
-    timeout-minutes: 20
+    timeout-minutes: 30
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
@@ -398,17 +398,9 @@ jobs:
           python -m unittest discover -s tests -p test_site_spectrum.py -v
       - name: Reproduce the beam, column and joint designs against OpenSees and hand calculations
         run: |
-          python -m unittest discover -s tests -p test_wind_combinations.py -v
-          python -m unittest discover -s tests -p test_joint_moments.py -v
-          python -m unittest discover -s tests -p test_rc_beams.py -v
-          python -m unittest discover -s tests -p test_seismic_beams.py -v
-          python -m unittest discover -s tests -p test_rc_columns.py -v
-          python -m unittest discover -s tests -p test_rc_joints.py -v
-          python -m unittest discover -s tests -p test_rc_bars.py -v
-          python -m unittest discover -s tests -p test_rc_cutoffs.py -v
-          python -m unittest discover -s tests -p test_rc_special.py -v
-          python -m unittest discover -s tests -p test_rc_drawings.py -v
-          python -m unittest discover -s tests -p test_snow_load.py -v
+          printf '%s\n' wind_combinations joint_moments rc_beams seismic_beams rc_columns rc_joints \
+            rc_bars rc_cutoffs rc_special rc_drawings snow_load live_arrangements |
+            xargs -P 4 -I{} sh -c 'python -m unittest discover -s tests -p "test_{}.py" -v > "$RUNNER_TEMP/{}.log" 2>&1; code=$?; cat "$RUNNER_TEMP/{}.log"; exit $code'
       - name: Solve matched scenes and verify exported structural loads in OpenSees through the browser
         run: |
           python scripts/check-workspace-browser.py runs/ci-workspace \

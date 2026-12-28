@@ -5,7 +5,7 @@ from io import StringIO
 from math import isfinite, pi, tan
 
 from . import column_sections, load_combinations, member_forces, rc_beams, rc_sections
-from .load_combinations import DEAD, DEAD_STAGED, LIVE, ROOF_LIVE, SEISMIC, SNOW, WIND
+from .load_combinations import ALTERNATE, ARRANGED, DEAD, DEAD_STAGED, LIVE, ROOF_LIVE, SEISMIC, SNOW, WIND
 from .member_forces import COLUMN_FORCES, first_largest
 
 
@@ -133,6 +133,36 @@ def state_of(frame, flexibility: list) -> dict:
             "stories": [level - 1 for _, level, _, _ in frame.columns], "heights_m": list(frame.heights)}
 
 
+def with_full_axial(values, full):
+    result = values.copy()
+    result[:, AXIAL] = full[:, AXIAL]
+    return result
+
+
+def live_sums(cases: dict, terms: dict, size) -> list:
+    known = [case for case in (LIVE, ROOF_LIVE, SNOW) if case in terms and cases[case].any()]
+
+    def sums(values):
+        added = [(size, False)]
+        for value, partial in values:
+            added = [(part + extra, seen or marked) for part, seen in added for extra, marked in ((size, False), (value, partial))]
+        return added
+
+    result = [value for value, _ in sums([(terms[case] * cases[case], False) for case in known])]
+    names = dict.fromkeys(name.split(ARRANGED)[1] for name in cases if ARRANGED in name)
+    for name in names:
+        if ALTERNATE not in name:
+            continue
+        for full_axial in (False, True):
+            values = []
+            for case in known:
+                placed = cases.get(f"{case}{ARRANGED}{name}")
+                value = cases[case] if placed is None else with_full_axial(placed, cases[case]) if full_axial else placed
+                values.append((terms[case] * value, placed is not None))
+            result += [value for value, partial in sums(values) if partial]
+    return result
+
+
 def cases_of(cases: dict, combos: list, lateral_sets, multiple: float = 1.0) -> dict:
     import numpy as np
 
@@ -140,10 +170,7 @@ def cases_of(cases: dict, combos: list, lateral_sets, multiple: float = 1.0) -> 
     size = np.zeros_like(cases[DEAD])
     dead = [cases[key] for key in (DEAD, DEAD_STAGED) if key in cases]
     for name, terms in combos:
-        optional = [terms[case] * cases[case] for case in (LIVE, ROOF_LIVE, SNOW) if case in terms and cases[case].any()]
-        added = [size]
-        for value in optional:
-            added = [part + extra for part in added for extra in (size, value)]
+        added = live_sums(cases, terms, size)
         if SEISMIC in terms:
             pushes = [(terms[SEISMIC] * multiple * values, label, sign) for label, values in lateral_sets for sign in (1.0, -1.0)]
         elif WIND in terms:

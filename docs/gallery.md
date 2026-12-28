@@ -68,7 +68,7 @@ With the number of bars along each column face, the same analyses also size ever
 
 ## Beam-column joints
 
-Every beam design checks the joints where the beams and the columns cross. The page draws the hardest-worked one with the pull of the beam bars, states how much of its shear strength is used and how much more beam steel it can take, and for an intermediate moment frame compares the columns with the beams. In the bundled frame the inner joint of the second story carries 1,404 kN, 60 % of its strength, and the columns are at least 1.75 times as strong as the beams. [Beam-column joints](frame-analysis.md#beam-column-joints)
+Every beam design checks the joints where the beams and the columns cross. The page draws the hardest-worked one with the pull of the beam bars, states how much of its shear strength is used and how much more beam steel it can take, and for an intermediate moment frame compares the columns with the beams. In the bundled frame the inner joint of the second story carries 1,407 kN, 61 % of its strength, and the columns are at least 1.75 times as strong as the beams. [Beam-column joints](frame-analysis.md#beam-column-joints)
 
 ![Joint check of the bundled response spectrum analysis: a drawing of the hardest-worked joint with the pull of the beam bars and the shear of the column, the joint shear used, the room for more beam steel and the column to beam strength ratio of every story, and the rules for ties and hooks](images/workspace-joint-design.jpg)
 

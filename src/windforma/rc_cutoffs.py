@@ -26,8 +26,7 @@ TOO_WEAK, SMALL_BARS = "too_weak_between", "bars_too_thick_at_inflection"
 
 
 def beam_intensities(frame, loads: dict) -> dict:
-    depths = load_combinations.tributary(frame)
-    found = {case: load_combinations.intensities(frame, depths, loads[case]) for case in loads}
+    found = load_combinations.every_intensity(frame, loads)
     return {**found, load_combinations.DEAD_STAGED: found[load_combinations.DEAD]}
 
 
@@ -61,7 +60,7 @@ def envelope(inputs: dict, intensities: dict, directions: list, spans, places) -
     count = len(spans)
     parts = {case: rc_beams.components(values, inputs["totals"].get(case, np.zeros(count)), directions)
              for case, values in inputs["cases"].items()}
-    lines = {case: curves(values, intensities.get(case) if case in LOADED else None, spans, places)
+    lines = {case: curves(values, intensities.get(case) if case.split(load_combinations.ARRANGED)[0] in LOADED else None, spans, places)
              for case, values in parts.items()}
     quake = None if inputs["seismic"] is None else rc_beams.seismic_components(inputs["seismic"])
     high, low, shear = (np.full(places.shape, -np.inf) for _ in range(3))
@@ -82,7 +81,7 @@ def envelope(inputs: dict, intensities: dict, directions: list, spans, places) -
     worst = 0.0
     for case, values in parts.items():
         ends = np.column_stack((spans, spans / 2.0))
-        moment, force = curves(values, intensities.get(case) if case in LOADED else None, spans, ends)
+        moment, force = curves(values, intensities.get(case) if case.split(load_combinations.ARRANGED)[0] in LOADED else None, spans, ends)
         scale = max(float(np.abs(values[:, 2:]).max()), 1.0)
         worst = max(worst, float(np.abs(moment - values[:, [3, 4]]).max()) / scale,
                     float(np.abs(force[:, 0] + values[:, 1]).max()) / max(float(np.abs(values[:, :2]).max()), 1.0))

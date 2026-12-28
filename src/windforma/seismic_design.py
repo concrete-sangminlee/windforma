@@ -80,7 +80,7 @@ def beam_inputs(report: dict, model: dict, totals: dict, frame_state: dict) -> d
     members = design[MEMBERS_KEY]
     seismic, _ = load_combinations.seismic_forces(report, members["force_factor"], members["torsion"] == AMPLIFIED_PART,
                                                   members[CATEGORY_KEY])
-    cases = {case: np.array(gravity["cases"][case]["beams"]) for case in load_combinations.STORED if case in gravity["cases"]}
+    cases = {case: np.array(gravity["cases"][case]["beams"]) for case in load_combinations.stored(gravity["cases"])}
     combos = load_combinations.combinations_of(report[load_combinations.KEY])
     columns, lateral = column_forces(report)
     raises = joint_moments.raises(report[MEMBERS_KEY]["columns"], report[MEMBERS_KEY]["beams"], columns, combos, frame_state, model,
@@ -119,7 +119,7 @@ def column_forces(report: dict) -> tuple:
     members, gravity = report[KEY][MEMBERS_KEY], report[load_combinations.KEY]
     result = member_forces.design_forces(report[MEMBERS_KEY], members["force_factor"], members["torsion"] == AMPLIFIED_PART,
                                          members[CATEGORY_KEY])
-    cases = {case: np.array(gravity["cases"][case]["columns"]) for case in load_combinations.STORED if case in gravity["cases"]}
+    cases = {case: np.array(gravity["cases"][case]["columns"]) for case in load_combinations.stored(gravity["cases"])}
     return cases, member_forces.lateral_sets(result, "columns")
 
 

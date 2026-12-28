@@ -13,7 +13,7 @@ from .rc_joints import KEY as JOINT_CHECK_KEY
 from .rc_bars import KEY as BARS_KEY
 from .rc_sections import CRACKING_MULTIPLE, PHI_SHEAR, PHI_TENSION, ROOT_LIMIT_MPA
 from .seismic_design import KEY as SEISMIC_KEY, beam_rules
-from .workspace_combinations import staged
+from .workspace_combinations import placed, staged
 
 
 FILE_LABEL = "Required reinforcement of every beam"
@@ -343,10 +343,14 @@ def named(block):
     return f", or the strength floor of the {system_name(block)} that sets it" if RULES_KEY in block else ""
 
 
+def partial_live(report):
+    return "" if placed(report) else "live loads on whole floors only, and "
+
+
 def scope(report, block):
     if DESIGN_KEY in report:
         return (', and the seismic detailing of KDS 14 20 80. The limits of the load combinations above apply here too: one '
-                f'wind direction, no pattern live loads, and {dead_load(report)}')
+                f'wind direction, and {partial_live(report)}{dead_load(report)}')
     if RULES_KEY in block and block[RULES_KEY]["system"] == SPECIAL:
         rest = ('. The columns, the joints and the shear at the strength of the bars follow below. The grade of the main bars (KDS 14 20 80, '
                 '4.1.5) is not checked: they must be of the seismic grade S of KS D 3504, or be shown by test to match it. Whether the '
@@ -365,7 +369,7 @@ def scope(report, block):
                 'this building is not checked: 4.1.1 (3) and (4) ask for an intermediate or a special moment frame where '
                 'the seismic risk is moderate or high, and KDS 41 17 00 limits each system by seismic design category and '
                 'height.')
-    return f'{rest} The limits of the load combinations above apply here too: no pattern live loads, and {dead_load(report)}'
+    return f'{rest} The limits of the load combinations above apply here too: {partial_live(report)}{dead_load(report)}'
 
 
 def design_section(report):
