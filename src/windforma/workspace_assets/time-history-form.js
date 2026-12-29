@@ -59,3 +59,36 @@ async function showSite() {
 
 siteInputs.forEach((input) => input.addEventListener("change", showSite));
 showSite();
+
+const floorFields = setupForm.querySelector("[data-floor-weight]");
+const floorResult = setupForm.querySelector("[data-floor-result]");
+const floorInputs = ["stories", "story_height", "first_story_height", "bays_x", "bay_x", "bays_y", "bay_y", "column_width", "column_depth",
+  "beam_width", "beam_depth", "design_system", ...[...floorFields.querySelectorAll("input")].map((input) => input.name)]
+  .map((name) => setupForm.elements[name]);
+let floorRequest = 0;
+
+async function showFloorWeight() {
+  const request = ++floorRequest;
+  const query = new URLSearchParams(floorInputs.map((input) => [input.name, input.value]));
+  let worked;
+  try {
+    worked = await (await fetch(`${floorFields.dataset.floorWeight}?${query}`, {cache: "no-store"})).json();
+  } catch {
+    worked = {error: "The weight could not be shown here. It is worked out when you run the analysis."};
+  }
+  if (request !== floorRequest) return;
+  if (worked.error) {
+    floorResult.textContent = worked.error;
+    return;
+  }
+  const perArea = (part) => part.load_kn_m2.toFixed(1);
+  const mass = (value) => Math.round(value).toLocaleString("en-US");
+  floorResult.textContent = worked.typed
+    ? `Each floor ${mass(worked.floor_mass_t)} t and the roof ${mass(worked.roof_mass_t)} t, as entered. From the entries above it would be `
+      + `${mass(worked.floor.mass_t)} t (${perArea(worked.floor)} kN/m²) and ${mass(worked.roof.mass_t)} t.`
+    : `Each floor weighs ${perArea(worked.floor)} kN/m² with its beams and columns, ${mass(worked.floor_mass_t)} t; the roof `
+      + `${perArea(worked.roof)} kN/m², ${mass(worked.roof_mass_t)} t.`;
+}
+
+floorInputs.forEach((input) => input.addEventListener("change", showFloorWeight));
+showFloorWeight();

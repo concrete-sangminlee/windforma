@@ -305,8 +305,9 @@ class BundledRecordTests(unittest.TestCase):
         self.assertEqual(len(combos["stories"]), len(RECORD["levels"]))
         self.assertEqual(RECORD[KEY]["segments_per_beam"], SEGMENTS)
         self.assertEqual(RECORD[KEY]["construction"], STAGES)
-        self.assertEqual(sorted(RECORD[KEY]["cases"]), sorted((DEAD, DEAD_STAGED, LIVE, ROOF_LIVE, *(
-            f"{case}@{axis}_alternate_{first}" for case in (LIVE, ROOF_LIVE) for axis in "xy" for first in (1, 2)))))
+        self.assertEqual(sorted(RECORD[KEY]["cases"]), sorted((DEAD, DEAD_STAGED, LIVE, ROOF_LIVE, "live@whole_one_floor", *(
+            f"{case}@{axis}_alternate_{first}{alone}" for case, alone in ((LIVE, ""), (LIVE, "_one_floor"), (ROOF_LIVE, ""))
+            for axis in "xy" for first in (1, 2)))))
 
 
 if __name__ == "__main__":

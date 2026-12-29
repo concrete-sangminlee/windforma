@@ -45,3 +45,7 @@ def flat_roof(inputs: dict) -> dict:
             "importance_factor": importance, "flat_roof_kn_m2": flat, "rain_kn_m2": rain, "least_kn_m2": least,
             "roof_snow_kn_m2": load, "governed_by": LEAST if load > flat + rain else FLAT_WITH_RAIN if light else FLAT,
             "part_of_seismic_weight": flat > SEISMIC_WEIGHT_FROM_KN_M2}
+
+
+def seismic_weight_kn_m2(found: dict) -> float:
+    return SEISMIC_WEIGHT_SHARE * found["flat_roof_kn_m2"] if found["part_of_seismic_weight"] else 0.0

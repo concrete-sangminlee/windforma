@@ -29,18 +29,23 @@ def ground_stages(scaled: bool, gravity: bool = False) -> tuple[tuple[str, str],
             ("spectrum", "Calculate the response spectrum"), REPORT)
 
 
-def spectrum_stages(gravity: bool = False, loads: bool = False) -> tuple[tuple[str, str], ...]:
+CRACKED = (("cracked", "Repeat the sway with cracked concrete sections for the story drift"),)
+
+
+def spectrum_stages(gravity: bool = False, loads: bool = False, cracked: bool = False) -> tuple[tuple[str, str], ...]:
     weight = (("gravity", "Put the building weight on the columns and check the P-Δ stiffness"),) if gravity else ()
     combined = (("loads", "Put the dead, live and roof live loads on the beams and check every story"),) if loads else ()
     return (MODEL, *weight, ("modes", "Read the design spectrum at every vibration period and combine the modes"),
             ("verification", "Load the frame in OpenSees with the forces of each mode"),
             ("members", "Read the forces of every column and beam in each mode and check them against the floors"),
-            ("torsion", "Move the seismic force by 5 % of the plan and check the twist in OpenSees"), *combined, REPORT)
+            ("torsion", "Move the seismic force by 5 % of the plan and check the twist in OpenSees"),
+            *(CRACKED if cracked else ()), *combined, REPORT)
 
 
-def suite_stages(names: list[str], loads: bool = False) -> tuple[tuple[str, str], ...]:
+def suite_stages(names: list[str], loads: bool = False, cracked: bool = False) -> tuple[tuple[str, str], ...]:
     combined = (("loads", "Put the dead, live and roof live loads on the beams and check every story"),) if loads else ()
-    return (*((f"{RECORD_STAGE}{index}", f"Record {index} of {len(names)} · {name}") for index, name in enumerate(names, 1)),
+    first = (("cracked", "Set the frame up with cracked concrete sections for the story drift"),) if cracked else ()
+    return (*first, *((f"{RECORD_STAGE}{index}", f"Record {index} of {len(names)} · {name}") for index, name in enumerate(names, 1)),
             ("statistics", "Take the mean and the largest response of the suite"),
             ("torsion", "Move the seismic force by 5 % of the plan and check the twist in OpenSees"), *combined,
             ("report", "Collect the results"))

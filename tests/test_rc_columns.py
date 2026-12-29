@@ -274,7 +274,7 @@ def loads_of(report, index):
     blown = wind_combinations.wind_forces(report["members"])[0][index] * FRAME_COMBINATION["wind_load_multiplier"] if wind else None
     for row in combos:
         factors = row["factors"]
-        places = ["", *(name.removeprefix(LIVE) for name in gravity if name.startswith(f"{LIVE}@") and "alternate" in name)]
+        places = ["", *(name.removeprefix(LIVE) for name in gravity if name.startswith(f"{LIVE}@") and "alternate" in name and "columns" in gravity[name])]
         for dead, live, roof, place, pressed in itertools.product((DEAD, DEAD_STAGED), (0, 1), (0, 1), places, (False, True)):
             crowd = [[gravity[f"{case}{'' if pressed and k == 0 else place}"]["columns"][index][k] for k in range(8)] for case in (LIVE, ROOF_LIVE)]
             steady = [factors[DEAD] * gravity[dead]["columns"][index][k] + live * factors.get(LIVE, 0.0) * crowd[0][k]

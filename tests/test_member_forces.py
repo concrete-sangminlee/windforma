@@ -28,11 +28,11 @@ from test_time_history import model, pulse
 HAS_NUMPY = find_spec("numpy") is not None
 HAS_OPENSEES = HAS_NUMPY and find_spec("openseespy") is not None
 RECORD = json.loads(SPECTRUM_RECORD.read_bytes())
-SQUARE = {"story_heights_m": [4.0], "story_mass_kg": [400000.0], "modes": 3, "column_lines_x_m": [-3.0, 3.0],
+SQUARE = {"story_heights_m": [4.0], "story_mass_kg": [300000.0], "modes": 3, "column_lines_x_m": [-3.0, 3.0],
           "column_lines_y_m": [-3.0, 3.0]}
 BOTH = {"record_scale": {"x": 1.0, "y": 1.0}}
 NARROW = {"column_lines_x_m": [-28.0, -21.0, -14.0, -7.0, 0.0, 7.0, 14.0, 21.0, 28.0], "column_lines_y_m": [-3.5, 3.5],
-          "modes": 9, **BOTH}
+          "modes": 9, "story_mass_kg": [250000.0, 230000.0, 200000.0], **BOTH}
 LOW = {"sds_g": 0.2, "sd1_g": 0.08, "long_period_s": 5.0}
 
 

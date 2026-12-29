@@ -5,15 +5,16 @@ from hashlib import sha256
 from io import StringIO
 from math import isfinite, pi
 
-from . import accidental_torsion, load_combinations, member_forces, p_delta, progress, rc_bars, rc_columns
+from . import accidental_torsion, cracked_sections, load_combinations, member_forces, p_delta, progress, rc_bars, rc_columns
 from .design_spectrum import TARGET_DAMPING, design_spectrum, number
 from .drift_check import DriftLimitError
 from .frame_analysis import drift_fields, modal_rows
-from .seismic_design import (CLOSE_PERIODS, KEY as DESIGN_KEY, MODAL_MASS_SHARE, add_bar_layout, add_beam_design, add_column_design,
+from .seismic_design import (BUILDING_KEY, CLOSE_PERIODS, CONCRETE_SYSTEMS, KEY as DESIGN_KEY, check_building, MODAL_MASS_SHARE, add_bar_layout, add_beam_design, add_column_design,
                              add_joint_design,
                              read_beam_materials, read_design, spectrum_design_values)
 from .site_spectrum import SITE_KEY, SPECTRUM_KEYS, from_site
-from .time_history import AXES, GRAVITY_KEY, GRAVITY_M_S2, LIMITS, building_frame, linear_model, read_building, reference_pattern
+from .time_history import (AXES, GRAVITY_KEY, GRAVITY_M_S2, LIMITS, building_frame, cracked_frame, linear_model, read_building,
+                           reference_pattern)
 
 
 KIND = "opensees_frame_response_spectrum"
@@ -122,13 +123,15 @@ def direction_response(frame, elastic, mass, omega, shapes, d, acceleration, wei
     displacement = shapes * (participation * acceleration / omega**2)
     restoring = elastic @ displacement
     shear = np.cumsum(restoring[d::3][::-1], axis=0)[::-1]
+    forces = mass[:, None] * shapes * (participation * acceleration)
     edges = drift_fields(frame, displacement.T.reshape(len(omega), count, 3))[AXES[d]]["edges"]
     return {
         "participation": participation, "share": share, "displacement": displacement, "restoring": restoring,
-        "forces": mass[:, None] * shapes * (participation * acceleration), "shear": shear,
+        "forces": forces, "shear": shear,
         "completeness": float(np.max(np.abs(shapes @ participation - influence))),
         "combined": {
             "displacement": combine(displacement[d::3].T, weights), "shear": combine(shear.T, weights),
+            "floor_forces": float(combine(forces[d::3].sum(axis=0), weights)),
             "overturning": float(combine(np.array(frame.zs) @ restoring[d::3], weights)),
             "drift": [(position, combine(values, weights)) for position, values in edges],
         },
@@ -145,6 +148,53 @@ def modes_for(share, target):
 
     ranked = np.argsort(-share, kind="stable")
     return ranked[:int(np.searchsorted(np.cumsum(share[ranked]), target - SHARE_TOLERANCE)) + 1]
+
+
+def verified_statically(ops, frame, system, responses, gravity):
+    import numpy as np
+
+    count, worst = len(frame.zs), 0.0
+    for response in responses.values():
+        for index in modes_for(response["share"], VERIFIED_MASS_SHARE):
+            pattern = {"diaphragm": [tuple(response["forces"][3 * k:3 * k + 3, index]) for k in range(count)],
+                       "column_vertical": [np.zeros(frame.per_level) for _ in range(count)]}
+            state, shears = static_response(ops, frame, pattern, gravity)
+            ops.wipe()
+            carried = np.cumsum(response["restoring"][:, index].reshape(count, 3)[::-1, :2], axis=0)[::-1]
+            worst = max(worst, static_error(response["displacement"][:, index], carried, state, shears, system.floors[:3]))
+    return worst
+
+
+def modal_responses(frame, system, axes, scales, spectrum, combination):
+    import numpy as np
+
+    omega = system.reduced_omega
+    periods = 2 * pi / omega
+    ordinate = design_spectrum(periods, spectrum["sds_g"], spectrum["sd1_g"], spectrum["long_period_s"])
+    weights = correlation(omega, TARGET_DAMPING) if combination == CQC else np.eye(len(omega))
+    return periods, ordinate, weights, {axis: direction_response(frame, system.elastic, system.mass, omega, system.reduced_shapes, AXES.index(axis),
+                                                                 abs(scales[axis]) * ordinate * GRAVITY_M_S2, weights) for axis in axes}
+
+
+def cracked_sway(ops, model, axes, gravity, spectrum, combination):
+    cracked = cracked_frame(ops, model, axes, gravity)
+    frame, system = cracked.frame, cracked.system
+    periods, _, _, responses = modal_responses(frame, system, axes, model["record_scale"], spectrum, combination)
+    worst = max(verified_statically(ops, frame, system, responses, gravity), system.errors.get("p_delta_relative", 0.0))
+    twists, error, _ = accidental_torsion.checked_torsion(
+        ops, frame, system, gravity, {axis: responses[axis]["combined"]["shear"] for axis in axes},
+        {axis: responses[axis]["combined"]["drift"] for axis in axes}, static_response)
+    worst = max(worst, error)
+    block = {
+        **cracked_sections.basis(), "fundamental_period_s": cracked.periods,
+        "levels": [{"id": story, "displacement_m": {axis: float(responses[axis]["combined"]["displacement"][k]) for axis in axes},
+                    "drift_ratio": {axis: twists[axis].drift[k] for axis in axes}} for k, story in enumerate(frame.ids)],
+        accidental_torsion.KEY: accidental_torsion.summary({axis: twists[axis].block for axis in axes}),
+        **({} if system.second_order is None else {"p_delta": system.second_order}),
+    }
+    passed = all(system.checks.values()) and worst <= LIMITS["solver_relative"] and all(
+        response["completeness"] <= COMPLETENESS for response in responses.values())
+    return block, worst, passed
 
 
 def drift_check(levels, axes, limit):
@@ -180,40 +230,25 @@ def analyze_response_spectrum(model_raw: bytes, spectrum, combination=CQC, drift
     if column_bars is not None:
         column_bars = rc_columns.read_inputs(model, beam_materials, column_bars)
     bar_sizes = rc_bars.read_inputs(bar_sizes, beam_materials, column_bars)
+    building = check_building(model, design, beam_materials, [f"L{k:02d}" for k in range(1, len(model["story_heights_m"]) + 1)])
     import numpy as np
     import openseespy.opensees as ops
 
     frame, stories = building_frame(model)
     if ops.getNodeTags() or ops.getEleTags():
         raise ValueError("Use a fresh OpenSees interpreter for the response spectrum analysis")
-    gravity = [model[GRAVITY_KEY] * GRAVITY_M_S2 * mass for mass in frame.masses] if GRAVITY_KEY in model else None
+    gravity = load_combinations.sway_loads(model, frame, gravity_loads)
     count = len(frame.zs)
     axes = [axis for axis in AXES if axis in model["record_scale"]]
-    directions, responses = {}, {}
+    directions, cracked = {}, None
     try:
         system = linear_model(ops, frame, reference_pattern(frame, stories), model["modes"], gravity)
         checks, errors, omega, shapes = system.checks, system.errors, system.reduced_omega, system.reduced_shapes
         progress.report("modes")
-        periods = 2 * pi / omega
-        ordinate = design_spectrum(periods, spectrum["sds_g"], spectrum["sd1_g"], spectrum["long_period_s"])
-        weights = correlation(omega, TARGET_DAMPING) if combination == CQC else np.eye(len(omega))
-        errors["modal_static_relative"], errors["modal_completeness"] = 0.0, 0.0
-        for axis in axes:
-            d = AXES.index(axis)
-            scale = abs(model["record_scale"][axis])
-            responses[axis] = direction_response(frame, system.elastic, system.mass, omega, shapes, d,
-                                                 scale * ordinate * GRAVITY_M_S2, weights)
-        runs = [(axis, int(index)) for axis in axes for index in modes_for(responses[axis]["share"], VERIFIED_MASS_SHARE)]
+        periods, ordinate, weights, responses = modal_responses(frame, system, axes, model["record_scale"], spectrum, combination)
+        errors["modal_completeness"] = 0.0
         progress.report("verification")
-        for axis, index in runs:
-            response = responses[axis]
-            pattern = {"diaphragm": [tuple(response["forces"][3 * k:3 * k + 3, index]) for k in range(count)],
-                       "column_vertical": [np.zeros(frame.per_level) for _ in range(count)]}
-            state, shears = static_response(ops, frame, pattern, gravity)
-            ops.wipe()
-            carried = np.cumsum(response["restoring"][:, index].reshape(count, 3)[::-1, :2], axis=0)[::-1]
-            errors["modal_static_relative"] = max(errors["modal_static_relative"], static_error(
-                response["displacement"][:, index], carried, state, shears, system.floors[:3]))
+        errors["modal_static_relative"] = verified_statically(ops, frame, system, responses, gravity)
         progress.report("members")
         modal_columns, modal_beams, errors["member_equilibrium_relative"] = member_forces.modal_forces(
             ops, frame, system, gravity, static_response)
@@ -229,6 +264,10 @@ def analyze_response_spectrum(model_raw: bytes, spectrum, combination=CQC, drift
         member_torsion = {axis: {member_forces.TORSION_PART: twisted[axis][1][0],
                                  **({member_forces.AMPLIFIED_PART: twisted[axis][2][0]} if len(twisted[axis]) > 2 else {})}
                           for axis in axes}
+        if design is not None and design["system"] in CONCRETE_SYSTEMS:
+            with progress.scope("cracked"):
+                cracked, errors[cracked_sections.ERROR], checks[cracked_sections.CHECK] = cracked_sway(
+                    ops, model, axes, gravity, spectrum, combination)
         gravity_block = None
         if gravity_loads is not None:
             progress.report("loads")
@@ -251,7 +290,8 @@ def analyze_response_spectrum(model_raw: bytes, spectrum, combination=CQC, drift
                            "effective_mass_ratio": float(share[index]),
                            "base_shear_n": float(response["shear"][0, index])}
                           for index in np.flatnonzero(share >= LISTED_MASS_SHARE)],
-                "base_shear_n": float(combined["shear"][0]), "overturning_moment_nm": combined["overturning"],
+                "base_shear_n": float(combined["shear"][0]), "floor_force_base_shear_n": combined["floor_forces"],
+                "overturning_moment_nm": combined["overturning"],
                 "roof_displacement_m": float(combined["displacement"][-1]),
             }
     finally:
@@ -299,8 +339,12 @@ def analyze_response_spectrum(model_raw: bytes, spectrum, combination=CQC, drift
     }
     if gravity_block is not None:
         report[load_combinations.KEY] = gravity_block
+    if building is not None:
+        report[BUILDING_KEY] = building
+    if cracked is not None:
+        report[cracked_sections.KEY] = cracked
     if system.second_order is not None:
-        report["p_delta"] = {"gravity_load_factor": model[GRAVITY_KEY], **system.second_order}
+        report["p_delta"] = {"gravity_load_factor": model[GRAVITY_KEY], "includes_live_load": gravity_loads is not None, **system.second_order}
     if drift_limit_pct is not None:
         report["drift_check"] = drift_check(levels, axes, drift_limit_pct)
     if design is not None:

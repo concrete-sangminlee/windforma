@@ -3,9 +3,10 @@
 from html import escape
 
 from . import workspace_snow
-from .load_combinations import DEAD, DESIGN_KEY, KEY, LIVE, REDUCED_LIVE_FACTOR, ROOF_LIVE, SNOW
+from .load_combinations import DEAD, DESIGN_KEY, KEY, LIVE, ONE_FLOOR, REDUCED_LIVE_FACTOR, ROOF_IN_USE, ROOF_LIVE, SNOW, UNUSED_ROOF_KN_M2
 from .member_forces import KEY as MEMBERS_KEY
 from .seismic_design import KEY as SEISMIC_KEY
+from .time_history import PERMANENT_KEY
 
 
 COMBINATION_FILE = "load-combinations.csv"
@@ -85,9 +86,25 @@ def gravity_loads(report, combos, equations):
                   f'KDS 41 12 00 1.7.1 (2) lets its factor in Eq. {equations} drop to {REDUCED_LIVE_FACTOR:g}.')
     else:
         factor = f'The live load keeps its full factor of 1.0 in Eq. {equations}.'
-    return (f'Dead load D is the floor weight of the model spread over the plan, {dead_text} kN/m². Live load L is '
-            f'{inputs["live_load_kn_m2"]:g} kN/m² on every floor below the roof and roof live load L<sub>r</sub> '
-            f'{inputs["roof_live_load_kn_m2"]:g} kN/m² on the roof.{workspace_snow.sentence(report)} {factor}')
+    permanent = " that stays for good" if PERMANENT_KEY in report["model"] else ""
+    walls = [value / 1000 for value in gravity.get("edge_wall_load_n_m", []) if value]
+    walls = f" The outer walls in it, up to {max(walls):.1f} kN per metre, stand on the beams at the edge of the plan." if walls else ""
+    return (f'Dead load D is the floor weight of the model{permanent} spread over the plan, {dead_text} kN/m².{walls} Live load L is '
+            f'{inputs["live_load_kn_m2"]:g} kN/m² on every floor below the roof{roof_load(inputs)}{workspace_snow.sentence(report)} {factor}')
+
+
+def roof_load(inputs):
+    roof = inputs["roof_live_load_kn_m2"]
+    if inputs.get(ROOF_IN_USE):
+        return f' and {roof:g} kN/m² on the roof, which people use, so it counts as an ordinary live load there.'
+    text = f' and roof live load L<sub>r</sub> {roof:g} kN/m² on the roof.'
+    if roof < UNUSED_ROOF_KN_M2:
+        return text + (f' <strong>KDS 41 12 00, Table 3.2-1 asks for {UNUSED_ROOF_KN_M2:g} kN/m² on a roof that nobody uses</strong>, before any '
+                       'reduction for a large area.')
+    if roof > UNUSED_ROOF_KN_M2:
+        return text + (' <strong>If people use the roof, as a garden, terrace, walkway or for assembly, say so in the form:</strong> its load is then '
+                       'an ordinary live load, which also acts together with the earthquake.')
+    return text
 
 
 def combination_list(combos):
@@ -96,9 +113,17 @@ def combination_list(combos):
         for row in combos["combinations"]) + '</ul>'
 
 
+def earthquake_of(report):
+    directions = report[SEISMIC_KEY][MEMBERS_KEY]["directions"]
+    if len(directions) > 1:
+        return "with both directions and the accidental torsion"
+    return (f'<strong>along {directions[0].upper()} only</strong>, with its accidental torsion: the members of the other direction are not '
+            'designed for an earthquake')
+
+
 def loads_note(report, combos):
     return (f'<p>{gravity_loads(report, combos, "(1.7-3) and (1.7-5)")} E is the design member force of the earthquake '
-            f'above, with both directions and the accidental torsion. Combinations:</p>{combination_list(combos)}')
+            f'above, {earthquake_of(report)}. Combinations:</p>{combination_list(combos)}')
 
 
 def shown(combos):
@@ -141,8 +166,7 @@ def combinations_section(report):
       <p class="assumptions">KDS 41 17 00:2022 §8.1.2.1 sends the strength design combinations with the earthquake to the
       design loads of KDS 41 10 15, §1.5; its §14.4.2 names the same combinations as KDS 41 12 00, §1.7, which is the text
       Windforma follows. {gravity_model(report)}{workspace_snow.scope(report)} Wind, {workspace_snow.left_out(report)}, earth pressure,
-      temperature and construction loads are not combined, and nor are the allowable stress combinations of 1.7.2, the
-      special seismic load of KDS 41 17 00 §8.1.2.3 or the vertical seismic force of §8.1.4.</p></section>'''
+      temperature and construction loads are not combined, and nor are the allowable stress combinations of 1.7.2.</p></section>'''
 
 
 def placed(report):
@@ -153,12 +177,23 @@ def one_bay(report):
     return all(len(report["frame"][f"column_lines_{axis}_m"]) < 3 for axis in "xy")
 
 
+def one_floor(report):
+    if any(name.endswith(ONE_FLOOR) for name in report[KEY]["cases"]):
+        return (": once with the same bays loaded on every floor, which bends the columns most, and once with only the floor of the beam loaded, "
+                "which bends the beams most. The full live load on one floor alone is tried as well")
+    return ""
+
+
 def placement(report):
     if placed(report):
         return ('<p><strong>Live load on part of the floor.</strong> People and furniture do not fill every bay at once, and a loaded bay '
                 'beside an empty one can bend a beam at midspan or a column more than a full floor does. Every combination therefore also '
                 'runs with the live loads on every second bay and on any two bays side by side, along X and along Y, as KDS 14 20 10, 4.3.9 '
-                '(2) sets out, and takes the worst for every force.</p>')
+                f'(2) sets out{one_floor(report)}. Each force takes the worst of them.</p>')
+    if one_bay(report) and any(name.endswith(ONE_FLOOR) for name in report[KEY]["cases"]):
+        return ('<p><strong>Live load on one floor.</strong> Every combination runs with the live load on all floors and, for the beams, with the live load on '
+                'their own floor alone, which bends them more because the floors above and below hold the columns less (KDS 14 20 10, 4.3.9 (1)). '
+                'Each force takes the worse of the two.</p>')
     if any(report[KEY]["total_load_n"][case] > 0 for case in (LIVE, ROOF_LIVE)) and not one_bay(report):
         return ('<p><strong>This result was saved before Windforma placed the live load on part of the floor</strong> (KDS 14 20 10, 4.3.9): '
                 'analyse again to allow for it.</p>')
@@ -184,7 +219,7 @@ def construction(report):
 def gravity_model(report):
     return (f'The slabs are not modelled: the load of every floor panel reaches its four edge beams by the 45° rule, as '
             f'triangles and trapezoids applied in {report[KEY]["segments_per_beam"]} uniform pieces per beam. The gravity '
-            f'analysis is linear and first-order{"; the same bays are loaded on every floor at once" if placed(report) else " and every live load covers a whole floor"}. {construction(report)} The whole '
+            f'analysis is linear and first-order{"" if placed(report) else " and every live load covers a whole floor"}. {construction(report)} The whole '
             'floor weight of the model is spread over the plan, including the part that belongs to the beams and columns, '
             'so their self-weight is not added a second time.')
 

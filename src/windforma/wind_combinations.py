@@ -21,7 +21,7 @@ EQUATIONS = {"1.7-3W": "1.7-3"}
 
 
 def read_inputs(values) -> dict:
-    if not isinstance(values, dict) or set(values) - {load_combinations.SNOW} != set(INPUTS):
+    if not isinstance(values, dict) or set(values) - {load_combinations.SNOW, *load_combinations.OPTIONS} != set(INPUTS):
         raise ValueError("Load combinations with wind need the live load, the roof live load, whether the floors are parking "
                          "or public assembly, and the multiplier that turns the CFD loads into the design wind load")
     gravity = load_combinations.read_gravity({key: value for key, value in values.items() if key != MULTIPLIER})
@@ -64,15 +64,13 @@ def design_block(members: dict, gravity: dict, multiplier: float) -> dict:
 
 
 def beam_inputs(members: dict, gravity: dict, multiplier: float, model: dict, totals: dict, frame_state: dict) -> dict:
-    import numpy as np
-
     from . import joint_moments
 
     columns, beams = wind_forces(members)
-    cases = {case: np.array(gravity["cases"][case]["beams"]) for case in load_combinations.stored(gravity["cases"])}
+    cases = load_combinations.member_values(gravity["cases"], "beams")
     cases[WIND] = multiplier * beams
     combos = load_combinations.combinations_of(gravity, COMBINATIONS)
-    pressed = {case: np.array(gravity["cases"][case]["columns"]) for case in load_combinations.stored(gravity["cases"])}
+    pressed = load_combinations.member_values(gravity["cases"], "columns")
     pressed[WIND] = multiplier * columns
     return {"cases": cases, "totals": totals, "combos": combos, "seismic": None,
             "raises": joint_moments.raises(members["columns"], members["beams"], pressed, combos, frame_state, model)}
@@ -87,12 +85,10 @@ def beam_design(members: dict, gravity: dict, multiplier: float, model: dict, ma
 
 
 def column_design(members: dict, gravity: dict, multiplier: float, model: dict, materials: dict, bars: int, frame_state: dict) -> dict:
-    import numpy as np
-
     from . import rc_columns
 
     columns, _ = wind_forces(members)
-    cases = {case: np.array(gravity["cases"][case]["columns"]) for case in load_combinations.stored(gravity["cases"])}
+    cases = load_combinations.member_values(gravity["cases"], "columns")
     cases[WIND] = multiplier * columns
     combos = load_combinations.combinations_of(gravity, COMBINATIONS)
     return rc_columns.design(members["columns"], model, materials, bars, cases, combos, frame_state)

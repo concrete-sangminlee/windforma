@@ -4,7 +4,7 @@ import csv
 from io import StringIO
 from math import isfinite, pi, tan
 
-from . import column_sections, load_combinations, member_forces, rc_beams, rc_sections
+from . import column_sections, cracked_sections, load_combinations, member_forces, rc_beams, rc_sections
 from .load_combinations import ALTERNATE, ARRANGED, DEAD, DEAD_STAGED, LIVE, ROOF_LIVE, SEISMIC, SNOW, WIND
 from .member_forces import COLUMN_FORCES, first_largest
 
@@ -25,7 +25,7 @@ SLENDER_LIMIT = 22.0
 SPECIAL_STEEL_RATIO = 0.06
 SWAY_LIMIT = 0.05
 RADIUS_SHARE = 0.3
-CRACKED_COLUMN, CRACKED_BEAM = 0.7, 0.35
+CRACKED_COLUMN, CRACKED_BEAM = cracked_sections.COLUMN_SHARE, cracked_sections.BEAM_SHARE
 BASE_RESTRAINT = 1.0
 SECOND_ORDER_LIMIT = 1.4
 STIFFNESS_SHARE = 0.4
@@ -95,10 +95,7 @@ def sway_flexibility(ops, frame, concrete: float) -> list:
     masses = dict(zip(frame.ids, frame.masses, strict=True))
     model = {**frame.model, "youngs_modulus_pa": rc_sections.elastic_modulus_mpa(concrete) * 1e6, "mass_kg_by_story": masses}
     cracked = type(frame)(model, stories)
-    cracked.sections = section_properties(model)
-    for kind, share in (("column", CRACKED_COLUMN), ("beam", CRACKED_BEAM)):
-        cracked.sections[kind] = {key: value * share if key.startswith("inertia") else value
-                                  for key, value in cracked.sections[kind].items()}
+    cracked.sections = cracked_sections.reduced(section_properties(model))
     pushes = np.array(frame.masses) * np.array(frame.zs)
     pushes = pushes / pushes.sum()
     shear = np.cumsum(pushes[::-1])[::-1]

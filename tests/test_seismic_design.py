@@ -3,7 +3,7 @@ from importlib.util import find_spec
 import json
 import unittest
 
-from windforma.accidental_torsion import SUITE_DRIFT_KEY
+from windforma.cracked_sections import KEY as CRACKED
 from windforma.design_spectrum import design_spectrum
 from windforma.seismic_design import (CLASSES, KEY, RESPONSE_SPECTRUM, SYSTEMS, TIME_HISTORY, approximate_period, design_csv,
                                       design_values, period_limit_coefficient, response_coefficient, spectrum_design_values)
@@ -11,6 +11,8 @@ from windforma.workspace_example import SPECTRUM_RECORD, SUITE_DESIGN, SUITE_REC
 
 
 CHOICE = {"system": "rc_intermediate_moment_frame", "seismic_class": "i"}
+STEEL = {"system": "steel_special_moment_frame", "seismic_class": "special"}
+SHARED = {"both_directions": True, "system_height": True, "cracked_sections": True, "floor_weight": True, "concrete_modulus": True}
 HAS_NUMPY = find_spec("numpy") is not None
 
 
@@ -83,14 +85,15 @@ class DesignValueTests(unittest.TestCase):
         self.assertEqual((x["design_period_s"], x["period_limited"], x["governing_equation"]), (period, False, "7.2-3"))
         self.assertAlmostEqual(x["seismic_response_coefficient"], coefficient, places=12)
         self.assertAlmostEqual(x["static_base_shear_n"], coefficient * weight, places=3)
-        elastic = self.summary["base_shear_n"]["x"]["design"]
+        elastic = self.summary["floor_force_base_shear_n"]["x"]["design"]
         self.assertAlmostEqual(x["reduced_base_shear_n"], elastic * 1.2 / 5, places=3)
         self.assertAlmostEqual(x["correction_factor"], 0.85 * coefficient * weight / (elastic * 1.2 / 5), places=12)
         self.assertAlmostEqual(x["design_base_shear_n"], 0.85 * coefficient * weight, places=3)
-        self.assertAlmostEqual(x["design_base_shear_n"] / 1000, 960.84, places=2)
-        first = block["levels"][0]
-        self.assertAlmostEqual(first["design_story_shear_n"]["x"], x["design_base_shear_n"], places=3)
-        drift = self.summary["levels"][2][SUITE_DRIFT_KEY]["x"]["value"] * 4.5 / 5
+        self.assertAlmostEqual(x["design_base_shear_n"] / 1000, 959.40, places=2)
+        first, columns = block["levels"][0], self.summary["base_shear_n"]["x"]["design"]
+        self.assertGreater(columns, 1.005 * elastic)
+        self.assertAlmostEqual(first["design_story_shear_n"]["x"], x["design_base_shear_n"] * columns / elastic, places=3)
+        drift = self.summary[CRACKED]["levels"][2]["drift_ratio"]["x"]["value"] * 4.5 / 5
         self.assertEqual((block["drift"]["governing"]["id"], block["drift"]["governing"]["axis"]), ("L03", "x"))
         self.assertAlmostEqual(block["drift"]["governing"]["design_drift_ratio"], drift, places=15)
         self.assertAlmostEqual(block["levels"][2]["drift_utilization"]["x"], drift / 0.015, places=12)
@@ -110,14 +113,14 @@ class DesignValueTests(unittest.TestCase):
                                summary["overturning_moment_nm"]["y"]["design"] * 1.2 / 5 * y["correction_factor"], places=3)
         self.assertEqual({row["key"]: row["met"] for row in block["conditions"]},
                          {"scaling_level": False, "scaling_range": True, "long_period": True, "components_exchanged": False,
-                          "accidental_torsion": True, "second_order": True})
-        elastic = summary["p_delta"]["largest_stability_coefficient"]
+                          "damping": True, "accidental_torsion": True, "second_order": True, **SHARED})
+        elastic = summary[CRACKED]["p_delta"]["largest_stability_coefficient"]
         self.assertEqual((block["stability"]["largest"]["story"], block["stability"]["largest"]["axis"]),
                          (elastic["story"], elastic["axis"]))
-        self.assertAlmostEqual(block["stability"]["largest"]["value"], elastic["value"] / 1.2, places=15)
+        self.assertAlmostEqual(block["stability"]["largest"]["value"], elastic["value"], places=15)
         roof = block["levels"][-1]
         self.assertAlmostEqual(roof["design_displacement_m"]["x"],
-                               summary["levels"][-1]["peak_displacement_m"]["x"]["design"] * 0.9, places=15)
+                               summary[CRACKED]["levels"][-1]["peak_displacement_m"]["x"]["design"] * 0.9, places=15)
 
     def test_conditions_follow_the_number_of_directions_and_the_scaling(self):
         summary = copy.deepcopy(self.summary)
@@ -127,13 +130,14 @@ class DesignValueTests(unittest.TestCase):
         block = design_values(summary, CHOICE)
         self.assertEqual({row["key"]: row["met"] for row in block["conditions"]},
                          {"scaling_level": True, "scaling_range": False, "long_period": False, "components_exchanged": True,
-                          "accidental_torsion": True, "second_order": False})
+                          "damping": True, "accidental_torsion": True, "second_order": False, **SHARED})
         self.assertNotIn("stability", block)
         summary["model"]["record_scale"] = {"y": 1.0}
         summary["spectrum_scaling"]["target"]["required_ratio"] = 0.9
         rows = {row["key"]: row for row in design_values(summary, CHOICE)["conditions"]}
         self.assertNotIn("components_exchanged", rows)
         self.assertEqual((rows["scaling_level"]["met"], rows["scaling_level"]["code_ratio"]), (True, 0.9))
+        self.assertEqual((rows["both_directions"]["met"], rows["both_directions"]["directions"]), (False, ["y"]))
 
     def test_computed_period_is_capped_for_the_static_base_shear(self):
         summary = copy.deepcopy(self.summary)
@@ -146,7 +150,7 @@ class DesignValueTests(unittest.TestCase):
 
     def test_forces_are_not_scaled_down_to_the_static_base_shear(self):
         summary = copy.deepcopy(self.summary)
-        summary["base_shear_n"]["x"]["design"] *= 3
+        summary["floor_force_base_shear_n"]["x"]["design"] *= 3
         x = design_values(summary, CHOICE)["directions"]["x"]
         self.assertEqual(x["correction_factor"], 1.0)
         self.assertEqual(x["design_base_shear_n"], x["reduced_base_shear_n"])
@@ -154,8 +158,8 @@ class DesignValueTests(unittest.TestCase):
     def test_drift_is_not_multiplied_by_the_correction_factor(self):
         block = design_values(self.summary, CHOICE)
         self.assertGreater(block["directions"]["y"]["correction_factor"], 1.3)
-        for level, source in zip(block["levels"], self.summary["levels"], strict=True):
-            self.assertAlmostEqual(level["design_drift_ratio"]["y"], source[SUITE_DRIFT_KEY]["y"]["value"] * 0.9, places=15)
+        for level, source in zip(block["levels"], self.summary[CRACKED]["levels"], strict=True):
+            self.assertAlmostEqual(level["design_drift_ratio"]["y"], source["drift_ratio"]["y"]["value"] * 0.9, places=15)
 
     def test_stability_limit_depends_on_the_system(self):
         block = design_values(self.summary, {"system": "rc_ordinary_moment_frame", "seismic_class": "ii"})
@@ -207,40 +211,42 @@ class SpectrumDesignValueTests(unittest.TestCase):
                 self.assertEqual((row["design_period_s"], row["period_limited"], row["governing_equation"]), (period, False, "7.2-3"))
                 coefficient = 0.3 / (5 / 1.2 * period)
                 self.assertAlmostEqual(row["seismic_response_coefficient"], coefficient, places=12)
-                reduced = direction["base_shear_n"] * 1.2 / 5
+                reduced, least = direction["floor_force_base_shear_n"] * 1.2 / 5, 0.85 * coefficient * weight
                 self.assertAlmostEqual(row["reduced_base_shear_n"], reduced, places=3)
-                self.assertGreater(reduced, 0.85 * coefficient * weight)
-                self.assertEqual(row["correction_factor"], 1.0)
-                self.assertAlmostEqual(row["design_base_shear_n"], reduced, places=3)
-                self.assertAlmostEqual(row["design_overturning_moment_nm"], direction["overturning_moment_nm"] * 1.2 / 5, places=3)
-                for level, source in zip(block["levels"], report["levels"], strict=True):
-                    self.assertAlmostEqual(level["design_story_shear_n"][axis], source["story_shear_n"][axis] * 1.2 / 5, places=3)
-                    self.assertAlmostEqual(level["design_displacement_m"][axis], source["displacement_m"][axis] * 0.9, places=15)
-                    self.assertAlmostEqual(level["design_drift_ratio"][axis], source["drift_ratio"][axis]["value"] * 0.9, places=15)
+                self.assertLess(reduced, least)
+                self.assertGreater(direction["base_shear_n"] * 1.2 / 5, least)
+                self.assertAlmostEqual(row["correction_factor"], least / reduced, places=12)
+                self.assertAlmostEqual(row["design_base_shear_n"], least, places=3)
+                self.assertAlmostEqual(row["design_overturning_moment_nm"], direction["overturning_moment_nm"] * 1.2 / 5 * least / reduced, places=3)
+                for level, source, softer in zip(block["levels"], report["levels"], report[CRACKED]["levels"], strict=True):
+                    self.assertAlmostEqual(level["design_story_shear_n"][axis], source["story_shear_n"][axis] * 1.2 / 5 * least / reduced, places=3)
+                    self.assertAlmostEqual(level["design_displacement_m"][axis], softer["displacement_m"][axis] * 0.9, places=15)
+                    self.assertAlmostEqual(level["design_drift_ratio"][axis], softer["drift_ratio"][axis]["value"] * 0.9, places=15)
         governing = block["drift"]["governing"]
         self.assertEqual((governing["id"], governing["axis"]), ("L03", "y"))
-        self.assertAlmostEqual(governing["design_drift_ratio"], report["levels"][2]["drift_ratio"]["y"]["value"] * 0.9, places=15)
+        self.assertAlmostEqual(governing["design_drift_ratio"], report[CRACKED]["levels"][2]["drift_ratio"]["y"]["value"] * 0.9, places=15)
+        self.assertAlmostEqual(block[CRACKED]["uncracked"], report["levels"][2]["drift_ratio"]["y"]["value"] * 0.9, places=15)
         self.assertEqual((block["drift"]["allowable_ratio"], block["drift"]["within"]), (0.015, True))
         self.assertEqual({row["key"]: row["met"] for row in block["conditions"]},
                          {"modal_mass": True, "combination": True, "spectrum_level": True, "long_period": True,
-                          "accidental_torsion": True, "second_order": True})
-        elastic = report["p_delta"]["largest_stability_coefficient"]
-        self.assertAlmostEqual(block["stability"]["largest"]["value"], elastic["value"] / 1.2, places=15)
+                          "accidental_torsion": True, "second_order": True, **SHARED})
+        elastic = report[CRACKED]["p_delta"]["largest_stability_coefficient"]
+        self.assertAlmostEqual(block["stability"]["largest"]["value"], elastic["value"], places=15)
         self.assertEqual(len(design_csv(self.report).splitlines()), 1 + 2 * len(report["levels"]))
 
     def test_small_combined_base_shear_is_raised_to_the_static_share(self):
         report = copy.deepcopy(self.report)
-        report["directions"]["x"]["base_shear_n"] /= 2
+        report["directions"]["x"]["floor_force_base_shear_n"] /= 2
         x = spectrum_design_values(report, CHOICE)["directions"]["x"]
         static = x["static_base_shear_n"]
         self.assertAlmostEqual(x["correction_factor"], 0.85 * static / x["reduced_base_shear_n"], places=12)
         self.assertGreater(x["correction_factor"], 1.9)
         self.assertAlmostEqual(x["design_base_shear_n"], 0.85 * static, places=3)
         block = spectrum_design_values(report, CHOICE)
-        for level, source in zip(block["levels"], report["levels"], strict=True):
+        for level, source, softer in zip(block["levels"], report["levels"], report[CRACKED]["levels"], strict=True):
             self.assertAlmostEqual(level["design_story_shear_n"]["x"], source["story_shear_n"]["x"] * 1.2 / 5 * x["correction_factor"],
                                    places=3)
-            self.assertAlmostEqual(level["design_drift_ratio"]["x"], source["drift_ratio"]["x"]["value"] * 0.9, places=15)
+            self.assertAlmostEqual(level["design_drift_ratio"]["x"], softer["drift_ratio"]["x"]["value"] * 0.9, places=15)
 
     def test_conditions_follow_the_combination_the_scale_and_the_model(self):
         report = copy.deepcopy(self.report)
@@ -253,7 +259,7 @@ class SpectrumDesignValueTests(unittest.TestCase):
         rows = {row["key"]: row for row in block["conditions"]}
         self.assertEqual({key: row["met"] for key, row in rows.items()},
                          {"modal_mass": False, "combination": False, "spectrum_level": False, "long_period": False,
-                          "accidental_torsion": True, "second_order": False})
+                          "accidental_torsion": True, "second_order": False, **SHARED})
         self.assertEqual(rows["modal_mass"]["modes_for_code_ratio"], {"x": 2, "y": 2})
         self.assertEqual((rows["combination"]["rule"], rows["combination"]["close_within"]), ("srss", 0.25))
         self.assertEqual(rows["spectrum_level"]["scale"], {"x": 0.8, "y": 1.0})
@@ -265,17 +271,68 @@ class SpectrumDesignValueTests(unittest.TestCase):
     def test_one_direction_and_another_system(self):
         report = copy.deepcopy(self.report)
         del report["directions"]["x"]
-        block = spectrum_design_values(report, {"system": "steel_special_moment_frame", "seismic_class": "special"})
+        block = spectrum_design_values(report, STEEL)
         self.assertEqual(list(block["directions"]), ["y"])
         self.assertEqual(list(block["levels"][0]["design_drift_ratio"]), ["y"])
         self.assertAlmostEqual(block["approximate_period_s"], 0.0724 * 40 ** 0.8, places=12)
         y = block["directions"]["y"]
-        self.assertAlmostEqual(y["reduced_base_shear_n"], report["directions"]["y"]["base_shear_n"] * 1.5 / 8, places=3)
+        self.assertAlmostEqual(y["reduced_base_shear_n"], report["directions"]["y"]["floor_force_base_shear_n"] * 1.5 / 8, places=3)
         self.assertAlmostEqual(block["levels"][-1]["design_displacement_m"]["y"],
                                report["levels"][-1]["displacement_m"]["y"] * 5.5 / 8, places=15)
         self.assertEqual(block["drift"]["allowable_ratio"], 0.010)
+        self.assertNotIn(CRACKED, block)
+        rows = {row["key"]: row["met"] for row in block["conditions"]}
+        self.assertEqual((rows["both_directions"], rows["solid_sections"], rows["panel_zones"]), (False, False, False))
+        self.assertNotIn(CRACKED, rows)
         with self.assertRaisesRegex(ValueError, "structural system"):
             spectrum_design_values(report, {"system": "timber", "seismic_class": "i"})
+
+
+class SharedConditionTests(unittest.TestCase):
+    def setUp(self):
+        self.report = json.loads(SPECTRUM_RECORD.read_bytes())
+        self.summary = json.loads(SUITE_RECORD.read_bytes())
+
+    def row(self, block, key):
+        return next(row for row in block["conditions"] if row["key"] == key)
+
+    def test_ordinary_concrete_frame_stops_at_thirty_metres_in_category_d(self):
+        ordinary = {"system": "rc_ordinary_moment_frame", "seismic_class": "ii"}
+        row = self.row(spectrum_design_values(self.report, ordinary), "system_height")
+        self.assertEqual((row["met"], row["height_m"], row["limit_m"]), (False, 40.0, 30.0))
+        for system in set(SYSTEMS) - {"rc_ordinary_moment_frame"}:
+            row = self.row(spectrum_design_values(self.report, {"system": system, "seismic_class": "ii"}), "system_height")
+            self.assertEqual((row["met"], row["limit_m"]), (True, None))
+        lower = copy.deepcopy(self.report)
+        for level in lower["levels"]:
+            level["height_m"] = 3.0
+        self.assertTrue(self.row(spectrum_design_values(lower, ordinary), "system_height")["met"])
+        lower["levels"][0]["height_m"] = 3.01
+        self.assertFalse(self.row(spectrum_design_values(lower, ordinary), "system_height")["met"])
+        calm = copy.deepcopy(self.report)
+        calm["spectrum"].update(sds_g=0.3, sd1_g=0.12)
+        row = self.row(spectrum_design_values(calm, ordinary), "system_height")
+        self.assertEqual((row["met"], row["limit_m"]), (True, None))
+
+    def test_more_damping_than_the_design_spectrum_is_an_open_condition(self):
+        for ratio, met in ((0.02, True), (0.05, True), (0.0501, False), (0.1, False)):
+            self.summary["model"]["damping_ratio"] = ratio
+            self.assertEqual(self.row(design_values(self.summary, CHOICE), "damping")["met"], met)
+
+    def test_less_gravity_than_the_building_weighs_leaves_the_stability_open(self):
+        weight = 9.80665 * sum(self.report["model"]["story_mass_kg"])
+        self.assertTrue(self.row(spectrum_design_values(self.report, CHOICE), "second_order")["met"])
+        self.report["p_delta"]["total_load_n"] = 0.99 * weight
+        self.assertFalse(self.row(spectrum_design_values(self.report, CHOICE), "second_order")["met"])
+        self.report["model"]["story_permanent_mass_kg"] = [0.9 * mass for mass in self.report["model"]["story_mass_kg"]]
+        self.assertTrue(self.row(spectrum_design_values(self.report, CHOICE), "second_order")["met"])
+
+    def test_concrete_result_without_the_cracked_frame_is_an_open_condition(self):
+        del self.report[CRACKED]
+        block = spectrum_design_values(self.report, CHOICE)
+        self.assertFalse(self.row(block, CRACKED)["met"])
+        self.assertAlmostEqual(block["drift"]["governing"]["design_drift_ratio"],
+                               self.report["levels"][2]["drift_ratio"]["y"]["value"] * 0.9, places=15)
 
 
 if __name__ == "__main__":

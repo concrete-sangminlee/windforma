@@ -82,6 +82,10 @@ class RuleChoiceTests(unittest.TestCase):
 
 
 @unittest.skipUnless(HAS_NUMPY, "requires numpy")
+def without_modulus(block):
+    return {**block, "conditions": [row for row in block["conditions"] if row["key"] != "concrete_modulus"]}
+
+
 class BundledRecordTests(unittest.TestCase):
     def test_bundled_records_hold_the_beam_design_of_their_own_forces(self):
         for name, report in RECORDS.items():
@@ -161,74 +165,74 @@ class BundledRecordTests(unittest.TestCase):
         quake_shear, quake_moment = (float(value) / 1000.0 for value in forces["beams"][index][:2])
         dead, staged, live = (gravity[case]["beams"][index] for case in (DEAD, DEAD_STAGED, LIVE))
         moments = [round(value[1] / 1000.0, 1) for value in (dead, staged, live)]
-        self.assertEqual((moments, round(quake_moment, 1)), ([232.4, 213.8, 41.2], 281.5))
+        self.assertEqual((moments, round(quake_moment, 1)), ([232.4, 213.8, 41.2], 284.3))
         columns = {row["story"]: place for place, row in enumerate(report[member_forces.KEY]["columns"])
                    if (row["x_m"], row["y_m"]) == (0.0, -6.5)}
         _, (along, lateral) = seismic_design.column_forces(report)[1]
         below, above = float(lateral[columns["L03"]][6]) / 1000.0, float(lateral[columns["L04"]][4]) / 1000.0
         stories = {row["id"]: row for row in block[JOINTS_KEY]["stories"]}
         indexes = [round(stories[story]["stability_index"]["y"], 4) for story in ("L03", "L04")]
-        self.assertEqual((along, round(below, 1), round(above, 1), indexes), ("y", 155.0, 132.8, [0.0686, 0.0629]))
+        self.assertEqual((along, round(below, 1), round(above, 1), indexes), ("y", 156.6, 134.0, [0.0686, 0.0629]))
         self.assertEqual([round(1.0 / (1.0 - value), 4) for value in indexes], [1.0737, 1.0671])
-        more = 0.0737 * 155.0 + 0.0671 * 132.8
-        self.assertEqual(round(more, 1), 20.3)
+        more = 0.0737 * 156.6 + 0.0671 * 134.0
+        self.assertEqual(round(more, 1), 20.5)
         self.assertAlmostEqual(block["beams"][index]["flexure"]["start"]["top"]["sway_raise_nm"] / 1000.0, more, delta=0.05)
-        hogging = 1.2 * 232.4 + 281.5 + 20.3 + 0.5 * 41.2
+        hogging = 1.2 * 232.4 + 284.3 + 20.5 + 0.5 * 41.2
         faces = block["beams"][index]["flexure"]
         self.assertAlmostEqual(faces["start"]["top"]["moment_nm"] / 1000.0, hogging, delta=0.1)
         self.assertEqual((round(hogging, 1), round(entry["value"]), round(faces["start"]["top"]["net_tensile_strain"], 4),
-                          faces["start"]["top"]["reduction_factor"]), (601.3, 2992, 0.0157, 0.85))
+                          faces["start"]["top"]["reduction_factor"]), (604.3, 3009, 0.0156, 0.85))
         self.assertEqual(round(100.0 * entry["value"] / (400.0 * 635.0), 2), 1.18)
-        sagging = 281.5 - 0.9 * 213.8
+        sagging = 284.3 - 0.9 * 213.8
         bottom = faces["start"]["bottom"]
         self.assertAlmostEqual(bottom["moment_nm"] / 1000.0, sagging, delta=0.1)
         cracking = block["values"]["cracking_moment_nm"] / 1000.0
-        self.assertEqual((round(sagging, 1), round(1.2 * cracking, 1)), (89.1, 156.2))
-        nominal = 601.3 / 0.85
-        self.assertEqual((round(nominal, 1), round(0.85 * nominal / 3.0, 1), round(0.85 * nominal / 5.0, 1)), (707.4, 200.4, 120.3))
+        self.assertEqual((round(sagging, 1), round(1.2 * cracking, 1)), (91.9, 156.2))
+        nominal = 604.3 / 0.85
+        self.assertEqual((round(nominal, 1), round(0.85 * nominal / 3.0, 1), round(0.85 * nominal / 5.0, 1)), (710.9, 201.4, 120.9))
         self.assertAlmostEqual(bottom["design_moment_nm"] / 1000.0, 0.85 * nominal / 3.0, delta=0.05)
-        self.assertEqual((bottom["governed_by"], round(bottom["steel_mm2"])), (THIRD_OF_TOP, 949))
+        self.assertEqual((bottom["governed_by"], round(bottom["steel_mm2"])), (THIRD_OF_TOP, 954))
         middle = faces["midspan"]["top"]
         self.assertAlmostEqual(middle["design_moment_nm"] / 1000.0, 0.85 * nominal / 5.0, delta=0.05)
-        self.assertEqual((middle["moment_nm"], middle["governed_by"], round(middle["steel_mm2"])), (0.0, FIFTH_OF_LARGEST, 564))
+        self.assertEqual((middle["moment_nm"], middle["governed_by"], round(middle["steel_mm2"])), (0.0, FIFTH_OF_LARGEST, 567))
         load = totals(report)
         shears = [round((float(load[case][index]) - value[0]) / 1000.0, 1)
                   for case, value in ((DEAD, dead), (DEAD_STAGED, staged), (LIVE, live))]
-        self.assertEqual((shears, round(quake_shear, 1)), ([158.6, 154.8, 28.4], 84.3))
-        self.assertEqual(round((20.33 + 18.98) / 6.5, 2), 6.05)
-        doubled, single = 1.2 * 158.6 + 2.0 * (84.3 + 6.05) + 0.5 * 28.4, 1.2 * 158.6 + 84.3 + 6.05 + 0.5 * 28.4
+        self.assertEqual((shears, round(quake_shear, 1)), ([158.6, 154.8, 28.4], 85.2))
+        self.assertEqual(round((20.54 + 19.17) / 6.5, 2), 6.11)
+        doubled, single = 1.2 * 158.6 + 2.0 * (85.16 + 6.11) + 0.5 * 28.4, 1.2 * 158.6 + 85.16 + 6.11 + 0.5 * 28.4
         end = block["beams"][index]["shear"]["start"]
         self.assertAlmostEqual(end["shear_n"] / 1000.0, doubled, delta=0.1)
         concrete = block["values"]["concrete_shear_n"] / 1000.0
         self.assertEqual((round(doubled, 1), round(single, 1), round(end["shear_n"] / 1000.0, 2), round(concrete, 2),
-                          round(385.2 / 0.75 - 267.74, 1), round(end["steel_n"] / 1000.0, 1)),
-                         (385.2, 294.9, 385.2, 267.74, 245.9, 245.9))
-        self.assertEqual((round(245_900 / (400.0 * 635.0), 3), round(end["stirrups_mm2_per_m"]),
-                          round((single / 0.75 - concrete) / (400.0 * 635.0) * 1e6)), (0.968, 968, 494))
+                          round(387.02 / 0.75 - 267.74, 1), round(end["steel_n"] / 1000.0, 1)),
+                         (387.1, 295.8, 387.02, 267.74, 248.3, 248.3))
+        self.assertEqual((round(248_300 / (400.0 * 635.0), 3), round(end["stirrups_mm2_per_m"]),
+                          round((single / 0.75 - concrete) / (400.0 * 635.0) * 1e6)), (0.978, 978, 499))
         self.assertEqual((end["spacing_limit_mm"], block[RULES_KEY]["hoop_zone_length_mm"], round(2 * 71 / 0.14)),
                          (158.75, 1400.0, 1014))
         rules = [face["governed_by"] for row in block["beams"] for both in row["flexure"].values() for face in both.values()]
         ends = [row["shear"][at]["governed_by"] for row in block["beams"] for at in ENDS]
         self.assertEqual([rules.count(name) for name in ("strength", "cracking_moment", THIRD_OF_TOP, FIFTH_OF_LARGEST)],
-                         [352, 196, 52, 120])
+                         [360, 188, 52, 120])
         self.assertEqual(([ends.count(name) for name in ("strength", "minimum", "none")], len(rules), len(ends)),
-                         ([98, 138, 4], 720, 240))
+                         ([104, 132, 4], 720, 240))
         bare = [index for index, row in enumerate(block["beams"]) if "none" in (row["shear"][at]["governed_by"] for at in ENDS)]
         self.assertEqual({report[member_forces.KEY]["beams"][index]["level"] for index in bare}, {"L10"})
         self.assertEqual([[round(row[name]["value"]) for name in ("top_steel_mm2", "bottom_steel_mm2", "stirrups_mm2_per_m")]
                           for row in reversed(block["stories"])],
-                         [[1518, 736, 395], [2234, 918, 409], [2406, 915, 535], [2590, 917, 652], [2716, 937, 741],
-                          [2850, 1060, 836], [2956, 1190, 920], [2992, 1262, 968], [2935, 1250, 962], [2501, 1005, 749]])
-        self.assertEqual(f'{report["errors"][ERROR]:.0e}', "7e-15")
+                         [[1520, 736, 395], [2237, 921, 411], [2412, 922, 539], [2598, 923, 656], [2725, 948, 746],
+                          [2862, 1073, 843], [2971, 1207, 929], [3009, 1281, 978], [2952, 1270, 972], [2514, 1021, 757]])
+        self.assertEqual(f'{report["errors"][ERROR]:.0e}', "1e-14")
         suite = RECORDS["record suite"]
         stories = {row["id"]: row for row in suite[KEY]["stories"]}
-        self.assertEqual((round(stories["L03"]["top_steel_mm2"]["value"]), round(stories["L02"]["bottom_steel_mm2"]["value"]),
-                          round(stories["L02"]["stirrups_mm2_per_m"]["value"])), (3126, 1579, 1187))
-        for name, expected in (("top_steel_mm2", "L03"), ("bottom_steel_mm2", "L02"), ("stirrups_mm2_per_m", "L02")):
+        self.assertEqual((round(stories["L02"]["top_steel_mm2"]["value"]), round(stories["L02"]["bottom_steel_mm2"]["value"]),
+                          round(stories["L02"]["stirrups_mm2_per_m"]["value"])), (3165, 1619, 1213))
+        for name, expected in (("top_steel_mm2", "L02"), ("bottom_steel_mm2", "L02"), ("stirrups_mm2_per_m", "L02")):
             self.assertEqual(max(suite[KEY]["stories"], key=lambda row: row[name]["value"])["id"], expected)
         rules = [face["governed_by"] for row in suite[KEY]["beams"] for both in row["flexure"].values() for face in both.values()]
         ends = [row["shear"][at]["governed_by"] for row in suite[KEY]["beams"] for at in ENDS]
-        self.assertEqual((rules.count(THIRD_OF_TOP) + rules.count(FIFTH_OF_LARGEST), ends.count("strength")), (164, 124))
+        self.assertEqual((rules.count(THIRD_OF_TOP) + rules.count(FIFTH_OF_LARGEST), ends.count("strength")), (164, 130))
         self.assertEqual(f'{suite["errors"][ERROR]:.0e}', "1e-14")
 
     def test_table_of_a_record_lists_every_beam_with_the_earthquake_multiple(self):
@@ -258,7 +262,7 @@ class OpenSeesBeamTests(unittest.TestCase):
         self.assertNotIn(CHECK, plain["checks"])
         self.assertNotIn(ERROR, plain["tolerances"])
         self.assertEqual(sorted(set(fresh) - set(plain)), ["bar_layout", KEY, rc_joints.KEY])
-        self.assertEqual(fresh[SEISMIC_KEY], plain[SEISMIC_KEY])
+        self.assertEqual(without_modulus(fresh[SEISMIC_KEY]), without_modulus(plain[SEISMIC_KEY]))
         self.assertEqual(fresh[load_combinations.KEY], plain[load_combinations.KEY])
 
     def test_ordinary_frame_is_sized_for_its_larger_forces_without_the_frame_rules(self):
@@ -318,7 +322,7 @@ class OpenSeesBeamTests(unittest.TestCase):
                                                  rc_joints.ERROR: rc_joints.STRENGTH_LIMIT, "bar_layout_strength_relative": 1e-6,
                                                 "bar_cutoff_moments_relative": 1e-8})
         self.assertEqual(sorted(set(summary) - set(plain)), ["bar_layout", KEY, rc_joints.KEY])
-        self.assertEqual(summary[SEISMIC_KEY], plain[SEISMIC_KEY])
+        self.assertEqual(without_modulus(summary[SEISMIC_KEY]), without_modulus(plain[SEISMIC_KEY]))
         block = summary[KEY]
         self.assertEqual((block["inputs"], block[RULES_KEY]["system"]), (SMALL_BEAMS, INTERMEDIATE))
         assert_alike(self, json.loads(json.dumps(beam_design(summary, summary["model"], SMALL_BEAMS, totals(summary),

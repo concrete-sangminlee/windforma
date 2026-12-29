@@ -7,6 +7,7 @@ import json
 from math import hypot, isfinite, pi
 from pathlib import Path
 
+from . import building_checks
 from .building_response import ramp_response, trace_check
 from .drift_check import DriftLimitError
 from .structural_import import ABSOLUTE_TOLERANCE, RELATIVE_TOLERANCE, verify_story_import
@@ -22,6 +23,7 @@ FULL_EIGEN_EQUATIONS = 1500
 POSITIVE = ("youngs_modulus_pa", "column_width_x_m", "column_depth_y_m", "beam_width_m", "beam_depth_m", "ramp_s", "duration_s")
 LINES = ("column_lines_x_m", "column_lines_y_m")
 DOF = ("ux_m", "uy_m", "rz_rad")
+PERMANENT_MASSES = "permanent_mass_kg_by_story"
 
 
 def number(value):
@@ -44,6 +46,8 @@ def read_frame_model(raw, ids):
         raise ValueError("Specify one mass for every story in the selected load case")
     if any(not number(v) or v <= 0 for v in (*(model[k] for k in POSITIVE), *masses.values())):
         raise ValueError("Mass, stiffness, section and timing inputs must be positive and finite")
+    building_checks.check_sizes(model)
+    building_checks.check_floor_masses(model, masses)
     ratio, damping = model["poisson_ratio"], model["first_mode_damping_ratio"]
     if not number(ratio) or not 0 <= ratio < 0.5 or not number(damping) or not 0 <= damping < 1:
         raise ValueError("Specify Poisson's ratio in [0, 0.5) and an underdamped first-mode ratio in [0, 1)")
@@ -88,6 +92,7 @@ class Frame:
         self.center = (self.xs[0] / 2 + self.xs[-1] / 2, self.ys[0] / 2 + self.ys[-1] / 2)
         self.plan = (self.xs[-1] - self.xs[0], self.ys[-1] - self.ys[0])
         self.masses = [model["mass_kg_by_story"][i] for i in self.ids]
+        self.permanent_masses = [model.get(PERMANENT_MASSES, model["mass_kg_by_story"])[i] for i in self.ids]
         self.inertias = [m * (self.plan[0]**2 + self.plan[1]**2) / 12 for m in self.masses]
         self.model, self.sections = model, section_properties(model)
         self.per_level = len(self.xs) * len(self.ys)
@@ -378,6 +383,8 @@ def analyze_frame(case: Path, loads_raw: bytes, schedule_raw: bytes, model_raw: 
         column_bars = rc_columns.read_inputs(model, beam_materials, column_bars)
     bar_sizes = rc_bars.read_inputs(bar_sizes, beam_materials, column_bars)
     frame = Frame(model, stories)
+    if beam_materials is not None:
+        building = building_checks.check_concrete_building(model, frame.heights, frame.masses, frame.ids, beam_materials["concrete_strength_mpa"])
     loads, load_rows = transfer_loads(frame, stories)
     if ops.getNodeTags() or ops.getEleTags():
         raise ValueError("Use a fresh OpenSees interpreter for the frame analysis")
@@ -485,6 +492,7 @@ def analyze_frame(case: Path, loads_raw: bytes, schedule_raw: bytes, model_raw: 
         report["verified"] = all(checks.values())
         report["tolerances"] = {**report["tolerances"], rc_beams.ERROR: rc_beams.ROUND_TRIP_LIMIT}
         report[rc_beams.KEY] = design
+        report["building_checks"] = building
     if column_bars is not None:
         rc_columns.add_to(report, wind_combinations.column_design(
             report["members"], gravity, combination[wind_combinations.MULTIPLIER], model, beam_materials, column_bars, frame_state))

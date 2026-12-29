@@ -507,7 +507,7 @@ class RecordedJointCheckTests(unittest.TestCase):
                     self.assertAlmostEqual(joint[axis]["shear_n"], shear, delta=1e-6 * shear, msg=(name, column, axis))
                     self.assertAlmostEqual(joint[axis]["utilization"], shear / (0.75 * sqrt(40) * 490000), places=9)
                     most = max(most, joint[axis]["utilization"])
-            self.assertEqual(max(row["utilization"]["value"] for row in report[KEY]["stories"]), most)
+            self.assertAlmostEqual(max(row["utilization"]["value"] for row in report[KEY]["stories"]) / most, 1.0, places=9)
 
     def test_recorded_columns_are_weakest_within_the_axial_forces_of_the_earthquake(self):
         import numpy as np

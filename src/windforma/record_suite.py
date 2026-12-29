@@ -6,15 +6,15 @@ from io import StringIO
 import json
 from math import fsum
 
-from . import accidental_torsion, load_combinations, member_forces, progress, rc_bars, rc_columns
+from . import accidental_torsion, cracked_sections, load_combinations, member_forces, progress, rc_bars, rc_columns
 from .design_spectrum import (FACTOR_LIMITS, TARGET_DAMPING, combined_spectrum, design_spectrum, read_target, scaling_periods,
                               scaling_range)
-from .seismic_design import (KEY as DESIGN_KEY, add_bar_layout, add_beam_design, add_column_design, add_joint_design, design_values,
+from .seismic_design import (BUILDING_KEY, KEY as DESIGN_KEY, CONCRETE_SYSTEMS, check_building, add_bar_layout, add_beam_design, add_column_design, add_joint_design, design_values,
                              read_beam_materials, read_design, require_suite)
 from .spectrum_analysis import checked_members, static_response
-from .time_history import (AXES, GRAVITY_KEY, GRAVITY_M_S2, LIMITS, SCALING_TOLERANCE, analyze_ground_motion, building_frame,
-                           linear_model, oscillator_demand, read_building, read_ground_motion, reference_pattern, response_spectrum,
-                           spectrum_periods)
+from .time_history import (AXES, GRAVITY_M_S2, LIMITS, SCALING_TOLERANCE, analyze_ground_motion, building_frame,
+                           cracked_frame, every_period, linear_model, oscillator_demand, read_building, read_ground_motion,
+                           reference_pattern, response_spectrum, spectrum_periods)
 
 
 KIND = "opensees_frame_time_history_suite"
@@ -27,7 +27,8 @@ SUITE_MEAN = "suite_mean"
 EACH_RECORD = "each_record"
 SCALING = (SUITE_MEAN, EACH_RECORD)
 QUANTITIES = ("peak_displacement_m", "peak_drift_ratio", "peak_acceleration_m_s2", "peak_story_shear_n")
-TOTALS = ("base_shear_n", "overturning_moment_nm")
+TOTALS = ("base_shear_n", "floor_force_base_shear_n", "overturning_moment_nm")
+CRACKED_QUANTITIES = ("peak_displacement_m", "peak_drift_ratio", "peak_story_shear_n")
 COMMON = ("opensees_version", "tolerances", "frame", "modes")
 EXCHANGED_ROW = ("verified", "checks", "errors", "report_sha256", "time_step_s", "steps_per_sample", "components")
 PEAK_OF_ONE = "Each value is the largest magnitude of a response during one record. "
@@ -70,10 +71,10 @@ def suite_factors(spectra, goal, required_ratio: float):
     return fit, float(demand[index]), index
 
 
-def suite_scaling(names, motions, target, fundamental):
+def suite_scaling(names, motions, target, fundamental, cracked=None):
     import numpy as np
 
-    lower, upper = scaling_range(target, fundamental)
+    lower, upper = scaling_range(target, every_period(fundamental, cracked))
     grid = scaling_periods(lower, upper)
     shape = (target["sds_g"], target["sd1_g"], target["long_period_s"])
     spectra = [combined_spectrum({axis: response_spectrum(values, dt, TARGET_DAMPING, grid)[1] for axis, values in motion.items()})
@@ -93,7 +94,7 @@ def suite_scaling(names, motions, target, fundamental):
              for (motion, dt), factor in zip(motions, factors, strict=True)]
     return {
         "mode": SUITE_MEAN, "target": {**target, "damping_ratio": TARGET_DAMPING}, "fundamental_period_s": fundamental,
-        "period_range_s": [lower, upper], "periods_checked": len(grid),
+        **({} if cracked is None else {"cracked_period_s": cracked.periods}), "period_range_s": [lower, upper], "periods_checked": len(grid),
         "combination": "single_component" if len(motions[0][0]) == 1 else "srss",
         "factors": factors, "fit_factors": [float(value) for value in fit], "suite_factor": lift,
         "controlling_period_s": controlling, "independent_ratio": fsum(demands) / len(demands) / required,
@@ -104,7 +105,7 @@ def suite_scaling(names, motions, target, fundamental):
     }
 
 
-def shared_scaling(model, names, suite, target):
+def shared_scaling(model, names, suite, target, cracked=None):
     import numpy as np
 
     block = {}
@@ -116,7 +117,7 @@ def shared_scaling(model, names, suite, target):
                 parsed = {axis: read_ground_motion(records[axis]) for axis in AXES if axis in records}
                 motions.append(({axis: model["record_scale"][axis] * np.array(motion["acceleration_m_s2"])
                                  for axis, motion in parsed.items()}, next(iter(parsed.values()))["dt_s"]))
-            block.update(suite_scaling(names, motions, target, periods))
+            block.update(suite_scaling(names, motions, target, periods, cracked))
         return block
 
     def factor_for(index):
@@ -133,14 +134,14 @@ def exchanged(records):
     return {"x": records["y"], "y": records["x"]}
 
 
-def larger(peaks):
+def larger(peaks, quantities=QUANTITIES, totals=TOTALS):
     first, *others = peaks
     if not others:
         return first
     second, = others
     return {**{quantity: [[max(pair) for pair in zip(*rows, strict=True)] for rows in zip(first[quantity], second[quantity], strict=True)]
-               for quantity in QUANTITIES},
-            **{total: [max(pair) for pair in zip(first[total], second[total], strict=True)] for total in TOTALS}}
+               for quantity in quantities},
+            **{total: [max(pair) for pair in zip(first[total], second[total], strict=True)] for total in totals}}
 
 
 def statistic(values, names, rule):
@@ -212,33 +213,47 @@ def suite_gravity(model, gravity_loads):
         ops.wipe()
 
 
-def suite_torsion(model, levels):
+def suite_torsion(model, levels, gravity=None, cracked=None):
     import openseespy.opensees as ops
 
-    frame, stories = building_frame(model)
+    frame, stories = building_frame(model) if cracked is None else (cracked.frame, None)
     if ops.getNodeTags() or ops.getEleTags():
         raise ValueError("Use a fresh OpenSees interpreter for the accidental torsion of the suite")
-    gravity = [model[GRAVITY_KEY] * GRAVITY_M_S2 * mass for mass in frame.masses] if GRAVITY_KEY in model else None
     axes = [axis for axis in AXES if axis in model["record_scale"]]
     shears = {axis: [level["peak_story_shear_n"][axis]["design"] for level in levels] for axis in axes}
     edges = {axis: accidental_torsion.plan_edges(frame, axis, [level["peak_drift_ratio"][axis]["design"] for level in levels])
              for axis in axes}
     try:
-        system = linear_model(ops, frame, reference_pattern(frame, stories), model["modes"], gravity)
+        system = linear_model(ops, frame, reference_pattern(frame, stories), model["modes"], gravity) if cracked is None else cracked.system
         ops.wipe()
         return accidental_torsion.checked_torsion(ops, frame, system, gravity, shears, edges, static_response,
-                                                  accidental_torsion.RECORDS_PART, checked_members)
+                                                  accidental_torsion.RECORDS_PART, checked_members if cracked is None else None)
     finally:
         ops.wipe()
+
+
+def cracked_suite(model, first_levels, peaks, names, rule, weights, cracked):
+    system = cracked.system
+    levels = [{"id": level["id"], **{quantity: {axis: statistic([peak[quantity][k][d] for peak in peaks], names, rule)
+                                                for d, axis in enumerate(AXES)} for quantity in CRACKED_QUANTITIES}}
+              for k, level in enumerate(first_levels)]
+    twists, error, _ = suite_torsion(model, levels, weights, cracked)
+    for k, level in enumerate(levels):
+        level["drift_ratio"] = {axis: twist.drift[k] for axis, twist in twists.items()}
+    worst = max(error, system.errors.get("p_delta_relative", 0.0))
+    block = {**cracked_sections.basis(), "fundamental_period_s": cracked.periods, "levels": levels,
+             accidental_torsion.KEY: accidental_torsion.summary({axis: twist.block for axis, twist in twists.items()}),
+             **({} if system.second_order is None else {"p_delta": system.second_order})}
+    return block, worst, all(system.checks.values()) and worst <= LIMITS["solver_relative"]
 
 
 def each_record_scaling(first, rows, spectra):
     import numpy as np
 
     return {
-        "mode": EACH_RECORD, **{key: first[key] for key in ("target", "fundamental_period_s", "period_range_s", "periods_checked",
-                                                            "combination", "independent_tolerance", "period_s",
-                                                            "target_pseudo_acceleration_m_s2")},
+        "mode": EACH_RECORD, **{key: first[key] for key in ("target", "fundamental_period_s", "cracked_period_s", "period_range_s",
+                                                            "periods_checked", "combination", "independent_tolerance", "period_s",
+                                                            "target_pseudo_acceleration_m_s2") if key in first},
         "factors": [row["scale_factor"] for row in rows], "record_pseudo_acceleration_m_s2": spectra,
         "mean_pseudo_acceleration_m_s2": np.mean(spectra, axis=0).tolist(),
     }
@@ -268,18 +283,27 @@ def analyze_suite(model_raw: bytes, suite, drift_limit_pct=None, target=None, sc
     scales = model["record_scale"]
     if exchange and (set(scales) != set(AXES) or scales["x"] != scales["y"]):
         raise ValueError("Exchanging the two components needs records along X and Y with the same scale factor")
+    import openseespy.opensees as ops
+
+    frame = building_frame(model)[0]
+    building = check_building(model, design, beam_materials, frame.ids)
+    weights = load_combinations.sway_loads(model, frame, gravity_loads)
+    cracked = None
+    if design is not None and design["system"] in CONCRETE_SYSTEMS:
+        with progress.scope("cracked"):
+            cracked = cracked_frame(ops, model, [axis for axis in AXES if axis in model["record_scale"]], weights)
     together = target is not None and scaling == SUITE_MEAN
-    block, factor_for = shared_scaling(model, names, suite, target) if together else ({}, None)
+    block, factor_for = shared_scaling(model, names, suite, target, cracked) if together else ({}, None)
     rule = "mean" if len(suite) >= MEAN_FROM else "largest"
     turns = (False, True) if exchange else (False,)
-    rows, peaks, forces, spectra, first, influence = [], [], [], [], None, {}
+    rows, peaks, forces, spectra, first, influence, softer = [], [], [], [], None, {}, []
     for index, (name, records) in enumerate(suite):
         runs = []
         for turned in turns:
             with progress.scope(f"record-{len(turns) * index + turned + 1}"):
                 report = analyze_ground_motion(model_raw, exchanged(records) if turned else records, drift_limit_pct,
                                                None if together else entered, factor_for(index) if together else None,
-                                               influence)
+                                               influence, None if gravity_loads is None else weights, cracked)
             raw = encoded(report)
             if keep is not None:
                 keep(index, turned, raw)
@@ -290,6 +314,8 @@ def analyze_suite(model_raw: bytes, suite, drift_limit_pct=None, target=None, sc
         rows.append(row)
         peaks.append(larger([record_peaks(report) for report, _ in runs]))
         forces.append(member_peaks([report for report, _ in runs]))
+        if cracked is not None:
+            softer.append(larger([report[cracked_sections.KEY] for report, _ in runs], CRACKED_QUANTITIES, ()))
         spectra.append(record_spectrum(runs[0][0]))
         if first is None:
             first = runs[0][0]
@@ -317,7 +343,10 @@ def analyze_suite(model_raw: bytes, suite, drift_limit_pct=None, target=None, sc
         summary["drift_check"] = drift_check(levels, drift_limit_pct)
     progress.report("torsion")
     with progress.scope("torsion"):
-        twists, errors["accidental_torsion_relative"], twisted = suite_torsion(model, levels)
+        twists, errors["accidental_torsion_relative"], twisted = suite_torsion(model, levels, weights)
+    if cracked is not None:
+        summary[cracked_sections.KEY], errors[cracked_sections.ERROR], checks[cracked_sections.CHECK] = cracked_suite(
+            model, first["levels"], softer, names, rule, weights, cracked)
     checks["accidental_torsion"] = errors["accidental_torsion_relative"] <= LIMITS["solver_relative"]
     errors["member_equilibrium_relative"] = max(*(row["errors"]["member_equilibrium_relative"] for row in analyses),
                                                 *(error for cases in twisted.values() for _, error in cases))
@@ -347,12 +376,11 @@ def analyze_suite(model_raw: bytes, suite, drift_limit_pct=None, target=None, sc
         summary["response_spectra"] = {"damping_ratio": spectrum["damping_ratio"], "period_s": spectrum["period_s"],
                                        "record_pseudo_acceleration_m_s2": spectra,
                                        "mean_pseudo_acceleration_m_s2": np.mean(spectra, axis=0).tolist()}
+    if building is not None:
+        summary[BUILDING_KEY] = building
     if design is not None:
         summary[DESIGN_KEY] = design_values(summary, design)
     if beam_materials is not None:
-        import openseespy.opensees as ops
-
-        frame = building_frame(model)[0]
         frame_state = rc_columns.stability(ops, frame, beam_materials["concrete_strength_mpa"])
         add_beam_design(summary, model, beam_materials, load_combinations.beam_totals(frame, loads["floor_load_n_m2"]), frame_state)
         if column_bars is not None:

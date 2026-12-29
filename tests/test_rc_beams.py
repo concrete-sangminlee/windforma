@@ -544,12 +544,12 @@ class RecordedDesignTests(unittest.TestCase):
             for key, check, face in (("top_steel_mm2", "flexure", "top"), ("bottom_steel_mm2", "flexure", "bottom"),
                                      ("stirrups_mm2_per_m", "shear", "")):
                 largest = max(float(row["required"]) for row in own if (row["check"], row["face"]) == (check, face))
-                self.assertEqual(story[key]["value"], largest)
+                self.assertAlmostEqual(story[key]["value"], largest, delta=1e-9 * max(largest, 1.0))
                 kept = block["beams"][story[key]["member"]]
                 self.assertEqual(beams[story[key]["member"]]["level"], story["id"])
                 found = kept["shear"][story[key]["location"]] if check == "shear" else kept["flexure"][story[key]["location"]][face]
                 self.assertEqual((found["stirrups_mm2_per_m"] if check == "shear" else found["steel_mm2"], found["combination"]),
-                                 (largest, story[key]["combination"]))
+                                 (story[key]["value"], story[key]["combination"]))
         self.assertEqual(FILE, "beam-design.csv")
 
 
