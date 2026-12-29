@@ -13,7 +13,7 @@ from tempfile import TemporaryDirectory
 from urllib.parse import urlencode
 
 from .frame_analysis import MAX_LINES, element_count, read_frame_model
-from . import workspace_bar_layout, workspace_beam_design, workspace_column_design, workspace_joint_design, workspace_snow
+from . import building_checks, workspace_bar_layout, workspace_beam_design, workspace_column_design, workspace_joint_design, workspace_snow
 from .workspace_combinations import check_item, facts_row
 from .workspace_wind_combinations import COMBINATION_FILE, FILE_LABEL, combinations_section, present
 from .workspace_shell import icon, report_actions, report_sheet
@@ -128,7 +128,7 @@ def setup_form(name, key, token, stories, values=None, error="", *, embedded=Fal
         <label class="check-row"><input type="checkbox" name="parking_or_assembly" value="yes"{parking}>Parking or
           public assembly</label>
         <label class="check-row"><input type="checkbox" name="roof_in_use" value="yes"{roof_used}>The roof is used: garden,
-          terrace, walkway, assembly or helipad</label></div>
+          terrace, walkway, assembly or helipad. For assembly also tick the box above</label></div>
       {workspace_snow.fields(values)}</fieldset>
     <fieldset><legend>Beam and column reinforcement (optional)</legend>
       <p class="path">For a reinforced concrete frame Windforma can size the steel of every beam for the load
@@ -508,10 +508,18 @@ def drift_banner(report):
         note = (f' This is the sway under the CFD loads as they are, with uncracked sections. The members below are designed for {multiplier:g} times '
                 f'those loads; under them the sway would be {raised:.1f} % of the limit.')
     text = (f'{exceeded} story direction{"s" if exceeded != 1 else ""} above the limit' if exceeded
-            else "Every story is within the limit")
+            else "Every story is within the limit" if state == "within" else "Within the limit under the CFD loads only")
     return (f'<p class="drift-summary"><span class="status {state}">{text}</span> Drift limit {check["limit_pct"]:g} % · governing '
             f'{escape(row["id"])} {row["axis"].upper()} at {row["utilization_pct"]:.1f} % of the limit '
             f'({row["signed_peak_pct"]:+.4f} % at {row["time_s"]:g} s).{note}</p>')
+
+
+def building_notice(report):
+    from .workspace_seismic_design import condition_text
+
+    open_rows = [row for row in building_checks.conditions(report.get("building_checks", {})) if not row["met"]]
+    texts = [condition_text(row, {}) for row in open_rows]
+    return "".join(f'<p class="notice" role="status"><strong>{label}.</strong> {text}</p>' for label, text in texts)
 
 
 def frame_stage(data_url, displays, charts=("drift", "roof")):
@@ -581,6 +589,7 @@ def render_frame(report, *, heading, context, back, data_url, downloads, digest,
     {stale}
     {metric_tiles(report)}
     {drift_banner(report)}
+    {building_notice(report)}
     {frame_stage(data_url, '<option value="history">Time history</option><option value="static">Static deflection</option>')}
     <section class="diagnostics" aria-labelledby="stories-heading"><h2 id="stories-heading">Story response</h2>
       <p>Story shear is the sum of the applied loads above each story. Displacements are at the floor mass centre;

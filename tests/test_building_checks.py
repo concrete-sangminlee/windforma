@@ -1,10 +1,10 @@
 import json
 import unittest
 
-from windforma import building_checks, workspace_seismic_design
+from windforma import building_checks, floor_weight, workspace_frame, workspace_seismic_design, workspace_time_history
 from windforma.seismic_design import BUILDING_KEY, KEY as DESIGN_KEY
 from windforma.time_history import read_building
-from windforma.workspace_example import SPECTRUM_RECORD, SUITE_DESIGN
+from windforma.workspace_example import FRAME_RECORD, SPECTRUM_RECORD, SUITE_DESIGN
 
 from test_rc_columns import HAS_OPENSEES
 from test_time_history import model
@@ -47,9 +47,26 @@ class EntryTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "Floor L01 has a mass of 22.0 t, but its own concrete beams and columns already weigh 83"):
             building_checks.check_floor_weights(building, [4.0, 4.0], [22000.0, 150000.0], names)
         slab = 2300.0 * 0.09 * 156.0
-        for extra, light in ((0.0, ["L01"]), (0.99 * slab, ["L01"]), (1.01 * slab, [])):
-            found = building_checks.check_floor_weights(building, [4.0, 4.0], [own[0] + extra, 150000.0], names)
-            self.assertEqual(found["too_light"], light)
+        under = building_checks.frame_masses_kg(building, [4.0, 4.0], slab=0.09)[0]
+        self.assertAlmostEqual(own[0] - under, 2300.0 * 0.4 * 0.09 * (3 * (2 * 5.3) + 3 * (2 * 5.8)))
+        for mass, light in ((own[0], ["L01"]), (under + 0.99 * slab, ["L01"]), (under + 1.01 * slab, [])):
+            found = building_checks.check_floor_weights(building, [4.0, 4.0], [mass, 150000.0], names)
+            self.assertEqual((found["too_light"], found["too_heavy"]), (light, []))
+        self.assertEqual(building_checks.check_floor_weights(building, [4.0, 4.0], [200000.0, 3010.0 * 156], names)["too_heavy"], ["L02"])
+
+    def test_a_flat_plate_drawn_as_wide_beams_weighs_enough(self):
+        plate = json.loads(model(**{**FRAME, "column_lines_x_m": [0.0, 8.0, 16.0], "column_lines_y_m": [0.0, 8.0, 16.0], "beam_width_m": 4.0,
+                                    "beam_depth_m": 0.25, "column_width_x_m": 0.6, "column_depth_y_m": 0.6}))
+        layers = {"slab_mm": 250.0, "finishes_kn_m2": 0.0, "roof_finishes_kn_m2": 0.0, "partitions_kn_m2": 0.0, "facade_kn_m2": 0.0}
+        found = building_checks.check_floor_weights(plate, [4.0, 4.0], floor_weight.masses_kg(plate, layers), ["L01", "L02"])
+        self.assertEqual(found["too_light"], [])
+        self.assertLess(found["frame_mass_kg"][0], 2300.0 * 0.25 * 16.6 ** 2)
+
+    def test_bays_in_another_unit_are_refused(self):
+        for lines, message in (([0.0, 6000.0, 12000.0], r"Bay width along X 6000 m is outside 1 m to 40 m. Did you enter millimetres\? That would be 6 m"),
+                               ([0.0, 600.0, 1200.0], "Did you enter centimetres")):
+            with self.subTest(lines), self.assertRaisesRegex(ValueError, message):
+                read_building(model(**{**FRAME, "column_lines_x_m": lines, "story_mass_kg": [1.5e8, 1.5e8]}))
 
     def test_modulus_belongs_to_the_material(self):
         code = 8500 * 31 ** (1 / 3) * 1e6
@@ -57,9 +74,11 @@ class EntryTests(unittest.TestCase):
             self.assertEqual(building_checks.check_modulus(share * code, 27.0)["met"], met, share)
         with self.assertRaisesRegex(ValueError, "far above the 26.7 GPa of concrete with f_ck 27 MPa"):
             building_checks.check_modulus(1.51 * code, 27.0)
-        self.assertIsNone(building_checks.check_modulus(30e9, None))
-        with self.assertRaisesRegex(ValueError, "choose a steel system"):
-            building_checks.check_modulus(205e9, None)
+        for young, met in ((21.9e9, False), (22.1e9, True), (30e9, True), (32.9e9, True), (33.1e9, False)):
+            self.assertEqual(building_checks.check_modulus(young, None), {"young_pa": young, "code_pa": None, "ratio": None, "met": met})
+        for young in (45.1e9, 205e9):
+            with self.assertRaisesRegex(ValueError, "choose a steel system"):
+                building_checks.check_modulus(young, None)
         building_checks.check_steel_modulus(205e9)
         for young in (30e9, 300e9):
             with self.assertRaisesRegex(ValueError, "not that of steel"):
@@ -68,10 +87,10 @@ class EntryTests(unittest.TestCase):
 
 @unittest.skipUnless(HAS_OPENSEES, "requires OpenSeesPy")
 class AnalysisTests(unittest.TestCase):
-    def analyse(self, design=SUITE_DESIGN, materials=MATERIALS, **changes):
+    def analyse(self, design=SUITE_DESIGN, materials=MATERIALS, gravity=None, **changes):
         from windforma.spectrum_analysis import analyze_response_spectrum
 
-        loads = None if materials is None else OFFICE
+        loads = gravity if gravity or materials is None else OFFICE
         return analyze_response_spectrum(model(**{**FRAME, **changes}), SPECTRUM, design=design, gravity_loads=loads, beam_materials=materials)
 
     def rows(self, report):
@@ -103,8 +122,71 @@ class AnalysisTests(unittest.TestCase):
         self.assertIn("L01: the mass entered is less than that of the beams", text)
         self.assertNotIn("Within the KDS allowable drift", workspace_seismic_design.design_banner(doubtful))
 
+    def test_the_modulus_is_checked_without_a_concrete_strength(self):
+        for young in (61e9, 205e9):
+            with self.assertRaisesRegex(ValueError, "far above that of concrete"):
+                self.analyse(materials=None, youngs_modulus_pa=young)
+        for young, met in ((12e9, False), (26.7e9, True), (39e9, False)):
+            report = self.analyse(materials=None, youngs_modulus_pa=young)
+            self.assertEqual(self.rows(report)["concrete_modulus"]["met"], met)
+            text = workspace_seismic_design.condition_grid(report[DESIGN_KEY])
+            self.assertIn("No concrete strength was entered" if met else "Enter the concrete strength to have the value checked", text)
+
+    def test_stability_stays_open_without_a_live_load(self):
+        report = self.analyse(materials=None)
+        row = self.rows(report)["second_order"]
+        self.assertEqual((row["met"], row["weight_acts"], row["live_load_acts"]), (False, True, False))
+        self.assertIn("counts the weight of the building only", workspace_seismic_design.condition_grid(report[DESIGN_KEY]))
+        self.assertNotIn("Within the KDS allowable drift", workspace_seismic_design.design_banner(report))
+        none = self.analyse(gravity={**OFFICE, "live_load_kn_m2": 0.0, "roof_live_load_kn_m2": 0.0}, materials=None)
+        self.assertTrue(self.rows(none)["second_order"]["met"])
+
+    def test_floors_of_extreme_weight_are_named(self):
+        heavy = self.analyse(materials=None, story_mass_kg=[150000.0, 1500000.0])
+        self.assertEqual(self.rows(heavy)["floor_weight"]["heavy"], ["L02"])
+        self.assertIn("L02: more than 29 kN/m²", workspace_seismic_design.condition_grid(heavy[DESIGN_KEY]))
+
 
 class RecordTests(unittest.TestCase):
+    def test_the_wind_frame_page_names_doubtful_entries(self):
+        report = json.loads(FRAME_RECORD.read_bytes())
+        self.assertEqual(workspace_frame.building_notice(report), "")
+        report["building_checks"] = {"concrete_modulus": building_checks.check_modulus(44e9, 40.0),
+                                     "floor_weight": {"too_light": ["L03"], "too_heavy": []}}
+        text = workspace_frame.building_notice(report)
+        self.assertIn("Young's modulus is 44 GPa; KDS 14 20 10, Eq. (4.3-2) gives 30.0 GPa", text)
+        self.assertIn("L03: the mass entered is less than that of the beams", text)
+        report["drift_check"] = {**json.loads(SPECTRUM_RECORD.read_bytes())["drift_check"], "exceeded_count": 0, "limit_pct": 0.2, "governing_index": 0,
+                                 "intervals": [{"id": "L01", "axis": "x", "utilization_pct": 60.0, "signed_peak_pct": 0.12, "time_s": 1.0}]}
+        for multiplier, state, label in ((1.5, "within", "Every story is within the limit"), (2.0, "review", "Within the limit under the CFD loads only")):
+            report["load_combinations"]["wind_load_multiplier"] = multiplier
+            self.assertIn(f'<span class="status {state}">{label}</span>', workspace_frame.drift_banner(report))
+
+    def test_the_gravity_section_judges_the_frame_with_cracks(self):
+        report = json.loads(SPECTRUM_RECORD.read_bytes())
+        stability = report[DESIGN_KEY]["stability"]
+        section = workspace_time_history.gravity_section(report)
+        for expected in (f'θ = {stability["largest"]["value"]:.3f}', "with cracked sections", '<span class="status within">θ is at most 0.10</span>',
+                         f'<td>{report["cracked_sections"]["p_delta"]["stories"][0]["stability_coefficient"]["x"]:.4f}</td>'):
+            self.assertIn(expected, section)
+        stability["largest"]["value"] = 1.01 * stability["limit"]
+        self.assertIn('<span class="status exceeded">θ is above its limit</span>', workspace_time_history.gravity_section(report))
+        stability["largest"]["value"] = 0.05
+        next(row for row in report[DESIGN_KEY]["conditions"] if row["key"] == "second_order")["met"] = False
+        self.assertIn('<span class="status review">θ is not complete</span>', workspace_time_history.gravity_section(report))
+        del report[DESIGN_KEY]
+        self.assertNotIn("with cracked sections", workspace_time_history.gravity_section(report))
+
+    def test_results_from_before_the_checks_never_read_as_a_pass(self):
+        report = json.loads(SPECTRUM_RECORD.read_bytes())
+        self.assertEqual(workspace_seismic_design.open_conditions(report[DESIGN_KEY]), 0)
+        report[DESIGN_KEY]["conditions"] = [row for row in report[DESIGN_KEY]["conditions"] if row["key"] in (
+            "modal_mass", "combination", "spectrum_level", "long_period", "accidental_torsion", "second_order")]
+        self.assertEqual(workspace_seismic_design.open_conditions(report[DESIGN_KEY]), 1)
+        self.assertEqual(workspace_seismic_design.drift_state(report[DESIGN_KEY]), "review")
+        self.assertNotIn("Within the KDS allowable drift", workspace_seismic_design.design_banner(report))
+        self.assertIn("Older calculation · open", workspace_seismic_design.condition_grid(report[DESIGN_KEY]))
+
     def test_bundled_building_is_what_it_says(self):
         report = json.loads(SPECTRUM_RECORD.read_bytes())
         found = report[BUILDING_KEY]

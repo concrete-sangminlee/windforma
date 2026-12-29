@@ -315,7 +315,8 @@ def setup_form(token, values=None, error=""):
           {check_box(values, "roof_in_use", "The roof is used: garden, terrace, walkway, assembly or helipad")}</div>
         <p class="path">A roof that nobody uses carries at least 1 kN/m² for maintenance (KDS 41 12 00, Table 3.2-1). A roof that people
         use carries an ordinary live load, for example 3 kN/m² for a walkway and 5 kN/m² for a garden or assembly: enter it and tick the
-        last box, because it then acts together with the earthquake.</p>
+        last box, because it then acts together with the earthquake. Where people gather on the roof, also tick <strong>Parking or public
+        assembly</strong>: the live load then keeps its full factor. Where a floor carries no live load at all, enter 0.</p>
         {workspace_snow.fields(values, importance=False)}
         <p class="path">For a reinforced concrete frame Windforma can also size the steel of every beam for these
         combinations, by KDS 14 20 20 and KDS 14 20 22: the main bars at the top and the bottom, and the stirrups. For
@@ -1241,18 +1242,36 @@ def gravity_verdict(block):
         "weight it carries. Stiffen it before relying on the result.")
 
 
+def design_verdict(design):
+    stability = design["stability"]
+    value, limit, small = stability["largest"]["value"], stability["limit"], stability["negligible_below"]
+    row = next(row for row in design["conditions"] if row["key"] == "second_order")
+    if value > limit:
+        return "exceeded", "θ is above its limit", (f"KDS 41 17 00, 7.2.8.2 allows {limit:.3f} for this structural system. The frame has to be stiffened.")
+    if not row["met"]:
+        return "review", "θ is not complete", "The vertical load in θ leaves a part out: see the open condition under the design values."
+    if value <= small:
+        return "within", f"θ is at most {small:.2f}", (f"KDS 41 17 00, 7.2.8.2 lets P-Δ be left out when θ does not exceed {small:.2f}. It is included here all the same.")
+    return "review", f"θ is above {small:.2f}", (f"P-Δ matters for this frame, and the analysis includes it. The limit for this structural system is {limit:.3f} "
+                                                  "(KDS 41 17 00, 7.2.8.2).")
+
+
 def gravity_section(report):
     block = report.get("p_delta")
     if not block:
         return ""
-    largest = block["largest_stability_coefficient"]
+    softer, design = report.get(cracked_sections.KEY, {}).get("p_delta"), report.get(DESIGN_KEY, {})
+    judged = softer is not None and "stability" in design
+    shown = softer if judged else block
+    largest = shown["largest_stability_coefficient"]
     period, first = report["modes"][0]["period_s"], block["first_order_period_s"][0]
-    state, label, verdict = gravity_verdict(block)
+    state, label, verdict = design_verdict(design) if judged else gravity_verdict(block)
+    cracks = " · with cracked sections" if judged else ""
     facts = (
         ("Gravity load on the columns", f'{block["total_load_n"] / 1000:,.0f} kN · {weight_basis(block)}'),
         ("First period", f'{period:.3f} s with P-Δ · {first:.3f} s without · {(block["period_ratio"] - 1) * 100:+.2f} %'),
-        ("Largest stability coefficient", f'θ = {largest["value"]:.3f} · {escape(largest["story"])} · {largest["axis"].upper()} direction'),
-        ("Sideways buckling", f'at {block["critical_load_factor"]:,.1f} × this gravity load'),
+        ("Largest stability coefficient", f'θ = {largest["value"]:.3f} · {escape(largest["story"])} · {largest["axis"].upper()} direction{cracks}'),
+        ("Sideways buckling", f'at {shown["critical_load_factor"]:,.1f} × this gravity load{cracks}'),
         ("Method", "Floor weights act on pin-ended struts at every column line, shared by tributary plan area. "
                    "The frame members themselves stay first-order."),
     )
@@ -1260,12 +1279,13 @@ def gravity_section(report):
     rows = "".join(
         f'<tr><th scope="row">{escape(row["id"])}</th><td>{row["load_above_n"] / 1000:,.0f}</td>'
         + "".join(f'<td>{row["stability_coefficient"][axis]:.4f}</td>' for axis in GROUND) + "</tr>"
-        for row in reversed(block["stories"]))
+        for row in reversed(shown["stories"]))
+    sections = " For the design of a concrete frame θ is taken from the frame with cracked sections, which sways more." if judged else ""
     return f'''<section class="diagnostics" aria-labelledby="gravity-heading"><h2 id="gravity-heading">Gravity and sway stability (P-Δ)</h2>
       <p>The weight above a story acts on its columns while the floors sway, which softens the frame and lengthens its
       periods. The stability coefficient θ = P Δ / (V h) compares that extra push with the lateral force on the story:
       P is the weight above, h the story height, and Δ the first-order drift under lateral forces V in proportion to
-      floor mass times height.</p>
+      floor mass times height.{sections}</p>
       <p class="drift-summary"><span class="status {state}">{label}</span> {verdict}</p>
       <div class="panel padded">{grid}</div>
       <div class="panel table-scroll" role="region" aria-label="Story stability values" tabindex="0"><table>

@@ -4,6 +4,7 @@ from html import escape
 
 from . import building_checks, cracked_sections
 from .accidental_torsion import KEY as TORSION_KEY
+from .load_combinations import WEIGHT_TOLERANCE
 from .member_forces import KEY as MEMBERS_KEY
 from .seismic_design import AMPLIFIED_CATEGORIES, CATEGORY_KEY, KEY, RESPONSE_SPECTRUM, TIME_HISTORY
 from .site_spectrum import MAP_FLOOR, SHORT_PERIOD_AMPLIFICATION, SITE_KEY, STIFF_DEEP, UNCLEAR_DEPTH
@@ -181,7 +182,7 @@ def story_table(block):
 
 def condition_text(row, block):
     key, met = row["key"], row["met"]
-    pair = len(block["directions"]) == 2
+    pair = len(block.get("directions", ())) == 2
     if key == "modal_mass":
         needed = " and ".join(f'{count} mode{"s" if count != 1 else ""} along {axis.upper()}'
                               for axis, count in row["modes_for_code_ratio"].items())
@@ -271,11 +272,19 @@ def condition_text(row, block):
                                              "panel in the joint itself is not modelled. KDS asks to consider it for the drift of a steel moment frame "
                                              "(§7.3.2 (1)): add it, or leave room in the drift.")
     if key == building_checks.MODULUS:
+        if row["code_pa"] is None:
+            low, high = (value / 1e9 for value in building_checks.USUAL_CONCRETE_PA)
+            return "Stiffness of the concrete", (f"Young's modulus is {row['young_pa'] / 1e9:.3g} GPa. " + (
+                f"No concrete strength was entered, so Windforma only checks that it lies between {low:g} and {high:g} GPa, as for concrete of 18 to 55 MPa." if met
+                else f"Concrete of 18 to 55 MPa has {low:g} to {high:g} GPa. Enter the concrete strength to have the value checked, or leave the field empty."))
         code = row["code_pa"] / 1e9
         return "Stiffness of the concrete", (f"Young's modulus is {row['ratio'] * code:.3g} GPa; KDS 14 20 10, Eq. (4.3-2) gives {code:.1f} GPa for this concrete."
                                              + ("" if met else " A lower value draws too little earthquake load, a higher one gives too little drift: enter "
                                                 "the value of the code, or leave the field empty."))
     if key == building_checks.FLOOR_WEIGHT:
+        if row.get("heavy"):
+            return "Weight of the floors", (f"{', '.join(row['heavy'])}: more than {building_checks.HEAVY_FLOOR_KG_M2 * 9.80665 / 1000:.0f} kN/m², while an ordinary "
+                                            "floor weighs 5 to 15. The mass is entered in tonnes, and 1 t weighs 9.8 kN: check it.")
         return "Weight of the floors", ("Every floor weighs at least its own beams and columns with the thinnest slab KDS allows, 90 mm." if met else
                                         f"{', '.join(row['stories'])}: the mass entered is less than that of the beams, the columns and the thinnest slab KDS "
                                         "allows, 90 mm. Every load, force and bar follows from the mass: check it.")
@@ -284,13 +293,18 @@ def condition_text(row, block):
                                                "is several times more flexible, so this drift is not that of a building of rolled sections. Do not use it "
                                                "as a design check.")
     if key == "seismic_weight":
-        asked, counted = max(row["asked_n_m2"]) / 1000, max(row["counted_n_m2"]) / 1000
+        place, asked, counted = next(((level["id"], asked / 1000, counted / 1000) for level, asked, counted in zip(
+            block["levels"], row["asked_n_m2"], row["counted_n_m2"], strict=True) if counted < asked * (1 - WEIGHT_TOLERANCE)), ("", 0.0, 0.0))
         return "Live load and snow in the seismic weight", (
             "The share of stored goods and heavy snow that KDS counts moves with the floors in the earthquake and is left out of the dead "
             "load (§7.2.1)." if met else
-            f"KDS counts up to {asked:.2f} kN/m² of stored goods or snow as mass (§7.2.1), but only {counted:.2f} kN/m² of the mass of this model "
+            f"KDS counts {asked:.2f} kN/m² of stored goods or snow on story {place} as mass (§7.2.1), but only {counted:.2f} kN/m² of the mass there "
             "is marked as not permanent. Add it to the story masses and give the permanent masses as well.")
     stability = block.get("stability")
+    if not met and stability and row.get("weight_acts"):
+        return "Sway stability", (f'The stability coefficient θ of §7.2.8.2 is {stability["largest"]["value"]:.3f}, limit {stability["limit"]:.3f}, but it counts the '
+                                  "weight of the building only. KDS counts the whole vertical load. Enter the live load of the floors, 0 where there is none, "
+                                  "and run again.")
     if not met and stability:
         return "Sway stability", ("The gravity load on the columns is less than the weight of the building itself, so the stability "
                                   "coefficient θ of §7.2.8.2 is too small. Set the gravity load factor to at least 1 and run again.")
@@ -316,6 +330,9 @@ def condition_grid(block):
     for row in block["conditions"]:
         passed = row["met"] and (row["key"] != "second_order" or block["stability"]["within"])
         cells.append((passed, *condition_text(row, block)))
+    if outdated(block):
+        cells.append((False, "Older calculation", "This result was saved before Windforma checked cracked sections, both directions, the height limit of the "
+                                                  "system and the weight of the floors. Its drift can be too small. Run the analysis again."))
     return '<div class="panel"><ul class="condition-list">' + "".join(
         f'<li data-state="{"passed" if passed else "review"}">{icon("check" if passed else "alert", 18)}'
         f'<strong>{label} · {"met" if passed else "open"}</strong><span>{text}</span></li>'
@@ -333,7 +350,12 @@ def stability_note(block):
 
 
 def open_conditions(block):
-    return sum(not row["met"] for row in block["conditions"]) + ("stability" in block and not block["stability"]["within"])
+    failing = sum(not row["met"] for row in block["conditions"]) + ("stability" in block and not block["stability"]["within"])
+    return failing + outdated(block)
+
+
+def outdated(block):
+    return not any(row["key"] == "both_directions" for row in block["conditions"])
 
 
 def design_section(summary):

@@ -87,7 +87,9 @@ def gravity_loads(report, combos, equations):
     else:
         factor = f'The live load keeps its full factor of 1.0 in Eq. {equations}.'
     permanent = " that stays for good" if PERMANENT_KEY in report["model"] else ""
-    return (f'Dead load D is the floor weight of the model{permanent} spread over the plan, {dead_text} kN/m². Live load L is '
+    walls = [value / 1000 for value in gravity.get("edge_wall_load_n_m", []) if value]
+    walls = f" The outer walls in it, up to {max(walls):.1f} kN per metre, stand on the beams at the edge of the plan." if walls else ""
+    return (f'Dead load D is the floor weight of the model{permanent} spread over the plan, {dead_text} kN/m².{walls} Live load L is '
             f'{inputs["live_load_kn_m2"]:g} kN/m² on every floor below the roof{roof_load(inputs)}{workspace_snow.sentence(report)} {factor}')
 
 
@@ -178,7 +180,7 @@ def one_bay(report):
 def one_floor(report):
     if any(name.endswith(ONE_FLOOR) for name in report[KEY]["cases"]):
         return (": once with the same bays loaded on every floor, which bends the columns most, and once with only the floor of the beam loaded, "
-                "which bends the beams most")
+                "which bends the beams most. The full live load on one floor alone is tried as well")
     return ""
 
 
@@ -187,7 +189,11 @@ def placement(report):
         return ('<p><strong>Live load on part of the floor.</strong> People and furniture do not fill every bay at once, and a loaded bay '
                 'beside an empty one can bend a beam at midspan or a column more than a full floor does. Every combination therefore also '
                 'runs with the live loads on every second bay and on any two bays side by side, along X and along Y, as KDS 14 20 10, 4.3.9 '
-                f'(2) sets out{one_floor(report)}, and takes the worst for every force.</p>')
+                f'(2) sets out{one_floor(report)}. Each force takes the worst of them.</p>')
+    if one_bay(report) and any(name.endswith(ONE_FLOOR) for name in report[KEY]["cases"]):
+        return ('<p><strong>Live load on one floor.</strong> Every combination runs with the live load on all floors and, for the beams, with the live load on '
+                'their own floor alone, which bends them more because the floors above and below hold the columns less (KDS 14 20 10, 4.3.9 (1)). '
+                'Each force takes the worse of the two.</p>')
     if any(report[KEY]["total_load_n"][case] > 0 for case in (LIVE, ROOF_LIVE)) and not one_bay(report):
         return ('<p><strong>This result was saved before Windforma placed the live load on part of the floor</strong> (KDS 14 20 10, 4.3.9): '
                 'analyse again to allow for it.</p>')

@@ -2317,7 +2317,7 @@ class BarPageTests(unittest.TestCase):
         lines = {"wind": ("the thinnest that keeps every beam in one layer", "Lap the top bars near midspan", "2-D25 all the way", "+2-D25, 1,300", "12.9 t</strong> with these lengths, 12 % less",
                           "<td>1,300 · 1,950</td><td>None</td></tr>", "Seismic detailing is not included."),
                  "spectrum": ("Two layers of bars in 22 of 120 beams", "<small>in layers of 5 + 1</small>", "first 1,400 mm", "first 700 mm",
-                              "now uses <strong>74 %</strong> of its strength instead of 61 %", "is <strong>1.35</strong> in story L10",
+                              "now uses <strong>75 %</strong> of its strength instead of 61 %", "is <strong>1.35</strong> in story L10",
                               "allows no lap where a member may yield", "<td>D10 @ 125</td>",
                               "16.0 t</strong> with these lengths, 22 % less", "Beams with one-sided bottom bars", "3-D25 all the way"),
                  "suite": ("Two layers of bars in 40 of 120 beams", "now uses <strong>84 %</strong>", "<td>D10 @ 100</td>")}
@@ -2487,11 +2487,11 @@ class JointPageTests(unittest.TestCase):
                      "KDS 14 20 22, 4.10 (1) asks that the column ties be designed for the shear from the moments passed on at a joint",
                      "no further apart than 16 main bar diameters, 48 tie diameters or 350 mm (that last limit need not go below 200 mm)",
                      "The seismic detailing of KDS 14 20 80 is not included."),
-            "spectrum": ("The hardest-worked joint is on top of the column at (0, 0) m in story L02, along Y: a shear of <strong>1,418 "
+            "spectrum": ("The hardest-worked joint is on top of the column at (0, 0) m in story L02, along Y: a shear of <strong>1,423 "
                          "kN</strong> against a design strength of 2,324 kN, <strong>61 %</strong>.",
-                         "room for at least <strong>1,813 mm²</strong> more beam steel", "less what the column above takes away",
-                         "the lowest ratio of bending strengths is <strong>1.74</strong>", "Top bars 1,262 kN", "Bottom bars 404 kN",
-                         "Column 248 kN", "<dd>1.25 f<sub>y</sub> = 500 MPa</dd>", "<dd>up to D25, both ways</dd>"),
+                         "room for at least <strong>1,801 mm²</strong> more beam steel", "less what the column above takes away",
+                         "the lowest ratio of bending strengths is <strong>1.74</strong>", "Top bars 1,267 kN", "Bottom bars 405 kN",
+                         "Column 249 kN", "<dd>1.25 f<sub>y</sub> = 500 MPa</dd>", "<dd>up to D25, both ways</dd>"),
             "suite": ("less what the column above takes away", "Columns stronger than the beams</span>")}
         for name, report in self.RECORDS.items():
             section = self.section(report)

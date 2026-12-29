@@ -146,7 +146,8 @@ def building_frame(model):
         stories.append({"id": name, "node_xyz_m": [*center, z]})
     frame_model = {**{key: model[key] for key in (*LINES, *SECTION_KEYS, "poisson_ratio")},
                    "mass_kg_by_story": dict(zip(ids, model["story_mass_kg"], strict=True)),
-                   PERMANENT_MASSES: dict(zip(ids, model.get(PERMANENT_KEY, model["story_mass_kg"]), strict=True))}
+                   PERMANENT_MASSES: dict(zip(ids, model.get(PERMANENT_KEY, model["story_mass_kg"]), strict=True)),
+                   **({BUILD_UP_KEY: model[BUILD_UP_KEY]} if BUILD_UP_KEY in model else {})}
     return Frame(frame_model, stories), stories
 
 

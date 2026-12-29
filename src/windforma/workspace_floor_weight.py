@@ -44,7 +44,8 @@ def section(report: dict) -> str:
     return f'''<section class="diagnostics" aria-labelledby="weight-heading"><h2 id="weight-heading">What the floors weigh</h2>
       <p>Worked out from a slab of {entered["slab_mm"]:g} mm, finishes of {entered["finishes_kn_m2"]:g} kN/m² ({entered["roof_finishes_kn_m2"]:g} kN/m² on the roof),
       partition walls of {entered["partitions_kn_m2"]:g} kN/m² and outer walls of {entered["facade_kn_m2"]:g} kN per m² of wall. Slabs weigh {CONCRETE_KN_M3:g} kN/m³ and the
-      beams and columns {unit:g} kN/m³. A floor carries half of the story above it and half of the story below it. Values are in kN per m² of the plan between the
+      beams and columns {unit:g} kN/m³. A floor carries half of the story above it and half of the story below it. With a live load, the outer walls stand on the beams at the
+      edge of the plan and everything else is spread over the floor. Values are in kN per m² of the plan between the
       outer column lines; a floor whose mass was typed in shows its total only.</p>
       <div class="panel table-scroll" role="region" aria-label="Weight of every floor" tabindex="0"><table><thead><tr><th scope="col">Story</th>{heads}
       <th scope="col">Total (kN/m²)</th><th scope="col">Mass (t)</th>{shaken}</tr></thead><tbody>{"".join(rows)}</tbody></table></div></section>'''

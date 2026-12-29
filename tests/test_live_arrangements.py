@@ -104,10 +104,11 @@ class PlacedLoadTests(unittest.TestCase):
         levels = np.array([level for _, level, _, _, _ in self.frame.beams])
         cases, heavier = self.gravity["cases"], 0
         names = [name for name in cases if name.endswith(ONE_FLOOR)]
-        self.assertEqual(len(names), len(self.gravity["live_arrangements"]["sets"]))
+        self.assertEqual(len(names), len(self.gravity["live_arrangements"]["sets"]) + 1)
+        self.assertEqual(names[0], "live@whole_one_floor")
         self.assertFalse([name for name in names if not name.startswith("live@")])
         for name in names:
-            stored, together = (np.array(cases[key]["beams"]) for key in (name, name.removesuffix(ONE_FLOOR)))
+            stored, together = (np.array(cases[key]["beams"]) for key in (name, name.removesuffix("@whole" + ONE_FLOOR).removesuffix(ONE_FLOOR)))
             for level in (1, 2):
                 here = levels == level
                 _, alone, _ = load_combinations.solve_case(ops, self.frame, np.where(here[:, None], applied[name], 0.0))
@@ -161,9 +162,49 @@ class PlacedLoadTests(unittest.TestCase):
         empty = load_combinations.gravity_forces(ops, self.frame, {**OFFICE, "live_load_kn_m2": 0.0, "roof_live_load_kn_m2": 0.0})
         single = load_combinations.gravity_forces(ops, building_frame(read_building(model(**{
             **LONG, "column_lines_x_m": [0.0, 6.0], "column_lines_y_m": [0.0, 5.0]})))[0], OFFICE)
-        for gravity in (empty, single):
+        for gravity, alone in ((empty, set()), (single, {"live@whole_one_floor"})):
             self.assertNotIn("live_arrangements", gravity)
-            self.assertEqual(set(gravity["cases"]), {DEAD, DEAD_STAGED, LIVE, ROOF_LIVE})
+            self.assertEqual(set(gravity["cases"]), {DEAD, DEAD_STAGED, LIVE, ROOF_LIVE, *alone})
+
+    def test_a_single_bay_bends_more_when_only_its_floor_is_loaded(self):
+        from windforma.time_history import building_frame, read_building
+        import numpy as np
+        import openseespy.opensees as ops
+
+        tall = {**LONG, "column_lines_x_m": [0.0, 9.0], "column_lines_y_m": [0.0, 9.0], "story_heights_m": [3.5] * 5, "story_mass_kg": [80000.0] * 5,
+                "column_width_x_m": 0.6, "column_depth_y_m": 0.6, "beam_width_m": 0.4, "beam_depth_m": 0.7}
+        frame, _ = building_frame(read_building(model(**tall)))
+        cases = load_combinations.gravity_forces(ops, frame, {**OFFICE, "live_load_kn_m2": 12.0})["cases"]
+        inner = [row for row, (_, level, *_) in enumerate(frame.beams) if level == 3]
+        alone, together = (np.abs(np.array(cases[name]["beams"]))[inner, 3] for name in ("live@whole_one_floor", LIVE))
+        self.assertTrue((alone > 1.05 * together).all(), alone / together)
+
+    def test_outer_walls_stand_on_the_beams_at_the_edge(self):
+        from windforma import floor_weight
+        from windforma.time_history import building_frame, read_building
+        import numpy as np
+
+        entered = {"frame": "concrete", "slab_mm": 150.0, "finishes_kn_m2": 1.5, "roof_finishes_kn_m2": 1.5, "partitions_kn_m2": 1.0, "facade_kn_m2": 3.0}
+        building = json.loads(model(**LONG))
+        weighed = {**LONG, "story_mass_kg": floor_weight.masses_kg(building, entered), "floor_build_up": entered}
+        frame, _ = building_frame(read_building(model(**weighed)))
+        plain, _ = building_frame(read_building(model(**{key: value for key, value in weighed.items() if key != "floor_build_up"})))
+        loads = load_combinations.floor_loads(frame, OFFICE)
+        found, spread = (load_combinations.every_intensity(built, loads)[DEAD] for built in (frame, plain))
+        steps = np.array([load_combinations.beam_length(frame, i, j, direction) / 16 for _, _, i, j, direction in frame.beams])
+        levels = np.array([level for _, level, _, _, _ in frame.beams])
+        rows = floor_weight.breakdown(building, entered)
+        around = 2 * sum(frame.plan)
+        for level, row in enumerate(rows, 1):
+            here = levels == level
+            self.assertAlmostEqual((found[here].sum(axis=1) * steps[here]).sum(), (spread[here].sum(axis=1) * steps[here]).sum(), delta=1e-3)
+            share = 1 - row["facade_kn"] / sum(row.values())
+            for index in np.flatnonzero(here):
+                _, _, i, j, direction = frame.beams[index]
+                edge = (j in (0, len(frame.ys) - 1)) if direction == "x" else (i in (0, len(frame.xs) - 1))
+                np.testing.assert_allclose(found[index], share * spread[index] + (1000 * row["facade_kn"] / around if edge else 0.0), rtol=1e-9)
+        typed, _ = building_frame(read_building(model(**{**weighed, "story_mass_kg": [mass * 1.1 for mass in weighed["story_mass_kg"]]})))
+        self.assertEqual(load_combinations.edge_walls(typed), [0.0] * len(typed.zs))
 
 
 class PageTests(unittest.TestCase):

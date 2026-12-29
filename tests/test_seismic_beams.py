@@ -232,7 +232,7 @@ class BundledRecordTests(unittest.TestCase):
             self.assertEqual(max(suite[KEY]["stories"], key=lambda row: row[name]["value"])["id"], expected)
         rules = [face["governed_by"] for row in suite[KEY]["beams"] for both in row["flexure"].values() for face in both.values()]
         ends = [row["shear"][at]["governed_by"] for row in suite[KEY]["beams"] for at in ENDS]
-        self.assertEqual((rules.count(THIRD_OF_TOP) + rules.count(FIFTH_OF_LARGEST), ends.count("strength")), (164, 128))
+        self.assertEqual((rules.count(THIRD_OF_TOP) + rules.count(FIFTH_OF_LARGEST), ends.count("strength")), (164, 130))
         self.assertEqual(f'{suite["errors"][ERROR]:.0e}', "1e-14")
 
     def test_table_of_a_record_lists_every_beam_with_the_earthquake_multiple(self):
@@ -262,7 +262,7 @@ class OpenSeesBeamTests(unittest.TestCase):
         self.assertNotIn(CHECK, plain["checks"])
         self.assertNotIn(ERROR, plain["tolerances"])
         self.assertEqual(sorted(set(fresh) - set(plain)), ["bar_layout", KEY, rc_joints.KEY])
-        self.assertEqual(without_modulus(fresh[SEISMIC_KEY]), plain[SEISMIC_KEY])
+        self.assertEqual(without_modulus(fresh[SEISMIC_KEY]), without_modulus(plain[SEISMIC_KEY]))
         self.assertEqual(fresh[load_combinations.KEY], plain[load_combinations.KEY])
 
     def test_ordinary_frame_is_sized_for_its_larger_forces_without_the_frame_rules(self):
@@ -322,7 +322,7 @@ class OpenSeesBeamTests(unittest.TestCase):
                                                  rc_joints.ERROR: rc_joints.STRENGTH_LIMIT, "bar_layout_strength_relative": 1e-6,
                                                 "bar_cutoff_moments_relative": 1e-8})
         self.assertEqual(sorted(set(summary) - set(plain)), ["bar_layout", KEY, rc_joints.KEY])
-        self.assertEqual(without_modulus(summary[SEISMIC_KEY]), plain[SEISMIC_KEY])
+        self.assertEqual(without_modulus(summary[SEISMIC_KEY]), without_modulus(plain[SEISMIC_KEY]))
         block = summary[KEY]
         self.assertEqual((block["inputs"], block[RULES_KEY]["system"]), (SMALL_BEAMS, INTERMEDIATE))
         assert_alike(self, json.loads(json.dumps(beam_design(summary, summary["model"], SMALL_BEAMS, totals(summary),

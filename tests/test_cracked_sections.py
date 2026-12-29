@@ -201,7 +201,7 @@ class SeismicWeightTests(unittest.TestCase):
         rows = {row["key"]: row for row in report[DESIGN_KEY]["conditions"]}
         self.assertFalse(rows["seismic_weight"]["met"])
         text = workspace_seismic_design.condition_grid(report[DESIGN_KEY])
-        self.assertIn("KDS counts up to 1.50 kN/m²", text)
+        self.assertIn("KDS counts 1.50 kN/m² of stored goods or snow on story L01", text)
         for options, message in ((("--roof-in-use",), "need --live-load"), (("--live-load", "3", "--roof-in-use"), "--roof-in-use needs --roof-live-load")):
             code, _, errors = run(self, *design, *options)
             self.assertEqual(code, 1)
@@ -225,14 +225,14 @@ class PageTests(unittest.TestCase):
         rows["both_directions"].update(met=False, directions=["x"])
         rows["system_height"].update(met=False, limit_m=30.0)
         rows[KEY]["met"] = False
-        rows["second_order"]["met"] = False
+        rows["second_order"].update(met=False, weight_acts=False)
         block["conditions"] += [{"key": "damping", "met": False, "damping_ratio": 0.1, "spectrum_damping_ratio": 0.05},
                                 {"key": "panel_zones", "met": False},
                                 {"key": "seismic_weight", "met": False, "asked_n_m2": [3000.0, 0.0], "counted_n_m2": [1000.0, 0.0]}]
         text = " ".join(workspace_seismic_design.condition_grid(block).split())
         for expected in ("The earthquake acts along X only", "allows this system up to 30 m in seismic design category D; the building is 40 m high",
                          "calculated without cracks", "less than the weight of the building itself", "The frame is damped by 10 %",
-                         "KDS asks to consider it for the drift of a steel moment frame", "KDS counts up to 3.00 kN/m²", "only 1.00 kN/m²"):
+                         "KDS asks to consider it for the drift of a steel moment frame", "KDS counts 3.00 kN/m² of stored goods or snow on story L01", "only 1.00 kN/m²"):
             self.assertIn(expected, text)
         self.assertEqual(workspace_seismic_design.open_conditions(block), 7)
         self.assertEqual(workspace_seismic_design.drift_state(block), "review")

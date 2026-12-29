@@ -4,7 +4,7 @@ import csv
 from io import StringIO
 from math import isfinite
 
-from . import member_forces, snow_load
+from . import floor_weight, member_forces, snow_load
 from .member_forces import (
     BEAM_FORCES, BEAM_MOMENTS, COLUMN_FORCES, COLUMN_MOMENTS, COLUMN_SHEARS, TIE_RELATIVE, beam_length, first_largest,
     first_largest_along,
@@ -34,6 +34,7 @@ DEAD_STAGED = "dead_staged"
 STORED = (DEAD, DEAD_STAGED, LIVE, ROOF_LIVE, SNOW)
 ARRANGED = "@"
 ONE_FLOOR = "_one_floor"
+WHOLE = "whole"
 ALTERNATE, ADJACENT = "alternate", "adjacent"
 ARRANGEMENT_CODE, ARRANGEMENT_CLAUSES = "KDS 14 20 10", ("4.3.8 (1)", "4.3.9 (1)", "4.3.9 (2)")
 PLACED_LIVE = (LIVE, ROOF_LIVE, SNOW)
@@ -226,9 +227,33 @@ def intensities(frame, depths, loads):
     return depths * level[:, None]
 
 
+def edge_walls(frame) -> list:
+    entered = frame.model.get(floor_weight.KEY)
+    if entered is None:
+        return [0.0] * len(frame.zs)
+    around = 2 * (frame.plan[0] + frame.plan[1])
+    rows = floor_weight.breakdown({**frame.model, "story_heights_m": frame.heights}, entered)
+    return [1000.0 * row["facade_kn"] / around if abs(1000.0 * sum(row.values()) - mass * GRAVITY_M_S2) <= WEIGHT_TOLERANCE * mass * GRAVITY_M_S2 else 0.0
+            for row, mass in zip(rows, frame.permanent_masses, strict=True)]
+
+
+def walls_on_the_edge(frame, depths):
+    import numpy as np
+
+    walls = np.array(edge_walls(frame))
+    level = np.array([level - 1 for _, level, _, _, _ in frame.beams])
+    edge = np.array([j in (0, len(frame.ys) - 1) if direction == "x" else i in (0, len(frame.xs) - 1) for _, _, i, j, direction in frame.beams])
+    spread = walls * 2 * (frame.plan[0] + frame.plan[1]) / (frame.plan[0] * frame.plan[1])
+    return (walls[level] * edge)[:, None] - depths * spread[level][:, None]
+
+
 def every_intensity(frame, loads: dict) -> dict:
     depths = tributary(frame)
     found = {case: intensities(frame, depths, loads[case]) for case in loads}
+    found[DEAD] = found[DEAD] + walls_on_the_edge(frame, depths)
+    several = len(loaded_levels(loads.get(LIVE, []))) > 1
+    if several:
+        found[f"{LIVE}{ARRANGED}{WHOLE}{ONE_FLOOR}"] = found[LIVE]
     for arrangement in arrangements(frame):
         depths = tributary(frame, arrangement)
         for case in PLACED_LIVE:
@@ -236,7 +261,7 @@ def every_intensity(frame, loads: dict) -> dict:
                 placed = intensities(frame, depths, loads[case])
                 name = arranged_name(case, arrangement)
                 found[name] = PARTIAL_SNOW_SHARE * (found[case] + placed) if case == SNOW else placed
-                if case == LIVE and len(loaded_levels(loads[LIVE])) > 1:
+                if case == LIVE and several:
                     found[name + ONE_FLOOR] = placed
     return found
 
@@ -389,20 +414,21 @@ def gravity_forces(ops, frame, gravity: dict) -> dict:
     partial = [name for name in applied if ARRANGED in name]
     for name in partial:
         if name.endswith(ONE_FLOOR):
-            beams, error = one_floor_beams(ops, frame, applied[name], cases[name.removesuffix(ONE_FLOOR)]["beams"])
+            beams, error = one_floor_beams(ops, frame, applied[name], cases.get(name.removesuffix(ONE_FLOOR), cases[LIVE])["beams"])
             cases[name] = {"beams": member_forces.listed(beams)}
         else:
             columns, beams, error = gravity_case(ops, frame, applied[name])
             cases[name] = {"columns": member_forces.listed(columns), "beams": member_forces.listed(beams)}
         worst = max(worst, error)
-    weight = seismic_weight(frame, gravity)
+    weight, walls = seismic_weight(frame, gravity), edge_walls(frame)
     return {
         "code": CODE, "clause": CLAUSE, "method": METHOD, "construction": STAGES, "slab_distribution": SLABS,
         "segments_per_beam": SEGMENTS,
         "inputs": gravity, "live_load_factor": live_factor(gravity),
         **({"snow_load": snow_load.flat_roof(gravity[SNOW])} if SNOW in gravity else {}),
         **({"live_arrangements": {"code": ARRANGEMENT_CODE, "clauses": list(ARRANGEMENT_CLAUSES), "sets": arrangements(frame)}}
-           if partial else {}),
+           if arrangements(frame) and partial else {}),
+        **({"edge_wall_load_n_m": walls} if any(walls) else {}),
         **({} if weight is None else {"seismic_weight": weight}),
         "floor_load_n_m2": {case: [float(value) for value in loads[case]] for case in loads},
         "total_load_n": totals, "cases": cases, "equilibrium_relative": worst,

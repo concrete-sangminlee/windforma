@@ -259,7 +259,7 @@ def conditions(summary: dict, axes) -> list[dict]:
                  "spectrum_damping_ratio": SPECTRUM_DAMPING})
     if TORSION_KEY in summary:
         rows.append({"key": TORSION_KEY, "met": True})
-    rows.append({"key": "second_order", "met": weight_acts(summary)})
+    rows.append(second_order_condition(summary))
     return rows
 
 
@@ -272,6 +272,11 @@ def weight_acts(report: dict) -> bool:
     return report["p_delta"]["total_load_n"] >= own * (1 - LEVEL_TOLERANCE)
 
 
+def second_order_condition(report: dict) -> dict:
+    acts, carried = weight_acts(report), bool(report.get("p_delta", {}).get("includes_live_load"))
+    return {"key": "second_order", "met": acts and carried, "weight_acts": acts, "live_load_acts": carried}
+
+
 def shared_conditions(report: dict, design: dict, category: str, height: float, axes) -> list[dict]:
     system = SYSTEMS[design["system"]]
     limit = system.get("height_limit_m", {}).get(category)
@@ -282,10 +287,7 @@ def shared_conditions(report: dict, design: dict, category: str, height: float, 
         rows.append({"key": cracked_sections.KEY, "met": cracked_sections.KEY in report})
     else:
         rows += [{"key": "solid_sections", "met": False}, {"key": "panel_zones", "met": False}]
-    for key, found in report.get(BUILDING_KEY, {}).items():
-        if found is not None:
-            rows.append({"key": key, "met": found["met"], "code_pa": found["code_pa"], "ratio": found["ratio"]} if key == building_checks.MODULUS else
-                        {"key": key, "met": not found["too_light"], "stories": found["too_light"]})
+    rows += building_checks.conditions(report.get(BUILDING_KEY, {}))
     weight = report.get(load_combinations.KEY, {}).get("seismic_weight")
     if weight is not None:
         rows.append({"key": "seismic_weight", "met": weight["met"], **{key: weight[key] for key in ("asked_n_m2", "counted_n_m2")}})
@@ -306,7 +308,7 @@ def spectrum_conditions(report: dict, axes) -> list[dict]:
         {"key": "long_period", "met": spectrum["long_period_s"] == CODE_LONG_PERIOD_S,
          "long_period_s": spectrum["long_period_s"], "code_long_period_s": CODE_LONG_PERIOD_S},
         {"key": TORSION_KEY, "met": True},
-        {"key": "second_order", "met": weight_acts(report)},
+        second_order_condition(report),
     ]
 
 
@@ -435,6 +437,8 @@ def with_torsion(twist, stories, drifts, axes, category, cracked=None):
     for k, (story, drift) in enumerate(zip(stories, drifts, strict=True)):
         rows = {axis: twist["directions"][axis]["stories"][k] for axis in axes}
         swayed = {axis: swaying["directions"][axis]["stories"][k] for axis in axes}
+        if amplified:
+            story["uncracked_drift_ratio"] = {axis: rows[axis]["amplified_drift_ratio"]["value"] for axis in axes}
         story["drift_ratio"] = {axis: (swayed[axis]["amplified_drift_ratio"] if drift_amplified else drift[axis])["value"] for axis in axes}
         story["torsional_moment_nm"] = {axis: rows[axis][moment] for axis in axes}
     frames = [twist, swaying] if cracked else [twist]

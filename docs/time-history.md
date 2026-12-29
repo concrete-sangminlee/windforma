@@ -40,11 +40,11 @@ The weight of the floors decides nearly everything: the earthquake force, the lo
 | Columns | Half of the story above the floor and half of the story below it, without the slab |
 | Finishes | Screed, tiles, ceiling, ducts and pipes, in kN/m². The roof has a value of its own for insulation, waterproofing and equipment |
 | Partition walls | kN per m² of floor. KDS 41 17 00, 7.2.1 counts at least 0.5 kN/m² where a floor carries them, so a smaller value is refused |
-| Outer walls | kN per m² of wall, windows included, for half of the story above and half of the story below |
+| Outer walls | kN per m² of wall, windows included, for half of the story above and half of the story below. With a live load, the member forces under dead load place the walls on the beams at the edge of the plan and spread everything else over the floor |
 
 24 and 77 kN/m³ are the usual unit weights of reinforced concrete and steel. They are Windforma's choice, not read from a clause. The result page lists every part under **What the floors weigh**. A mass you type in replaces all of this. On the command line, `windforma floor-weight --model building.json --slab-mm 150 --finishes 1.5 --partitions 1 --facade 1` prints the model with the masses worked out.
 
-**Entries that cannot be meant** are refused with the unit named: a column 700 m wide, a modulus of 30,000 GPa, a floor of 0.01 kN/m², a live load of 2,500 kN/m². With a concrete system, a floor lighter than its own beams and columns at 2,300 kg/m³ is refused as well, and so is a modulus more than 1.5 times that of the concrete. A floor lighter than that plus a 90 mm slab, the thinnest KDS 14 20 30, 4.2.2 allows on beams, and a modulus more than 10 % away from Eq. (4.3-2) stay as open [conditions](#conditions-that-are-checked) of the design values. A steel system needs a modulus between 180 and 230 GPa.
+**Entries that cannot be meant** are refused with the unit named: a column 700 m wide, a bay of 6,000 m, a modulus of 30,000 GPa, a floor of 0.01 kN/m², a live load of 2,500 kN/m². With a concrete system, a floor lighter than its own beams and columns at 2,300 kg/m³ is refused as well, and so is a modulus more than 1.5 times that of the concrete, or above 45 GPa where no strength is given. A floor lighter than that plus a 90 mm slab, the thinnest KDS 14 20 30, 4.2.2 allows on beams, and a modulus more than 10 % away from Eq. (4.3-2) stay as open [conditions](#conditions-that-are-checked) of the design values. A steel system needs a modulus between 180 and 230 GPa.
 
 ### Ground motion files
 
@@ -784,14 +784,14 @@ KDS attaches conditions to a linear time history and to a response spectrum anal
 | Long-period transition | T<sub>L</sub> is 5 s | §7.2.2 |
 | Both orientations | With two directions: every record also ran with X and Y exchanged | §7.3.4.1(2) |
 | Accidental torsion | Always: the seismic force is moved by 5 % of the plan dimension, and the row states whether the plan is torsionally irregular and whether A<sub>x</sub> applies | §7.2.6.4, §7.2.6.5, Table 5.3-1 |
-| Sway stability | At least the weight of the building acts in the analysis (P-Δ) and θ of every story is within θ<sub>max</sub> | Eq. (7.2-14), (7.2-15), §7.3.3.6 |
+| Sway stability | The weight of the building acts in the analysis (P-Δ), the live load of the floors was entered (0 where there is none), and θ of every story is within θ<sub>max</sub> | Eq. (7.2-14), (7.2-15), §7.3.3.6 |
 | Damping | For records: the frame is damped by no more than the 5 % of the design spectrum | §7.3.4.1(2) |
 | Both directions | The earthquake was analysed along X and along Y | §8.1.3 |
 | Height of the system | An ordinary concrete frame in seismic design category D is no more than 30 m high. The other five systems have no limit | Table 6.2-1, §6.5 |
 | Cracked sections | For a concrete frame: drift and stability come from the frame with cracked sections | §7.3.2 (1), §9.8.1 |
 | Joints of the steel frame | Never met: the shear deformation of the joint panels is not modelled | §7.3.2 (1) |
-| Stiffness of the concrete | With a concrete strength: Young's modulus is within 10 % of the value for that concrete | KDS 14 20 10, Eq. (4.3-2) |
-| Weight of the floors | For a concrete frame: every floor weighs at least its beams, its columns and a 90 mm slab | KDS 14 20 30, 4.2.2 |
+| Stiffness of the concrete | For a concrete frame: Young's modulus is within 10 % of the value for the concrete strength you entered, or, without a strength, between 22 and 33 GPa, the range of concrete of 18 to 55 MPa | KDS 14 20 10, Eq. (4.3-2) |
+| Weight of the floors | For a concrete frame: every floor weighs at least its beams, its columns and a 90 mm slab, and at most 3 t/m², about 29 kN/m² | KDS 14 20 30, 4.2.2 |
 | Sections of the steel frame | Never met: the members are solid rectangles, and a rolled section of the same outline is several times more flexible | |
 | Live load and snow in the seismic weight | Shown for storage and for heavy snow: the mass holds the share the code counts | §7.2.1 |
 
