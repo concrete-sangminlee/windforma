@@ -50,4 +50,9 @@ Complete these two actions in the GitHub web interface.
 | Social preview | In **Settings → General → Social preview**, upload the project's 1280 × 640 preview and check the crop. [Download the image](https://raw.githubusercontent.com/concrete-sangminlee/windforma/main/docs/images/social-preview.jpg) |
 | Container package visibility | Open the repository-linked **Packages → windforma → Package settings** and check visibility. For public distribution choose **Public** and test a pull while signed out. GitHub Packages maintains a visibility control separate from repository visibility. |
 
-The distribution workflow checks the source archive, wheel and CLI image on pull requests and on `main`. Pushing a matching version tag publishes the engineering preview and its versioned image. Release notes live under `docs/releases/`. [Distribution workflow](../.github/workflows/distribution.yml)
+The distribution workflow checks the source archive, wheel and CLI image on pull requests and on `main`. Release notes live under `docs/releases/`, and the version comes from `pyproject.toml`. There are two ways to publish the engineering preview and its versioned image:
+
+- **With a button.** Open **Actions → Distribution → Run workflow**, keep the branch `main`, tick the box that publishes the version, and choose **Run workflow**. The workflow builds and tests the files, checks that every test of that commit has passed and that the version is new, and then creates the tag and the release together. If something is missing it publishes nothing and says what.
+- **With a tag.** Push a tag named after the version, such as `v0.13.0`.
+
+Do not create the release by hand on the releases page: the workflow could not add its files to it. [Distribution workflow](../.github/workflows/distribution.yml)
