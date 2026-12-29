@@ -49,8 +49,8 @@ def pairs(count, samples=200):
             for index, (period, amplitude) in enumerate(PULSES[:count], 1)]
 
 
-def two_way():
-    return model(record_scale={"x": 1.0, "y": 1.0})
+def two_way(**changes):
+    return model(record_scale={"x": 1.0, "y": 1.0}, **changes)
 
 
 def keep_in(kept):
@@ -158,7 +158,7 @@ class BundledSuiteTests(unittest.TestCase):
     def test_bundled_suite_states_every_record_and_consistent_design_values(self):
         statistic_block = BUNDLED["statistic"]
         self.assertEqual((BUNDLED["schema_version"], BUNDLED["kind"], BUNDLED["verified"]), (1, KIND, True))
-        self.assertEqual(BUNDLED["checks"], {"records_verified": True, "accidental_torsion": True, "member_equilibrium": True,
+        self.assertEqual(BUNDLED["checks"], {"records_verified": True, "cracked_frame": True, "accidental_torsion": True, "member_equilibrium": True,
                                              "gravity_equilibrium": True, "suite_scaling": True, "beam_design_strength": True,
                                              "column_design_strength": True, "joint_design_strength": True,
                                              "bar_layout_strength": True, "bar_cutoff_moments": True})
@@ -347,8 +347,8 @@ class SuiteAnalysisTests(unittest.TestCase):
     def test_design_values_use_the_statistic_of_the_suite_and_leave_it_unchanged(self):
         suite = pairs(3, 120)
         choice = {"system": "steel_special_moment_frame", "seismic_class": "special"}
-        plain = analyze_suite(two_way(), suite, target=TARGET, exchange=True)
-        summary = analyze_suite(two_way(), suite, target=TARGET, exchange=True, design=choice)
+        plain = analyze_suite(two_way(youngs_modulus_pa=205e9), suite, target=TARGET, exchange=True)
+        summary = analyze_suite(two_way(youngs_modulus_pa=205e9), suite, target=TARGET, exchange=True, design=choice)
         block = summary.pop(DESIGN_KEY)
         self.assertEqual(summary, plain)
         self.assertEqual(block, design_values(plain, choice))
@@ -356,12 +356,13 @@ class SuiteAnalysisTests(unittest.TestCase):
                          ("largest", 3, 1.5 / 8, 5.5 / 8))
         for axis in ("x", "y"):
             direction = block["directions"][axis]
-            self.assertEqual(direction["elastic_base_shear_n"], max(plain["base_shear_n"][axis]["values"]))
+            self.assertAlmostEqual(direction["elastic_base_shear_n"], max(plain["base_shear_n"][axis]["values"]), places=6)
             self.assertEqual(direction["computed_period_s"], plain["spectrum_scaling"]["fundamental_period_s"][axis])
             self.assertGreaterEqual(direction["design_base_shear_n"], 0.85 * direction["static_base_shear_n"] * (1 - 1e-12))
         self.assertEqual({row["key"]: row["met"] for row in block["conditions"]},
                          {"scaling_level": False, "scaling_range": True, "long_period": True, "components_exchanged": True,
-                          "accidental_torsion": True, "second_order": False})
+                          "damping": True, "accidental_torsion": True, "second_order": False, "both_directions": True, "system_height": True,
+                          "solid_sections": False, "panel_zones": False})
         self.assertNotIn("stability", block)
         rows = list(csv.reader(StringIO(design_csv({DESIGN_KEY: block}))))
         self.assertEqual(rows[0], ["story_id", "top_z_m", "direction", "design_story_shear_n", "design_displacement_m",
@@ -458,7 +459,7 @@ class SuiteMemberForceTests(unittest.TestCase):
     def test_design_member_forces_take_one_factor_and_add_the_larger_accidental_torsion(self):
         import numpy as np
 
-        summary = analyze_suite(two_way(), pairs(3, 120), target=TARGET, exchange=True,
+        summary = analyze_suite(two_way(youngs_modulus_pa=205e9), pairs(3, 120), target=TARGET, exchange=True,
                                 design={"system": "steel_special_moment_frame", "seismic_class": "special"})
         code, block = summary[DESIGN_KEY], summary[MEMBERS_KEY]
         design = code[MEMBERS_KEY]
@@ -616,7 +617,7 @@ class SuiteCommandTests(unittest.TestCase):
                 "design-csv requires --design-system and --seismic-class": [*base, "--format", "design-csv"],
                 "members-csv requires --design-system and --seismic-class": [*base, "--format", "members-csv"],
                 "combinations-csv requires --live-load": [*trio, "--format", "combinations-csv"],
-                "--roof-live-load and --parking-or-assembly need --live-load": [*trio, "--roof-live-load", "1"],
+                "--roof-live-load, --roof-in-use, --storage and --parking-or-assembly need --live-load": [*trio, "--roof-live-load", "1"],
                 "Load combinations need the design values": [*base, "--live-load", "2"],
                 "at least 3 records; this suite has 2": [*trio[:len(base)], *trio[len(base) + 1:]],
                 "need the design spectrum": [*base, "--design-system", "rc-special-moment-frame", "--seismic-class", "i"],

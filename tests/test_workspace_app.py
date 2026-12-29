@@ -298,7 +298,7 @@ class ServerTests(unittest.TestCase):
                 with self.subTest(path=path):
                     self.assertEqual(workspace.get(path)[0], expected)
             setup = workspace.get("/time-history")[2].decode()
-            for expected in ("1 · Building", "2 · Frame", "3 · Ground motion", "4 · Damping, gravity and check", 'name="gravity"', "Weight of the building (P-Δ)", 'enctype="multipart/form-data"'):
+            for expected in ("1 · Building", "2 · Frame", "3 · Weight of the floors", "4 · Ground motion", "5 · Damping, gravity and check", 'name="gravity"', "Weight of the building (P-Δ)", 'enctype="multipart/form-data"'):
                 self.assertIn(expected, setup)
             status, _, body = workspace.post("/time-history", {**HISTORY_VALUES, "stories": "0", "token": workspace.token("/time-history")})
             self.assertEqual(status, 422)
@@ -469,7 +469,7 @@ class ServerTests(unittest.TestCase):
             self.assertIn("Saved response spectrum analyses", setup)
             self.assertIn(f'href="/response-spectrum?result={key}"', setup)
             self.assertIn("3 stories · SDS 0.5 g · SD1 0.3 g · P-Δ · roof ", setup)
-            code = {**fields, "scale_x": "1", "gravity": "omit", "drift_limit": "", "design_system": "steel_special_moment_frame",
+            code = {**fields, "scale_x": "1", "gravity": "omit", "drift_limit": "", "youngs_modulus": "", "design_system": "steel_special_moment_frame",
                     "seismic_class": "ii", "live_load": "6", "roof_live_load": "1.5", "parking_or_assembly": "yes"}
             status, headers, _ = workspace.post("/time-history", code)
             self.assertEqual(status, 303)
@@ -699,7 +699,7 @@ class ServerTests(unittest.TestCase):
             self.assertEqual(status, 422)
             self.assertIn("same number of record files along X and Y", body.decode())
             three = [*files, ("record_x", "c mid.csv", pulse(0.02, 120, 0.55, 0.25))]
-            code = {**design, "design_system": "steel_ordinary_moment_frame", "seismic_class": "ii"}
+            code = {**design, "design_system": "steel_ordinary_moment_frame", "seismic_class": "ii", "youngs_modulus": ""}
             cases = {
                 "need a suite of at least 3 records": (code, files),
                 "need the design spectrum": ({**fields, "design_system": code["design_system"], "seismic_class": "ii"}, three),
@@ -721,11 +721,13 @@ class ServerTests(unittest.TestCase):
             self.assertEqual((block["system"]["key"], block["seismic_class"]["key"], block["statistic"], list(block["directions"])),
                              ("steel_ordinary_moment_frame", "ii", "largest", ["x"]))
             self.assertEqual({row["key"]: row["met"] for row in block["conditions"]},
-                             {"scaling_level": True, "scaling_range": True, "long_period": True, "accidental_torsion": True,
-                              "second_order": False})
+                             {"scaling_level": True, "scaling_range": True, "long_period": True, "damping": True, "accidental_torsion": True,
+                              "second_order": False, "both_directions": False, "system_height": True, "solid_sections": False,
+                              "panel_zones": False})
             page = workspace.get(headers["Location"])[2].decode()
             for expected in ("Design values to KDS 41 17 00:2022", "steel ordinary moment frame", "90 % for one direction, §7.3.4.1(3)",
-                             "Sway stability · open", "P-Δ was left out", "1 of them is open",
+                             "Sway stability · open", "P-Δ was left out", "4 of them are open", "Both directions · open", "Joints of the steel frame · open",
+                             "Sections of the steel frame · open",
                              "3 records: the largest peak has to be used", "design-values.csv"):
                 self.assertIn(expected, page)
             self.assertNotIn("Along Y", page)
@@ -976,7 +978,7 @@ class ResponseSpectrumPageTests(unittest.TestCase):
                          "/example/response-spectrum?file=modal-response.csv", "/example/response-spectrum?file=design-values.csv",
                          "2 × 2 bays · 10 stories · design spectrum SDS 0.5 g, SD1 0.3 g along X and Y", "<p>extra</p>"):
             self.assertIn(expected, page)
-        self.assertEqual((page.count('data-state="passed"'), page.count('data-state="review"')), (10 + 12, 0))
+        self.assertEqual((page.count('data-state="passed"'), page.count('data-state="review"')), (11 + 17, 0))
         shown = sum(row["effective_mass_ratio"] >= workspace_spectrum.SHOWN_MASS_SHARE for row in x["modes"] + y["modes"])
         modes, stories, torsion, design, members, combinations, beams, columns, joints, bars, checks = (page.index(f'id="{name}-heading"') for name in (
             "modes", "stories", "torsion", "design", "members", "combinations", "beams", "columns", "joints",
@@ -1022,6 +1024,7 @@ class ResponseSpectrumPageTests(unittest.TestCase):
         for level in report["levels"]:
             for key in ("displacement_m", "drift_ratio", "story_shear_n"):
                 del level[key]["x"]
+        del report["cracked_sections"], report["checks"]["cracked_frame"]
         report["model"]["damping_ratio"] = 0.02
         page = self.render(report)
         for expected in ("design spectrum SDS 0.5 g, SD1 0.3 g along Y", "Not included · first-order analysis", "Y × 1 · each direction",
@@ -1129,7 +1132,7 @@ class ResponseSpectrumPageTests(unittest.TestCase):
                          'and it contains the <a href="#torsion-heading">accidental torsion</a> below',
                          "L03 · Y direction · elastic · with accidental torsion",
                          "and vertical motion and soil–structure interaction are not included",
-                         "Not included: vertical\n      seismic force", "are under <a href=\"#members-heading\">Seismic member forces in two directions</a>"):
+                         "the\n      other irregularities of Tables 5.3-1 and 5.3-2", "This frame model has none of them", "are under <a href=\"#members-heading\">Seismic member forces in two directions</a>"):
             self.assertIn(expected, page)
 
     def test_accidental_torsion_states_an_irregular_plan_and_its_amplification(self):
@@ -1233,9 +1236,9 @@ class ResponseSpectrumPageTests(unittest.TestCase):
                         "with accidental torsion", "accidental torsion included"):
             self.assertNotIn(missing, page)
         for expected in ("vertical motion, accidental torsion and soil–structure interaction are not included",
-                         "Not included: accidental torsion, the combination of the two directions for member design, vertical"):
+                         "Not included: accidental torsion, the combination of the two directions for member design, the"):
             self.assertIn(expected, page)
-        self.assertEqual((page.count('data-state="passed"'), page.count('data-state="review"')), (8 + 5, 0))
+        self.assertEqual((page.count('data-state="passed"'), page.count('data-state="review"')), (9 + 10, 0))
         self.assertNotIn("design_accidental_torsional_moment_nm", design_csv(report))
 
 
@@ -1260,7 +1263,7 @@ class RecordSuitePageTests(unittest.TestCase):
             self.assertIn(expected, page)
         self.assertEqual(page.count('<span class="status passed">Passed</span>'), 7)
         self.assertEqual(page.count('<th scope="row">Synthetic '), 7)
-        self.assertEqual((page.count('data-state="passed"'), page.count('data-state="review"')), (15, 2))
+        self.assertEqual((page.count('data-state="passed"'), page.count('data-state="review"')), (22, 2))
         self.assertEqual(page.count('<th scope="row">L'), 12 * len(summary["levels"]))
         self.assertNotIn("This suite holds", page)
         self.assertNotIn("<a href=\"/time-history?suite", page)
@@ -1278,7 +1281,7 @@ class RecordSuitePageTests(unittest.TestCase):
         axial = max(row["columns"]["axial_n"]["simultaneous"]["value"] for row in members["stories"])
         page = self.render(summary)
         for expected in ('id="members-heading"', "Seismic member forces", "<strong>mean of the 7 peaks</strong>", "§7.3.4.2",
-                         "no 100 % + 30 % rule is added", "C<sub>m</sub> is 1.106 along X and 1.388 along Y",
+                         "no 100 % + 30 % rule is added", "C<sub>m</sub> is 1.121 along X and 1.414 along Y",
                          f'the whole factor is {members["force_factor"]:.4g}', f"<strong>{axial / 1000:,.0f} kN</strong>",
                          "does not split a member force by the component that causes it", "KDS does not say how the accidental",
                          'id="combinations-heading"', "Member forces with gravity loads", "Member forces · passed",
@@ -1293,7 +1296,7 @@ class RecordSuitePageTests(unittest.TestCase):
         for missing in ('id="members-heading"', 'id="combinations-heading"', MEMBER_FILE, workspace_spectrum.COMBINATION_FILE,
                         "Member forces · ", "Gravity loads · "):
             self.assertNotIn(missing, page)
-        self.assertEqual((page.count('data-state="passed"'), page.count('data-state="review"')), (8, 2))
+        self.assertEqual((page.count('data-state="passed"'), page.count('data-state="review"')), (15, 2))
         self.assertIn("Design values to KDS 41 17 00:2022", page)
 
     def test_suite_page_states_design_values_and_the_conditions_of_the_code(self):
@@ -1303,14 +1306,15 @@ class RecordSuitePageTests(unittest.TestCase):
         x, governing = block["directions"]["x"], block["drift"]["governing"]
         for expected in (
                 'aria-labelledby="design-heading"', "Design values to KDS 41 17 00:2022", "reinforced concrete intermediate moment frame",
-                "Table 6.2-1 row 3-i", "seismic class I</strong>", '<span class="status within">Within the KDS allowable drift</span>',
-                f'{governing["design_drift_ratio"] * 100:.3f} % in L03 X', "is raised by C<sub>m</sub> = 1.106",
+                "Table 6.2-1 row 3-i", "seismic class I</strong>", '<span class="status review">Not a design check yet: 2 conditions of KDS open</span>',
+                "That is within the allowable drift.",
+                f'{governing["design_drift_ratio"] * 100:.3f} % in L03 X', "is raised by C<sub>m</sub> = 1.121",
                 f'<tr class="is-result"><th scope="row">Design base shear (kN)</th><td>{x["design_base_shear_n"] / 1000:,.0f}</td>',
-                "0.0534 · Eq. (7.2-3)", 'aria-label="Design base shear, step by step"', 'aria-label="Design values of every story"',
+                "0.0533 · Eq. (7.2-3)", 'aria-label="Design base shear, step by step"', 'aria-label="Design values of every story"',
                 "Number of records · met", "Scaling level · open", "at least 117 % for amplitude-scaled recorded motions",
                 "Scaling range · met", "Long-period transition · met", "Both orientations · open", "Sway stability · met",
                 "2 of them are open", "at most 0.111 by Eq. (7.2-15) with β = 1", "Every value above is <strong>elastic</strong>",
-                "the design base shear becomes <strong>961 kN along X and 941 kN along Y</strong>",
+                "the design base shear becomes <strong>959 kN along X and 939 kN along Y</strong>",
                 "KDS judges it after multiplying by C<sub>d</sub> / R.", "X direction · elastic · "):
             self.assertIn(expected, page)
         self.assertNotIn("Compare it with the drift limit of your design code", page)
@@ -1320,6 +1324,7 @@ class RecordSuitePageTests(unittest.TestCase):
         block["stability"]["within"] = False
         for row in block["conditions"]:
             row["met"] = True
+        block["conditions"].sort(key=lambda row: row["key"] == "second_order")
         page = self.render(summary)
         for expected in ("so the forces are used as they are", "limited to C<sub>u</sub> T<sub>a</sub>",
                          '<span class="status exceeded">Above the KDS allowable drift</span>', "stiffen the frame before relying",
@@ -1447,6 +1452,9 @@ class TimeHistoryFormTests(unittest.TestCase):
         history = workspace_time_history
         self.assertEqual(history.design_options(HISTORY_VALUES), [])
         self.assertEqual(history.design_options({"scaling_lower": "0.2", "scaling_upper": "1.5", "scaling_level": "100"}), [])
+        automatic = {"design_sds": "0.5", "design_sd1": "0.3", "design_long_period": "5", "scaling_lower": "0.2", "scaling_upper": "1.5"}
+        for level, share, expected in (("", 1.17, "1.17"), (" ", 0.9, "0.9"), ("", 1.0, "1.0"), ("110", 1.17, "1.1")):
+            self.assertEqual(history.design_options({**automatic, "scaling_level": level}, share)[-2:], ["--scaling-ratio", expected])
         entered = {"design_sds": " 0.5 ", "design_sd1": "0.3", "design_long_period": "5", "scaling_lower": "0.2",
                    "scaling_upper": "2", "scaling_level": "90"}
         self.assertEqual(history.design_options(entered), [
@@ -1466,7 +1474,7 @@ class TimeHistoryFormTests(unittest.TestCase):
                          'name="stirrup_yield"', 'name="bar_centre" type="number" step="any" value=""'):
             self.assertIn(expected, form)
         self.assertLess(form.index('name="parking_or_assembly"'), form.index('name="concrete_strength"'))
-        self.assertLess(form.index('name="bar_centre"'), form.index("4 · Damping, gravity and check"))
+        self.assertLess(form.index('name="bar_centre"'), form.index("5 · Damping, gravity and check"))
         self.assertTrue(set(workspace_beam_design.NAMES) <= set(history.FIELD_NAMES))
         kept = history.setup_form("token", {"design_system": "rc_intermediate_moment_frame", "seismic_class": "i", **BEAM_FORM})
         for name, value in BEAM_FORM.items():
@@ -1796,8 +1804,8 @@ class FrameFormTests(unittest.TestCase):
         self.assertEqual(workspace_frame.combination_options(
             {"live_load": "6", "roof_live_load": "1", "wind_multiplier": "1.8", "parking_or_assembly": "yes"}),
             ["--live-load", "6.0", "--roof-live-load", "1.0", "--wind-load-multiplier", "1.8", "--parking-or-assembly"])
-        for values, message in (({"roof_live_load": "1"}, "or clear the roof live load and the parking box"),
-                                ({"parking_or_assembly": "yes"}, "or clear the roof live load and the parking box"),
+        for values, message in (({"roof_live_load": "1"}, "or clear the roof live load and the boxes beside it"),
+                                ({"parking_or_assembly": "yes"}, "or clear the roof live load and the boxes beside it"),
                                 ({"live_load": "2.5"}, "need both the live load of the floors and the multiplier"),
                                 ({"wind_multiplier": "2"}, "need both the live load of the floors and the multiplier"),
                                 ({"live_load": "plenty", "wind_multiplier": "2"}, "live load must be a number"),
@@ -1926,7 +1934,7 @@ class FrameFormTests(unittest.TestCase):
                 f'Every one of the {len(block["beams"])} beams carries its bending and its shear with tension steel and stirrups alone.',
                 f'The most top steel is <strong>{top["top_steel_mm2"]["value"]:,.0f} mm²</strong> (0.81 % of b·d), in story '
                 f'{top["id"]} at the Y beam from (-3, -6.5) to (-3, 0) m, at its start, under 1.2D + 1.6L + 0.5Lr.',
-                "The most bottom steel is <strong>918 mm²</strong> (0.36 % of b·d), in story L09",
+                "The most bottom steel is <strong>924 mm²</strong> (0.36 % of b·d), in story L06",
                 "a dead load that is the worse of two elastic analyses, with no creep or shrinkage of the columns.",
                 "at midspan, under 1.2D + 1.6L + 0.5Lr.",
                 "No beam needs more stirrups than the minimum of <strong>395 mm²/m</strong>",
@@ -1944,7 +1952,7 @@ class FrameFormTests(unittest.TestCase):
             self.assertIn(expected, beams)
         self.assertNotIn("Beams to review", beams)
         self.assertEqual(beams.count('<th scope="row">L'), len(RECORD["levels"]))
-        for expected in ("Beam design strength · passed", "Largest relative difference 3.3e-15.",
+        for expected in ("Beam design strength · passed", "Largest relative difference 3.4e-15.",
                          "<dt>Beam design</dt><dd>f<sub>ck</sub> 40 MPa · f<sub>y</sub> 400 MPa · f<sub>yt</sub> 400 MPa · bar centre "
                          "65 mm · E<sub>c</sub> of KDS 14 20 10 Eq. (4.3-2) for this concrete 30.0 GPa</dd>"):
             self.assertIn(expected, page)
@@ -2095,27 +2103,27 @@ class Toolkit:
 class SeismicBeamPageTests(unittest.TestCase):
     PAGES = {
         "response spectrum": (SPECTRUM_RECORD, "/example/response-spectrum", (
-            "The most top steel is <strong>2,992 mm²</strong> (1.18 % of b·d), in story L03 at the Y beam from (0, -6.5) to "
+            "The most top steel is <strong>3,009 mm²</strong> (1.18 % of b·d), in story L03 at the Y beam from (0, -6.5) to "
             "(0, 0) m, at its start, under 1.2D + 1.0E + 0.5L.",
-            "The most bottom steel is <strong>1,262 mm²</strong> (0.50 % of b·d), in story L03 at the X beam from (-6, -6.5) to "
+            "The most bottom steel is <strong>1,281 mm²</strong> (0.50 % of b·d), in story L03 at the X beam from (-6, -6.5) to "
             "(0, -6.5) m, at its end, under 1.2D + 1.0E + 0.5L.",
-            "The most stirrup steel is <strong>968 mm²/m</strong>, in story L03 at the Y beam from (0, -6.5) to (0, 0) m, at its "
+            "The most stirrup steel is <strong>978 mm²/m</strong>, in story L03 at the Y beam from (0, -6.5) to (0, 0) m, at its "
             "start, under 1.2D + 2.0E + 0.5L; the minimum is 395 mm²/m.",
             "set the steel at 172 of the 720 checked faces: at 52 the bottom steel at a column is a third of the strength of the "
             "top steel there, and at 120 the steel is a fifth of the largest strength at either column.",
-            '<tr><th scope="row">L10</th><td>1,518<small>1.2D + 1.0E + 0.5L</small></td><td>736<small>0.9D + 1.0E</small></td>'
+            '<tr><th scope="row">L10</th><td>1,520<small>1.2D + 1.0E + 0.5L</small></td><td>736<small>0.9D + 1.0E</small></td>'
             "<td>395<small>1.2D + 2.0E + 0.5L</small></td></tr>")),
         "record suite": (SUITE_RECORD, "/example/time-history-suite", (
-            "The most top steel is <strong>3,126 mm²</strong> (1.23 % of b·d), in story L03 at the X beam from (-6, 0) to "
+            "The most top steel is <strong>3,165 mm²</strong> (1.25 % of b·d), in story L02 at the X beam from (-6, 0) to "
             "(0, 0) m, at its start, under 1.2D + 1.0E + 0.5L.",
-            "The most bottom steel is <strong>1,579 mm²</strong> (0.62 % of b·d), in story L02 at the X beam from (-6, -6.5) to "
+            "The most bottom steel is <strong>1,619 mm²</strong> (0.64 % of b·d), in story L02 at the X beam from (-6, -6.5) to "
             "(0, -6.5) m, at its end, under 1.2D + 1.0E + 0.5L.",
-            "The most stirrup steel is <strong>1,187 mm²/m</strong>, in story L02 at the X beam from (-6, 0) to (0, 0) m, at its "
+            "The most stirrup steel is <strong>1,213 mm²/m</strong>, in story L02 at the X beam from (-6, 0) to (0, 0) m, at its "
             "start, under 1.2D + 2.0E + 0.5L; the minimum is 395 mm²/m.",
             "set the steel at 164 of the 720 checked faces: at 44 the bottom steel at a column is a third of the strength of the "
             "top steel there, and at 120 the steel is a fifth of the largest strength at either column.",
-            '<tr><th scope="row">L02</th><td>3,123<small>1.2D + 1.0E + 0.5L</small></td><td>1,579<small>1.2D + 1.0E + 0.5L</small></td>'
-            "<td>1,187<small>1.2D + 2.0E + 0.5L</small></td></tr>")),
+            '<tr><th scope="row">L02</th><td>3,165<small>1.2D + 1.0E + 0.5L</small></td><td>1,619<small>1.2D + 1.0E + 0.5L</small></td>'
+            "<td>1,213<small>1.2D + 2.0E + 0.5L</small></td></tr>")),
     }
 
     def render(self, name, record):
@@ -2243,9 +2251,9 @@ class SeismicBeamPageTests(unittest.TestCase):
     def test_the_raised_column_moments_in_the_beams_are_explained(self):
         lines = {"wind": ("10.0 kN·m</strong> more, 3.8 % on top, in the X beam from (-9, -6.5) to (-3, -6.5) m, at its start, "
                           "under 1.2D + 1.0W + 0.5L + 0.5Lr."),
-                 "response spectrum": ("23.0 kN·m</strong> more, 5.0 % on top, in the Y beam from (-6, -6.5) to (-6, 0) m, at its "
+                 "response spectrum": ("23.3 kN·m</strong> more, 5.1 % on top, in the Y beam from (6, -6.5) to (6, 0) m, at its "
                                        "start, under 1.2D + 1.0E + 0.5L."),
-                 "record suite": ("27.2 kN·m</strong> more, 5.3 % on top, in the X beam from (-6, -6.5) to (0, -6.5) m, at its "
+                 "record suite": ("27.7 kN·m</strong> more, 5.3 % on top, in the X beam from (-6, 6.5) to (0, 6.5) m, at its "
                                   "start, under 1.2D + 1.0E + 0.5L.")}
         for name, path in (("wind", FRAME_RECORD), *((name, page[0]) for name, page in self.PAGES.items())):
             record = json.loads(path.read_bytes())
@@ -2311,8 +2319,8 @@ class BarPageTests(unittest.TestCase):
                  "spectrum": ("Two layers of bars in 22 of 120 beams", "<small>in layers of 5 + 1</small>", "first 1,400 mm", "first 700 mm",
                               "now uses <strong>74 %</strong> of its strength instead of 61 %", "is <strong>1.35</strong> in story L10",
                               "allows no lap where a member may yield", "<td>D10 @ 125</td>",
-                              "15.8 t</strong> with these lengths, 22 % less", "Beams with one-sided bottom bars", "3-D25 all the way"),
-                 "suite": ("Two layers of bars in 36 of 120 beams", "now uses <strong>84 %</strong>", "<td>D10 @ 100</td>")}
+                              "16.0 t</strong> with these lengths, 22 % less", "Beams with one-sided bottom bars", "3-D25 all the way"),
+                 "suite": ("Two layers of bars in 40 of 120 beams", "now uses <strong>84 %</strong>", "<td>D10 @ 100</td>")}
         for name, report in self.RECORDS.items():
             section = self.section(report)
             with self.subTest(record=name):
@@ -2367,7 +2375,7 @@ class BarPageTests(unittest.TestCase):
         cutoffs["counts"].update(too_weak_between=1, bars_too_thick_at_inflection=2)
         block["adequate"] = False
         section = self.section(report)
-        for expected in ("1 more bottom bars begin 2,650 mm from the start column", "+1-D25 from 2,650", "1-D25 all the way",
+        for expected in ("1 more bottom bars begin 2,650 mm from the start column", "+1-D25 from 2,650", "2-D25 all the way",
                          "1 beam is too weak somewhere between the columns", "the bottom bars of 2 beams are too thick"):
             self.assertIn(expected, section)
         block["beams"].pop("cutoffs")
@@ -2479,11 +2487,11 @@ class JointPageTests(unittest.TestCase):
                      "KDS 14 20 22, 4.10 (1) asks that the column ties be designed for the shear from the moments passed on at a joint",
                      "no further apart than 16 main bar diameters, 48 tie diameters or 350 mm (that last limit need not go below 200 mm)",
                      "The seismic detailing of KDS 14 20 80 is not included."),
-            "spectrum": ("The hardest-worked joint is on top of the column at (0, 0) m in story L02, along Y: a shear of <strong>1,407 "
+            "spectrum": ("The hardest-worked joint is on top of the column at (0, 0) m in story L02, along Y: a shear of <strong>1,418 "
                          "kN</strong> against a design strength of 2,324 kN, <strong>61 %</strong>.",
-                         "room for at least <strong>1,834 mm²</strong> more beam steel", "less what the column above takes away",
-                         "the lowest ratio of bending strengths is <strong>1.75</strong>", "Top bars 1,253 kN", "Bottom bars 401 kN",
-                         "Column 247 kN", "<dd>1.25 f<sub>y</sub> = 500 MPa</dd>", "<dd>up to D25, both ways</dd>"),
+                         "room for at least <strong>1,813 mm²</strong> more beam steel", "less what the column above takes away",
+                         "the lowest ratio of bending strengths is <strong>1.74</strong>", "Top bars 1,262 kN", "Bottom bars 404 kN",
+                         "Column 248 kN", "<dd>1.25 f<sub>y</sub> = 500 MPa</dd>", "<dd>up to D25, both ways</dd>"),
             "suite": ("less what the column above takes away", "Columns stronger than the beams</span>")}
         for name, report in self.RECORDS.items():
             section = self.section(report)
@@ -2609,7 +2617,7 @@ class ColumnPageTests(unittest.TestCase):
             "spectrum": ("74 %</strong> of its strength: the column at (0, 0) m in story L01, under 1.2D + 1.6L + 0.5Lr.",
                          "No column needs more ties for shear than the minimum of <strong>692 mm²/m</strong>",
                          "asks two more things of these columns", "over 700 mm at each end of the column, no further apart than"),
-            "suite": ("87 %</strong> of its strength", "No column needs more ties for shear than the minimum of <strong>692 mm²/m</strong>",
+            "suite": ("89 %</strong> of its strength", "No column needs more ties for shear than the minimum of <strong>692 mm²/m</strong>",
                       "earthquake load doubled (4.3.3 (3))")}
         for name, report in self.RECORDS.items():
             section = workspace_column_design.design_section(report)

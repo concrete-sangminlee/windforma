@@ -98,7 +98,7 @@ def setup_form(name, key, token, stories, values=None, error="", *, embedded=Fal
                 f'value="{escape(values.get(key_name, default))}"></label>')
 
     note = f'<p class="form-error" role="alert">{escape(error)}</p>' if error else ""
-    parking = " checked" if values.get("parking_or_assembly") == "yes" else ""
+    parking, roof_used = (" checked" if values.get(key) == "yes" else "" for key in ("parking_or_assembly", "roof_in_use"))
     masses = "".join(field(f"mass_{i}", f'{row["id"]} · {row["node_xyz_m"][2]:g} m · mass (t)', "", "number")
                      for i, row in enumerate(stories))
     shell = 'class="setup"' if embedded else 'class="panel setup"'
@@ -126,7 +126,9 @@ def setup_form(name, key, token, stories, values=None, error="", *, embedded=Fal
       from the design load code. Leave both empty to skip.</p>
       <div class="setup-fields">{"".join(field(*f) for f in COMBINATION)}
         <label class="check-row"><input type="checkbox" name="parking_or_assembly" value="yes"{parking}>Parking or
-          public assembly</label></div>
+          public assembly</label>
+        <label class="check-row"><input type="checkbox" name="roof_in_use" value="yes"{roof_used}>The roof is used: garden,
+          terrace, walkway, assembly or helipad</label></div>
       {workspace_snow.fields(values)}</fieldset>
     <fieldset><legend>Beam and column reinforcement (optional)</legend>
       <p class="path">For a reinforced concrete frame Windforma can size the steel of every beam for the load
@@ -201,9 +203,9 @@ def combination_options(values):
     live, roof, wind = (values.get(key, "").strip() for key in LOADS_FIELDS)
     snow = workspace_snow.options(values, bool(live))
     if not live and not wind:
-        if roof or values.get("parking_or_assembly"):
+        if roof or values.get("parking_or_assembly") or values.get("roof_in_use"):
             raise ValueError("Enter the live load of the floors and the multiplier of the wind loads to combine the member "
-                             "forces with gravity, or clear the roof live load and the parking box.")
+                             "forces with gravity, or clear the roof live load and the boxes beside it.")
         return []
     if not live or not wind:
         raise ValueError("Load combinations need both the live load of the floors and the multiplier of the wind loads. "
@@ -218,6 +220,11 @@ def combination_options(values):
     if not isfinite(multiplier) or multiplier <= 0:
         raise ValueError("The multiplier of the wind loads must be above zero.")
     options += ["--wind-load-multiplier", str(multiplier)]
+    if values.get("roof_in_use") == "yes":
+        if not roof:
+            raise ValueError("Enter the load of people on the roof: 3 kN/m² for a walkway and 5 kN/m² for a garden or assembly "
+                             "(KDS 41 12 00, Table 3.2-1).")
+        options.append("--roof-in-use")
     return options + (["--parking-or-assembly"] if values.get("parking_or_assembly") == "yes" else []) + snow
 
 
@@ -493,11 +500,18 @@ def drift_banner(report):
     row = check["intervals"][check["governing_index"]]
     exceeded = check["exceeded_count"]
     state = "exceeded" if exceeded else "within"
+    multiplier = report.get("load_combinations", {}).get("wind_load_multiplier")
+    note = ""
+    if multiplier is not None:
+        raised = row["utilization_pct"] * multiplier
+        state = "exceeded" if exceeded else "within" if raised <= 100 else "review"
+        note = (f' This is the sway under the CFD loads as they are, with uncracked sections. The members below are designed for {multiplier:g} times '
+                f'those loads; under them the sway would be {raised:.1f} % of the limit.')
     text = (f'{exceeded} story direction{"s" if exceeded != 1 else ""} above the limit' if exceeded
             else "Every story is within the limit")
     return (f'<p class="drift-summary"><span class="status {state}">{text}</span> Drift limit {check["limit_pct"]:g} % · governing '
             f'{escape(row["id"])} {row["axis"].upper()} at {row["utilization_pct"]:.1f} % of the limit '
-            f'({row["signed_peak_pct"]:+.4f} % at {row["time_s"]:g} s).</p>')
+            f'({row["signed_peak_pct"]:+.4f} % at {row["time_s"]:g} s).{note}</p>')
 
 
 def frame_stage(data_url, displays, charts=("drift", "roof")):

@@ -4,22 +4,22 @@ from html import escape
 import json
 from urllib.parse import urlencode
 
-from . import workspace_bar_layout, workspace_beam_design, workspace_column_design, workspace_joint_design
+from . import workspace_bar_layout, workspace_beam_design, workspace_column_design, workspace_floor_weight, workspace_joint_design
 from .accidental_torsion import KEY as TORSION_KEY
 from .analysis_progress import spectrum_stages
 from .design_spectrum import TARGET_DAMPING
 from .member_forces import KEY as MEMBERS_KEY
-from .seismic_design import KEY as DESIGN_KEY
+from .seismic_design import CONCRETE_SYSTEMS, KEY as DESIGN_KEY
 from .site_spectrum import SITE_KEY
 from .spectrum_analysis import KIND, SIGNIFICANT_MASS_SHARE
 from .time_history import GRAVITY_KEY, GRAVITY_M_S2
 from .workspace_frame import bar, engines, frame_stage
-from .workspace_seismic_design import COMBINATIONS, DESIGN_FILE, design_banner, design_section, kilo, site_label, site_section
+from .workspace_seismic_design import COMBINATIONS, DESIGN_FILE, cracked_item, design_banner, design_section, kilo, site_label, site_section
 from .workspace_shell import icon, report_actions, report_sheet
 from .workspace_static import static_url
 from .workspace_time_history import (CHECKS, MODEL, design_choice, direction_scales, drift_limit, gravity_choice, gravity_section,
                                      input_hashes, model_bytes, run_analysis, saved_histories, saved_section,
-                                     shared_assumptions, spectrum_options, store_root, watched)
+                                     shared_assumptions, spectrum_options, store_root, watched, weight_basis)
 from .workspace_combinations import COMBINATION_FILE, check_item, combinations_section, facts_row, present
 from .workspace_members import MEMBER_FILE, members_section
 from .workspace_torsion import torsion_section
@@ -62,7 +62,7 @@ def run_spectrum(workspace, values, progress=""):
     def command(staging):
         return ["analyze-response-spectrum", "--model", str(staging / MODEL), *options]
 
-    stages = spectrum_stages(GRAVITY_KEY in json.loads(model), bool(loads))
+    stages = spectrum_stages(GRAVITY_KEY in json.loads(model), bool(loads), values.get("design_system", "") in CONCRETE_SYSTEMS)
     return spectrum_url(watched(progress, stages, lambda watch: run_analysis(
         store_root(workspace, STORE), {MODEL: model}, command, input_hashes({MODEL: "model"}),
         "OpenSees could not complete the response spectrum analysis.", watch, RECORD)))
@@ -271,6 +271,7 @@ def check_grid(report):
                       'OpenSees, loaded with the story forces and then with the torsional moments, gives the floor displacements '
                       'and rotations of the floor model, and its columns carry the same story shears and story torques. Largest '
                       f'relative difference {errors["accidental_torsion_relative"]:.1e}.'))
+    items += cracked_item(report, "the displacements, rotations and story shears of the modes and of the accidental torsion")
     if "member_equilibrium" in checks:
         items.append(("member_equilibrium", "Member forces",
                       'The forces OpenSees gives at the ends of the columns of every story, in every mode and every torsion '
@@ -292,7 +293,7 @@ def facts(report):
     column, beam = frame["sections"]["column"], frame["sections"]["beam"]
     mass = sum(level["mass_kg"] for level in report["levels"])
     gravity = report.get("p_delta")
-    load = (f'P-Δ included · {gravity["total_load_n"] / 1000:,.0f} kN on the columns · {gravity["gravity_load_factor"]:g} × floor weight'
+    load = (f'P-Δ included · {gravity["total_load_n"] / 1000:,.0f} kN on the columns · {weight_basis(gravity)}'
             if gravity else "Not included · first-order analysis")
     scales = " · ".join(f'{axis.upper()} × {direction["spectrum_scale"]:g}' for axis, direction in report["directions"].items())
     corner = spectrum["sd1_g"] / spectrum["sds_g"]
@@ -403,6 +404,7 @@ def render_spectrum(report, *, heading, back, base, digest, extra=""):
       uniform push that the mode takes at roof level; over all modes it adds up to 1. Mass share is the part of the floor
       mass the mode moves, and Total adds the shares down the table. Shear alone is the base shear the mode would cause
       by itself. <span class="screen-only">Animate shows the mode in the 3D view.</span></p>{modes_table(report)}</section>
+    {workspace_floor_weight.section(report)}
     <section class="diagnostics" aria-labelledby="stories-heading"><h2 id="stories-heading">Combined story response</h2>
       <p>Displacements are at the floor mass centre, relative to the ground; drift is the largest value at any plan edge,
       so floor rotation is included{twisted(report, ', and it contains the <a href="#torsion-heading">accidental torsion</a> below')}. Story shear is the force the columns of that story carry{", including the P-Δ shear of the weight above" if "p_delta" in report else ""}.

@@ -15,14 +15,19 @@ from tempfile import TemporaryDirectory
 from threading import Event, Thread, Timer
 from urllib.parse import urlencode
 
-from . import workspace_bar_layout, workspace_beam_design, workspace_column_design, workspace_snow
+from . import cracked_sections, workspace_bar_layout, workspace_beam_design, workspace_column_design, workspace_floor_weight, workspace_snow
 from .analysis_progress import GUST_STAGES, PROGRESS, ground_stages, suite_stages
+from .building_checks import check_sizes
+from .floor_weight import (CONCRETE_KN_M3, FRAME as FLOOR_FRAME, INPUTS as FLOOR_INPUTS, KEY as BUILD_UP_KEY, STEEL_KN_M3, TYPICAL,
+                           masses_kg, read_build_up)
 from .frame_analysis import MAX_LINES, element_count
+from .load_combinations import STORAGE_MASS_SHARE
 from .progress import PREFIX, VARIABLE
+from .rc_sections import CONCRETE_RANGE_MPA, elastic_modulus_mpa
 from .record_suite import EACH_RECORD, KIND as SUITE_KIND, MOST, NAME_LENGTH, SUITE_MEAN
-from .seismic_design import CLASSES, FEWEST_RECORDS, KEY as DESIGN_KEY, SYSTEMS
+from .seismic_design import CLASSES, CONCRETE_SYSTEMS, FEWEST_RECORDS, KEY as DESIGN_KEY, RECORDED_LEVEL, SYSTEMS
 from .site_spectrum import STIFF_DEEP, UNCLEAR_DEPTH, ZONE_FACTORS_G, site_spectrum
-from .time_history import GRAVITY_KEY, GRAVITY_M_S2, KIND, MAX_BYTES, MAX_LEVELS
+from .time_history import GRAVITY_KEY, GRAVITY_M_S2, KIND, MAX_BYTES, MAX_LEVELS, PERMANENT_KEY
 from .workspace_example import GUST_RECORD, SEISMIC_RECORDS, SUITE_RECORDS
 from .workspace_frame import TRANSFER_CHECKS, bar, drift_banner, engines, frame_stage, mode_table, peak, read_saved_file
 from .workspace_members import KEY as MEMBERS_KEY, MEMBER_FILE, history_section
@@ -53,8 +58,15 @@ BUILDING = (
     ("stories", "Number of stories", "10", "whole"),
     ("story_height", "Story height (m)", "4", "number"),
     ("first_story_height", "First story height (m, optional)", "", "optional"),
-    ("floor_mass", "Mass of each floor (t)", "220", "number"),
-    ("roof_mass", "Mass of the roof (t, optional)", "180", "optional"),
+)
+FLOORS = (
+    ("slab_mm", "Slab thickness (mm)", f"{TYPICAL['slab_mm']:g}", "optional"),
+    ("finishes_kn_m2", "Finishes, ceiling and services (kN/m²)", f"{TYPICAL['finishes_kn_m2']:g}", "optional"),
+    ("roof_finishes_kn_m2", "The same on the roof (kN/m²)", f"{TYPICAL['roof_finishes_kn_m2']:g}", "optional"),
+    ("partitions_kn_m2", "Partition walls (kN/m² of floor)", f"{TYPICAL['partitions_kn_m2']:g}", "optional"),
+    ("facade_kn_m2", "Outer walls (kN/m² of wall)", f"{TYPICAL['facade_kn_m2']:g}", "optional"),
+    ("floor_mass", "Mass of each floor (t, optional)", "", "optional"),
+    ("roof_mass", "Mass of the roof (t, optional)", "", "optional"),
 )
 FRAME = (
     ("bays_x", "Bays along X", "2", "whole"),
@@ -65,7 +77,7 @@ FRAME = (
     ("column_depth", "Column depth along Y (m)", "0.7", "number"),
     ("beam_width", "Beam width (m)", "0.4", "number"),
     ("beam_depth", "Beam depth (m)", "0.7", "number"),
-    ("youngs_modulus", "Young’s modulus (GPa)", "30", "number"),
+    ("youngs_modulus", "Young’s modulus (GPa, optional)", "", "optional"),
 )
 MOTION = (
     ("scale_x", "Scale factor along X", "1", "optional"),
@@ -77,10 +89,11 @@ DESIGN = (
     ("design_long_period", "Long-period transition TL (s)", "", "optional"),
     ("scaling_lower", "Range start (× building period)", "0.2", "optional"),
     ("scaling_upper", "Range end (× building period)", "1.5", "optional"),
-    ("scaling_level", "Required level (% of design spectrum)", "100", "optional"),
+    ("scaling_level", "Required level (% of design spectrum, optional)", "", "optional"),
 )
 GRAVITY = (("include", "Include"), ("omit", "Leave out"))
 SPECTRUM_SOURCE = "spectrum"
+CONCRETE_GPA, STEEL_GPA = 30.0, 205.0
 SOURCES = (("sample", "Built-in sample"), ("suite", "Built-in suite of seven records"), ("upload", "My own records"),
            (SPECTRUM_SOURCE, "No record: design spectrum only"))
 SUITE_SCALING = ((SUITE_MEAN, "The average of the suite"), (EACH_RECORD, "Each record on its own"))
@@ -88,8 +101,9 @@ ORIENTATIONS = (("supplied", "As supplied"), ("both", "Also with X and Y exchang
 SYSTEM_CHOICES = (("", "No design values"), *(
     (key, f'{row["name"]} · R {row["response_modification"]:g} · Cd {row["deflection_amplification"]:g}')
     for key, row in SYSTEMS.items()))
-CLASS_CHOICES = (("", "Choose a class"), *(
-    (key, f'{row["name"]} · IE {row["importance_factor"]:g} · allowable drift {row["allowable_drift_ratio"] * 100:g} %')
+IMPORTANCE_TEXT = {"special": "Importance (special)", "i": "Importance (1)", "ii": "Importance (2) or (3)"}
+CLASS_CHOICES = (("", "Choose the importance"), *(
+    (key, f'{IMPORTANCE_TEXT[key]} · class {row["name"]} · IE {row["importance_factor"]:g} · allowable drift {row["allowable_drift_ratio"] * 100:g} %')
     for key, row in CLASSES.items()))
 SITE_ZONES = (("", "Enter SDS, SD1 and TL myself"), ("1", "Seismic zone I · most of Korea"),
               ("2", "Seismic zone II · northern Gangwon and Jeju"))
@@ -99,10 +113,14 @@ SITE_CLASSES = (("", "Choose a site class"), ("s1", "S1 · rock"), ("s2", "S2 ·
                 ("s5-unclear", "S5 · bedrock depth unclear"))
 SITE_VARIANTS = {"s4-stiff": ("s4", STIFF_DEEP), "s5-unclear": ("s5", UNCLEAR_DEPTH)}
 SITE_FIELDS = ("site_zone", "site_class", "site_map")
-FIELD_NAMES = tuple(key for key, *_ in (*BUILDING, *FRAME, *MOTION, *DESIGN)) + SITE_FIELDS + (
+SNOW_IMPORTANCE = {"special": "special", "i": "1", "ii": "2"}
+ROOF_AND_STORAGE = ("storage", "roof_in_use")
+FIELD_NAMES = tuple(key for key, *_ in (*BUILDING, *FLOORS, *FRAME, *MOTION, *DESIGN)) + SITE_FIELDS + (
     "motion", "orientation", "suite_scaling", "design_system", "seismic_class", "damping", "gravity", "gravity_factor", "drift_limit",
-    "live_load", "roof_live_load", "parking_or_assembly", *workspace_snow.NAMES, *workspace_beam_design.NAMES, *workspace_column_design.NAMES,
+    "live_load", "roof_live_load", "parking_or_assembly", *ROOF_AND_STORAGE, *workspace_snow.NAMES, *workspace_beam_design.NAMES, *workspace_column_design.NAMES,
     *workspace_bar_layout.NAMES)
+ROOF_AND_STORAGE_OPTIONS = dict(zip(ROOF_AND_STORAGE, ("--storage", "--roof-in-use"), strict=True))
+FLOOR_WEIGHT_FIELDS = (*(key for key, *_ in (*BUILDING, *FLOORS, *FRAME)), "design_system")
 DESIGN_REQUIRED = ("design_sds", "design_sd1", "design_long_period")
 RECORDS_ONLY = ("scaling_lower", "scaling_upper", "scaling_level", "damping")
 UPLOADS = ("record_x", "record_y")
@@ -122,7 +140,10 @@ CHECKS = (
     ("member_envelope", "Member force peaks",
      "The largest force of every column and beam end, rebuilt from the floor motion, equals the envelope OpenSees records "
      "in that member during the run."),
+    ("cracked_time_step", "Cracked frame",
+     "Two independent time integrations of the frame with cracked sections agree on every peak sway and drift."),
 )
+CRACKED_NOTE = "Only the design values of story drift and sway stability come from a second model with cracked sections. "
 SCALING_CHECK = ("spectrum_scaling", "Spectrum scaling",
                  "An independent Newmark oscillator confirms the scaled record reaches the required level at the controlling period.")
 
@@ -147,10 +168,15 @@ def field(values, key, label, default, kind):
     return f'<label{shown}>{escape(label)}<input name="{key}" {attributes}{required} value="{escape(values.get(key, default))}"></label>'
 
 
+def check_box(values, key, label):
+    marked = " checked" if values.get(key) == "yes" else ""
+    return f'<label class="check-row"><input type="checkbox" name="{key}" value="yes"{marked}>{label}</label>'
+
+
 def setup_form(token, values=None, error=""):
     values = values or {}
     note = f'<p class="form-error" role="alert">{escape(error)}</p>' if error else ""
-    fields = {name: "".join(field(values, *row) for row in rows) for name, rows in (("building", BUILDING), ("frame", FRAME),
+    fields = {name: "".join(field(values, *row) for row in rows) for name, rows in (("building", BUILDING), ("floors", FLOORS), ("frame", FRAME),
                                                                                     ("motion", MOTION), ("design", DESIGN))}
     chosen = values.get("motion", "sample")
     scaling = (" open" if chosen == SPECTRUM_SOURCE or any(values.get(key, "").strip() for key in (*DESIGN_REQUIRED, "site_zone"))
@@ -175,22 +201,30 @@ def setup_form(token, values=None, error=""):
     designing = " open" if system or grade else ""
     beams = "".join(field(values, key, label, default, "optional")
                     for key, label, default, _ in (*workspace_beam_design.FIELDS, *workspace_column_design.FIELDS)) + workspace_bar_layout.fields(values)
-    parking = " checked" if values.get("parking_or_assembly") == "yes" else ""
     return f'''<form method="post" action="/time-history" enctype="multipart/form-data" class="panel setup" id="time-history-setup"
       data-source="{escape(chosen)}" data-busy="Running OpenSees…" data-analysis-progress="/analysis-progress"><input type="hidden" name="progress">
     <h2>Set up an earthquake time history</h2>
-    <p>Four short steps. The defaults describe a ten-story concrete frame, so you can run it as it is and change one
+    <p>Five short steps. The defaults describe a ten-story concrete frame, so you can run it as it is and change one
     value at a time.</p>
     {note}<input type="hidden" name="token" value="{escape(token)}">
     <fieldset><legend>1 · Building</legend>
-      <p class="path">The mass of a floor is everything that moves with it: slab, beams, finishes, walls and the part of
-      the live load your code counts for earthquakes. Leave the optional fields empty to repeat the typical value.</p>
+      <p class="path">Leave the height of the first story empty when it is the same as the others.</p>
       <div class="setup-fields">{fields["building"]}</div></fieldset>
     <fieldset><legend>2 · Frame</legend>
       <p class="path">Columns stand at every grid crossing and beams join neighbouring columns at each floor. X and Y are
-      the two plan directions. Concrete is close to 30 GPa and steel to 200 GPa.</p>
+      the two plan directions. Leave Young’s modulus empty: Windforma then takes the value of KDS 14 20 10 for the concrete
+      strength you enter below, 30 GPa when you enter none, and 205 GPa for a steel system.</p>
       <div class="setup-fields">{fields["frame"]}</div></fieldset>
-    <fieldset><legend>3 · Ground motion</legend>
+    <fieldset><legend>3 · Weight of the floors</legend>
+      <p class="path">The weight decides how hard an earthquake pushes the building and what the columns carry. Say what the floors are
+      made of; Windforma adds the beams and the columns from their sizes, concrete at {CONCRETE_KN_M3:g} kN/m³ and steel at {STEEL_KN_M3:g} kN/m³. Screed, tiles, ceiling and
+      ducts come to about 1 to 2 kN/m², light partition walls to 1 kN/m². Leave the live load out: people and goods are entered further
+      down, and where the code counts a part of stored goods or heavy snow as mass, Windforma adds it. If you know the mass of a whole
+      floor with its beams and columns, enter it instead: it then replaces the entries above. The mass of a floor also counts for the
+      roof unless you enter one for the roof.</p>
+      <div class="setup-fields" data-floor-weight="/floor-weight.json">{fields["floors"]}</div>
+      <p class="path site-result" data-floor-result role="status"></p></fieldset>
+    <fieldset><legend>4 · Ground motion</legend>
       <p class="path">Use the built-in sample (synthetic, 0.25 g along X and 0.18 g along Y) to learn the workflow, or
       upload recorded accelerations: a PEER NGA <code>.AT2</code> file, or a CSV with <code>time_s</code> and
       <code>acceleration_g</code> (or <code>acceleration_m_s2</code>) columns. A scale factor multiplies the record;
@@ -228,8 +262,8 @@ def setup_form(token, values=None, error=""):
         squares and share one factor, which multiplies the scale factors above.</p>
         <p class="path" data-for-records>Take the range and the level from the edition of the code you design to. For amplitude-scaled
         records, ASCE 7-10 and KDS 41 17 00:2022 use 0.2 to 1.5 times the building period. ASCE 7-10 asks for 100 %;
-        KDS asks for 117 % with two directions and 90 % with one, and fixes TL at 5 s. Leave SDS, SD1 and TL empty to
-        skip.</p>
+        KDS asks for 117 % with two directions and 90 % with one, and fixes TL at 5 s. Leave the level empty for 100 %, or, with
+        design values to KDS 41 17 00 chosen below, for what KDS asks. Leave SDS, SD1 and TL empty to skip.</p>
         <p class="path" data-for-records>Design codes apply this rule to the average spectrum of a suite. With several records Windforma
         therefore fits every record to the design spectrum and lifts them together until their average reaches the
         required level. Scaling each record on its own asks more of every record.</p>
@@ -263,11 +297,11 @@ def setup_form(token, values=None, error=""):
         <p class="path">Choose the system and the class of your building and Windforma states these design values
         beside the elastic response. They need the design spectrum above and either a suite of at least three records
         or a response spectrum analysis. Both then state the design force of every column and beam as well. The
-        seismic class follows the importance of the building in KDS 41 10 05: importance (special) gives class
-        Special, importance (1) class I, and importance (2) or (3) class II.</p>
+        importance of the building comes from KDS 41 10 05: ask your architect or the building authority. It sets the seismic class,
+        the factor on the earthquake forces, the allowable drift and the factor on the snow.</p>
         <div class="setup-fields"><div class="setup-field"><label for="design-system">Structural system</label>
             <select id="design-system" name="design_system">{systems}</select></div>
-          <div class="setup-field"><label for="seismic-class">Seismic class</label>
+          <div class="setup-field"><label for="seismic-class">Importance and seismic class</label>
             <select id="seismic-class" name="seismic_class">{grades}</select></div></div>
         <p class="path">A column or a beam is designed for the earthquake together with the weight it
         carries. Enter the live load of the floors, and Windforma puts it with the floor weight and the roof live load on
@@ -276,9 +310,13 @@ def setup_form(token, values=None, error=""):
         skip.</p>
         <div class="setup-fields">{field(values, "live_load", "Live load of the floors (kN/m², optional)", "", "optional")}
           {field(values, "roof_live_load", "Roof live load (kN/m²)", "", "optional")}
-          <label class="check-row"><input type="checkbox" name="parking_or_assembly" value="yes"{parking}>Parking or
-            public assembly</label></div>
-        {workspace_snow.fields(values)}
+          {check_box(values, "parking_or_assembly", "Parking or public assembly")}
+          {check_box(values, "storage", "Storage: a quarter of the live load counts as mass in an earthquake")}
+          {check_box(values, "roof_in_use", "The roof is used: garden, terrace, walkway, assembly or helipad")}</div>
+        <p class="path">A roof that nobody uses carries at least 1 kN/m² for maintenance (KDS 41 12 00, Table 3.2-1). A roof that people
+        use carries an ordinary live load, for example 3 kN/m² for a walkway and 5 kN/m² for a garden or assembly: enter it and tick the
+        last box, because it then acts together with the earthquake.</p>
+        {workspace_snow.fields(values, importance=False)}
         <p class="path">For a reinforced concrete frame Windforma can also size the steel of every beam for these
         combinations, by KDS 14 20 20 and KDS 14 20 22: the main bars at the top and the bottom, and the stirrups. For
         the intermediate moment frame it adds the beam rules of KDS 14 20 80, 4.3. Enter the strengths from your drawings
@@ -288,20 +326,21 @@ def setup_form(token, values=None, error=""):
         well, enter how many main bars stand along each face of a column, for example 4 for twelve bars in all.
         Windforma then places real bars; you can choose their sizes.</p>
         <div class="setup-fields">{beams}</div></details></fieldset>
-    <fieldset><legend>4 · Damping, gravity and check</legend>
+    <fieldset><legend>5 · Damping, gravity and check</legend>
       <p class="path"><span data-for-records>Damping is the energy the building loses as it sways; 5 % is the usual
       assumption for concrete frames in earthquakes and 2 % for steel.</span><span data-for-spectrum>Damping is the
       energy the building loses as it sways; the design spectrum already contains 5 %.</span> Story drift is how far
-      one floor moves relative to the floor below, divided by the story height: enter the limit from your design code
-      to see every story against it.</p>
+      one floor moves relative to the floor below, divided by the story height. The design values above compare it with the limit of KDS
+      by themselves; enter a limit here only when you have one for the elastic response.</p>
       <p class="path">When a floor sways, the weight above it no longer sits straight over the columns and pushes the
       story further over. This is the P-Δ effect. Include it to let the weight of every floor mass act on the columns.
-      Change the factor if your gravity load combination differs from the mass that moves in an earthquake.</p>
+      With the live load above, Windforma uses the full dead, live and roof loads for this. The factor multiplies the
+      floor weight where no live load is given; keep it at 1 or more.</p>
       <div class="setup-fields">{field(values, "damping", "Damping (% of critical)", "5", "number")}
         <div class="setup-field"><label for="gravity-effect">Weight of the building (P-Δ)</label>
           <select id="gravity-effect" name="gravity">{gravity}</select></div>
         {field(values, "gravity_factor", "Gravity load (× floor weight)", "1", "optional")}
-        {field(values, "drift_limit", "Story drift limit (%, optional)", "1.5", "optional")}</div></fieldset>
+        {field(values, "drift_limit", "Your own limit on the elastic drift (%, optional)", "", "optional")}</div></fieldset>
     <button class="primary" type="submit">Run analysis</button>
     <p class="path">Requires the structural extra. <span data-for-records>The analysis time step is chosen and checked
     automatically; a 24-second record of a ten-story frame takes a few seconds.</span><span data-for-spectrum>A response
@@ -399,13 +438,45 @@ def chosen_suite(values, uploads):
     return suite, scales
 
 
-def model_bytes(values, scales):
+def building_shape(values):
     stories = whole(values, "stories", "number of stories", MAX_LEVELS)
     bays = [whole(values, f"bays_{axis}", f"number of bays along {axis.upper()}", MAX_LINES - 1) for axis in GROUND]
     typical = number(values, "story_height", "story height")
     first = number(values, "first_story_height", "first story height", optional=True) or typical
-    floor = number(values, "floor_mass", "floor mass")
+    widths = [number(values, f"bay_{axis}", f"bay width along {axis.upper()}") for axis in GROUND]
+    shape = {
+        "story_heights_m": [first, *[typical] * (stories - 1)],
+        "column_lines_x_m": lines(bays[0], widths[0]),
+        "column_lines_y_m": lines(bays[1], widths[1]),
+        "column_width_x_m": number(values, "column_width", "column width"),
+        "column_depth_y_m": number(values, "column_depth", "column depth"),
+        "beam_width_m": number(values, "beam_width", "beam width"),
+        "beam_depth_m": number(values, "beam_depth", "beam depth"),
+    }
+    check_sizes(shape)
+    return shape, bays, bays[0] * widths[0] * bays[1] * widths[1]
+
+
+def permanent_masses(values, shape):
+    floor = number(values, "floor_mass", "floor mass", optional=True)
     roof = number(values, "roof_mass", "roof mass", optional=True) or floor
+    if floor and roof:
+        return [*[floor * 1000] * (len(shape["story_heights_m"]) - 1), roof * 1000], {}
+    built = build_up(values)
+    worked = masses_kg(shape, built)
+    return [*worked[:-1], roof * 1000 if roof else worked[-1]], {BUILD_UP_KEY: built}
+
+
+def floor_weight_answer(values):
+    shape, _, _ = building_shape(values)
+    masses, built = permanent_masses(values, shape)
+    return {"typed": not built, **workspace_floor_weight.answer({**shape, BUILD_UP_KEY: built[BUILD_UP_KEY] if built else build_up(values)}),
+            "floor_mass_t": masses[workspace_floor_weight.typical_floor(len(masses))] / 1000, "roof_mass_t": masses[-1] / 1000}
+
+
+def model_bytes(values, scales):
+    shape, bays, area = building_shape(values)
+    stories = len(shape["story_heights_m"])
     try:
         damping = float(values.get("damping", "").strip())
     except ValueError as error:
@@ -416,18 +487,16 @@ def model_bytes(values, scales):
     if count > WORKSPACE_ELEMENTS:
         raise ValueError(f"The frame has {count:,} members. The workspace runs up to {WORKSPACE_ELEMENTS:,}; "
                          "use the analyze-ground-motion command for larger frames.")
+    permanent, built = permanent_masses(values, shape)
+    stored, snow = counted_live_load(values, area)
     model = {
         "schema_version": 1,
-        "story_heights_m": [first, *[typical] * (stories - 1)],
-        "story_mass_kg": [*[floor * 1000] * (stories - 1), roof * 1000],
-        "column_lines_x_m": lines(bays[0], number(values, "bay_x", "bay width along X")),
-        "column_lines_y_m": lines(bays[1], number(values, "bay_y", "bay width along Y")),
-        "youngs_modulus_pa": number(values, "youngs_modulus", "Young’s modulus") * 1e9,
+        **shape,
+        "story_mass_kg": [*[mass + stored for mass in permanent[:-1]], permanent[-1] + snow],
+        **({PERMANENT_KEY: permanent} if stored or snow else {}),
+        **built,
+        "youngs_modulus_pa": young(values),
         "poisson_ratio": 0.2,
-        "column_width_x_m": number(values, "column_width", "column width"),
-        "column_depth_y_m": number(values, "column_depth", "column depth"),
-        "beam_width_m": number(values, "beam_width", "beam width"),
-        "beam_depth_m": number(values, "beam_depth", "beam depth"),
         "damping_ratio": damping / 100,
         **gravity_factor(values),
         "modes": min(3 * stories, 12),
@@ -435,6 +504,36 @@ def model_bytes(values, scales):
         "steps_per_sample": None,
     }
     return (json.dumps(model, indent=2) + "\n").encode()
+
+
+def steel_frame(values):
+    system = values.get("design_system", "")
+    return bool(system) and system not in CONCRETE_SYSTEMS
+
+
+def young(values):
+    entered = number(values, "youngs_modulus", "Young’s modulus", optional=True)
+    if entered is not None:
+        return entered * 1e9
+    if steel_frame(values):
+        return STEEL_GPA * 1e9
+    try:
+        strength = float(values.get("concrete_strength", ""))
+    except ValueError:
+        return CONCRETE_GPA * 1e9
+    low, high = CONCRETE_RANGE_MPA
+    return round(elastic_modulus_mpa(strength)) * 1e6 if low <= strength <= high else CONCRETE_GPA * 1e9
+
+
+def build_up(values):
+    found = {}
+    for key, label, default, _ in FLOORS[:len(FLOOR_INPUTS)]:
+        text = values.get(key, default).strip() or "0"
+        try:
+            found[key] = float(text)
+        except ValueError as error:
+            raise ValueError(f"{label} must be a number.") from error
+    return read_build_up({FLOOR_FRAME: "steel" if steel_frame(values) else "concrete", **found})
 
 
 def gravity_factor(values):
@@ -502,14 +601,15 @@ def spectrum_options(values, missing):
             "--design-long-period", entered["design_long_period"]]
 
 
-def design_options(values):
+def design_options(values, code_level=1.0):
     spectrum = spectrum_options(values, None)
     if not spectrum:
         return []
     lower = number(values, "scaling_lower", "start of the scaling range")
     upper = number(values, "scaling_upper", "end of the scaling range")
-    level = number(values, "scaling_level", "required level in percent")
-    return [*spectrum, "--scaling-range", repr(lower), repr(upper), "--scaling-ratio", repr(level / 100)]
+    level = number(values, "scaling_level", "required level in percent", optional=True)
+    ratio = code_level if level is None else level / 100
+    return [*spectrum, "--scaling-range", repr(lower), repr(upper), "--scaling-ratio", repr(ratio)]
 
 
 def design_choice(values):
@@ -525,13 +625,18 @@ def design_choice(values):
     return ["--design-system", system.replace("_", "-"), "--seismic-class", grade]
 
 
+def snow_values(values):
+    grade = values.get("seismic_class", "")
+    return {**values, workspace_snow.IMPORTANCE: SNOW_IMPORTANCE[grade]} if grade in SNOW_IMPORTANCE else values
+
+
 def gravity_choice(values, design):
-    snow = workspace_snow.options(values, bool(values.get("live_load", "").strip()))
+    snow = workspace_snow.options(snow_values(values), bool(values.get("live_load", "").strip()))
     live, roof = values.get("live_load", "").strip(), values.get("roof_live_load", "").strip()
     if not live:
-        if roof or values.get("parking_or_assembly"):
-            raise ValueError("Enter the live load of the floors to combine the member forces with gravity, or clear the roof "
-                             "live load and the parking box.")
+        if roof or any(values.get(key) for key in ("parking_or_assembly", *ROOF_AND_STORAGE)):
+            raise ValueError("Enter the live load of the floors to combine the member forces with gravity, or clear the load on "
+                             "the roof and the boxes beside it.")
         return []
     if not design:
         raise ValueError("Load combinations need the design member forces: choose the structural system and the seismic "
@@ -539,7 +644,19 @@ def gravity_choice(values, design):
     options = ["--live-load", str(loads_number(values, "live_load", "live load"))]
     if roof:
         options += ["--roof-live-load", str(loads_number(values, "roof_live_load", "roof live load"))]
+    if values.get("roof_in_use") == "yes" and not roof:
+        raise ValueError("Enter the load of people on the roof: 3 kN/m² for a walkway and 5 kN/m² for a garden or assembly "
+                         "(KDS 41 12 00, Table 3.2-1).")
+    options += [option for key, option in ROOF_AND_STORAGE_OPTIONS.items() if values.get(key) == "yes"]
     return options + (["--parking-or-assembly"] if values.get("parking_or_assembly") == "yes" else []) + snow
+
+
+def counted_live_load(values, area):
+    if not values.get("live_load", "").strip():
+        return 0.0, 0.0
+    stored = STORAGE_MASS_SHARE * loads_number(values, "live_load", "live load") if values.get("storage") == "yes" else 0.0
+    snow = workspace_snow.seismic_weight_kn_m2(snow_values(values))
+    return stored * 1000 * area / GRAVITY_M_S2, snow * 1000 * area / GRAVITY_M_S2
 
 
 def loads_number(values, key, label):
@@ -709,7 +826,7 @@ def run_ground_motion(workspace, values, uploads, progress=""):
     suite, scales = chosen_suite(values, uploads)
     model = model_bytes(values, scales)
     limit = drift_limit(values)
-    design = design_options(values)
+    design = design_options(values, RECORDED_LEVEL[len(scales)] if values.get("design_system") else 1.0)
     code = code_design(values, suite, design)
     loads = gravity_choice(values, code)
     beams = workspace_beam_design.options(values, bool(loads), values.get("design_system", ""))
@@ -719,7 +836,7 @@ def run_ground_motion(workspace, values, uploads, progress=""):
     exchange = exchange_choice(values, suite, scales)
     if len(suite) > 1:
         return suite_url(run_suite(workspace, model, suite, limit, design + code + loads, suite_scaling(values), exchange,
-                                   stages, progress, bool(loads)))
+                                   stages, progress, bool(loads), values.get("design_system", "") in CONCRETE_SYSTEMS))
     records = suite[0][1]
     inputs = {MODEL: model, **{GROUND[axis]: raw for axis, raw in records.items()}}
 
@@ -734,7 +851,7 @@ def run_ground_motion(workspace, values, uploads, progress=""):
         store_root(workspace, STORE), inputs, command, hashes, "OpenSees could not complete the time history.", watch)))
 
 
-def run_suite(workspace, model, suite, limit, design, mode, exchange, parts, progress="", loads=False):
+def run_suite(workspace, model, suite, limit, design, mode, exchange, parts, progress="", loads=False, cracked=False):
     names = [name for name, _ in suite]
     runs = [label for name in names for label in ((name, f"{name} · X and Y exchanged") if exchange else (name,))]
     axes = list(suite[0][1])
@@ -748,7 +865,7 @@ def run_suite(workspace, model, suite, limit, design, mode, exchange, parts, pro
         return (options + (["--drift-limit-pct", limit] if limit else []) + design
                 + (["--exchange-components"] if exchange else []) + ["--names", *names])
 
-    return watched(progress, suite_stages(runs, loads), lambda watch: run_analysis(
+    return watched(progress, suite_stages(runs, loads, cracked), lambda watch: run_analysis(
         store_root(workspace, SUITE_STORE), inputs, command, suite_hashes, "OpenSees could not complete the record suite.", watch,
         SUITE_RECORD, min(SUITE_TIME_LIMIT_S, TIME_LIMIT_S * len(runs))), parts)
 
@@ -993,7 +1110,7 @@ def model_facts(report):
         record = f'{excitation["duration_s"]:g} s · {first["samples"]:,} samples every {first["time_step_s"]:g} s · scale {scales}'
         solvers = f'OpenSees {escape(str(report["opensees_version"]))}'
     gravity = report.get("p_delta")
-    weight = (f'P-Δ included · {gravity["total_load_n"] / 1000:,.0f} kN on the columns · {gravity["gravity_load_factor"]:g} × floor weight'
+    weight = (f'P-Δ included · {gravity["total_load_n"] / 1000:,.0f} kN on the columns · {weight_basis(gravity)}'
               if gravity else "Not included · first-order analysis")
     facts = (
         ("Frame", f'{len(frame["column_lines_x_m"]) - 1} × {len(frame["column_lines_y_m"]) - 1} bays · {len(report["levels"])} stories'),
@@ -1069,6 +1186,12 @@ def required_level(scaling):
     return "the design spectrum" if ratio == 1 else f"{ratio * 100:g} % of the design spectrum"
 
 
+def softer_periods(scaling):
+    softer = scaling.get("cracked_period_s")
+    return "" if not softer else (" · with cracked sections " + " · ".join(f"{axis.upper()} {period:.3f} s" for axis, period in softer.items())
+                                  + ", which the end of the range covers as well")
+
+
 def scaling_section(report):
     scaling = report.get("spectrum_scaling")
     if not scaling:
@@ -1081,7 +1204,7 @@ def scaling_section(report):
     facts = (
         ("Design spectrum", f'SDS {target["sds_g"]:g} g · SD1 {target["sd1_g"]:g} g · TL {target["long_period_s"]:g} s · '
                             f'{target["damping_ratio"] * 100:g} % damping'),
-        ("Building period", f"{periods} · the mode that moves the most mass in each direction"),
+        ("Building period", f"{periods} · the mode that moves the most mass in each direction{softer_periods(scaling)}"),
         ("Scaling range", f'{low:.3f} s to {high:.3f} s · {target["lower_period_factor"]:g} to {target["upper_period_factor"]:g} × '
                           f'building period · {scaling["periods_checked"]} periods checked'),
         ("Rule", f"Record spectrum at or above {required_level(scaling)} · {combined}"),
@@ -1095,6 +1218,11 @@ def scaling_section(report):
       at or above {required_level(scaling)} at every period between the two markers.</p>
       <div class="chart-grid"><div class="chart-card" data-chart="scaling"></div></div>
       <div class="panel padded">{grid}</div>{site_section(target)}</section>'''
+
+
+def weight_basis(block):
+    text = f'{block["gravity_load_factor"]:g} × floor weight'
+    return f"dead, live and roof loads of the design, at least {text}" if block.get("includes_live_load") else text
 
 
 def gravity_verdict(block):
@@ -1121,7 +1249,7 @@ def gravity_section(report):
     period, first = report["modes"][0]["period_s"], block["first_order_period_s"][0]
     state, label, verdict = gravity_verdict(block)
     facts = (
-        ("Gravity load on the columns", f'{block["total_load_n"] / 1000:,.0f} kN · {block["gravity_load_factor"]:g} × floor weight'),
+        ("Gravity load on the columns", f'{block["total_load_n"] / 1000:,.0f} kN · {weight_basis(block)}'),
         ("First period", f'{period:.3f} s with P-Δ · {first:.3f} s without · {(block["period_ratio"] - 1) * 100:+.2f} %'),
         ("Largest stability coefficient", f'θ = {largest["value"]:.3f} · {escape(largest["story"])} · {largest["axis"].upper()} direction'),
         ("Sideways buckling", f'at {block["critical_load_factor"]:,.1f} × this gravity load'),
@@ -1149,14 +1277,15 @@ def shared_assumptions(report):
     if "p_delta" in report:
         return ("Linear elastic members with rigid floor diaphragms and fixed column bases. Gravity enters only as the "
                 "linearised story P-Δ effect of the floor weights: member bowing (P-δ), axial shortening, yielding, cracking "
-                "and foundation flexibility are not modelled, so the result holds only while the structure stays elastic. ")
+                "and foundation flexibility are not modelled, so the result holds only while the structure stays elastic. "
+                f"{CRACKED_NOTE if cracked_sections.KEY in report else ''}")
     if report.get("excitation", {}).get("type") == "wind_gust":
         return ("Linear elastic members with rigid floor diaphragms and fixed column bases. Gravity load, second-order (P-Δ) "
                 "effects, yielding, cracking and foundation flexibility are not modelled, so the result holds only while the "
                 "structure stays elastic. ")
     return ("Linear elastic members with rigid floor diaphragms and fixed column bases. Gravity load and its second-order "
             "(P-Δ) effect were left out of this run. Yielding, cracking and foundation flexibility are not modelled, so "
-            "the result holds only while the structure stays elastic. ")
+            f"the result holds only while the structure stays elastic. {CRACKED_NOTE if cracked_sections.KEY in report else ''}")
 
 
 def assumptions(report, sample):
@@ -1242,6 +1371,7 @@ def render_history(report, *, heading, context, back, base, digest, extra=""):
       <div class="chart-grid"><div class="chart-card" data-chart="excitation"></div>
         <div class="chart-card" data-chart="shear"></div><div class="chart-card" data-chart="acceleration"></div>{spectrum}</div></section>
     {scaling_section(report)}
+    {workspace_floor_weight.section(report)}
     <section class="diagnostics" aria-labelledby="stories-heading"><h2 id="stories-heading">Story response</h2>
       <p>Largest magnitudes during the record; the analysis record keeps each sign and time. Displacements are at the floor mass centre{"" if gust else ", relative to the ground"};
       drift is the largest value at any plan edge, so floor rotation is included. Story shear is the force the columns

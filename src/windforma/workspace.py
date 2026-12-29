@@ -1094,6 +1094,9 @@ class WorkspaceHandler(BaseHTTPRequestHandler):
         if route.path == "/design-spectrum.json":
             self.send_site_spectrum(route.query)
             return
+        if route.path == "/floor-weight.json":
+            self.send_floor_weight(route.query)
+            return
         if route.path == "/example/structural-import":
             report = read_report(EXAMPLE_ROOT / EXAMPLE_NAME / "structural-import.json")
             if not report:
@@ -2168,6 +2171,22 @@ class WorkspaceHandler(BaseHTTPRequestHandler):
         from . import workspace_spectrum
 
         return workspace_time_history.setup_page(self.token, self.root, values, error, workspace_spectrum.saved(self.root))
+
+    def send_floor_weight(self, query_string: str) -> None:
+        from .workspace_time_history import FLOOR_WEIGHT_FIELDS, floor_weight_answer
+
+        try:
+            query = parse_qs(query_string, max_num_fields=len(FLOOR_WEIGHT_FIELDS), keep_blank_values=True, strict_parsing=True)
+            if any(len(value) != 1 for value in query.values()) or not set(query) <= set(FLOOR_WEIGHT_FIELDS):
+                raise ValueError("Describe one building.")
+        except ValueError:
+            self.send_error(400)
+            return
+        try:
+            worked = floor_weight_answer({key: value[0] for key, value in query.items()})
+        except ValueError as error:
+            worked = {"error": str(error)}
+        self.send_content(json.dumps(worked, allow_nan=False).encode("utf-8"), "application/json; charset=utf-8", 200)
 
     def send_site_spectrum(self, query_string: str) -> None:
         from .site_spectrum import site_spectrum

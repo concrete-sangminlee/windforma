@@ -1127,11 +1127,13 @@ def check_snow(page, path: Path) -> None:
     with path.open(newline="") as handle:
         for row in csv.DictReader(handle):
             (most, few), (roof, snow, shaken) = live_range(row, "live"), (float(row[key]) for key in ("roof_live", "snow", "seismic_design"))
+            deep, thin = live_range(row, "snow")
             dead, staged = dead_range(row)
             size = max(abs(dead), abs(staged), most, -few, abs(snow), shaken, 1.0)
             assert abs(snow - load * roof) <= 1e-9 * size, row
-            for name, terms, push in (("1.7-2S", (1.6 * most, 1.6 * few, 0.5 * snow), 0.0), ("1.7-3S", (1.6 * snow, 0.5 * most, 0.5 * few), 0.0),
-                                      ("1.7-5", (0.5 * most, 0.5 * few, 0.2 * snow), shaken)):
+            for name, terms, push in (("1.7-2S", (1.6 * most, 1.6 * few, 0.5 * deep, 0.5 * thin), 0.0),
+                                      ("1.7-3S", (1.6 * deep, 1.6 * thin, 0.5 * most, 0.5 * few), 0.0),
+                                      ("1.7-5", (0.5 * most, 0.5 * few, 0.2 * deep, 0.2 * thin), shaken)):
                 high = 1.2 * dead + push + sum(max(term, 0.0) for term in terms)
                 low = 1.2 * staged - push + sum(min(term, 0.0) for term in terms)
                 assert abs(float(row[f"{name}_largest"]) - high) <= 1e-9 * size and abs(float(row[f"{name}_smallest"]) - low) <= 1e-9 * size, row
@@ -1231,6 +1233,7 @@ def check_response_spectrum(page, url: str, output: Path, *, accessibility: bool
     page.get_by_role("heading", name="Design values to KDS 41 17 00:2022", exact=True).wait_for()
     page.get_by_text("Within the KDS allowable drift", exact=True).wait_for()
     for label in ("Modes included · met", "Combination of the modes · met", "Level of the spectrum · met", "Sway stability · met",
+                  "Both directions · met", "Height of the system · met", "Cracked sections · met", "Cracked frame · passed",
                   "Accidental torsion · met", "Modal response · passed", "All of the mass · passed", "Accidental torsion · passed",
                   "Member forces · passed", "Gravity loads · passed"):
         page.get_by_text(label, exact=True).wait_for()
@@ -1247,7 +1250,7 @@ def check_response_spectrum(page, url: str, output: Path, *, accessibility: bool
     assert spectrum.get_attribute("open") is None and page.get_by_label("Records along X").is_visible()
     page.get_by_label("Record source").select_option("spectrum")
     assert spectrum.get_attribute("open") is not None
-    for label in ("Records along X", "Directions of each record", "Required level (% of design spectrum)", "Damping (% of critical)"):
+    for label in ("Records along X", "Directions of each record", "Required level (% of design spectrum, optional)", "Damping (% of critical)"):
         assert not page.get_by_label(label).is_visible(), label
     page.get_by_role("button", name="Run analysis").click()
     alert = page.get_by_role("alert")
@@ -1310,17 +1313,19 @@ def check_response_spectrum(page, url: str, output: Path, *, accessibility: bool
             assert inertia * (1 - 1e-9) <= row["base_shear_n"] <= 1.08 * inertia, (row["mode"], inertia, row["base_shear_n"])
         period = min(direction["fundamental_period_s"], longest)
         coefficient = max(min(0.5, 0.3 / period) / 4.5, 0.044 * 0.5, 0.01)
-        expected = max(direction["base_shear_n"] / 4.5, 0.85 * coefficient * weight)
+        assert 0.9 * direction["base_shear_n"] < direction["floor_force_base_shear_n"] < direction["base_shear_n"]
+        expected = max(direction["floor_force_base_shear_n"] / 4.5, 0.85 * coefficient * weight)
         assert abs(design["directions"][axis]["design_base_shear_n"] - expected) <= 1e-9 * expected
     worst = max(level["drift_ratio"][axis]["value"] for level in report["levels"] for axis in report["directions"]) * 4 / 4.5
     assert abs(design["drift"]["governing"]["design_drift_ratio"] - worst) <= 1e-12 and design["drift"]["allowable_ratio"] == 0.020
-    page.get_by_text("Within the KDS allowable drift" if worst <= 0.020 else "Above the KDS allowable drift", exact=True).wait_for()
-    assert all(row["met"] for row in design["conditions"])
+    page.get_by_text("Not a design check yet: 2 conditions of KDS open" if worst <= 0.020 else "Above the KDS allowable drift",
+                     exact=True).wait_for()
+    assert [row["key"] for row in design["conditions"] if not row["met"]] == ["solid_sections", "panel_zones"]
     check_member_values(report, files["member-forces.csv"])
     check_member_table(page, report)
     check_combination_values(report, files["load-combinations.csv"], files["member-forces.csv"], 3.0, 1.0)
     check_combination_table(page, report)
-    page.get_by_text("All of them are met.", exact=False).wait_for()
+    page.get_by_text("2 of them are open", exact=False).wait_for()
     assert page.get_by_role("region", name="Combined story response values").locator("tbody tr").count() == 5
     assert page.evaluate("document.documentElement.scrollWidth === innerWidth")
     check_printed_report(page, output, "response-spectrum", raw, view=True, legend=MODE_SHAPE)
@@ -1804,7 +1809,7 @@ def check_time_history(page, url: str, output: Path, *, accessibility: bool) -> 
     assert choices.filter(has_text="Scale to a design spectrum (optional)").get_attribute("open") is not None
     assert choices.filter(has_text="Design values to KDS 41 17 00 (optional)").get_attribute("open") is None
     page.get_by_label("Long-period transition TL (s)").fill("5")
-    page.get_by_label("Required level (% of design spectrum)").fill("117")
+    page.get_by_label("Required level (% of design spectrum, optional)").fill("117")
     page.get_by_label("Weight of the building (P-Δ)").select_option("omit")
     page.get_by_role("button", name="Run analysis").click(no_wait_after=True)
     page.wait_for_url(re.compile(r"/time-history\?result=[0-9a-f]{64}$"), timeout=180000)
@@ -1855,7 +1860,7 @@ def check_record_suite(page, url: str, output: Path, *, accessibility: bool) -> 
     design = page.get_by_role("region", name="Design values of every story")
     assert design.locator("tbody tr").count() == len(bundled["levels"])
     page.get_by_role("heading", name="Design values to KDS 41 17 00:2022", exact=True).wait_for()
-    page.get_by_text("Within the KDS allowable drift", exact=True).wait_for()
+    page.get_by_text("Not a design check yet: 2 conditions of KDS open", exact=True).wait_for()
     page.get_by_text("2 of them are open", exact=False).wait_for()
     for label in ("Scaling level · open", "Both orientations · open", "Sway stability · met", "Accidental torsion · met",
                   "Accidental torsion · passed", "Member forces · passed", "Gravity loads · passed"):
@@ -1881,7 +1886,7 @@ def check_record_suite(page, url: str, output: Path, *, accessibility: bool) -> 
     page.get_by_label("Short-period design acceleration SDS (g)").fill("0.5")
     page.get_by_label("Design acceleration at 1 s, SD1 (g)").fill("0.3")
     page.get_by_label("Long-period transition TL (s)").fill("5")
-    page.get_by_label("Required level (% of design spectrum)").fill("117")
+    assert page.get_by_label("Required level (% of design spectrum, optional)").input_value() == ""
     assert page.get_by_label("With several records, scale").input_value() == "suite_mean"
     page.get_by_text("Design values to KDS 41 17 00 (optional)", exact=True).click()
     page.get_by_label("Structural system").select_option("rc_special_moment_frame")
@@ -1891,7 +1896,7 @@ def check_record_suite(page, url: str, output: Path, *, accessibility: bool) -> 
     refuse_beam_design(page, "give the number of main bars along each column face as well")
     assert page.get_by_label("Record source").input_value() == "suite" and page.get_by_label("Number of stories").input_value() == "3"
     assert page.get_by_label("Directions of each record").input_value() == "both"
-    assert page.get_by_label("Required level (% of design spectrum)").input_value() == "117"
+    assert page.get_by_label("Required level (% of design spectrum, optional)").input_value() == ""
     started = perf_counter()
     page.get_by_role("button", name="Run analysis").click(no_wait_after=True)
     page.wait_for_url(re.compile(r"/time-history\?suite=[0-9a-f]{64}$"), timeout=600000)
@@ -1934,11 +1939,12 @@ def check_record_suite(page, url: str, output: Path, *, accessibility: bool) -> 
     for axis, direction in design["directions"].items():
         period = min(scaling["fundamental_period_s"][axis], longest)
         coefficient = max(min(0.5, 0.3 / period) * 1.5 / 8, 0.044 * 0.5 * 1.5, 0.01)
-        reduced = summary["base_shear_n"][axis]["design"] * 1.5 / 8
+        reduced = summary["floor_force_base_shear_n"][axis]["design"] * 1.5 / 8
+        columns = summary["base_shear_n"][axis]["design"] * 1.5 / 8
         expected = max(reduced, 0.85 * coefficient * weight)
         assert abs(direction["design_base_shear_n"] - expected) <= 1e-9 * expected
         first = design["levels"][0]["design_story_shear_n"][axis]
-        assert abs(first - direction["design_base_shear_n"]) <= 1e-6 * expected
+        assert columns > reduced and abs(first - columns * expected / reduced) <= 1e-6 * expected
     twist = summary["accidental_torsion"]["directions"]
     assert not summary["accidental_torsion"]["irregular"] and not design["accidental_torsion"]["amplified"]
     for axis, direction in design["directions"].items():
@@ -1951,8 +1957,10 @@ def check_record_suite(page, url: str, output: Path, *, accessibility: bool) -> 
             assert drift["records"] == level["peak_drift_ratio"][axis]["design"] and drift["accidental_torsion"] > 0
             expected = row["torsional_moment_nm"] * 1.5 / 8 * direction["correction_factor"]
             assert abs(designed["design_torsional_moment_nm"][axis] - expected) <= 1e-9 * expected
-    worst = max(level["drift_ratio_with_accidental_torsion"][axis]["value"] for level in summary["levels"]
-                for axis in design["directions"]) * 5.5 / 8
+    softer = summary["cracked_sections"]
+    worst = max(level["drift_ratio"][axis]["value"] for level in softer["levels"] for axis in design["directions"]) * 5.5 / 8
+    for axis, period in softer["fundamental_period_s"].items():
+        assert 1.2 * scaling["fundamental_period_s"][axis] < period <= scaling["period_range_s"][1] / 1.5 * (1 + 1e-5)
     assert abs(design["drift"]["governing"]["design_drift_ratio"] - worst) <= 1e-12
     assert design["drift"]["allowable_ratio"] == 0.010 and design["drift"]["within"] == (worst <= 0.010)
     page.get_by_text("Within the KDS allowable drift" if worst <= 0.010 else "Above the KDS allowable drift", exact=True).wait_for()

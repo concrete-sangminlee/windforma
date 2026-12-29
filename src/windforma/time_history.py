@@ -12,10 +12,10 @@ from typing import NamedTuple
 
 from . import member_forces, progress
 from .design_spectrum import TARGET_DAMPING, combined_spectrum, design_spectrum, read_target, scale_factor, scaling_periods, scaling_range
-from .frame_analysis import (DOF, LINES, MAX_ELEMENTS, MAX_LINES, Frame, applied_resultant, drift_assessment, drift_fields,
+from .frame_analysis import (DOF, LINES, MAX_ELEMENTS, MAX_LINES, PERMANENT_MASSES, Frame, applied_resultant, drift_assessment, drift_fields,
                              element_count, governing, modal_rows, number, read_frame_model, solve_modes, solve_static,
                              transfer_loads)
-from . import p_delta
+from . import building_checks, cracked_sections, floor_weight, p_delta
 from .structural_import import ABSOLUTE_TOLERANCE, RELATIVE_TOLERANCE, verify_story_import
 from .wind_record import read_velocity_samples
 
@@ -41,6 +41,8 @@ LIMITS = {"reciprocity_relative": 1e-9, "frequency_relative": 1e-6, "kinematics_
           "peak_relative": 0.02, "displacement_floor_m": 1e-9, "rotation_floor_rad": 1e-10, "drift_ratio_floor": 1e-10}
 SECTION_KEYS = ("youngs_modulus_pa", "column_width_x_m", "column_depth_y_m", "beam_width_m", "beam_depth_m")
 GRAVITY_KEY = "p_delta_gravity_factor"
+PERMANENT_KEY = "story_permanent_mass_kg"
+BUILD_UP_KEY = floor_weight.KEY
 AXES = ("x", "y")
 AT2_HEADER = re.compile(r"NPTS\s*=\s*(\d+)\s*,\s*DT\s*=\s*([0-9.eE+-]+)", re.IGNORECASE)
 AT2_LEGACY = re.compile(r"^\s*(\d+)\s+([0-9.eE+-]+)\s+NPTS\s*,\s*DT", re.IGNORECASE | re.MULTILINE)
@@ -96,7 +98,7 @@ def read_building(raw: bytes) -> dict:
     model = json.loads(raw)
     keys = {"schema_version", "story_heights_m", "story_mass_kg", *LINES, *SECTION_KEYS, "poisson_ratio", "damping_ratio",
             "modes", "record_scale", "steps_per_sample"}
-    if (not isinstance(model, dict) or set(model) - {GRAVITY_KEY} != keys or type(model["schema_version"]) is not int
+    if (not isinstance(model, dict) or set(model) - {GRAVITY_KEY, PERMANENT_KEY, BUILD_UP_KEY} != keys or type(model["schema_version"]) is not int
             or model["schema_version"] != 1):
         raise ValueError("Use the version 1 time history model fields")
     if GRAVITY_KEY in model and (not number(model[GRAVITY_KEY]) or model[GRAVITY_KEY] <= 0):
@@ -105,6 +107,10 @@ def read_building(raw: bytes) -> dict:
     if (not isinstance(heights, list) or not isinstance(masses, list) or not 1 <= len(heights) <= MAX_LEVELS
             or len(masses) != len(heights)):
         raise ValueError(f"Specify one height and one mass for each of 1 to {MAX_LEVELS} stories")
+    permanent = model.get(PERMANENT_KEY, masses)
+    if not isinstance(permanent, list) or len(permanent) != len(masses) or not all(map(number, permanent)) or not all(map(number, masses)) or any(
+            not 0 < part <= whole for part, whole in zip(permanent, masses)):
+        raise ValueError("The permanent mass of every story must be above zero and no more than the mass of that story")
     for key in LINES:
         lines = model[key]
         if (not isinstance(lines, list) or not 2 <= len(lines) <= MAX_LINES or not all(map(number, lines))
@@ -112,6 +118,10 @@ def read_building(raw: bytes) -> dict:
             raise ValueError(f"Specify 2 to {MAX_LINES} increasing column line coordinates in each plan direction")
     if any(not number(v) or v <= 0 for v in (*heights, *masses, *(model[k] for k in SECTION_KEYS))):
         raise ValueError("Story heights, masses, stiffness and section sizes must be positive and finite")
+    if BUILD_UP_KEY in model:
+        floor_weight.read_build_up(model[BUILD_UP_KEY])
+    building_checks.check_sizes(model)
+    building_checks.check_floor_masses(model, {f"L{k:02d}": mass for k, mass in enumerate(masses, 1)})
     ratio, damping = model["poisson_ratio"], model["damping_ratio"]
     if not number(ratio) or not 0 <= ratio < 0.5 or not number(damping) or not 0 <= damping < 1:
         raise ValueError("Specify Poisson's ratio in [0, 0.5) and a damping ratio in [0, 1)")
@@ -135,7 +145,8 @@ def building_frame(model):
         z += height
         stories.append({"id": name, "node_xyz_m": [*center, z]})
     frame_model = {**{key: model[key] for key in (*LINES, *SECTION_KEYS, "poisson_ratio")},
-                   "mass_kg_by_story": dict(zip(ids, model["story_mass_kg"], strict=True))}
+                   "mass_kg_by_story": dict(zip(ids, model["story_mass_kg"], strict=True)),
+                   PERMANENT_MASSES: dict(zip(ids, model.get(PERMANENT_KEY, model["story_mass_kg"]), strict=True))}
     return Frame(frame_model, stories), stories
 
 
@@ -345,10 +356,14 @@ def oscillator_demand(records, dt, period, factor):
     return omega**2 * float(np.sqrt(np.sum(np.max(np.abs(history), axis=0)**2)))
 
 
-def spectrum_scaling(records, dt, target, fundamental):
+def every_period(fundamental: dict, cracked=None) -> dict:
+    return {**fundamental, **({} if cracked is None else {f"cracked_{axis}": cracked.periods[axis] for axis in fundamental})}
+
+
+def spectrum_scaling(records, dt, target, fundamental, cracked=None):
     import numpy as np
 
-    lower, upper = scaling_range(target, fundamental)
+    lower, upper = scaling_range(target, every_period(fundamental, cracked))
     grid = scaling_periods(lower, upper)
     spectra = {axis: response_spectrum(values, dt, TARGET_DAMPING, grid)[1] for axis, values in records.items()}
     shape = (target["sds_g"], target["sd1_g"], target["long_period_s"])
@@ -360,6 +375,7 @@ def spectrum_scaling(records, dt, target, fundamental):
     shown = {axis: factor * response_spectrum(values, dt, TARGET_DAMPING, display)[1] for axis, values in records.items()}
     return {
         "target": {**target, "damping_ratio": TARGET_DAMPING}, "fundamental_period_s": fundamental,
+        **({} if cracked is None else {"cracked_period_s": cracked.periods}),
         "period_range_s": [lower, upper], "periods_checked": len(grid),
         "combination": "single_component" if len(records) == 1 else "srss", "factor": factor,
         "controlling_period_s": controlling, "independent_ratio": independent / required,
@@ -412,7 +428,7 @@ def peak_error(frame, expected, measured):
     return worst, passed
 
 
-def assemble(frame, model_report, stiffness, times, stride, displacement, acceleration, ground, drift_limit_pct):
+def assemble(frame, model_report, stiffness, times, stride, displacement, acceleration, ground, drift_limit_pct, effective=None):
     import numpy as np
 
     count = len(frame.zs)
@@ -423,6 +439,7 @@ def assemble(frame, model_report, stiffness, times, stride, displacement, accele
             absolute[..., d] += ground[axis][:, None]
     restoring = (displacement @ stiffness).reshape(len(times), count, 3)
     shear = np.cumsum(restoring[:, ::-1, :2], axis=1)[:, ::-1]
+    pushed = (displacement @ (stiffness if effective is None else effective)).reshape(len(times), count, 3)[..., :2].sum(axis=1)
     heights = np.array(frame.zs)
     overturning = np.stack((restoring[..., 0] @ heights, restoring[..., 1] @ heights), axis=1)
     drift = drift_fields(frame, state)
@@ -441,6 +458,7 @@ def assemble(frame, model_report, stiffness, times, stride, displacement, accele
         **model_report, "time_step_s": float(times[1] - times[0]), "stored_step_s": float(times[stride] - times[0]),
         "time_s": times[kept].tolist(), "levels": levels,
         "base_shear_n": {axis: {**peak(shear[:, 0, d], times), "history": shear[kept, 0, d].tolist()} for d, axis in enumerate(AXES)},
+        "floor_force_base_shear_n": {axis: peak(pushed[:, d], times) for d, axis in enumerate(AXES)},
         "overturning_moment_nm": {axis: peak(overturning[:, d], times) for d, axis in enumerate(AXES)},
         "roof_acceleration_m_s2": {axis: absolute[kept, -1, d].tolist() for d, axis in enumerate(AXES)},
     }
@@ -513,6 +531,44 @@ def linear_model(ops, frame, stories, modes, gravity=None) -> LinearModel:
                        second_order)
 
 
+class CrackedFrame(NamedTuple):
+    frame: Frame
+    system: LinearModel
+    periods: dict
+    gravity: list | None
+
+
+def cracked_frame(ops, model, axes, gravity=None) -> CrackedFrame:
+    frame, stories = building_frame(model)
+    frame = cracked_sections.cracked(frame)
+    try:
+        system = linear_model(ops, frame, reference_pattern(frame, stories), model["modes"], gravity)
+    finally:
+        ops.wipe()
+    return CrackedFrame(frame, system, direction_periods(system.reduced_omega, system.reduced_shapes, system.mass, axes), gravity)
+
+
+def cracked_history(cracked: CrackedFrame, ratio, forcing, dt):
+    import numpy as np
+
+    frame, system, count = cracked.frame, cracked.system, len(cracked.frame.zs)
+    alpha, beta = rayleigh(float(system.reduced_omega[0]), ratio)
+    start = np.zeros(3 * count)
+    stepped = newmark_history(system.stiffness, system.mass, alpha, beta, forcing, dt, start).reshape(-1, count, 3)
+    exact, _ = exact_history(system.reduced_omega, system.reduced_shapes, system.mass, alpha, beta, forcing, dt, start)
+    state = exact.reshape(-1, count, 3)
+    error, accurate = peak_error(frame, state, stepped)
+    restoring = (exact @ system.elastic).reshape(-1, count, 3)
+    shear = np.abs(np.cumsum(restoring[:, ::-1, :2], axis=1)[:, ::-1]).max(axis=0)
+    drift = drift_fields(frame, state)
+    return {
+        "peak_displacement_m": np.abs(state[:, :, :2]).max(axis=0).tolist(), "peak_story_shear_n": shear.tolist(),
+        "peak_drift_ratio": np.column_stack([np.maximum.reduce([np.abs(values).max(axis=0) for _, values in drift[axis]["edges"]])
+                                             for axis in AXES]).tolist(),
+        "peak_relative": error, "accurate": accurate,
+    }
+
+
 def solve(ops, frame, stories, modes, ratio, requested, record_dt, samples, directions, forcing_for, excite_for, preload=0.0,
           before_forcing=None, gravity=None, envelope=None):
     import numpy as np
@@ -570,7 +626,7 @@ def member_history(ops, frame, system, gravity, displacement, envelope, shared=N
 
 
 def analyze_ground_motion(model_raw: bytes, records: dict[str, bytes], drift_limit_pct=None, target=None, shared=None,
-                          members=None) -> dict:
+                          members=None, floor_weights=None, cracked=None) -> dict:
     model = read_building(model_raw)
     if target is not None and shared is not None:
         raise ValueError("Scale a record to its own design spectrum or as part of a suite, not both")
@@ -589,6 +645,8 @@ def analyze_ground_motion(model_raw: bytes, records: dict[str, bytes], drift_lim
     if ops.getNodeTags() or ops.getEleTags():
         raise ValueError("Use a fresh OpenSees interpreter for the time history analysis")
     gravity = [model[GRAVITY_KEY] * GRAVITY_M_S2 * mass for mass in frame.masses] if GRAVITY_KEY in model else None
+    if gravity is not None and floor_weights is not None:
+        gravity = list(floor_weights)
     samples, record_dt = len(first["acceleration_m_s2"]), first["dt_s"]
     scaled = {axis: model["record_scale"][axis] * np.array(m["acceleration_m_s2"]) for axis, m in motions.items()}
     record_times = np.arange(samples) * record_dt
@@ -613,7 +671,7 @@ def analyze_ground_motion(model_raw: bytes, records: dict[str, bytes], drift_lim
     def scale_to_target(omega, shapes, mass):
         progress.report("scaling")
         periods = direction_periods(omega, shapes, mass, list(scaled))
-        scaling.update(spectrum_scaling(scaled, record_dt, target, periods) if shared is None else shared(periods))
+        scaling.update(spectrum_scaling(scaled, record_dt, target, periods, cracked) if shared is None else shared(periods))
         for axis in scaled:
             scaled[axis] = scaling["factor"] * scaled[axis]
 
@@ -634,7 +692,7 @@ def analyze_ground_motion(model_raw: bytes, records: dict[str, bytes], drift_lim
     checks["member_equilibrium"] = errors["member_equilibrium_relative"] <= LIMITS["solver_relative"]
     checks["member_envelope"] = errors["member_envelope_relative"] <= LIMITS["solver_relative"]
     if gravity is not None:
-        summary["p_delta"] = {"gravity_load_factor": model[GRAVITY_KEY], **summary["p_delta"]}
+        summary["p_delta"] = {"gravity_load_factor": model[GRAVITY_KEY], "includes_live_load": floor_weights is not None, **summary["p_delta"]}
     if target is not None:
         errors["spectrum_scaling_relative"] = abs(scaling["independent_ratio"] - 1)
         checks["spectrum_scaling"] = errors["spectrum_scaling_relative"] <= SCALING_TOLERANCE
@@ -659,7 +717,13 @@ def analyze_ground_motion(model_raw: bytes, records: dict[str, bytes], drift_lim
         "model": model, "tolerances": LIMITS, "errors": errors, **summary,
     }
     progress.report("report")
-    report = assemble(frame, header, stiffness, times, stride, displacement, acceleration, ground, drift_limit_pct)
+    report = assemble(frame, header, stiffness, times, stride, displacement, acceleration, ground, drift_limit_pct, system.stiffness)
+    if cracked is not None:
+        report[cracked_sections.KEY] = cracked_history(
+            cracked, model["damping_ratio"], forcing_for(times, None, cracked.system.mass, None), float(times[1] - times[0]))
+        report["errors"]["cracked_peak_relative"] = report[cracked_sections.KEY].pop("peak_relative")
+        report["checks"]["cracked_time_step"] = report[cracked_sections.KEY].pop("accurate")
+        report["verified"] = all(report["checks"].values())
     report["ground_acceleration_m_s2"] = {axis: values[::stride].tolist() for axis, values in ground.items()}
     report[member_forces.KEY] = forces
     report["response_spectrum"] = {

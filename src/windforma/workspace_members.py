@@ -3,7 +3,7 @@
 from html import escape
 
 from .load_combinations import KEY as GRAVITY_KEY
-from .member_forces import AMPLIFIED_PART, EACH_DIRECTION, HUNDRED_THIRTY, KEY, ORTHOGONAL_SHARE, PEAK, SRSS, history_rows
+from .member_forces import AMPLIFIED_PART, COMBINED_CATEGORIES, EACH_DIRECTION, HUNDRED_THIRTY, KEY, ORTHOGONAL_SHARE, PEAK, SRSS, history_rows
 from .seismic_design import KEY as DESIGN_KEY
 
 
@@ -34,9 +34,11 @@ def reading(report, members):
     rule, category = members["governing_rule"], members["seismic_design_category"]
     clause = f'KDS 41 17 00:2022 §{members["clause"]}'
     if len(members["directions"]) == 1:
-        return (f'<p>The earthquake acts along {members["directions"][0].upper()} only, so there is no second direction to '
-                f'combine. {clause} asks for the force in the direction that gives each member its largest effect: enter '
-                'both directions to check that.</p>')
+        asked = ("100 % of one direction together with 30 % of the other" if category in COMBINED_CATEGORIES else
+                 "the force along each direction on its own, whichever is worse for the member")
+        return (f'<p><strong>The earthquake acts along {members["directions"][0].upper()} only.</strong> The members of the other direction are '
+                f'not designed for an earthquake. In seismic design category {escape(category)}, {clause} asks for {asked}: enter both directions '
+                'and run again.</p>')
     alone, story, index = largest_column(members, EACH_DIRECTION)
     if rule == EACH_DIRECTION:
         return (f'<p>In seismic design category {escape(category)} the earthquake is applied along X and along Y separately, '

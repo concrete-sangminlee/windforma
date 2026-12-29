@@ -17,16 +17,34 @@ A time history follows a building through an event, step by step. Windforma shak
 3. Leave the defaults and choose **Run analysis**. A 24 s record of a ten-story frame takes a few seconds. A sheet names the step OpenSees is working on and counts the time steps of the analysis as they are solved.
 4. Read **What the result says**, then press play in the 3D view. Click any history chart to move the building to that instant.
 
-![The four-step earthquake form: building, frame, ground motion, then damping, gravity and check](images/workspace-time-history-setup.jpg)
+![The five-step earthquake form: building, frame, weight of the floors, ground motion, then damping, gravity and check](images/workspace-time-history-setup.jpg)
 
-The form has four steps.
+The form has five steps.
 
 | Step | What you enter | Plain meaning |
 | --- | --- | --- |
-| 1 · Building | Stories, story height, mass of each floor | The mass is everything that moves with the floor: slab, beams, finishes, walls and the part of the live load your code counts for earthquakes |
-| 2 · Frame | Bays and bay widths in X and Y, column and beam sizes, Young's modulus | Columns stand at every grid crossing. Concrete is close to 30 GPa and steel to 200 GPa |
-| 3 · Ground motion | The built-in sample, the built-in suite of seven records, your own records or no record at all, a scale factor per direction and, for several records, whether each also runs with X and Y exchanged. Optional: a design spectrum, and the structural system and seismic class for KDS design values | A scale factor multiplies the record. Clear it to leave that direction out. Several records run as a [suite](#run-a-suite-of-records). **No record: design spectrum only** runs a [response spectrum analysis](#response-spectrum-analysis). A suite and a response spectrum analysis can state [design values](#design-values-to-kds-41-17-002022) |
-| 4 · Damping, gravity and check | Damping in percent of critical, whether the weight of the building acts on the columns, optional story drift limit | 5 % is the usual assumption for concrete frames in earthquakes and 2 % for steel. [Gravity and the P-Δ effect](#gravity-and-the-p-δ-effect) is included unless you leave it out |
+| 1 · Building | Stories and story height | |
+| 2 · Frame | Bays and bay widths in X and Y, column and beam sizes, Young's modulus | Columns stand at every grid crossing. Leave Young's modulus empty for the value of KDS 14 20 10, Eq. (4.3-2) for the concrete strength you enter, 30 GPa without one, or 205 GPa for a steel system |
+| 3 · Weight of the floors | Slab thickness, finishes, partition walls, outer walls; or the mass of a floor if you know it | Windforma adds the beams and columns and shows the weight of a floor while you type. [What a floor weighs](#what-a-floor-weighs) |
+| 4 · Ground motion | The built-in sample, the built-in suite of seven records, your own records or no record at all, a scale factor per direction and, for several records, whether each also runs with X and Y exchanged. Optional: a design spectrum, and the structural system and seismic class for KDS design values | A scale factor multiplies the record. Clear it to leave that direction out. Several records run as a [suite](#run-a-suite-of-records). **No record: design spectrum only** runs a [response spectrum analysis](#response-spectrum-analysis). A suite and a response spectrum analysis can state [design values](#design-values-to-kds-41-17-002022) |
+| 5 · Damping, gravity and check | Damping in percent of critical, whether the weight of the building acts on the columns, optionally a limit of your own on the elastic story drift | 5 % is the usual assumption for concrete frames in earthquakes and 2 % for steel. [Gravity and the P-Δ effect](#gravity-and-the-p-δ-effect) is included unless you leave it out |
+
+### What a floor weighs
+
+The weight of the floors decides nearly everything: the earthquake force, the load on the columns and the steel in the beams. A mass that stays the same while the plan grows makes a large building look safe, so Windforma works the mass out from what the floors are made of:
+
+| Part | How it is counted |
+| --- | --- |
+| Slab | Thickness × 24 kN/m³ over the plan to the outer faces of the columns |
+| Beams | Width × depth below the slab × clear length, at 24 kN/m³ for concrete and 77 kN/m³ for steel |
+| Columns | Half of the story above the floor and half of the story below it, without the slab |
+| Finishes | Screed, tiles, ceiling, ducts and pipes, in kN/m². The roof has a value of its own for insulation, waterproofing and equipment |
+| Partition walls | kN per m² of floor. KDS 41 17 00, 7.2.1 counts at least 0.5 kN/m² where a floor carries them, so a smaller value is refused |
+| Outer walls | kN per m² of wall, windows included, for half of the story above and half of the story below |
+
+24 and 77 kN/m³ are the usual unit weights of reinforced concrete and steel. They are Windforma's choice, not read from a clause. The result page lists every part under **What the floors weigh**. A mass you type in replaces all of this. On the command line, `windforma floor-weight --model building.json --slab-mm 150 --finishes 1.5 --partitions 1 --facade 1` prints the model with the masses worked out.
+
+**Entries that cannot be meant** are refused with the unit named: a column 700 m wide, a modulus of 30,000 GPa, a floor of 0.01 kN/m², a live load of 2,500 kN/m². With a concrete system, a floor lighter than its own beams and columns at 2,300 kg/m³ is refused as well, and so is a modulus more than 1.5 times that of the concrete. A floor lighter than that plus a 90 mm slab, the thinnest KDS 14 20 30, 4.2.2 allows on beams, and a modulus more than 10 % away from Eq. (4.3-2) stay as open [conditions](#conditions-that-are-checked) of the design values. A steel system needs a modulus between 180 and 230 GPa.
 
 ### Ground motion files
 
@@ -41,7 +59,7 @@ The built-in sample is synthetic: filtered noise with a Clough–Penzien spectru
 
 ## Scale a record to a design spectrum
 
-A design spectrum states how strongly the ground at a site can shake buildings of each natural period. Design codes ask for records that are at least as strong as that spectrum around the period of the building. Open **Scale to a design spectrum** in step 3, enter the three values of the spectrum from your code or site hazard report, and Windforma finds the factor for you. For a building in Korea, choose the seismic zone and the site class instead, and Windforma works S<sub>DS</sub> and S<sub>D1</sub> out: [Design spectrum of a site in Korea](#design-spectrum-of-a-site-in-korea)
+A design spectrum states how strongly the ground at a site can shake buildings of each natural period. Design codes ask for records that are at least as strong as that spectrum around the period of the building. Open **Scale to a design spectrum** in step 4, enter the three values of the spectrum from your code or site hazard report, and Windforma finds the factor for you. For a building in Korea, choose the seismic zone and the site class instead, and Windforma works S<sub>DS</sub> and S<sub>D1</sub> out: [Design spectrum of a site in Korea](#design-spectrum-of-a-site-in-korea)
 
 | Input | Meaning |
 | --- | --- |
@@ -49,7 +67,7 @@ A design spectrum states how strongly the ground at a site can shake buildings o
 | S<sub>D1</sub> (g) | Design spectral acceleration at a period of 1 s |
 | T<sub>L</sub> (s) | Period beyond which the spectrum falls with 1/T². ASCE 7 maps it by region; KDS 41 17 00:2022 fixes it at 5 s |
 | Range start and end | The period range that is checked, as multiples of the building period. Defaults: 0.2 and 1.5 |
-| Required level (%) | How much of the design spectrum the record must reach in that range. Default: 100 |
+| Required level (%) | How much of the design spectrum the record must reach in that range. Leave it empty for 100, or, with design values to KDS 41 17 00, for what KDS asks: 117 with two directions, 90 with one |
 
 The design spectrum is the two-parameter spectrum of ASCE 7-10 §11.4.5, ASCE 7-16 §11.4.6 and KDS 41 17 00:2022 §4.2.1 at 5 % damping, with T₀ = 0.2 S<sub>D1</sub>/S<sub>DS</sub> and T<sub>S</sub> = S<sub>D1</sub>/S<sub>DS</sub>:
 
@@ -62,7 +80,7 @@ The design spectrum is the two-parameter spectrum of ASCE 7-10 §11.4.5, ASCE 7-
 
 **How the factor is found.** Windforma computes the 5 %-damped pseudo-acceleration spectrum of the record on at least 100 periods per decade (at least 25 in all) across the range. The spectrum is evaluated between the samples of the record as described under [What the result contains](#what-the-result-contains). With two directions it combines the two spectra as the square root of the sum of their squares (SRSS). The scale factor is the largest ratio of the required level to that spectrum, so the scaled record touches the required level at one period, the controlling period, and lies above it everywhere else in the range. One factor multiplies both directions, on top of the scale factors you entered.
 
-**Which period.** The building period of a direction is the period of the vibration mode that moves the most mass in that direction. The range runs from the range start times the shorter of the two building periods to the range end times the longer one.
+**Which period.** The building period of a direction is the period of the vibration mode that moves the most mass in that direction. The range runs from the range start times the shorter of the two building periods to the range end times the longer one. For the design values of a concrete frame the longer end uses the period with [cracked sections](#cracked-sections).
 
 **How it is checked.** An independent Newmark oscillator is run at the controlling period with the scaled record. The run is marked verified only if its peak lies within 1 % of the required level. The frame is linear, so every response of the scaled analysis is the unscaled response times the factor.
 
@@ -297,16 +315,16 @@ The solved example is the ten-story frame of the other examples under the design
 
 | Quantity | Along X | Along Y |
 | --- | --- | --- |
-| Mode with the largest mass share | 1.349 s, 79.7 % of the mass | 1.378 s, 79.8 % of the mass |
-| Spectral acceleration of that mode, S<sub>D1</sub> / T | 0.222 g | 0.218 g |
-| Base shear of that mode alone | 3,805 kN | 3,733 kN |
+| Mode with the largest mass share | 1.351 s, 79.7 % of the mass | 1.380 s, 79.8 % of the mass |
+| Spectral acceleration of that mode, S<sub>D1</sub> / T | 0.222 g | 0.217 g |
+| Base shear of that mode alone | 3,809 kN | 3,737 kN |
 | Modes that reach 90 % of the mass | 2 | 2 |
-| Combined base shear, CQC of all 30 modes | 4,019 kN | 3,945 kN |
-| Combined roof displacement | 132.2 mm | 134.5 mm |
-| Largest combined story drift of the modes | 0.472 % in the third story | 0.486 % in the third story |
-| The same with [accidental torsion](#accidental-torsion), as the page states it | 0.506 % | 0.514 % |
+| Combined base shear, CQC of all 30 modes | 4,024 kN | 3,949 kN |
+| Combined roof displacement | 132.3 mm | 134.7 mm |
+| Largest combined story drift of the modes | 0.473 % in the third story | 0.487 % in the third story |
+| The same with [accidental torsion](#accidental-torsion), as the page states it | 0.507 % | 0.515 % |
 
-The first mode carries most of the base shear, and the higher modes add 6 %. The same frame in the bundled suite of seven records, scaled the way KDS asks for two directions, has an elastic base shear of 4,441 kN along X and 4,393 kN along Y: a suite is scaled to 117 % of the design spectrum on the square root of the sum of the squares of its two directions, while a response spectrum analysis applies the design spectrum itself along each direction.
+The first mode carries most of the base shear, and the higher modes add 6 %. The same frame in the bundled suite of seven records, scaled the way KDS asks for two directions, has an elastic base shear of 4,438 kN along X and 4,388 kN along Y: a suite is scaled to 117 % of the design spectrum on the square root of the sum of the squares of its two directions, while a response spectrum analysis applies the design spectrum itself along each direction.
 
 ### Accidental torsion
 
@@ -382,7 +400,7 @@ R is the response modification factor: the more a frame can yield without losing
 | I | 1.2 | 0.015 h<sub>sx</sub> |
 | II | 1.0 | 0.020 h<sub>sx</sub> |
 
-The seismic class follows from the importance of the building: Table 2.2-1 assigns importance (special) to class Special, importance (1) to class I and importance (2) and (3) to class II. Importance itself is defined in KDS 41 10 05, which was not read for Windforma, so take it from your project. h<sub>sx</sub> is the story height.
+The form asks for the importance of the building once, and uses it for the seismic class and for the snow load; with importance (2) or (3) the snow load is that of (2), the larger one. The command line refuses `--seismic-class` and `--importance` that do not belong together. The seismic class follows from the importance of the building: Table 2.2-1 assigns importance (special) to class Special, importance (1) to class I and importance (2) and (3) to class II. Importance itself is defined in KDS 41 10 05, which was not read for Windforma, so take it from your project. h<sub>sx</sub> is the story height.
 
 ### How the values are computed
 
@@ -392,12 +410,31 @@ The seismic class follows from the importance of the building: Table 2.2-1 assig
 | 2 | Multiplies story shears and overturning moments by I<sub>E</sub> / R. For a response spectrum analysis this is the same as dividing the spectral acceleration of every mode by R / I<sub>E</sub>, because the frame is linear | §7.3.4.2(1), Eq. (7.3-3) |
 | 3 | Finds the base shear of the equivalent static method, V = C<sub>s</sub> W, for each direction. C<sub>s</sub> = S<sub>DS</sub> / (R / I<sub>E</sub>), at most S<sub>D1</sub> / ((R / I<sub>E</sub>) T) up to T<sub>L</sub> and S<sub>D1</sub> T<sub>L</sub> / ((R / I<sub>E</sub>) T²) beyond it, and at least 0.044 S<sub>DS</sub> I<sub>E</sub> and 0.01 | Eq. (7.2-1) to (7.2-5) |
 | 4 | Uses for T the period of the analysis model in that direction, but no more than C<sub>u</sub> T<sub>a</sub>. C<sub>u</sub> runs from 1.7 for S<sub>D1</sub> ≤ 0.1 to 1.4 for S<sub>D1</sub> ≥ 0.3 | §7.2.3, Table 7.2-1 |
-| 5 | Compares the reduced base shear V<sub>t</sub> of step 2 with 0.85 V. If it is smaller, every force in that direction is multiplied by C<sub>m</sub> = 0.85 V / V<sub>t</sub>. Drift is not | §7.3.3.5(2), Eq. (7.3-9) |
-| 6 | Multiplies elastic displacements and story drifts by C<sub>d</sub> / R | Eq. (7.2-13), Eq. (7.3-7) |
+| 5 | Compares the reduced base shear V<sub>t</sub> with 0.85 V. If it is smaller, every force in that direction is multiplied by C<sub>m</sub> = 0.85 V / V<sub>t</sub>. Drift is not. V<sub>t</sub> is the sum of the floor forces, without the P-Δ shear that the columns carry on top of them, because V does not hold that shear either | §7.3.3.5(2), Eq. (7.3-9) |
+| 6 | Multiplies elastic displacements and story drifts by C<sub>d</sub> / R. For a concrete frame they come from the [frame with cracked sections](#cracked-sections) | Eq. (7.2-13), Eq. (7.3-7) |
 | 7 | Compares the design story drift of every story with the allowable drift of the seismic class | Table 8.2-1 |
-| 8 | Divides the elastic stability coefficient θ of every story by I<sub>E</sub> and compares it with 0.10, below which P-Δ may be ignored, and with the limit θ<sub>max</sub> = 0.5 / C<sub>d</sub>, at most 0.25 | Eq. (7.2-14), (7.2-15) |
+| 8 | Compares the stability coefficient θ of every story, for a concrete frame with cracked sections and under the full dead, live and roof load, with 0.10, below which P-Δ may be ignored, and with the limit θ<sub>max</sub> = 0.5 / C<sub>d</sub>, at most 0.25 | Eq. (7.2-14), (7.2-15) |
 
-W is the effective weight of the building. Windforma takes the floor masses of the model times g, so the masses you enter have to represent the weight that the code counts.
+W is the effective weight of the building: the floor masses of the model times g.
+
+#### Mass and permanent mass
+
+An earthquake shakes everything that is in the building. KDS 41 17 00, 7.2.1 counts the permanent load and, on top of it, at least a quarter of the live load where goods are stored and 20 % of the roof snow where it is above 1.5 kN/m². The dead load D of the [load combinations](#member-forces-with-gravity-loads) is the permanent load alone: goods that may be taken away do not hold a column down when the building sways.
+
+In the form, the [weight of the floors](#what-a-floor-weighs) is the permanent part. Tick **Storage** where goods are stored; Windforma then adds a quarter of the live load to the mass that shakes, and the counted part of the snow to the roof. In a model file for the command line, `story_mass_kg` is the mass that shakes and the optional `story_permanent_mass_kg` the part of it that is permanent. Leave the second one out when both are the same. With `--storage`, or with heavy snow, the result says whether the model holds the share the code asks for.
+
+#### Cracked sections
+
+A concrete member cracks as it bends, and a cracked frame sways further. KDS 41 17 00, 7.3.2 (1) asks for the effect of cracks, and 9.8.1 (2) warns against too much stiffness where displacements are calculated. Windforma solves a concrete frame twice:
+
+| Result | Frame | Why |
+| --- | --- | --- |
+| Forces, periods for the base shear | Full sections | A stiff frame has shorter periods and draws the larger earthquake load. 9.8.1 (1) warns against too little stiffness here |
+| Story drift, displacements, stability coefficient θ | 70 % of the bending stiffness of the columns, 35 % of that of the beams | KDS 14 20 10, 4.3.6 (2), which refers to KDS 14 20 20, 4.4.4 (2) |
+
+The second frame gets the same earthquake: the design spectrum with its own periods, or every scaled record once more. The records are scaled over a range that covers the periods of both frames. The beams are bare rectangles. A slab cast with them would stiffen them, so the drift is on the safe side.
+
+For a one-story portal the drift can be written down by hand, from the sway stiffness 24 E I<sub>c</sub> / h³ × (1 + 6k) / (4 + 6k) of its two columns, with k = (I<sub>b</sub> / l) / (I<sub>c</sub> / h) and the reduced stiffnesses. The tests compare both frames with it, along two spans; they agree within 0.5 %. In every analysis OpenSees also repeats the checks of the first frame on the second. A steel frame keeps its full sections. For its drift KDS asks for the deformation of the joint panels, which Windforma does not model, so that condition stays open.
 
 **Why displacements are multiplied by C<sub>d</sub> / R.** Eq. (7.2-13) gives the design displacement as δ<sub>x</sub> = C<sub>d</sub> δ<sub>xe</sub> / I<sub>E</sub>, where δ<sub>xe</sub> is the elastic displacement under the reduced design forces. Those forces are the elastic ones times I<sub>E</sub> / R, and the frame is linear, so δ<sub>xe</sub> is the elastic displacement times I<sub>E</sub> / R. The importance factor cancels: δ<sub>x</sub> = elastic displacement × C<sub>d</sub> / R. A more important building is held to a smaller allowable drift instead.
 
@@ -411,20 +448,20 @@ The solved suite of seven records is read as a reinforced concrete intermediate 
 | --- | --- | --- |
 | Effective weight W | 21,182 kN | 21,182 kN |
 | Longest period for V: C<sub>u</sub> T<sub>a</sub> = 1.4 × 0.0466 × 40<sup>0.9</sup> | 1.805 s | 1.805 s |
-| Period of the analysis model T | 1.349 s | 1.378 s |
-| C<sub>s</sub> = 0.3 / ((5 / 1.2) T), Eq. (7.2-3) | 0.0534 | 0.0523 |
-| Equivalent static base shear V | 1,130 kN | 1,107 kN |
-| Elastic base shear of the suite | 3,619 kN | 2,825 kN |
-| Reduced base shear V<sub>t</sub> | 869 kN | 678 kN |
-| 85 % of V | 961 kN | 941 kN |
-| C<sub>m</sub> | 1.106 | 1.388 |
-| Design base shear | 961 kN | 941 kN |
+| Period of the analysis model T | 1.351 s | 1.380 s |
+| C<sub>s</sub> = 0.3 / ((5 / 1.2) T), Eq. (7.2-3) | 0.0533 | 0.0522 |
+| Equivalent static base shear V | 1,129 kN | 1,105 kN |
+| Elastic base shear of the suite, floor forces | 3,566 kN | 2,768 kN |
+| Reduced base shear V<sub>t</sub> | 856 kN | 664 kN |
+| 85 % of V | 959 kN | 939 kN |
+| C<sub>m</sub> | 1.121 | 1.414 |
+| Design base shear | 959 kN | 939 kN |
 
-In both directions the reduced base shear is below 85 % of the equivalent static one, so the 85 % rule governs the forces. The design story drift, accidental torsion included, is 0.439 % × 0.9 = 0.395 % in the third story along X, a quarter of the 1.5 % allowed for class I. The largest stability coefficient is 0.019, far below 0.10.
+In both directions the reduced base shear is below 85 % of the equivalent static one, so the 85 % rule governs the forces. The columns of the first story carry 1.6 % more than the floor forces, because the weight of the building pushes on the swaying frame. The design story drift, with cracked sections and accidental torsion, is 0.734 % × 0.9 = 0.661 % in the third story along X, 44 % of the 1.5 % allowed for class I; without cracks it would be 0.395 %. The largest stability coefficient is 0.063, below 0.10.
 
-The bundled suite is scaled to 100 % of the design spectrum and each record runs in one orientation, so its result page shows two conditions as open. Run the same suite the way KDS asks for two directions, scaled to 117 % and with X and Y exchanged, and the elastic base shear rises to 4,441 kN along X and 4,393 kN along Y. The reduced values, 1,066 kN and 1,054 kN, are then above 85 % of V, C<sub>m</sub> is 1 and they are the design base shears. The design story drift becomes 0.549 % × 0.9 = 0.494 % in the third story along Y, accidental torsion included. The bundled records are synthetic and only demonstrate the workflow.
+The bundled suite is scaled to 100 % of the design spectrum and each record runs in one orientation, so its result page shows two conditions as open. Run the same suite the way KDS asks for two directions, scaled to 117 % and with X and Y exchanged, and the floor forces add up to 4,367 kN along X and 4,316 kN along Y. The reduced values, 1,048 kN and 1,036 kN, are then above 85 % of V, C<sub>m</sub> is 1 and they are the design base shears. The design story drift becomes 0.909 % × 0.9 = 0.818 % in the third story along Y, with cracked sections and accidental torsion. The bundled records are synthetic and only demonstrate the workflow.
 
-A response spectrum analysis of the same frame, with the same system and class, gives an elastic base shear of 4,019 kN along X and 3,945 kN along Y. The reduced values, 965 kN and 947 kN, are just above 85 % of V, so C<sub>m</sub> is 1 and they are the design base shears. The design story drift, accidental torsion included, is 0.514 % × 0.9 = 0.463 % in the third story along Y, 31 % of the 1.5 % allowed.
+A response spectrum analysis of the same frame, with the same system and class, gives floor forces that add up to 3,959 kN along X and 3,884 kN along Y. The reduced values, 950 kN and 932 kN, are 1 % below 85 % of V, so C<sub>m</sub> is 1.010 and 1.008 and the design base shears are again 959 kN and 939 kN. The design story drift, with cracked sections and accidental torsion, is 0.817 % × 0.9 = 0.735 % in the third story along Y, 49 % of the 1.5 % allowed.
 
 ### Member forces in two directions
 
@@ -470,10 +507,14 @@ A column or a beam is designed for the earthquake together with the weight it ca
 
 | Load | What Windforma puts on the frame |
 | --- | --- |
-| Dead load D | The floor weight of the model, mass × g, spread evenly over the plan. That weight already holds the beams, the columns and the finishes, so nothing is added to it |
+| Dead load D | The [permanent mass](#mass-and-permanent-mass) of the floors × g, spread evenly over the plan. That weight already holds the beams, the columns and the finishes, so nothing is added to it |
 | Live load L | The live load you enter, in kN/m², on every floor below the roof |
-| Roof live load L<sub>r</sub> | The roof live load you enter, on the roof |
+| Roof live load L<sub>r</sub> | The load you enter for the roof, for maintenance and workers on a roof that nobody uses: 1 kN/m² by Table 3.2-1 |
 | Earthquake E | The design member force of [Member forces in two directions](#member-forces-in-two-directions) or, for a suite of records, of [Member forces from ground motion records](#member-forces-from-ground-motion-records): both directions, the accidental torsion, I<sub>E</sub> / R and C<sub>m</sub> |
+
+#### A roof that people use
+
+KDS 41 12 00 keeps the roof live load L<sub>r</sub> for loads that have nothing to do with the use of the building. A garden, a terrace, a walkway, a roof for assembly or a helipad carries an ordinary live load, 3 to 5 kN/m² by Table 3.2-1. The difference matters: L acts with a factor of 1.6 together with the other floors and also together with the earthquake, L<sub>r</sub> does not. Enter the load and tick **The roof is used**, or add `--roof-in-use`.
 
 The slabs are not modelled. The load of every floor panel reaches its four edge beams by the 45° rule: a triangle on the short sides and a trapezoid on the long sides, together the whole panel. Each beam takes its share as 16 uniform pieces, so the shape of the load and its total are both kept. A fixed-end beam under the triangle of a square panel gets 0.3 % less end moment from the pieces than from the exact triangle, because the pieces flatten its peak. OpenSees then solves the frame under each of the three loads on its own, and reads the forces at both ends of every column and beam and the bending moment at the middle of every beam.
 
@@ -493,21 +534,21 @@ The combinations of 1.7.1 (1) that contain no wind, rain or earth pressure. If y
 
 ![Member forces with gravity loads of the bundled response spectrum analysis: the reading, the combinations and the largest combined forces of every story](images/workspace-load-combinations.jpg)
 
-**Verification.** Under each of the three loads, under the dead load placed floor by floor and under every arrangement of the live loads, the column forces of every story are summed and compared with the loads on the floors above: the axial force, both shears, the torque and the moments about X and Y of the vertical loads about the plan centre. Both ends of every beam also have to carry the load on that beam. The largest relative difference is in the record as `gravity_equilibrium_relative` and has to stay below 10<sup>−6</sup>; in the bundled example it is 8 × 10<sup>−15</sup>. The tests also take a one-bay frame of square plan with very stiff columns. There every beam carries the triangle of its panel as a fixed-end beam, its end moment matches the closed-form fixed-end moment of the 16 pieces within 0.01 %, and its midspan moment is the simple-span moment less the end moment. For a three-story frame of uneven bays the tests build the floor-by-floor dead load a second way, from three separate building models of one, two and three stories that each carry only their top floor, and add the forces member by member.
+**Verification.** Under each of the three loads, under the dead load placed floor by floor and under every arrangement of the live loads, the column forces of every story are summed and compared with the loads on the floors above: the axial force, both shears, the torque and the moments about X and Y of the vertical loads about the plan centre. Both ends of every beam also have to carry the load on that beam. The largest relative difference is in the record as `gravity_equilibrium_relative` and has to stay below 10<sup>−6</sup>; in the bundled example it is 9 × 10<sup>−15</sup>. The tests also take a one-bay frame of square plan with very stiff columns. There every beam carries the triangle of its panel as a fixed-end beam, its end moment matches the closed-form fixed-end moment of the 16 pieces within 0.01 %, and its midspan moment is the simple-span moment less the end moment. For a three-story frame of uneven bays the tests build the floor-by-floor dead load a second way, from three separate building models of one, two and three stories that each carry only their top floor, and add the forces member by member.
 
 **The bundled example** uses a live load of 2.5 kN/m² and a roof live load of 1.0 kN/m², which are example values: take the live load of your use from the design load code. The floors weigh 13.83 kN/m² (11.32 kN/m² on the roof), the live load factor drops to 0.5, and the axial forces of three first-story columns are, compression negative:
 
 | Column | D in one step | D floor by floor | L | L<sub>r</sub> | E | Governing compression |
 | --- | --- | --- | --- | --- | --- | --- |
-| Corner, x = 6 m, y = 6.5 m | −1,584 kN | −1,423 kN | −261 kN | −12 kN | 796 kN | (1.7-5): 1.2 × 1,584 + 0.5 × 261 + 796 = 2,827 kN |
-| Middle of an edge, x = 6 m, y = 0 | −2,653 kN | −2,678 kN | −440 kN | −20 kN | 618 kN | (1.7-5): 1.2 × 2,678 + 0.5 × 440 + 618 = 4,051 kN |
+| Corner, x = 6 m, y = 6.5 m | −1,584 kN | −1,423 kN | −261 kN | −12 kN | 804 kN | (1.7-5): 1.2 × 1,584 + 0.5 × 261 + 804 = 2,835 kN |
+| Middle of an edge, x = 6 m, y = 0 | −2,653 kN | −2,678 kN | −440 kN | −20 kN | 625 kN | (1.7-5): 1.2 × 2,678 + 0.5 × 440 + 625 = 4,058 kN |
 | Centre, x = 0, y = 0 | −4,421 kN | −4,944 kN | −737 kN | −30 kN | 0 | (1.7-2): 1.2 × 4,944 + 1.6 × 737 + 0.5 × 30 = 7,127 kN |
 
-The centre column, the only one inside the plan, carries the most load for its size. Placed in one step, it passes 523 kN more of its dead load to the columns around it than floor by floor, so each column takes the larger of its two values in compression. Under 0.9D + 1.0E the corner column takes the smaller and keeps 0.9 × 1,423 − 796 = 485 kN of compression, so no column of the example goes into tension. The beams show why the light combination matters. At the end of an interior beam the dead load gives −158 kN·m in one step and −152 kN·m floor by floor, and the earthquake ±256 kN·m: (1.7-5) gives −460 kN·m, and (1.7-7) gives 0.9 × −152 + 256 = +119 kN·m. The moment at that end changes sign, so the beam needs reinforcement for both.
+The centre column, the only one inside the plan, carries the most load for its size. Placed in one step, it passes 523 kN more of its dead load to the columns around it than floor by floor, so each column takes the larger of its two values in compression. Under 0.9D + 1.0E the corner column takes the smaller and keeps 0.9 × 1,423 − 804 = 477 kN of compression, so no column of the example goes into tension. The beams show why the light combination matters. At the end of an interior beam the dead load gives −158 kN·m in one step and −152 kN·m floor by floor, and the earthquake ±258 kN·m: (1.7-5) gives −463 kN·m, and (1.7-7) gives 0.9 × −152 + 258 = +122 kN·m. The moment at that end changes sign, so the beam needs reinforcement for both.
 
 **Files.** `load-combinations.csv` on the result page, and `--format combinations-csv` from the command line, list every force of every column and beam: the dead load value of both analyses (`dead` in one step, `dead_staged` floor by floor), the live, roof live and snow values with their sign, the largest and smallest value of each live load over all its arrangements, the seismic design value, the largest and smallest result of each combination, and the overall largest and smallest with the combination that gives them.
 
-**Not included.** Rain, drifting snow, earth pressure, temperature and construction loads, and the combinations that contain them; the wind, whose combinations (1.7-3), (1.7-4) and (1.7-6) belong to the [frame analysis under CFD story loads](frame-analysis.md#member-forces-with-gravity-loads); the allowable stress combinations of 1.7.2; the special seismic load of KDS 41 17 00 §8.1.2.3 and the vertical seismic force of §8.1.4; member P-δ and the P-Δ effect of the gravity loads themselves, which are solved first-order; the creep and shrinkage of concrete columns and the shores of the construction, which move force between the members beyond the [two elastic dead load analyses](frame-analysis.md#the-dead-load-placed-twice). The edition of KDS 41 12 00 was read from a copy of clause 1.7 that names no date: check the combinations against the edition you design to.
+**Not included.** Rain, drifting snow, earth pressure, temperature and construction loads, and the combinations that contain them; the wind, whose combinations (1.7-3), (1.7-4) and (1.7-6) belong to the [frame analysis under CFD story loads](frame-analysis.md#member-forces-with-gravity-loads); the allowable stress combinations of 1.7.2; member P-δ and the P-Δ effect of the gravity loads themselves, which are solved first-order; the creep and shrinkage of concrete columns and the shores of the construction, which move force between the members beyond the [two elastic dead load analyses](frame-analysis.md#the-dead-load-placed-twice). The edition of KDS 41 12 00 was read from a copy of clause 1.7 that names no date: check the combinations against the edition you design to.
 
 ### Member forces from ground motion records
 
@@ -528,7 +569,7 @@ With a live load, the result is combined with gravity exactly as in [Member forc
 
 **No 100 % + 30 % rule.** When a record has two components, both shake the frame at the same time. A member force then already holds the effect of both directions at every instant, so the rule of §8.1.3.3 for separate analyses of each direction is not added. With records along one direction only, the forces hold that direction alone: KDS asks for the direction that gives each member its largest effect, so supply both components.
 
-**One factor for every member.** C<sub>m</sub> = 0.85 V / V<sub>t</sub> is found for each direction from its own base shear, so X and Y usually get different values. A force caused by both components at once does not belong to one direction, and KDS 41 17 00 does not say which C<sub>m</sub> it takes. Windforma multiplies every member force by the larger of the two. That keeps the base shear of both directions at or above 85 % of the static one, and it is on the safe side for members that mainly resist the other direction. In the bundled example C<sub>m</sub> is 1.106 along X and 1.388 along Y, so a member that works only along X gets a design force 25 % above what its own direction would ask for. The page and the files state both values and the one that was used.
+**One factor for every member.** C<sub>m</sub> = 0.85 V / V<sub>t</sub> is found for each direction from its own base shear, so X and Y usually get different values. A force caused by both components at once does not belong to one direction, and KDS 41 17 00 does not say which C<sub>m</sub> it takes. Windforma multiplies every member force by the larger of the two. That keeps the base shear of both directions at or above 85 % of the static one, and it is on the safe side for members that mainly resist the other direction. In the bundled example C<sub>m</sub> is 1.121 along X and 1.414 along Y, so a member that works only along X gets a design force 26 % above what its own direction would ask for. The page and the files state both values and the one that was used.
 
 **How a member force is found.** The frame is linear, and its floors are rigid in their plane, so every member force is a fixed combination of the two displacements and the rotation of every floor. Windforma finds that combination once: OpenSees is loaded with the floor forces that hold the frame in each vibration shape of the floors, all of them and not only the modes of the analysis, and the member forces are read as in a response spectrum analysis. During a record, the floor motion of every analysis step then gives the force of every member, and the largest magnitude is kept. With P-Δ the same geometric stiffness is part of both solutions.
 
@@ -542,12 +583,12 @@ With a live load, the result is combined with gravity exactly as in [Member forc
 
 | Step | Axial force |
 | --- | --- |
-| Peak of each record | 3,045, 3,414, 2,258, 3,079, 2,829, 2,466 and 3,124 kN |
-| Mean of the seven peaks | 2,888 kN |
+| Peak of each record | 3,140, 3,455, 2,316, 3,091, 2,650, 2,445 and 3,091 kN |
+| Mean of the seven peaks | 2,884 kN |
 | Added by the accidental torsion, the larger of X (30 kN) and Y (23 kN) | 30 kN |
-| Design value, × 1.2 / 5 × 1.388 = 0.333 | 972 kN |
+| Design value, × 1.2 / 5 × 1.414 = 0.339 | 989 kN |
 
-The response spectrum analysis of the same frame gives a corner column 795 kN by the 100 % + 30 % rule, from an elastic 2,575 + 0.3 × 2,324 = 3,272 kN. The elastic value of the suite, 2,888 kN, is lower. Its design value is higher only because the records of this suite give less than 85 % of the static base shear, most of all along Y, so every member force is raised by C<sub>m</sub> = 1.388; the response spectrum analysis needs no such correction. Under 1.2D + 1.0E + 0.5L the column carries 1.2 × 1,584 + 972 + 0.5 × 261 = 3,003 kN of compression, and under 0.9D + 1.0E, with the lighter of its two dead loads, it keeps 0.9 × 1,423 − 972 = 309 kN, so no column goes into tension. The bundled suite was not run with its directions exchanged; with the exchange C<sub>m</sub> becomes 1.055 and 1.044 and the largest column axial force is 764 kN.
+The response spectrum analysis of the same frame gives a corner column 804 kN by the 100 % + 30 % rule, from an elastic 2,612 + 0.3 × 2,358 = 3,319 kN. The elastic value of the suite, 2,884 kN, is lower. Its design value is higher only because the records of this suite give less than 85 % of the static base shear, most of all along Y, so every member force is raised by C<sub>m</sub> = 1.414; the response spectrum analysis needs 1 % at most. Under 1.2D + 1.0E + 0.5L the column carries 1.2 × 1,584 + 989 + 0.5 × 261 = 3,020 kN of compression, and under 0.9D + 1.0E, with the lighter of its two dead loads, it keeps 0.9 × 1,423 − 989 = 292 kN, so no column goes into tension. The bundled suite was not run with its directions exchanged; with the exchange C<sub>m</sub> becomes 1.071 and 1.061 and the largest column axial force is 775 kN.
 
 **Files.** `member-forces.csv` of a suite, and `--format members-csv` from the command line, list every force of every column and beam end: the peak of every record, the value of the suite, the factor, the design share of the records and of the accidental torsion of each direction, and the design value. `load-combinations.csv` and `--format combinations-csv` add the gravity values and every combination.
 
@@ -556,7 +597,6 @@ The response spectrum analysis of the same frame gives a corner column 795 kN by
 - Each force is treated on its own. The axial force and the moments of one column are peaks that need not occur at the same instant or in the same record, so designing for all of them together is on the safe side and may be conservative for a column in combined bending and compression.
 - The forces have no sign: each is to be taken in whichever sense governs.
 - The accidental torsion is the static one of §7.2.6.4, applied to the design story shears of the suite. The mass is not moved in the dynamic model.
-- The special seismic load of §8.1.2.3 and the vertical seismic force of §8.1.4 are not included.
 
 ### Beam reinforcement
 
@@ -648,7 +688,6 @@ The bundled suite of seven records asks for more on the same frame, because its 
 - The shear of 4.3.3 (2) for the intermediate moment frame. The [special moment frame](#special-moment-frame) has a section of its own.
 - The grade of the main bars that 4.1.5 asks for in intermediate and special frames.
 - Whether the system is allowed. KDS 14 20 80, 4.1.1 (3) and (4) tie the system to the seismic risk: an ordinary moment frame only where it is low, and a special moment frame where it is high. KDS 41 17 00 limits each system by seismic design category and height. Windforma checks neither, and the bundled example is an example of the workflow, not of a permitted system.
-- The vertical seismic force and the special seismic load, which the [design values](#readings-and-limits) leave out.
 
 The clauses of KDS 14 20 80 were read from an online copy kept by a third party, not from the official publisher; that copy gives 2021 as the year. Check the rules against the edition you design to. The result is a check of required steel areas. It is not a set of drawings, and a licensed engineer has to review it before anything is built from it.
 
@@ -735,7 +774,7 @@ A special moment frame is meant for places where strong earthquakes are likely. 
 
 ### Conditions that are checked
 
-KDS attaches conditions to a linear time history and to a response spectrum analysis. The result page lists the ones Windforma can see in the run as **met** or **open**, and the analysis record holds them under `seismic_design.conditions`. An open condition does not stop the run: it tells you what separates the result from the procedure of the code.
+KDS attaches conditions to a linear time history and to a response spectrum analysis. The result page lists the ones Windforma can see in the run as **met** or **open**, and the analysis record holds them under `seismic_design.conditions`. An open condition does not stop the run: it tells you what separates the result from the procedure of the code. As long as one is open, the verdict at the top of the page reads **Not a design check yet** instead of a pass, however small the drift is.
 
 | Condition | Met when | KDS 41 17 00:2022 |
 | --- | --- | --- |
@@ -745,9 +784,18 @@ KDS attaches conditions to a linear time history and to a response spectrum anal
 | Long-period transition | T<sub>L</sub> is 5 s | §7.2.2 |
 | Both orientations | With two directions: every record also ran with X and Y exchanged | §7.3.4.1(2) |
 | Accidental torsion | Always: the seismic force is moved by 5 % of the plan dimension, and the row states whether the plan is torsionally irregular and whether A<sub>x</sub> applies | §7.2.6.4, §7.2.6.5, Table 5.3-1 |
-| Sway stability | The weight of the building acts in the analysis (P-Δ) and θ of every story is within θ<sub>max</sub> | Eq. (7.2-14), (7.2-15), §7.3.3.6 |
+| Sway stability | At least the weight of the building acts in the analysis (P-Δ) and θ of every story is within θ<sub>max</sub> | Eq. (7.2-14), (7.2-15), §7.3.3.6 |
+| Damping | For records: the frame is damped by no more than the 5 % of the design spectrum | §7.3.4.1(2) |
+| Both directions | The earthquake was analysed along X and along Y | §8.1.3 |
+| Height of the system | An ordinary concrete frame in seismic design category D is no more than 30 m high. The other five systems have no limit | Table 6.2-1, §6.5 |
+| Cracked sections | For a concrete frame: drift and stability come from the frame with cracked sections | §7.3.2 (1), §9.8.1 |
+| Joints of the steel frame | Never met: the shear deformation of the joint panels is not modelled | §7.3.2 (1) |
+| Stiffness of the concrete | With a concrete strength: Young's modulus is within 10 % of the value for that concrete | KDS 14 20 10, Eq. (4.3-2) |
+| Weight of the floors | For a concrete frame: every floor weighs at least its beams, its columns and a 90 mm slab | KDS 14 20 30, 4.2.2 |
+| Sections of the steel frame | Never met: the members are solid rectangles, and a rolled section of the same outline is several times more flexible | |
+| Live load and snow in the seismic weight | Shown for storage and for heavy snow: the mass holds the share the code counts | §7.2.1 |
 
-The long-period transition, accidental torsion and sway stability apply to both methods; the other rows belong to a suite of records. A response spectrum analysis has three rows of its own:
+The number of records, the scaling rows, both orientations and damping belong to a suite of records; the other rows apply to both methods. A response spectrum analysis has three rows of its own:
 
 | Condition | Met when | KDS 41 17 00:2022 |
 | --- | --- | --- |
@@ -761,16 +809,16 @@ Where the code leaves room, Windforma states its reading:
 
 - C<sub>m</sub> is found for each direction from the design value of the base shear of the suite, and applied to the design values of that direction.
 - Drift is taken at the plan edge that moves most. KDS names the drift at the mass centre, and at the corners for plan irregularity H-1 in seismic design categories C and D (§7.2.8.1); the edge value is never smaller. The design drift includes the accidental torsion.
-- Eq. (7.2-14) divides by C<sub>d</sub> the drift that Eq. (7.2-13) multiplied by C<sub>d</sub> / I<sub>E</sub>, which leaves the elastic stability coefficient divided by I<sub>E</sub>.
+- Eq. (7.2-14) divides by C<sub>d</sub> the drift that Eq. (7.2-13) multiplied by C<sub>d</sub> / I<sub>E</sub>. Read to the letter, that leaves the elastic stability coefficient divided by I<sub>E</sub>, so that a more important building would count as more stable. The ratio of the P-Δ push to the resistance of the story does not depend on I<sub>E</sub>, so Windforma does not divide by it. That is up to 1.5 times the value by the letter, on the safe side.
+- The vertical load P<sub>x</sub> of Eq. (7.2-14) is the sum of the vertical loads with factors of no more than 1.0. With a live load entered, Windforma takes 1.0 D + 1.0 L + the larger of L<sub>r</sub> and S on every floor, but no less than the entered gravity load factor times the floor weight. The same load acts in the P-Δ analysis.
 - §7.3.3.6 says for the response spectrum method that P-Δ is not considered again when the analysis includes it. Windforma reads the same for a time history, so a run with P-Δ does not amplify its drift a second time. Without P-Δ the stability condition stays open.
 - KDS asks for CQC when the periods of successive modes lie within 25 %. Windforma looks at successive modes among those that move at least 1 % of the mass in the analysed direction, because a mode that does not respond to that direction adds nothing to the combination.
 - The period that step 4 compares with C<sub>u</sub> T<sub>a</sub> is, for a response spectrum analysis, the period of the mode with the largest mass share in that direction.
 
 What the design values do not include:
 
-- The vertical seismic force (§8.1.4) and the special seismic loads with the overstrength factor Ω<sub>0</sub> (§8.1.2.3). The code asks for both; Windforma does not compute them.
-- The plan and vertical irregularities of Tables 5.3-1 and 5.3-2 other than the torsional irregularity H-1.
-- Whether the structural system is permitted for the height and the seismic design category of the building.
+- The vertical seismic force (§8.1.4) and the special seismic loads with the overstrength factor Ω<sub>0</sub> (§8.1.2.3). They apply to cantilevers and prestressed members, to columns that carry a wall or a column that stops above them, and to members that collect forces for walls. The frame model, with a column at every grid crossing of every story and beams only between columns, has none of these. If the building has, design them separately.
+- The plan and vertical irregularities of Tables 5.3-1 and 5.3-2 other than the torsional irregularity H-1. A first story much higher than the others can be a soft story (V-1) or a weak one (V-5), and §8.3.1 limits the height of a building with a weak story: check it when the first story is high.
 - Member design, other than the beams, columns and joints of a concrete frame. A response spectrum analysis and a suite of records state the seismic member forces ([Member forces in two directions](#member-forces-in-two-directions), [Member forces from ground motion records](#member-forces-from-ground-motion-records)) and, with a live load, their strength design load combinations with gravity ([Member forces with gravity loads](#member-forces-with-gravity-loads)). With the material strengths they also size the [beams](#beam-reinforcement) and, on request, the [columns](#column-reinforcement) of a concrete moment frame and check its [joints](#beam-column-joints). They also place the [bars](#bar-arrangement). Steel members stay with you.
 - Systems other than the six moment frames above. Walls, braced frames and dual systems are not offered.
 - The alternatives for the approximate period: two thirds of the formula for moment frames whose infill walls stiffen them, and 0.1 N for moment frames of up to 12 stories (Eq. 7.2-7). The plain formula is always used.
@@ -789,7 +837,7 @@ The earthquake form includes it by default. Choose **Leave out** under **Weight 
 | Input | Meaning |
 | --- | --- |
 | Weight of the building (P-Δ) | **Include** lets the weight of every floor act on the columns. **Leave out** runs the frame without gravity |
-| Gravity load (× floor weight) | The weight of a floor is its mass times 9.80665 m/s². Enter a factor other than 1 when your gravity load combination differs from the mass that moves in an earthquake |
+| Gravity load (× floor weight) | The weight of a floor is its mass times 9.80665 m/s². With a live load entered for the load combinations, the full dead, live and roof loads act, and the factor only counts where it asks for more. Below 1 the stability condition stays open |
 
 **What the model does.** The weight of each floor is shared among the column lines by tributary plan area: a line carries the floor strip that reaches halfway to its neighbours. At every column line a pin-ended strut carries that weight down to the ground through the OpenSees `PDelta` transformation, and the rigid floors tie the struts to the frame. The beams and columns of the frame keep the first-order `Linear` transformation. The axial force in a strut is the weight above it and does not change during the record, so the model stays linear and the exact-solution check still applies.
 
@@ -815,7 +863,7 @@ The limits were taken from ASCE 7-16. KDS 41 17 00 and other codes use a coeffic
 
 ![The gravity section of the ten-story example: gravity load, period with and without P-Δ, and the stability coefficient of every story](images/workspace-time-history-gravity.jpg)
 
-The result also states the first period with and without P-Δ and the factor on the gravity load at which the frame would buckle sideways. A run stops with a message when the entered gravity load reaches that factor. In the bundled ten-story example the first period grows from 1.365 s to 1.378 s (0.9 %), the largest θ is 0.023 and the frame would buckle at 50 times its weight.
+The result also states the first period with and without P-Δ and the factor on the gravity load at which the frame would buckle sideways. A run stops with a message when the entered gravity load reaches that factor. In the bundled ten-story time history the first period grows from 1.365 s to 1.378 s (0.9 %), the largest θ is 0.023 and the frame would buckle at 50 times its weight. The analyses of the same frame with a live load carry 17 % more on the columns: θ is 0.027 there with full sections and 0.063 with cracked ones.
 
 **What changes in the results.** Displacements, drifts and accelerations are those of the softened frame. Story shear is the force the columns of the frame carry, so it includes the P-Δ shear P Δ / h of the weight above. The overturning moment includes the moment of the floor weights about their displaced positions.
 
@@ -899,6 +947,7 @@ The built-in wind record is synthetic: a von Kármán spectrum with a 20 m/s mea
 | Member force peaks | Only for an earthquake record: the largest force of every column and beam end, rebuilt from the floor motion of every step, matches the envelope that OpenSees records in that member during the run within 1 × 10⁻⁶ of the largest force. [Member forces from ground motion records](#member-forces-from-ground-motion-records) |
 | Spectrum scaling | Only when a design spectrum is entered: an independent Newmark oscillator at the controlling period reaches the required level within 1 % |
 | Suite scaling | Only for a suite scaled by its average: independent Newmark oscillators, one for every scaled record, reach the required level on average within 1 % at the controlling period |
+| Cracked frame | Only for the design values of a concrete frame: the frame with [cracked sections](#cracked-sections) passes the checks of the first frame again, and for records two independent time integrations of it agree on every peak within 2 % |
 | Modal response | Only for a response spectrum analysis: OpenSees, loaded with the inertia forces of one mode at a time, gives the floor displacements and the story shears of the modal solution within 1 × 10⁻⁶. Enough modes are solved to cover 99 % of the mass in each direction |
 | All of the mass | Only for a response spectrum analysis: the modes together reproduce a uniform push on every floor within 1 × 10⁻⁹, so no mass is left out of the combination |
 
@@ -985,7 +1034,7 @@ windforma analyze-response-spectrum \
 windforma design-spectrum --seismic-zone 1 --site-class s4
 ```
 
-The directions are the keys of `record_scale` in the model, and each factor multiplies the spectrum. `--combination srss` replaces CQC. `--format story-csv` prints the combined response of every story, `--format modes-csv` every mode with its period, spectral acceleration, mass share and base shear, and `--format design-csv` the design values of every story. With a design system, `--live-load 2.5 --roof-live-load 1` combines the member forces with gravity loads in kN/m², `--parking-or-assembly` keeps the full live load factor, and `--format combinations-csv` lists the combined forces of every member. The beam and column options work as for a suite, `--format beams-csv` and `--format columns-csv` list the required reinforcement of every beam and every column, `--format joints-csv` the check of every joint, `--format beam-bars-csv` and `--format column-bars-csv` the bars placed, and `--format beam-cutoffs-csv` where the beam bars end. Without arguments the command analyses the bundled ten-story frame under S<sub>DS</sub> = 0.5 g, S<sub>D1</sub> = 0.3 g and T<sub>L</sub> = 5 s; add `--drift-limit-pct 1.5 --design-system rc-intermediate-moment-frame --seismic-class i --live-load 2.5 --roof-live-load 1 --concrete-strength 40 --rebar-yield 400 --bar-centre 65 --column-bars 4` to reproduce the bundled example. In `modes-csv` and in the record, `participation_factor` belongs to the mode shape scaled to 1 at the roof in the analysed direction, so the factors of all modes add up to 1.
+The directions are the keys of `record_scale` in the model, and each factor multiplies the spectrum. `--combination srss` replaces CQC. `--format story-csv` prints the combined response of every story, `--format modes-csv` every mode with its period, spectral acceleration, mass share and base shear, and `--format design-csv` the design values of every story. With a design system, `--live-load 2.5 --roof-live-load 1` combines the member forces with gravity loads in kN/m², `--parking-or-assembly` keeps the full live load factor, `--roof-in-use` makes the load of the roof an [ordinary live load](#a-roof-that-people-use), `--storage` checks that the [mass](#mass-and-permanent-mass) holds a quarter of the live load, and `--format combinations-csv` lists the combined forces of every member. The beam and column options work as for a suite, `--format beams-csv` and `--format columns-csv` list the required reinforcement of every beam and every column, `--format joints-csv` the check of every joint, `--format beam-bars-csv` and `--format column-bars-csv` the bars placed, and `--format beam-cutoffs-csv` where the beam bars end. Without arguments the command analyses the bundled ten-story frame under S<sub>DS</sub> = 0.5 g, S<sub>D1</sub> = 0.3 g and T<sub>L</sub> = 5 s; add `--drift-limit-pct 1.5 --design-system rc-intermediate-moment-frame --seismic-class i --live-load 2.5 --roof-live-load 1 --concrete-strength 40 --rebar-yield 400 --bar-centre 65 --column-bars 4` to reproduce the bundled example. In `modes-csv` and in the record, `participation_factor` belongs to the mode shape scaled to 1 at the roof in the analysed direction, so the factors of all modes add up to 1.
 
 Run `analyze-ground-motion` or `analyze-gust` without arguments to reproduce its bundled example. Without arguments, `analyze-ground-motion-suite` runs the seven bundled records as supplied; add `--design-sds 0.5 --design-sd1 0.3 --design-long-period 5 --drift-limit-pct 1.5 --design-system rc-intermediate-moment-frame --seismic-class i --live-load 2.5 --roof-live-load 1 --concrete-strength 40 --rebar-yield 400 --bar-centre 65` to reproduce the bundled suite. Add `--format history-csv` for floor displacement and drift histories, `--format members-csv` for the largest force of every column and beam during one record, or `--require-within-limit` to exit with status 2 when a story exceeds the drift limit. All of them need the structural extra: `python -m pip install 'windforma[structural]'`.
 
@@ -1012,6 +1061,8 @@ The building model for `analyze-ground-motion` is version 1 JSON:
 }
 ```
 
+`story_permanent_mass_kg` is optional: one value per story, no more than its mass, when a part of the mass is [not permanent](#mass-and-permanent-mass).
+
 `p_delta_gravity_factor` is optional. It puts that multiple of every floor weight on the columns as described under [Gravity and the P-Δ effect](#gravity-and-the-p-δ-effect); leave the field out for a first-order analysis. The record then holds a `p_delta` object with the floor loads, the share of each column line, the first-order periods, the stability coefficient of every story and the buckling factor.
 
 Set `steps_per_sample` to a whole number to override the automatic time step. The time step check still applies, and a step you set is not refined.
@@ -1026,7 +1077,7 @@ windforma-progress {"stage": "transient", "done": 1200, "total": 2400}
 windforma-progress {"stage": "report"}
 ```
 
-A response spectrum analysis reports `model`, `gravity` when P-Δ is included, `modes`, `verification` and `report`.
+A response spectrum analysis reports `model`, `gravity` when P-Δ is included, `modes`, `verification`, `members`, `torsion`, `cracked` for the design values of a concrete frame, `loads` with a live load, and `report`.
 
 Stages of a time history are `transfer` for a gust analysis, `model`, `gravity` when P-Δ is included, `scaling` when a design spectrum is given, `reference` for the independent and exact solutions that settle the time step, `transient`, `spectrum` for an earthquake and `report`. The workspace gives the transient stage 85 % of its ring, close to its measured share of the run time in the bundled two-direction example, and shares the rest between the stages that follow. The ring estimates work done. No result depends on it.
 
@@ -1041,7 +1092,7 @@ windforma-progress {"stage": "statistics"}
 
 | Topic | What the model does |
 | --- | --- |
-| Material | Linear elastic members. No yielding, cracking or hysteresis, so results hold only while the structure stays elastic |
+| Material | Linear elastic members. No yielding or hysteresis, so results hold only while the structure stays elastic. Cracks count only in the [design values of drift and stability](#cracked-sections) of a concrete frame |
 | Floors and supports | Rigid diaphragms with three degrees of freedom per floor (two translations and rotation), fixed column bases |
 | Gravity | An earthquake run includes the linearised story P-Δ effect of the floor weights unless it is left out. Member bowing (P-δ) and member forces from gravity itself are not modelled. Gust runs carry no gravity |
 | Damping | Rayleigh damping equal to the entered ratio at the first period T₁ and at T₁ / 5. Modes between those periods have slightly less damping. A response spectrum analysis uses the 5 % of the design spectrum for every mode |

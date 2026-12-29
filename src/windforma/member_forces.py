@@ -55,13 +55,20 @@ def read(ops, frame, spans=None):
     for row, (tag, _, _, _) in enumerate(frame.columns):
         end = ops.eleForce(tag)
         columns[row] = [end[index] for index in COLUMN_ENDS]
-    beams = np.zeros((len(frame.beams), len(BEAM_FORCES)))
-    for row, (tag, _, i, j, direction) in enumerate(frame.beams):
+    return columns, read_beams(ops, frame, range(len(frame.beams)), spans)
+
+
+def read_beams(ops, frame, rows, spans=None):
+    import numpy as np
+
+    beams = np.zeros((len(rows), len(BEAM_FORCES)))
+    for place, row in enumerate(rows):
+        tag, _, i, j, direction = frame.beams[row]
         end = ops.eleForce(tag)
         bending = 4 if direction == "x" else 3
-        beams[row] = (end[8], end[bending], end[6 + bending],
-                      midspan(end, beam_length(frame, i, j, direction), direction, None if spans is None else spans[row]))
-    return columns, beams
+        beams[place] = (end[8], end[bending], end[6 + bending],
+                        midspan(end, beam_length(frame, i, j, direction), direction, None if spans is None else spans[row]))
+    return beams
 
 
 def story_resultants(frame, columns):

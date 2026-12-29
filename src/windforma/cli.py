@@ -172,6 +172,9 @@ def design_target(args):
     return None if design[0] is None else {**dict(zip(TARGET_KEYS, design)), **scaling}
 
 
+CLASS_IMPORTANCE = {"special": ("special",), "i": ("1",), "ii": ("2", "3")}
+
+
 def snow_choice(args):
     chosen = (args.ground_snow, args.snow_exposure, args.importance)
     if args.ground_snow is None:
@@ -182,6 +185,10 @@ def snow_choice(args):
         raise ValueError("--ground-snow needs --live-load")
     if args.importance is None:
         raise ValueError("The snow load needs the importance of the building: give --importance")
+    grade = getattr(args, "seismic_class", None)
+    if grade is not None and args.importance not in CLASS_IMPORTANCE[grade]:
+        raise ValueError(f"--seismic-class {grade} belongs to importance {' or '.join(CLASS_IMPORTANCE[grade])} (KDS 41 17 00, Table 2.2-1), not to "
+                         f"--importance {args.importance}")
     return {"snow": {"ground_snow_kn_m2": args.ground_snow, "exposure": args.snow_exposure or "c", "heated": not args.unheated,
                      "importance": args.importance}}
 
@@ -199,28 +206,40 @@ def add_snow_options(parser):
     parser.add_argument("--importance", choices=tuple(IMPORTANCES), help="importance of the building by KDS 41 10 05, for the snow load")
 
 
+def add_use_options(parser):
+    parser.add_argument("--parking-or-assembly", action="store_true",
+                        help="the floors are parking or public assembly, so the live load factor is not reduced to 0.5")
+    parser.add_argument("--roof-in-use", action="store_true",
+                        help="people use the roof (garden, terrace, walkway, assembly, helipad): --roof-live-load is then an ordinary live load")
+
+
+def use_choice(args):
+    if args.roof_in_use and not args.roof_live_load:
+        raise ValueError("--roof-in-use needs --roof-live-load")
+    return {"parking_or_assembly": args.parking_or_assembly, "roof_in_use": args.roof_in_use, "storage": getattr(args, "storage", False)}
+
+
 def gravity_choice(args):
     snow = snow_choice(args)
     if args.live_load is None:
-        if args.roof_live_load is not None or args.parking_or_assembly:
-            raise ValueError("--roof-live-load and --parking-or-assembly need --live-load")
+        if args.roof_live_load is not None or args.parking_or_assembly or args.roof_in_use or args.storage:
+            raise ValueError("--roof-live-load, --roof-in-use, --storage and --parking-or-assembly need --live-load")
         if args.format == "combinations-csv":
             raise ValueError("--format combinations-csv requires --live-load")
         return None
-    return {"live_load_kn_m2": args.live_load, "roof_live_load_kn_m2": args.roof_live_load or 0.0,
-            "parking_or_assembly": args.parking_or_assembly, **snow}
+    return {"live_load_kn_m2": args.live_load, "roof_live_load_kn_m2": args.roof_live_load or 0.0, **use_choice(args), **snow}
 
 
 def wind_combination_choice(args):
     snow = snow_choice(args)
     if args.live_load is None or args.wind_load_multiplier is None:
-        if (args.live_load, args.roof_live_load, args.wind_load_multiplier) != (None, None, None) or args.parking_or_assembly:
+        if (args.live_load, args.roof_live_load, args.wind_load_multiplier) != (None, None, None) or args.parking_or_assembly or args.roof_in_use:
             raise ValueError("Load combinations with wind need both --live-load and --wind-load-multiplier")
         if args.format == "combinations-csv":
             raise ValueError("--format combinations-csv requires --live-load and --wind-load-multiplier")
         return None
     return {"live_load_kn_m2": args.live_load, "roof_live_load_kn_m2": args.roof_live_load or 0.0,
-            "parking_or_assembly": args.parking_or_assembly, "wind_load_multiplier": args.wind_load_multiplier, **snow}
+            "wind_load_multiplier": args.wind_load_multiplier, **use_choice(args), **snow}
 
 
 def beam_material_choice(args, seismic=False):
@@ -714,8 +733,7 @@ def main(argv=None) -> int:
                        help="live load of every floor below the roof in kN/m²; with --wind-load-multiplier, combine the member "
                             "forces of the wind with gravity by KDS 41 12 00 1.7.1")
     frame.add_argument("--roof-live-load", type=float, help="roof live load in kN/m² (default: 0 when --live-load is given)")
-    frame.add_argument("--parking-or-assembly", action="store_true",
-                       help="the floors are parking or public assembly, so the live load factor is not reduced to 0.5")
+    add_use_options(frame)
     add_snow_options(frame)
     frame.add_argument("--wind-load-multiplier", type=float,
                        help="design wind load W divided by the CFD story loads: the gust effect factor of your wind load "
@@ -796,8 +814,9 @@ def main(argv=None) -> int:
                                    "forces with gravity by KDS 41 12 00 1.7.1")
         combined.add_argument("--roof-live-load", type=float,
                               help="roof live load in kN/m² (default: 0 when --live-load is given)")
-        combined.add_argument("--parking-or-assembly", action="store_true",
-                              help="the floors are parking or public assembly, so the live load factor is not reduced to 0.5")
+        add_use_options(combined)
+        combined.add_argument("--storage", action="store_true",
+                              help="the floors store goods: check that the model counts a quarter of the live load as mass (KDS 41 17 00, 7.2.1)")
         add_snow_options(combined)
         add_beam_options(combined, "; for the intermediate moment frame also by KDS 14 20 80 4.3, for the special moment "
                                    "frame by 4.4 to 4.6, with --column-bars; not for a steel frame")
@@ -812,6 +831,14 @@ def main(argv=None) -> int:
     site = commands.add_parser("design-spectrum",
                                help="work out SDS and SD1 of KDS 41 17 00:2022 from the seismic zone and the site class")
     add_site_options(site, required=True)
+    weigh = commands.add_parser("floor-weight", help="work out the mass of every floor from its slab, finishes and walls, and print the building model with it")
+    weigh.add_argument("--model", type=Path, required=True, help="building model JSON of the earthquake analyses; its story masses are replaced")
+    weigh.add_argument("--slab-mm", type=float, required=True, help="slab thickness in mm")
+    weigh.add_argument("--finishes", type=float, required=True, help="finishes, ceiling and services of a floor in kN/m²")
+    weigh.add_argument("--roof-finishes", type=float, help="the same on the roof in kN/m² (default: as on the floors)")
+    weigh.add_argument("--partitions", type=float, default=0.0, help="partition walls in kN/m² of floor: 0.5 or more, or 0 without them (default: 0)")
+    weigh.add_argument("--facade", type=float, default=0.0, help="outer walls in kN/m² of wall (default: 0)")
+    weigh.add_argument("--frame", choices=("concrete", "steel"), default="concrete", help="material of the beams and columns (default: concrete)")
     gust = commands.add_parser("analyze-gust", help="run a linear gust time history of the OpenSees frame under CFD story loads")
     gust.add_argument("--case", type=Path, help="solved STL case (default: bundled 45-degree tower)")
     gust.add_argument("--loads", type=Path, help="simultaneous structural load CSV")
@@ -1404,6 +1431,20 @@ def main(argv=None) -> int:
             if args.require_within_limit and report["drift_check"]["exceeded_count"]:
                 return 2
             return 0 if report["verified"] else 2
+        if args.action == "floor-weight":
+            from .floor_weight import KEY, masses_kg, read_build_up
+            from .time_history import PERMANENT_KEY, read_building
+
+            model = json.loads(args.model.read_bytes())
+            build_up = read_build_up({"frame": args.frame, "slab_mm": args.slab_mm, "finishes_kn_m2": args.finishes,
+                                      "roof_finishes_kn_m2": args.finishes if args.roof_finishes is None else args.roof_finishes,
+                                      "partitions_kn_m2": args.partitions, "facade_kn_m2": args.facade})
+            weighed = {key: value for key, value in model.items() if key != PERMANENT_KEY}
+            weighed.update({"story_mass_kg": masses_kg(model, build_up), KEY: build_up})
+            text = json.dumps(weighed, indent=2, allow_nan=False)
+            read_building(text.encode())
+            print(text)
+            return 0
         if args.action == "design-spectrum":
             from .site_spectrum import site_spectrum
 

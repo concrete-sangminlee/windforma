@@ -126,6 +126,20 @@ class SnowyFrameTests(unittest.TestCase):
                 self.assertTrue(report["checks"][part], (name, part))
             self.assertTrue(rc_bars.KEY in report)
 
+    def test_half_of_the_snow_may_be_missing_from_some_bays(self):
+        import numpy as np
+
+        for name, report in self.reports.items():
+            cases, sets = report[KEY]["cases"], report[KEY]["live_arrangements"]["sets"]
+            self.assertEqual({case for case in cases if case.startswith("snow@")}, {f'snow@{row["name"]}' for row in sets}, name)
+            for row in sets:
+                for kind in ("columns", "beams"):
+                    snow, roof, placed, whole = (np.array(cases[key][kind]) for key in (
+                        f'snow@{row["name"]}', SNOW, f'roof_live@{row["name"]}', ROOF_LIVE))
+                    np.testing.assert_allclose(snow, 2.31 * (whole + placed) / 2, atol=1e-7 * np.abs(roof).max())
+            middle = [np.array(cases[key]["beams"])[:, 3] for key in (SNOW, *(f'snow@{row["name"]}' for row in sets))]
+            self.assertGreater(np.max(np.abs(middle[1:])), 1.02 * np.max(np.abs(middle[0])))
+
     def test_the_roof_beams_follow_the_snow(self):
         for name, report in self.reports.items():
             combos = report[DESIGN_KEY] if name == "wind" else report[SEISMIC_KEY][DESIGN_KEY]
@@ -136,11 +150,13 @@ class SnowyFrameTests(unittest.TestCase):
         report = self.reports["wind"]
         rows = list(csv.DictReader(StringIO(wind_combinations.combination_csv(report))))
         for row in rows[::7]:
-            dead, staged, snow, wind = (float(row[key]) for key in ("dead", "dead_staged", "snow", "wind_design"))
-            live = live_range(row, "live")
-            size = max(map(abs, (dead, *live, snow, wind, 1.0)))
-            for equation, share, terms in (("1.7-2S", 1.2, (1.6 * live[0], 1.6 * live[1], 0.5 * snow)), ("1.7-3S", 1.2, (1.6 * snow, 0.5 * live[0], 0.5 * live[1])),
-                                           ("1.7-3WS", 1.2, (1.6 * snow, 0.5 * wind)), ("1.7-4S", 1.2, (wind, 0.5 * live[0], 0.5 * live[1], 0.5 * snow))):
+            dead, staged, wind = (float(row[key]) for key in ("dead", "dead_staged", "wind_design"))
+            live, snow = live_range(row, "live"), live_range(row, "snow")
+            size = max(map(abs, (dead, *live, *snow, wind, 1.0)))
+            for equation, share, terms in (("1.7-2S", 1.2, (*(1.6 * part for part in live), *(0.5 * part for part in snow))),
+                                           ("1.7-3S", 1.2, (*(1.6 * part for part in snow), *(0.5 * part for part in live))),
+                                           ("1.7-3WS", 1.2, (*(1.6 * part for part in snow), 0.5 * wind)),
+                                           ("1.7-4S", 1.2, (wind, *(0.5 * part for part in (*live, *snow))))):
                 self.assertAlmostEqual(float(row[f"{equation}_largest"]), share * max(dead, staged) + sum(max(term, 0) for term in terms),
                                        delta=1e-9 * size)
                 self.assertAlmostEqual(float(row[f"{equation}_smallest"]), share * min(dead, staged) + sum(min(term, 0) for term in terms),
@@ -151,25 +167,28 @@ class SnowyFrameTests(unittest.TestCase):
             section = " ".join(module.combinations_section(report).split())
             for expected in ("Snow S is <strong>2.31 kN/m²</strong> on the roof, from 3 kN/m² on the ground: 0.7 × 1 × 1 × 1.1 × 3 = 2.31",
                              "<span>Eq. 1.7-3</span> 1.2D + 1.6S + 0.5L", "either the snow or the roof live load",
-                             "include it in the roof mass you enter", "47 kg/m²", "drifts against a parapet"):
+                             "half of it removed from every second bay", "drifts against a parapet"):
                 self.assertIn(expected, section)
+            for expected in ("does not contain it: add it to the roof mass", "47 kg/m²"):
+                (self.assertIn if module is workspace_combinations else self.assertNotIn)(expected, section)
             self.assertNotIn("snow, rain", section)
             self.assertIn(" · S 2.31 kN/m²", workspace_combinations.facts_row(report)[1])
             self.assertIn("Snow S 360 kN" if module is workspace_combinations else "Snow S ", workspace_combinations.check_item(report)[2])
 
     def test_the_command_passes_every_choice_on(self):
-        code, output, _ = self.run_command(*self.QUAKE, "--live-load", "2.5", "--ground-snow", "0.8", "--importance", "special", "--unheated",
+        code, output, _ = self.run_command(*self.QUAKE, "--live-load", "2.5", "--ground-snow", "0.8", "--importance", "1", "--unheated",
                                            "--snow-exposure", "d")
         gravity = json.loads(output)[KEY]
         self.assertEqual((code, gravity["inputs"]["snow"]),
-                         (0, {"ground_snow_kn_m2": 0.8, "exposure": "d", "heated": False, "importance": "special"}))
-        self.assertAlmostEqual(gravity["snow_load"]["roof_snow_kn_m2"], 0.7 * 1.1 * 1.2 * 1.2 * 0.8 + 0.25)
+                         (0, {"ground_snow_kn_m2": 0.8, "exposure": "d", "heated": False, "importance": "1"}))
+        self.assertAlmostEqual(gravity["snow_load"]["roof_snow_kn_m2"], 0.7 * 1.1 * 1.2 * 1.1 * 0.8 + 0.25)
 
     def test_commands_ask_for_what_the_snow_needs(self):
         for options, message in ((("--live-load", "2.5", "--ground-snow", "3"), "give --importance"),
                                  (("--ground-snow", "3", "--importance", "1"), "--ground-snow needs --live-load"),
                                  (("--live-load", "2.5", "--unheated"), "need --ground-snow"),
-                                 (("--live-load", "2.5", "--ground-snow", "0.2", "--importance", "1"), "at least 0.5")):
+                                 (("--live-load", "2.5", "--ground-snow", "0.2", "--importance", "1"), "at least 0.5"),
+                                 (("--live-load", "2.5", "--ground-snow", "3", "--importance", "3"), "--seismic-class i belongs to importance 1")):
             code, _, errors = self.run_command(*self.QUAKE, *options)
             self.assertEqual(code, 1)
             self.assertIn(message, errors)
@@ -206,7 +225,11 @@ class SnowPageTests(unittest.TestCase):
         stories = [{"id": "L01", "node_xyz_m": (0, 0, 4)}]
         for form in (workspace_time_history.setup_form("token", loaded), workspace_frame.setup_form("a", "b", "c", stories, loaded)):
             self.assertIn('name="ground_snow" type="number" step="any" min="0.5"\n        value="3"', form)
-            self.assertIn('<option value="2" selected>2</option>', form)
+        self.assertIn('<option value="2" selected>2</option>', form)
+        self.assertNotIn('name="snow_importance"', workspace_time_history.setup_form("token", loaded))
+        for grade, importance in (("special", "special"), ("i", "1"), ("ii", "2")):
+            options = workspace_time_history.gravity_choice({**loaded, "snow_importance": "", "seismic_class": grade}, ["x"])
+            self.assertEqual(options[options.index("--importance") + 1], importance)
 
 
 if __name__ == "__main__":

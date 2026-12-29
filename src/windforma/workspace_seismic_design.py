@@ -2,6 +2,7 @@
 
 from html import escape
 
+from . import building_checks, cracked_sections
 from .accidental_torsion import KEY as TORSION_KEY
 from .member_forces import KEY as MEMBERS_KEY
 from .seismic_design import AMPLIFIED_CATEGORIES, CATEGORY_KEY, KEY, RESPONSE_SPECTRUM, TIME_HISTORY
@@ -33,7 +34,18 @@ def kilo(value):
 
 
 def drift_state(block):
-    return "within" if block["drift"]["within"] else "exceeded"
+    if not block["drift"]["within"]:
+        return "exceeded"
+    return "review" if open_conditions(block) else "within"
+
+
+def drift_label(block):
+    if not block["drift"]["within"]:
+        return "Above the KDS allowable drift"
+    count = open_conditions(block)
+    if not count:
+        return "Within the KDS allowable drift"
+    return f'Not a design check yet: {count} condition{"s" if count != 1 else ""} of KDS open'
 
 
 def design_banner(summary):
@@ -44,11 +56,11 @@ def design_banner(summary):
     allowable = block["drift"]["allowable_ratio"]
     shears = " · ".join(f'{axis.upper()} {kilo(direction["design_base_shear_n"])} kN'
                         for axis, direction in block["directions"].items())
-    label = "Within the KDS allowable drift" if block["drift"]["within"] else "Above the KDS allowable drift"
-    return (f'<p class="drift-summary"><span class="status {drift_state(block)}">{label}</span> Design story drift '
+    waiting = (f' <a class="screen-only" href="#design-conditions">See what is open</a>.' if drift_state(block) == "review" else "")
+    return (f'<p class="drift-summary"><span class="status {drift_state(block)}">{drift_label(block)}</span> Design story drift '
             f'{governing["design_drift_ratio"] * 100:.3f} % in {escape(governing["id"])} {governing["axis"].upper()}, '
             f'{governing["design_drift_ratio"] / allowable * 100:.1f} % of the {allowable * 100:g} % allowed · design base shear '
-            f'{shears}. <a class="screen-only" href="#design-heading">How these follow from the elastic response</a></p>')
+            f'{shears}. <a class="screen-only" href="#design-heading">How these follow from the elastic response</a>{waiting}</p>')
 
 
 def design_reading(block):
@@ -76,13 +88,19 @@ def design_reading(block):
                 f'Along {axis.upper()} the elastic base shear of {kilo(elastic)} kN becomes <strong>{kilo(reduced)} kN</strong>. '
                 f'That is above {block["base_shear_share"] * 100:g} % of the equivalent static base shear, {kilo(floor)} kN, so the '
                 'forces are used as they are.')
+    softer = block.get(cracked_sections.KEY)
+    stiffness = ""
+    if softer:
+        stiffness = (f' Concrete cracks as it bends, so the sway is taken from the frame with {softer["column_inertia_share"] * 100:g} % of the '
+                     f'bending stiffness of the columns and {softer["beam_inertia_share"] * 100:g} % of that of the beams, as KDS asks (§7.3.2 (1)); '
+                     f'without cracks it would be {softer["uncracked"] * 100:.3f} %.')
     verdict = ("within the allowable drift" if block["drift"]["within"]
                else "above the allowable drift: stiffen the frame before relying on the design")
     points.append(
         f'The design story drift is largest in {escape(governing["id"])} along {governing["axis"].upper()}: '
         f'<strong>{governing["design_drift_ratio"] * 100:.3f} %</strong> of the story height'
         f'{", accidental torsion included" if TORSION_KEY in block else ""}, against {allowable * 100:g} % '
-        f'allowed for seismic class {escape(grade["name"])}. That is {verdict}. C<sub>m</sub> does not apply to drift.')
+        f'allowed for seismic class {escape(grade["name"])}. That is {verdict}.{stiffness} C<sub>m</sub> does not apply to drift.')
     return '<ul class="reading">' + "".join(f"<li>{point}</li>" for point in points) + "</ul>"
 
 
@@ -107,6 +125,10 @@ def design_facts(block):
         facts.insert(2, ("Seismic design category", f'{category["governing"]} · S<sub>DS</sub> gives {category["short_period"]} by '
                                                     f'Table 5.2-1 and S<sub>D1</sub> gives {category["one_second"]} by Table 5.2-2; '
                                                     'the higher one applies (§5.2)'))
+    softer = block.get(cracked_sections.KEY)
+    if softer:
+        facts.append(("Period with cracked sections", " · ".join(f'{axis.upper()} {value:.3f} s' for axis, value in
+                                                                 softer["fundamental_period_s"].items()) + " · for drift and sway stability only"))
     stability = block.get("stability")
     if stability:
         largest = stability["largest"]
@@ -125,7 +147,7 @@ def direction_table(block):
         ("Seismic response coefficient C<sub>s</sub>",
          lambda row: f'{row["seismic_response_coefficient"]:.4f} · Eq. ({row["governing_equation"]})'),
         ("Equivalent static base shear V = C<sub>s</sub> W (kN)", lambda row: kilo(row["static_base_shear_n"])),
-        (f'Elastic base shear of the {"combined modes" if spectral(block) else "suite"} (kN)',
+        (f'Elastic base shear of the {"combined modes" if spectral(block) else "suite"}, floor forces (kN)',
          lambda row: kilo(row["elastic_base_shear_n"])),
         (f'Reduced base shear V<sub>t</sub> = elastic × I<sub>E</sub> / R (kN)', lambda row: kilo(row["reduced_base_shear_n"])),
         (f'{share * 100:g} % of V (kN)', lambda row: kilo(share * row["static_base_shear_n"])),
@@ -221,12 +243,63 @@ def condition_text(row, block):
         return "Accidental torsion", (f"{moved}, above 1.2: torsional irregularity H-1 (Table 5.3-1). A<sub>x</sub> of §7.2.6.5 "
                                       f'belongs to seismic design categories {" and ".join(AMPLIFIED_CATEGORIES)}; this building '
                                       f"is in category {category}. {dynamic}")
+    if key == "damping":
+        used, asked = row["damping_ratio"] * 100, row["spectrum_damping_ratio"] * 100
+        return "Damping", (f"The frame is damped by {used:g} %, no more than the {asked:g} % the design spectrum is made for." if met else
+                           f"The frame is damped by {used:g} %, while the design spectrum and the scaling belong to {asked:g} %. More damping "
+                           f"makes the drift smaller than the code intends: set the damping to {asked:g} % or less and run again.")
+    if key == "both_directions":
+        return "Both directions", ("The earthquake acts along X and along Y." if met else
+                                   f'The earthquake acts along {row["directions"][0].upper()} only. The frames of the other direction, their beams '
+                                   "and the columns they share are not designed for an earthquake. Enter both directions and run again "
+                                   "(§8.1.3).")
+    if key == "system_height":
+        if row["limit_m"] is None:
+            return "Height of the system", ("Table 6.2-1 sets no height limit for this system in seismic design category "
+                                            f'{row["category"]}.')
+        return "Height of the system", (f'Table 6.2-1 allows this system up to {row["limit_m"]:g} m in seismic design category '
+                                        f'{row["category"]}; the building is {row["height_m"]:g} m high.'
+                                        + ("" if met else " Choose an intermediate or special moment frame, or another system."))
+    if key == cracked_sections.KEY:
+        return "Cracked sections", ("Drift and sway stability come from the frame with cracked sections: columns with "
+                                    f"{cracked_sections.COLUMN_SHARE * 100:g} % and beams with {cracked_sections.BEAM_SHARE * 100:g} % of their bending "
+                                    "stiffness (§7.3.2 (1), KDS 14 20 10, 4.3.6 (2)). The forces come from the stiffer frame without cracks, which "
+                                    "draws the larger earthquake load (§9.8.1 (1))." if met else
+                                    "The sway was calculated without cracks. Run the analysis again.")
+    if key == "panel_zones":
+        return "Joints of the steel frame", ("Beams and columns run to the centre of every joint, without stiff ends, but the shear deformation of the "
+                                             "panel in the joint itself is not modelled. KDS asks to consider it for the drift of a steel moment frame "
+                                             "(§7.3.2 (1)): add it, or leave room in the drift.")
+    if key == building_checks.MODULUS:
+        code = row["code_pa"] / 1e9
+        return "Stiffness of the concrete", (f"Young's modulus is {row['ratio'] * code:.3g} GPa; KDS 14 20 10, Eq. (4.3-2) gives {code:.1f} GPa for this concrete."
+                                             + ("" if met else " A lower value draws too little earthquake load, a higher one gives too little drift: enter "
+                                                "the value of the code, or leave the field empty."))
+    if key == building_checks.FLOOR_WEIGHT:
+        return "Weight of the floors", ("Every floor weighs at least its own beams and columns with the thinnest slab KDS allows, 90 mm." if met else
+                                        f"{', '.join(row['stories'])}: the mass entered is less than that of the beams, the columns and the thinnest slab KDS "
+                                        "allows, 90 mm. Every load, force and bar follows from the mass: check it.")
+    if key == "solid_sections":
+        return "Sections of the steel frame", ("The members are analysed as solid rectangles of the entered size. A rolled H-section of the same outline "
+                                               "is several times more flexible, so this drift is not that of a building of rolled sections. Do not use it "
+                                               "as a design check.")
+    if key == "seismic_weight":
+        asked, counted = max(row["asked_n_m2"]) / 1000, max(row["counted_n_m2"]) / 1000
+        return "Live load and snow in the seismic weight", (
+            "The share of stored goods and heavy snow that KDS counts moves with the floors in the earthquake and is left out of the dead "
+            "load (§7.2.1)." if met else
+            f"KDS counts up to {asked:.2f} kN/m² of stored goods or snow as mass (§7.2.1), but only {counted:.2f} kN/m² of the mass of this model "
+            "is marked as not permanent. Add it to the story masses and give the permanent masses as well.")
     stability = block.get("stability")
+    if not met and stability:
+        return "Sway stability", ("The gravity load on the columns is less than the weight of the building itself, so the stability "
+                                  "coefficient θ of §7.2.8.2 is too small. Set the gravity load factor to at least 1 and run again.")
     if met:
+        carried = stability.get("includes_live_load")
         state = ("P-Δ may be ignored at this size, yet it is included" if stability["largest"]["value"] <= stability["negligible_below"]
                  else "P-Δ has to be considered, and it is included")
         verdict = "" if stability["within"] else " θ is above its limit: the frame has to be stiffened (§7.2.8.2)."
-        return "Sway stability", (f'The weight of the building acts in the analysis, so the design drift is not amplified again. '
+        return "Sway stability", (f'The weight of the building{" with its live load" if carried else ""} acts in the analysis, so the design drift is not amplified again. '
                                   f'The largest θ is {stability["largest"]["value"]:.3f}, limit {stability["limit"]:.3f}; {state}.'
                                   + verdict)
     return "Sway stability", ("P-Δ was left out, so the stability coefficient θ of §7.2.8.2 could not be checked. Include the "
@@ -247,6 +320,16 @@ def condition_grid(block):
         f'<li data-state="{"passed" if passed else "review"}">{icon("check" if passed else "alert", 18)}'
         f'<strong>{label} · {"met" if passed else "open"}</strong><span>{text}</span></li>'
         for passed, label, text in cells) + "</ul></div>"
+
+
+def base_shear_note(block):
+    return ("The base shear compared with the static one is that of the floor forces (Eq. (7.3-9)), without the P-Δ shear that the columns carry on "
+            "top; the story shears contain it. ") if "stability" in block else ""
+
+
+def stability_note(block):
+    return ("The stability coefficient of Eq. (7.2-14) uses the sway without P-Δ under the vertical load of the story, load factors 1.0, and is not "
+            "divided by I<sub>E</sub>, which is on the safe side. ") if "stability" in block else ""
 
 
 def open_conditions(block):
@@ -293,12 +376,21 @@ def design_section(summary):
       <div class="panel padded">{design_facts(block)}
       <p class="assumptions">{combined}Windforma applies C<sub>m</sub> to the design value of each direction, and takes drift at the
       plan edge that moves most, which is never below the drift at the mass centre that KDS names. Story drift follows
-      Eq. ({"7.3-7" if spectral(block) else "7.2-13"}) applied to the reduced elastic displacement, so it is the elastic drift times C<sub>d</sub> / R. The
-      stability coefficient of Eq. (7.2-14) is the elastic coefficient divided by I<sub>E</sub>. {paired}Not included: {"" if torsion else "accidental torsion, "}{"" if members else "the combination of the two directions for member design, "}vertical
-      seismic force, special seismic loads
-      with the overstrength factor Ω<sub>0</sub>, whether this system is permitted for the height and seismic design
-      category of the building, the other irregularities of Tables 5.3-1 and 5.3-2, and member design itself. The approximate period uses the plain formula for moment
+      Eq. ({"7.3-7" if spectral(block) else "7.2-13"}) applied to the reduced elastic displacement{" of the frame with cracked sections" if cracked_sections.KEY in block else ""}, so it is the elastic drift times C<sub>d</sub> / R.
+      {base_shear_note(block)}{stability_note(block)}{paired}Not included: {"" if torsion else "accidental torsion, "}{"" if members else "the combination of the two directions for member design, "}the
+      other irregularities of Tables 5.3-1 and 5.3-2, among them a weak or a soft story, and member design itself. The vertical
+      seismic force (§8.1.4) and the special seismic load with the overstrength factor Ω<sub>0</sub> (§8.1.2.3) apply to
+      cantilevers, prestressed members, columns or walls that stop above the ground, and the members that collect
+      forces for walls. This frame model has none of them; design them separately if the building has. The approximate period uses the plain formula for moment
       frames, without infill walls. Confirm every factor in the edition you design to.</p></div></section>'''
+
+
+def cracked_item(report, compared):
+    if cracked_sections.CHECK not in report["checks"]:
+        return []
+    return [(cracked_sections.CHECK, "Cracked frame",
+             f'The frame with cracked sections passes the same checks as the frame without: OpenSees repeats its vibration modes, its sway under '
+             f'gravity, and {compared}. Largest relative difference {report["errors"][cracked_sections.ERROR]:.1e}.')]
 
 
 def site_label(worked):

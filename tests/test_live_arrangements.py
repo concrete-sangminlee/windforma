@@ -3,7 +3,7 @@ from types import SimpleNamespace
 import unittest
 
 from windforma import load_combinations, rc_columns, rc_cutoffs, workspace_combinations
-from windforma.load_combinations import DEAD, DEAD_STAGED, KEY, LIVE, ROOF_LIVE, SNOW
+from windforma.load_combinations import DEAD, DEAD_STAGED, KEY, LIVE, ONE_FLOOR, ROOF_LIVE, SNOW
 
 from test_rc_columns import HAS_NUMPY, HAS_OPENSEES, RECORDS
 from test_time_history import model
@@ -96,6 +96,38 @@ class PlacedLoadTests(unittest.TestCase):
                 np.testing.assert_allclose(pairs - middle, whole, atol=1e-8 * np.abs(whole).max())
         self.assertLess(self.gravity["equilibrium_relative"], 1e-9)
 
+    def test_the_load_of_one_floor_alone_bends_its_beams_more_than_the_same_bays_on_every_floor(self):
+        import numpy as np
+        import openseespy.opensees as ops
+
+        applied = load_combinations.every_intensity(self.frame, self.gravity["floor_load_n_m2"])
+        levels = np.array([level for _, level, _, _, _ in self.frame.beams])
+        cases, heavier = self.gravity["cases"], 0
+        names = [name for name in cases if name.endswith(ONE_FLOOR)]
+        self.assertEqual(len(names), len(self.gravity["live_arrangements"]["sets"]))
+        self.assertFalse([name for name in names if not name.startswith("live@")])
+        for name in names:
+            stored, together = (np.array(cases[key]["beams"]) for key in (name, name.removesuffix(ONE_FLOOR)))
+            for level in (1, 2):
+                here = levels == level
+                _, alone, _ = load_combinations.solve_case(ops, self.frame, np.where(here[:, None], applied[name], 0.0))
+                np.testing.assert_allclose(stored[here], alone[here], atol=1e-9 * np.abs(alone).max())
+                heavier += int(np.sum(np.abs(alone[here][:, 3]) > 1.02 * np.abs(together[here][:, 3])))
+            np.testing.assert_array_equal(stored[levels == 3], together[levels == 3])
+        self.assertGreater(heavier, 20)
+
+    def test_a_roof_in_use_carries_ordinary_live_load_with_the_earthquake(self):
+        import openseespy.opensees as ops
+
+        terrace = {**OFFICE, "roof_live_load_kn_m2": 5.0}
+        used = load_combinations.gravity_forces(ops, self.frame, {**terrace, "roof_in_use": True})
+        self.assertEqual((used["floor_load_n_m2"][LIVE], used["floor_load_n_m2"][ROOF_LIVE]), ([4000.0, 4000.0, 5000.0], [0.0, 0.0, 0.0]))
+        self.assertEqual(used["live_load_factor"], 0.5)
+        self.assertEqual(load_combinations.live_factor({**terrace, "roof_live_load_kn_m2": 5.1, "roof_in_use": True}), 1.0)
+        self.assertEqual(load_combinations.live_factor({**terrace, "roof_live_load_kn_m2": 5.1}), 0.5)
+        unused = load_combinations.floor_loads(self.frame, terrace)
+        self.assertEqual((unused[LIVE], unused[ROOF_LIVE]), ([4000.0, 4000.0, 0.0], [0.0, 0.0, 5000.0]))
+
     def test_a_loaded_bay_beside_empty_ones_bends_more_at_midspan(self):
         import numpy as np
 
@@ -117,6 +149,7 @@ class PlacedLoadTests(unittest.TestCase):
         for name, forces in self.gravity["cases"].items():
             if name == DEAD_STAGED:
                 continue
+            self.assertEqual("columns" in forces, not name.endswith(ONE_FLOOR), name)
             values = rc_cutoffs.rc_beams.components(forces["beams"], totals[name], [beam[4] for beam in self.frame.beams])
             moment, _ = rc_cutoffs.curves(values, applied[name], spans, np.column_stack((spans, spans / 2)))
             np.testing.assert_allclose(moment, values[:, [3, 4]], atol=1e-6 * np.abs(values).max())
@@ -138,6 +171,7 @@ class PageTests(unittest.TestCase):
         report = json.loads(json.dumps(RECORDS["response spectrum"]))
         section = " ".join(workspace_combinations.combinations_section(report).split())
         self.assertIn("on every second bay and on any two bays side by side", section)
+        self.assertIn("once with only the floor of the beam loaded", section)
         self.assertIn("in each of 4 arrangements", workspace_combinations.check_item(report)[2])
         for name in [name for name in report[KEY]["cases"] if "@" in name]:
             del report[KEY]["cases"][name]

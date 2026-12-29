@@ -128,7 +128,7 @@ class RecordedSpectrumTests(unittest.TestCase):
         self.assertEqual({key: RECORD["spectrum"][key] for key in SPECTRUM}, SPECTRUM)
         self.assertEqual(set(RECORD["checks"]), {
             "support_equilibrium", "story_shear_equilibrium", "diaphragm_kinematics", "flexibility_reciprocity", "modal_frequencies",
-            "p_delta_stiffness", "modal_static_response", "modal_completeness", "accidental_torsion",
+            "p_delta_stiffness", "modal_static_response", "modal_completeness", "accidental_torsion", "cracked_frame",
             "member_equilibrium", "gravity_equilibrium", "beam_design_strength", "column_design_strength",
             "joint_design_strength", "bar_layout_strength", "bar_cutoff_moments"})
         self.assertTrue(all(RECORD["checks"].values()))
@@ -357,7 +357,7 @@ class OpenSeesSpectrumTests(unittest.TestCase):
                 analyze_response_spectrum(model(**({GRAVITY_KEY: 1.0} if gravity else {})), SPECTRUM, **combined)
                 stages = [json.loads(line.removeprefix(progress.PREFIX))["stage"] for line in stream.getvalue().splitlines()
                           if line.startswith(progress.PREFIX)]
-                self.assertEqual(stages, [key for key, _ in spectrum_stages(gravity, loads)])
+                self.assertEqual(stages, [key for key, _ in spectrum_stages(gravity, loads, loads)])
 
 
 @unittest.skipUnless(HAS_OPENSEES, "requires the structural extra")
@@ -384,9 +384,10 @@ class SpectrumCommandTests(unittest.TestCase):
         self.assertEqual(code, 0)
         self.assertEqual(output.splitlines()[0], "direction,mode,period_s,spectral_acceleration_g,participation_factor,"
                                                  "effective_mass_ratio,base_shear_n")
-        code, output, _ = self.run_command("--design-system", "steel-special-moment-frame", "--seismic-class", "ii", "--format",
+        code, output, _ = self.run_command("--design-system", "rc-special-moment-frame", "--seismic-class", "ii", "--format",
                                            "design-csv")
         self.assertEqual((code, len(output.splitlines())), (0, 1 + 2 * len(RECORD["levels"])))
+        self.assertEqual(self.run_command("--design-system", "steel-special-moment-frame", "--seismic-class", "ii")[:2], (1, ""))
         code, output, _ = self.run_command("--design-system", "rc-intermediate-moment-frame", "--seismic-class", "i",
                                            "--live-load", "6", "--parking-or-assembly", "--format", "combinations-csv")
         rows = list(csv.DictReader(StringIO(output)))

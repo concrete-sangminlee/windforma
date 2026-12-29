@@ -2,7 +2,7 @@
 
 from html import escape
 
-from . import workspace_bar_layout, workspace_beam_design, workspace_column_design, workspace_joint_design
+from . import workspace_bar_layout, workspace_beam_design, workspace_column_design, workspace_floor_weight, workspace_joint_design
 from .accidental_torsion import KEY as TORSION_KEY
 from .member_forces import KEY as MEMBERS_KEY
 from .seismic_design import KEY as DESIGN_KEY
@@ -10,11 +10,11 @@ from .time_history import GRAVITY_M_S2
 from .workspace_combinations import COMBINATION_FILE, check_item, combinations_section, facts_row, present
 from .workspace_frame import bar, engines
 from .workspace_members import MEMBER_FILE, suite_section
-from .workspace_seismic_design import DESIGN_FILE, design_banner, design_section, kilo, site_section
+from .workspace_seismic_design import DESIGN_FILE, cracked_item, design_banner, design_section, kilo, site_section
 from .workspace_shell import icon, report_actions, report_sheet
 from .workspace_static import static_url
 from .workspace_torsion import torsion_section
-from .workspace_time_history import (GROUND, MODEL, SUITE_RECORD, SUITE_STORIES, gravity_section, required_level, shared_assumptions,
+from .workspace_time_history import (GROUND, MODEL, SUITE_RECORD, SUITE_STORIES, gravity_section, required_level, shared_assumptions, weight_basis,
                                      suite_design)
 
 
@@ -284,6 +284,8 @@ def suite_checks(summary):
                       'OpenSees, loaded with the story forces of the suite and then with the torsional moments, gives the floor '
                       'displacements and rotations of the floor model, and its columns carry the same story shears and story '
                       f'torques. Largest relative difference {errors["accidental_torsion_relative"]:.1e}.'))
+    items += cracked_item(summary, "the displacements, rotations and story shears of the accidental torsion; for every record two independent "
+                                   "time integrations of it agree")
     if "member_equilibrium" in checks:
         items.append(("member_equilibrium", "Member forces",
                       'In every record the largest force of every column and beam end, rebuilt from the floor motion, equals '
@@ -310,7 +312,7 @@ def suite_facts(summary):
     durations = [row["duration_s"] for row in rows]
     steps = [row["time_step_s"] for row in rows]
     gravity = summary.get("p_delta")
-    load = (f'P-Δ included · {gravity["total_load_n"] / 1000:,.0f} kN on the columns · {gravity["gravity_load_factor"]:g} × floor weight'
+    load = (f'P-Δ included · {gravity["total_load_n"] / 1000:,.0f} kN on the columns · {weight_basis(gravity)}'
             if gravity else "Not included · first-order analysis")
     span = f"{min(durations):g} s" if min(durations) == max(durations) else f"{min(durations):g} s to {max(durations):g} s"
     step = f"{min(steps):.4g} s" if min(steps) == max(steps) else f"{min(steps):.4g} s to {max(steps):.4g} s"
@@ -414,6 +416,7 @@ def render_suite(summary, *, heading, back, base, link, sample, digest, extra=""
     {spectra_section(summary)}
     <section class="diagnostics" aria-labelledby="records-heading"><h2 id="records-heading">Records</h2>
       <p>Largest magnitudes during {during}. <span class="screen-only">{opened}</span></p>{records_table(summary, link)}</section>
+    {workspace_floor_weight.section(summary)}
     <section class="diagnostics" aria-labelledby="stories-heading"><h2 id="stories-heading">Design story response</h2>
       <p>Every value is the {rule} of that response. Displacements are at the floor mass centre, relative to the ground;
       drift is the largest value at any plan edge, so floor rotation is included. Story shear is the force the columns of

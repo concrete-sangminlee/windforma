@@ -66,7 +66,7 @@ A column or a beam is designed for the wind together with the weight it carries.
 | --- | --- |
 | Dead load D | The floor weight of the model, mass × g, spread evenly over the plan. That weight already holds the beams, the columns and the finishes, so nothing is added to it |
 | Live load L | The live load you enter, in kN/m², on every floor below the roof |
-| Roof live load L<sub>r</sub> | The roof live load you enter, on the roof |
+| Roof live load L<sub>r</sub> | The load you enter for the roof, for maintenance and workers on a roof that nobody uses: 1 kN/m² by Table 3.2-1. On a [roof that people use](time-history.md#a-roof-that-people-use) it counts as live load L there |
 | Wind load W | The member forces of the frame under the CFD story loads, held at full strength, times the multiplier you enter |
 
 The gravity loads reach the beams and are solved as for an earthquake: [how the floor loads are placed and verified](time-history.md#member-forces-with-gravity-loads).
@@ -107,11 +107,11 @@ People, furniture and goods do not fill every bay at once. A loaded bay with emp
 | Columns: axial force of all floors with the moment of one loaded side | The moments and shears of every second bay with the axial force of the full live load | 4.3.8 (1) |
 | Columns: the largest moment for its axial force | Every second bay as it is, with its own smaller axial force | 4.3.8 (1) |
 
-A loaded bay is loaded across the whole width of the building, on every floor at once. The code would allow a floor by itself with the far ends of its columns held; the whole frame with all its floors bends the columns more, so this is on the safe side. The live load L and the roof live load are placed the same way; snow lies on the whole roof. The dead load always covers everything. Each combination takes the worst of the full floor, the arrangements and no live load, for every force of every member. With one bay in a direction there is nothing to arrange in it.
+A loaded bay is loaded across the whole width of the building. Columns and beams need two different pictures. With the same bays loaded on every floor at once, a column is bent the same way from above and from below, which gives it its largest moment; but it then holds the ends of the beams more firmly, and the beams sag less. With only one floor loaded (4.3.9 (1)) it is the other way round. Windforma therefore works out every arrangement twice: with the bays loaded on every floor, for the columns and the beams, and with only the floor of the beam loaded, for the beams. The roof live load is placed the same way; it lies on one floor in any case. For the snow see [below](#snow-on-the-roof). The dead load always covers everything. Each combination takes the worst of the full floor, the arrangements and no live load, for every force of every member. With one bay in a direction there is nothing to arrange in it.
 
-How much it matters depends on the live load against the dead load, and on how stiff the columns are. The bundled frames carry 2.5 kN/m² beside 13.8 kN/m² of dead load on 700 mm columns: their largest midspan moments grow by 1 %, and their bars stay the same but for a few in the suite. In a four-story storage building with 12 kN/m² on spans of 8 and 6 m and 500 mm columns, midspan moments grow by 10 % on average and 22 % at most, and the steel of the columns by up to 16 %.
+How much it matters depends on the live load against the dead load, and on how stiff the columns are. The bundled frames carry 2.5 kN/m² beside 13.8 kN/m² of dead load on 700 mm columns: their largest midspan moments grow by 1 %. It matters in a storage building: with 12 kN/m² on spans of 8 and 6 m and 500 mm columns, the load of one floor alone raises the hogging moments of the shorter beams by another 17 %, and the midspan moments by 5 to 7 %, above the arrangements on every floor.
 
-**Verification.** Every arrangement is a load case of its own that has to balance on every story. The tests add the two halves of a floor, bays 1, 3, 5 and bays 2, 4, 6, and get the forces of the full floor in every member; they work the loaded areas out by hand; and they find the worst moment, shear and column load of the bundled records again by trying every arrangement one by one.
+**Verification.** Every arrangement is a load case of its own that has to balance on every story; for a floor loaded alone, both ends of every beam have to carry its load. The tests solve each floor alone once more, as a load case of the whole frame, add the two halves of a floor, bays 1, 3, 5 and bays 2, 4, 6, and get the forces of the full floor in every member; work the loaded areas out by hand; and find the worst moment, shear and column load of the bundled records again by trying every arrangement one by one.
 
 ### Snow on the roof
 
@@ -140,9 +140,11 @@ The code writes "L<sub>r</sub> or S or R", so snow never acts together with the 
 
 The beams, columns, joints, bars and drawings are then designed for these combinations as well. In the ten-story example under an earthquake, 2.31 kN/m² of snow raises the largest midspan moment of the roof beams from 155 to 169 kN·m and hardly changes the floors below.
 
-**Snow as mass in an earthquake.** Where the flat roof snow is above 1.5 kN/m², KDS 41 17 00, 7.2.1 counts 20 % of it as weight of the building. Windforma does not add it by itself: the page says how many kg/m² to add to the roof mass.
+**Snow on part of the roof.** 4.5.4 asks for the effect of half the snow missing from any part of the roof, as wind or a shovel leaves it. Every combination with snow is therefore also worked out with half of the snow removed from every second bay, and with half removed outside two bays side by side, along X and along Y. On a hall with bays of 10, 6 and 10 m under 4.2 kN/m² of snow this raises the hogging moment at the middle of the short bay by a third.
 
-**Not included.** Snow that drifts against a parapet, a stair tower or a higher building (4.6), overhanging eaves (4.6.4), sloped roofs (4.4 and 4.5), water that ponds on the roof (4.7.2), and rain as a load of its own. The clauses were read from the same third-party copy as those of the combinations.
+**Snow as mass in an earthquake.** Where the flat roof snow is above 1.5 kN/m², KDS 41 17 00, 7.2.1 counts 20 % of it as weight of the building. The form adds it to the roof mass and keeps it out of the dead load. A model file for the command line has to hold it: see [mass and permanent mass](time-history.md#mass-and-permanent-mass). The page says so when it is missing.
+
+**Not included.** Snow that drifts against a parapet, a stair tower or a higher building (4.6), overhanging eaves (4.6.4), sloped roofs (4.4 and the shape factors of 4.5), water that ponds on the roof (4.7.2), and rain as a load of its own. The clauses were read from the same third-party copy as those of the combinations.
 
 **Verification.** The snow is solved as a load case of its own and has to balance on every story like the other loads. The tests work out seven roofs by hand and rebuild every combination with snow from the values of the CSV file.
 
@@ -194,7 +196,7 @@ What the combinations do not include:
 - **Other wind directions.** One analysis combines the wind of one CFD case. Run the other directions and give each member the worst of them.
 - **Across-wind and torsional wind loads** from vortex shedding, which a mean field does not hold, and the minimum design wind loads of the wind load code.
 - Earthquake, rain, drifting snow, earth pressure, temperature and construction loads, and the allowable stress combinations of 1.7.2. The earthquake combinations are part of the [seismic design values](time-history.md#member-forces-with-gravity-loads).
-- Live loads on single panels or on some floors only; member P-δ and the P-Δ effect of the gravity loads, which are solved first-order.
+- Live loads on single panels, or on some floors and not on others for the columns; member P-δ and the P-Δ effect of the gravity loads, which are solved first-order.
 - **Creep, shrinkage and shoring.** The dead load is the worse of [two elastic analyses](#the-dead-load-placed-twice), in one step and floor by floor. The slow shortening of concrete columns over the years and the shores that load the floors below a fresh one are not modelled.
 - Member design, apart from the [reinforcement of concrete beams](#beam-reinforcement) and [concrete columns](#column-reinforcement). Steel members, connections and foundations stay with you.
 
