@@ -344,7 +344,7 @@ The page draws the plan with the positions of the moved force and lists the tors
 
 In the files, `--format story-csv` holds the same values, and `--format design-csv` the design torsional moments.
 
-**The bundled example** has a plan of 12 m by 13 m. The force along X is moved by 0.65 m and the force along Y by 0.6 m. In the first story the torsional moment is 4,019 kN × 0.65 m = 2,612 kN·m along X, and 627 kN·m as a design value. The larger end of a floor moves at most 1.074 times the mean of its two ends, so the plan is not torsionally irregular and A<sub>x</sub> is 1. The twist adds up to 7.6 % to the drift at the plan edge.
+**The bundled example** has a plan of 12 m by 13 m. The force along X is moved by 0.65 m and the force along Y by 0.6 m. In the first story the torsional moment is 4,024 kN × 0.65 m = 2,615 kN·m along X, and 634 kN·m as a design value. The larger end of a floor moves at most 1.074 times the mean of its two ends, so the plan is not torsionally irregular and A<sub>x</sub> is 1. The twist adds up to 7.6 % to the drift at the plan edge.
 
 **A long, narrow plan** twists more. Take three stories on 8 bays of 7 m by a single bay of 7 m: the force along Y is moved by 5 % of 56 m, which is 2.8 m. Nine equal frames, 7 m apart, resist it. If they alone resisted the twist, the end frame would move 1 + 0.05 × 56 × 28 × 9 / 2,940 = 1.24 times the mean, where 2,940 m² is the sum of the squared distances of the nine frames from the centre. The two long frames help a little, and Windforma finds 1.225: above 1.2, so the plan has the irregularity H-1. In seismic design category D the torsional moments are multiplied by A<sub>x</sub> = (1.225 / 1.2)² = 1.042.
 
@@ -363,7 +363,7 @@ Where the code leaves room, Windforma states its reading:
 - The story drift of a suite is the largest at either plan edge, and the records do not say at which edge. Windforma adds the largest edge drift of the twist to it, which is on the safe side when the two are largest at different edges.
 - The drift charts, the story table and the project drift limit of the suite show the records alone. The accidental torsion has its own section on the page and enters the KDS design values: the design torsional moments, the design drift and the allowable drift check.
 
-In the bundled suite the force is moved by 0.65 m along X and 0.6 m along Y, as for the response spectrum analysis. The first story carries 3,619 kN along X, so its torsional moment is 3,619 kN × 0.65 m = 2,352 kN·m, and its design value 2,352 × 1.2 / 5 × C<sub>m</sub> 1.106 = 625 kN·m. The twist raises the drift of the third story along X from 0.409 % to 0.439 %. The plan is not torsionally irregular: the larger end moves at most 1.074 times the mean.
+In the bundled suite the force is moved by 0.65 m along X and 0.6 m along Y, as for the response spectrum analysis. The first story carries 3,624 kN along X, so its torsional moment is 3,624 kN × 0.65 m = 2,356 kN·m, and its design value 2,356 × 1.2 / 5 × C<sub>m</sub> 1.121 = 634 kN·m. The twist raises the drift of the third story along X from 0.409 % to 0.439 %. The plan is not torsionally irregular: the larger end moves at most 1.074 times the mean.
 
 In every run OpenSees is loaded with the story forces and then with the torsional moments. Its floor displacements and rotations must agree with the floor model, and its columns must carry the same story shears and story torques, to a relative 10⁻⁶. The bundled example agrees to 5.7 × 10⁻¹².
 

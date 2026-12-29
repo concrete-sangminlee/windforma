@@ -1093,7 +1093,7 @@ def check_seismic_beam_run(page, output: Path, *, accessibility: bool) -> None:
         ("Required reinforcement of every column", "column-design.csv"),
         ("Check of every beam-column joint", "joint-design.csv"), ("Building model", "building.json")))
     args = [sys.executable, "-m", "windforma", "analyze-response-spectrum", "--model", files["building.json"], "--design-sds", "0.5",
-            "--design-sd1", "0.3", "--design-long-period", "5", "--drift-limit-pct", "1.5",
+            "--design-sd1", "0.3", "--design-long-period", "5",
             "--design-system", "rc-intermediate-moment-frame", "--seismic-class", "i", "--live-load", "2.5", "--roof-live-load", "1",
             "--concrete-strength", "35", "--rebar-yield", "500", "--stirrup-yield", "400", "--bar-centre", "60",
             "--column-bars", "4"]
@@ -1154,11 +1154,12 @@ def check_special_frame_run(page, output: Path, *, accessibility: bool) -> None:
                          ("Main bars along each column face, corners included (optional)", "4"),
                          ("Ground snow load (kN/m², optional)", "3")):
         page.get_by_label(label).fill(value)
+    page.get_by_label("Column width along X (m)").fill("700")
     with page.expect_response(lambda r: r.request.method == "POST" and r.url.endswith("/time-history")) as refused:
         page.get_by_role("button", name="Run analysis").click()
-    assert refused.value.status == 422 and "Importance of the building: choose one" in page.get_by_role("alert").inner_text()
+    assert refused.value.status == 422 and "Did you enter millimetres" in page.get_by_role("alert").inner_text()
     assert page.get_by_label("Ground snow load (kN/m², optional)").input_value() == "3"
-    page.get_by_label("Importance of the building").select_option("1")
+    page.get_by_label("Column width along X (m)").fill("0.7")
     page.get_by_label("Building below the roof").select_option("no")
     page.get_by_role("button", name="Run analysis").click(no_wait_after=True)
     page.wait_for_url(re.compile(r"/response-spectrum\?result=[0-9a-f]{64}$"), timeout=180000)
@@ -1170,7 +1171,7 @@ def check_special_frame_run(page, output: Path, *, accessibility: bool) -> None:
     report = json.loads(files["response-spectrum.json"].read_bytes())
     ends, stood, cuts = download_bars(page)
     args = [sys.executable, "-m", "windforma", "analyze-response-spectrum", "--model", files["building.json"], "--design-sds", "0.5",
-            "--design-sd1", "0.3", "--design-long-period", "5", "--drift-limit-pct", "1.5", "--design-system", "rc-special-moment-frame",
+            "--design-sd1", "0.3", "--design-long-period", "5", "--design-system", "rc-special-moment-frame",
             "--seismic-class", "i", "--live-load", "2.5", "--roof-live-load", "1", "--concrete-strength", "40", "--rebar-yield", "400",
             "--stirrup-yield", "400", "--bar-centre", "65", "--column-bars", "4", "--ground-snow", "3", "--importance", "1", "--unheated"]
     assert subprocess.check_output([*args, "--format", "beam-bars-csv"]) == ends
@@ -1284,7 +1285,7 @@ def check_response_spectrum(page, url: str, output: Path, *, accessibility: bool
         ("Design member forces in two directions", "member-forces.csv"),
         ("Member forces with gravity load combinations", "load-combinations.csv"), ("Building model", "building.json")))
     args = [sys.executable, "-m", "windforma", "analyze-response-spectrum", "--model", files["building.json"], "--design-sds", "0.5",
-            "--design-sd1", "0.3", "--design-long-period", "5", "--drift-limit-pct", "1.5",
+            "--design-sd1", "0.3", "--design-long-period", "5",
             "--design-system", "steel-intermediate-moment-frame", "--seismic-class", "ii", "--live-load", "3",
             "--roof-live-load", "1"]
     raw = files["response-spectrum.json"].read_bytes()
@@ -1378,7 +1379,7 @@ def run_narrow_plan(page, output: Path, prefix: str, sds: str, sd1: str) -> tupl
         ("Analysis record", "response-spectrum.json"), ("Combined story response", "story-response.csv"),
         ("KDS design values of every story", "design-values.csv"), ("Building model", "building.json")))
     args = [sys.executable, "-m", "windforma", "analyze-response-spectrum", "--model", files["building.json"], "--design-sds", sds,
-            "--design-sd1", sd1, "--design-long-period", "5", "--drift-limit-pct", "1.5",
+            "--design-sd1", sd1, "--design-long-period", "5",
             "--design-system", "steel-intermediate-moment-frame", "--seismic-class", "ii"]
     raw = files["response-spectrum.json"].read_bytes()
     assert subprocess.check_output(args) == raw
@@ -1529,8 +1530,7 @@ def check_site_spectrum(page, url: str, output: Path, *, accessibility: bool) ->
                                                            ("Building model", "building.json")))
     raw = files["response-spectrum.json"].read_bytes()
     site = ["--seismic-zone", "1", "--site-class", "s4"]
-    args = [sys.executable, "-m", "windforma", "analyze-response-spectrum", "--model", files["building.json"], *site,
-            "--drift-limit-pct", "1.5"]
+    args = [sys.executable, "-m", "windforma", "analyze-response-spectrum", "--model", files["building.json"], *site]
     assert subprocess.check_output(args) == raw
     report = json.loads(raw)
     spectrum = report["spectrum"]
@@ -1764,7 +1764,14 @@ def check_time_history(page, url: str, output: Path, *, accessibility: bool) -> 
     if accessibility:
         audit_accessibility(page, output, "time-history-setup")
     page.get_by_label("Number of stories").fill("4")
-    page.get_by_label("Mass of the roof (t, optional)").fill("")
+    page.get_by_text("Each floor weighs 13.0 kN/m² with its beams and columns, 207 t", exact=False).wait_for()
+    page.get_by_label("Slab thickness (mm)").fill("2000")
+    page.get_by_label("Slab thickness (mm)").blur()
+    page.get_by_text("A slab of 2000 mm is thicker than 1000 mm", exact=False).wait_for()
+    page.get_by_label("Slab thickness (mm)").fill("180")
+    page.get_by_label("Slab thickness (mm)").blur()
+    page.get_by_text("Each floor weighs 13.7 kN/m² with its beams and columns", exact=False).wait_for()
+    page.get_by_label("Your own limit on the elastic drift (%, optional)").fill("1.5")
     page.get_by_label("Scale factor along Y").fill("")
     page.get_by_label("Record source").select_option("upload")
     page.get_by_role("button", name="Run analysis").click()
@@ -1822,7 +1829,7 @@ def check_time_history(page, url: str, output: Path, *, accessibility: bool) -> 
     raw = scaled["time-history.json"].read_bytes()
     assert subprocess.check_output([
         sys.executable, "-m", "windforma", "analyze-ground-motion", "--model", scaled["building.json"],
-        "--record-x", scaled["ground-motion-x.txt"], "--record-y", scaled["ground-motion-y.txt"], "--drift-limit-pct", "1.5",
+        "--record-x", scaled["ground-motion-x.txt"], "--record-y", scaled["ground-motion-y.txt"],
         "--design-sds", "0.5", "--design-sd1", "0.3", "--design-long-period", "5", "--scaling-range", "0.2", "1.5",
         "--scaling-ratio", "1.17"]) == raw
     scaling = json.loads(raw)["spectrum_scaling"]
@@ -1913,7 +1920,7 @@ def check_record_suite(page, url: str, output: Path, *, accessibility: bool) -> 
     check_printed_report(page, output, "record-suite", files["suite.json"].read_bytes(), view=False)
     args = [sys.executable, "-m", "windforma", "analyze-ground-motion-suite", "--model", files["building.json"],
             "--records-x", *(paths["x"] for _, paths in SUITE_RECORDS), "--records-y", *(paths["y"] for _, paths in SUITE_RECORDS),
-            "--names", *(name for name, _ in SUITE_RECORDS), "--drift-limit-pct", "1.5", "--design-sds", "0.5",
+            "--names", *(name for name, _ in SUITE_RECORDS), "--design-sds", "0.5",
             "--design-sd1", "0.3", "--design-long-period", "5", "--scaling-ratio", "1.17", "--exchange-components",
             "--design-system", "rc-special-moment-frame", "--seismic-class", "special", "--live-load", "2.5",
             "--roof-live-load", "1"]
